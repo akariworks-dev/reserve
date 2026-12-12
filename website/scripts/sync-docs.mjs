@@ -1,0 +1,22 @@
+import { readFile, readdir, writeFile } from "node:fs/promises";
+
+const source = new URL("../../docs/", import.meta.url);
+const target = new URL("../src/content/docs/", import.meta.url);
+const repo = "https://github.com/wojtowicz-artur/payload-reserve/blob/main/";
+
+// Keep Markdown readable on GitHub and give Starlight the same content with site routes.
+export async function syncDocs() {
+  for (const file of await readdir(source)) {
+    if (!file.endsWith(".md")) continue;
+    const markdown = await readFile(new URL(file, source), "utf8");
+    const [heading, ...lines] = markdown.split("\n");
+    if (!heading.startsWith("# ")) throw new Error("Missing title in docs/" + file);
+    const body = lines.join("\n")
+      .replace(/(?:\n---\s*)?\n[←↑] .*\s*$/, "")
+      .replace(/\]\(\.\/([\w-]+)\.md(?=[#)])/g, "](/$1/")
+      .replaceAll("](../", "](" + repo)
+      .replaceAll("](./architecture/", "](" + repo + "docs/architecture/");
+    const frontmatter = "---\ntitle: " + JSON.stringify(heading.slice(2)) + "\n---\n\n";
+    await writeFile(new URL(file, target), frontmatter + body.trim() + "\n");
+  }
+}

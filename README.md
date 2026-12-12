@@ -4,6 +4,8 @@ A headless reservation engine for Payload CMS 3. It manages schedules, holds, ca
 
 This independent release line builds on [elghaied/payload-reserve](https://github.com/elghaied/payload-reserve) under the [MIT license](./LICENSE). The original unscoped npm package follows a separate release cycle.
 
+The [product website](./website/README.md) includes searchable guides and a booking demo that runs locally in the browser.
+
 ## Compatibility
 
 The 5.0 release candidate targets `payload ^3.86.0`. Before publication, run `pnpm build` and `pnpm pack` and install the generated tarball in the host. See [getting started](./docs/getting-started.md), [database migrations](./migrations/README.md) and [release instructions](./docs/releases.md).

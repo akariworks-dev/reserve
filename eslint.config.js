@@ -19,6 +19,7 @@ export const defaultESLintIgnores = [
   '**/.yarn/',
   '**/build/',
   '**/node_modules/',
+  'website/**', // Separate Astro project, checked by the website workflow.
   '**/temp/',
   '**/test-results/',
   '**/playwright-report/',
