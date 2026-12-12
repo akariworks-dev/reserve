@@ -1,0 +1,15 @@
+---
+import Head from "@astrojs/starlight/components/Head.astro";
+---
+
+<Head {...Astro.props} />
+<script is:inline>
+  // Start with the same dark theme as Regpick. Preserve explicit light and Auto choices.
+  try {
+    if (localStorage.getItem("starlight-theme") === null) {
+      localStorage.setItem("starlight-theme", "dark");
+    }
+  } catch {
+    // When storage is disabled, leave the system theme in charge.
+  }
+</script>

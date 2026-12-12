@@ -1,0 +1,293 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+---
+
+<booking-demo data-pagefind-ignore>
+  <div class="window">
+    <div class="bar">
+      <span class="dots" aria-hidden="true"></span>
+      Booking demo
+      <button class="reset" title="Reset demo" aria-label="Reset demo">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 4v6h6M3.3 10A9 9 0 1 1 5 18" />
+        </svg>
+      </button>
+    </div>
+    <noscript>Enable JavaScript to try a local booking.</noscript>
+    <div class="body">
+      <div class="pick">
+        <div class="month-row">
+          <strong aria-live="polite"></strong>
+          <button class="previous" aria-label="Previous week"><Icon name="left-arrow" size="1.05rem" /></button>
+          <button class="next" aria-label="Next week"><Icon name="right-arrow" size="1.05rem" /></button>
+        </div>
+        <div class="days" role="group" aria-label="Date">
+          {Array.from({ length: 7 }, () => <button><span></span><b></b></button>)}
+        </div>
+        <div class="times" role="group" aria-label="Start time in UTC">
+          {Array.from({ length: 8 }, () => <button></button>)}
+        </div>
+        <div class="controls">
+          <span class="message" role="status"></span>
+          <button class="primary hold">Hold slot <Icon name="right-arrow" size="1rem" /></button>
+        </div>
+      </div>
+      <div class="summary" hidden>
+        <div class="receipt">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="3" />
+            <path d="M7 3v4M17 3v4M3 10h18M9 15l2 2 4-4" />
+          </svg>
+          <h2 tabindex="-1"></h2>
+          <p class="when"></p>
+          <p class="timer" role="timer"></p>
+        </div>
+        <div class="controls">
+          <button class="release">Release</button>
+          <button class="primary confirm">Confirm booking</button>
+          <button class="primary again" hidden>Book another</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</booking-demo>
+
+<script>
+  import { capacityProfile, evaluateCapacity } from "../../../src/domain/capacity";
+  import { candidates } from "../../../src/domain/time";
+
+  const dayMs = 86_400_000;
+  const time = (date: Date) => date.toISOString().slice(11, 16);
+  const label = (date: Date, options: Intl.DateTimeFormatOptions) =>
+    date.toLocaleDateString("en-US", { timeZone: "UTC", ...options });
+
+  // One fictional studio, with all claims confined to this component.
+  class BookingDemo extends HTMLElement {
+    private interval?: number;
+
+    disconnectedCallback() {
+      window.clearInterval(this.interval);
+    }
+
+    connectedCallback() {
+      const byClass = (name: string) => this.querySelector<HTMLElement>("." + name)!;
+      const button = (name: string) => this.querySelector<HTMLButtonElement>("." + name)!;
+      const days = [...this.querySelectorAll<HTMLButtonElement>(".days button")];
+      const times = [...this.querySelectorAll<HTMLButtonElement>(".times button")];
+      const heading = this.querySelector("h2")!;
+      const booked = new Set<number>();
+      const tomorrow = () => (Math.floor(Date.now() / dayMs) + 1) * dayMs;
+      let first = tomorrow();
+      let day = 2;
+      let start: number | undefined;
+      let expires = 0;
+
+      const select = (index: number) => {
+        start = undefined;
+        times.forEach((item, i) => {
+          const selected = i === index && !item.disabled;
+          item.setAttribute("aria-pressed", String(selected));
+          if (selected) start = Number(item.value);
+        });
+        button("hold").disabled = start === undefined;
+        byClass("message").textContent = start === undefined ? "Day fully booked" : "30 min · UTC";
+      };
+
+      function slots(date: Date) {
+        const shift = { start: new Date(+date + 9 * 3600000), end: new Date(+date + 13 * 3600000) };
+        // Use the engine's fixed-duration candidates on half-hour boundaries.
+        return Array.from(candidates([shift], "fixed", 30, "UTC"))
+          .filter(({ start }) => start.getUTCMinutes() % 30 === 0);
+      }
+
+      const render = () => {
+        const date = new Date(first + day * dayMs);
+        this.querySelector("strong")!.textContent = label(date, { month: "long", year: "numeric" });
+        button("previous").disabled = first <= tomorrow();
+        days.forEach((item, i) => {
+          const value = new Date(first + i * dayMs);
+          item.setAttribute("aria-label", label(value, { dateStyle: "full" }));
+          item.setAttribute("aria-pressed", String(i === day));
+          item.querySelector("span")!.textContent = label(value, { weekday: "short" });
+          item.querySelector("b")!.textContent = String(value.getUTCDate());
+        });
+        const choices = slots(date);
+        const busy = date.getUTCDate() % 4;
+        const peak = capacityProfile(choices
+          .filter(({ start }, i) => i === busy || i === 7 - busy || booked.has(+start))
+          .map(({ start, end }) => ({ blockedStart: start, blockedEnd: end, units: 1 })));
+        choices.forEach(({ start, end }, i) => {
+          times[i].value = String(+start);
+          times[i].textContent = time(start);
+          times[i].disabled = !evaluateCapacity("per-reservation", 1, 1, peak(start, end)).available;
+        });
+        const free = times.flatMap((item, i) => item.disabled ? [] : [i]);
+        select(free[1] ?? free[0] ?? -1);
+      };
+
+      const returnToPicker = (message?: string) => {
+        window.clearInterval(this.interval);
+        expires = 0;
+        byClass("summary").hidden = true;
+        byClass("pick").hidden = false;
+        render();
+        if (message) byClass("message").textContent = message;
+        days[day].focus({ preventScroll: true });
+      };
+      const tick = () => {
+        const seconds = Math.ceil((expires - Date.now()) / 1000);
+        if (seconds <= 0) return returnToPicker("Hold expired");
+        byClass("timer").textContent = "Expires in 0:" + String(seconds).padStart(2, "0");
+      };
+      days.forEach((item, i) => item.onclick = () => { day = i; render(); });
+      times.forEach((item, i) => item.onclick = () => select(i));
+      button("previous").onclick = () => { first = Math.max(tomorrow(), first - 7 * dayMs); render(); };
+      button("next").onclick = () => { first += 7 * dayMs; render(); };
+      button("hold").onclick = () => {
+        if (start === undefined) return;
+        expires = Date.now() + 30_000;
+        byClass("pick").hidden = true;
+        byClass("summary").hidden = false;
+        button("release").hidden = button("confirm").hidden = false;
+        button("again").hidden = true;
+        heading.textContent = "Slot held";
+        byClass("when").textContent = label(new Date(start), { dateStyle: "medium" }) +
+          " · " + time(new Date(start)) + "–" + time(new Date(start + 1800000)) + " UTC";
+        tick();
+        this.interval = window.setInterval(tick, 1000);
+        heading.focus({ preventScroll: true });
+      };
+      button("release").onclick = () => returnToPicker("Slot released");
+      button("confirm").onclick = () => {
+        if (expires <= Date.now() || start === undefined) return returnToPicker("Hold expired");
+        window.clearInterval(this.interval);
+        booked.add(start);
+        heading.textContent = "Booking confirmed";
+        byClass("timer").textContent = "Saved in this demo only";
+        button("release").hidden = button("confirm").hidden = true;
+        button("again").hidden = false;
+        heading.focus({ preventScroll: true });
+      };
+      button("again").onclick = () => returnToPicker();
+      button("reset").onclick = () => {
+        booked.clear();
+        first = tomorrow();
+        day = 2;
+        returnToPicker();
+      };
+      render();
+    }
+  }
+
+  customElements.define("booking-demo", BookingDemo);
+</script>
+
+<style>
+  booking-demo {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    padding: 2rem clamp(1.25rem, 2.75vw, 2.7rem);
+  }
+  .window {
+    width: 100%;
+    max-width: 29rem;
+    color: var(--ink);
+    background-color: color-mix(in srgb, var(--soft) 55%, var(--sl-color-bg));
+    border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+    border-radius: .8rem;
+    overflow: hidden;
+    box-shadow: 0 6px 20px #0000000a;
+  }
+  .bar, .controls, .month-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .bar {
+    font-size: .81rem;
+    color: var(--muted);
+    height: 2.6rem;
+    padding: 0 .45rem 0 1.1rem;
+    background: var(--soft);
+    border-bottom: 1px solid var(--border);
+  }
+  .dots {
+    width: 8px;
+    height: 8px;
+    margin-inline: 13px;
+    border-radius: 50%;
+    background: var(--node);
+    box-shadow: -13px 0 var(--node), 13px 0 var(--node);
+  }
+  .body { padding: .8rem 1.3rem 1.1rem; }
+  booking-demo:not(:defined) :is(.body, button) { display: none; }
+  noscript { display: block; padding: 1.25rem; }
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 500 .85rem var(--sl-font);
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid transparent;
+    border-radius: .42rem;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  .reset, .month-row button { width: 2rem; height: 2rem; color: var(--muted); }
+  .reset { width: 2.5rem; height: 2.5rem; }
+  strong { margin-right: auto; font-size: .975rem; font-weight: 580; letter-spacing: -.015em; }
+  .days, .times { display: grid; }
+  .days { grid-template-columns: repeat(7, 1fr); gap: .22rem; margin-block: .6rem 1.1rem; }
+  .days button { flex-direction: column; height: 3.45rem; gap: .17rem; }
+  .days span { color: var(--muted); font-size: .735rem; font-weight: 450; }
+  .days b { font-size: .95rem; font-weight: 560; }
+  .times { grid-template-columns: repeat(4, 1fr); gap: .45rem; }
+  .times button { height: 2.1rem; font: 450 .8rem var(--sl-font-mono); border-color: var(--border); }
+  .times button:disabled { text-decoration: line-through; color: var(--muted); opacity: .55; }
+  .pick button[aria-pressed=true], button:not(:disabled):hover {
+    color: var(--sl-color-accent);
+    background: var(--accent-wash);
+    border-color: var(--tint);
+  }
+  .days button[aria-pressed=true] span { color: inherit; }
+  .controls {
+    margin-top: 1rem;
+    padding-top: .9rem;
+    border-top: 1px solid var(--border);
+    font: .8rem var(--sl-font-mono);
+    color: var(--muted);
+  }
+  .controls button { min-height: 2.1rem; padding: 0 .85rem; gap: .55rem; }
+  button.primary { color: var(--sl-color-bg); background: var(--sl-color-accent); font-weight: 570; }
+  button.primary:not(:disabled):hover { background: var(--ink); color: var(--sl-color-bg); border-color: transparent; }
+  .summary .receipt {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    min-height: 13.8rem;
+    gap: .45rem;
+  }
+  .receipt svg { color: var(--sl-color-accent); margin-bottom: .4rem; }
+  h2 { font-size: 1.25rem; font-weight: 550; letter-spacing: -.025em; }
+  .when { font-size: .9rem; }
+  .timer { font: .8rem var(--sl-font-mono); color: var(--muted); }
+  .again { margin-inline: auto; }
+  [hidden] { display: none; }
+  @media (max-width: 50rem) {
+    booking-demo { grid-row: 1; padding: 1.45rem clamp(.8rem, 4vw, 2rem); }
+    .body { padding: .75rem clamp(.5rem, 3.5vw, 1.3rem) 1rem; }
+    .times button { height: 2.4rem; }
+    .controls button { min-height: 2.45rem; }
+    .summary .receipt { min-height: 14.4rem; }
+  }
+  @media (max-width: 23rem) {
+    .days span, .times button, .controls { font-size: .7rem; }
+    .controls button { font-size: .78rem; padding-inline: .5rem; }
+  }
+</style>

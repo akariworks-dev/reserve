@@ -1,22 +1,30 @@
 # Getting Started
 
-Everything you need to install `@wojtowicz-artur/reservation-engine` and have it running in your Payload CMS project.
+Add scheduling and reservations to a Payload CMS project. The server plugin requires `payload ^3.86.0`. Your frontend can use the [adapter SDK](./adapters.md) without installing Payload.
 
 ## Installation
 
-Before an npm release, run `pnpm build` followed by `pnpm pack` in the engine repository. Install that tarball in the host with `pnpm add /path/to/package.tgz`. After the first release candidate is published, use the scoped package.
+To try the release candidate before its first npm publication, build the package from source with Node 22 and pnpm 9.15.9.
 
 ```bash
-pnpm add @wojtowicz-artur/reservation-engine@rc
-# or
-npm install @wojtowicz-artur/reservation-engine@rc
+git clone https://github.com/wojtowicz-artur/payload-reserve.git
+cd payload-reserve
+pnpm install --frozen-lockfile
+pnpm build
+bash scripts/check-package.sh /tmp/reservation-engine.tgz
 ```
 
-The server plugin requires `payload ^3.86.0`. The peer is optional for clients that only use `/api`.
+In your Payload project, install the archive you just checked.
 
-### ⚠️ Upgrading from an earlier version
+```bash
+pnpm add /tmp/reservation-engine.tgz
+```
 
-Remove custom UI paths and the old plugin presentation options, regenerate your Payload import map and restart. See [External UI adapters](./adapters.md).
+After the first [npm release](./releases.md), you can also install `@wojtowicz-artur/reservation-engine@rc`.
+
+### Upgrading from an earlier version
+
+Review the [database migration templates](../migrations/README.md), remove old presentation options, regenerate your Payload import map and restart. See [External UI adapters](./adapters.md).
 
 ## Quick Start
 
@@ -38,7 +46,7 @@ export default buildConfig({
 
 The plugin registers collections and REST endpoints. Payload provides the standard admin screens.
 
-> **Using SQLite?** Set `transactionOptions` on the adapter, or concurrent bookings can double-book — see [Concurrent Bookings](./concurrency.md).
+> Booking, hold and schedule writes require transactions. Set `transactionOptions: {}` on the SQLite adapter or use a replica set with MongoDB. See [Concurrent Bookings](./concurrency.md).
 
 ## What Gets Created
 
@@ -52,10 +60,12 @@ By default, with no options set, the plugin creates:
 - `reservations` — the core booking records
 
 **REST endpoints:**
+- `GET /api/reserve/capabilities` — [discover supported features](./adapters.md#discover-server-features)
 - `GET /api/reserve/availability` — available slots for a date (guest-count and multi-resource aware)
 - `GET /api/reserve/slots` — slots with richer metadata + guest count support
 - `GET /api/reserve/resource-availability` — shift windows, time off and busy intervals for authorized staff
 - `POST /api/reserve/book` — create a booking (supports account-less `guest` bookings and multi-resource `items`)
+- `POST /api/reserve/v2/book` — retry-safe checkout with [booking commands](./booking-commands.md) enabled
 - `POST /api/reserve/cancel` — cancel a booking (authenticated owner/admin, or guest via cancellation token)
 - `GET /api/reservation-customer-search` — customer search (privileged staff/admin only)
 - `GET /api/reserve/effective-timezone` — the business timezone for the signed-in user's selected tenant
