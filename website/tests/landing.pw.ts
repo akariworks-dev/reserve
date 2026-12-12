@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { archive, version } from "../src/data/release";
 
 test("the demo releases, confirms, remembers and resets slots locally", async ({ page }) => {
   const requests: string[] = [];
@@ -18,14 +20,15 @@ test("the demo releases, confirms, remembers and resets slots locally", async ({
   const slot = await demo.locator(".times button:enabled").first().innerText();
   await button(slot).click();
   await button("Hold slot").click();
-  await expect(demo.getByRole("heading")).toHaveText("Slot held");
+  await expect(demo.getByRole("heading")).toHaveText(`You got ${slot}.`);
   await expect(demo.locator(".when")).toContainText(slot);
   await button("Release").click();
   await expect(button(slot)).toBeEnabled();
   await button(slot).click();
   await button("Hold slot").click();
   await button("Confirm booking").click();
-  await expect(demo.getByRole("heading")).toHaveText("Booking confirmed");
+  await expect(demo.getByRole("heading")).toHaveText("You’re booked.");
+  await expect(demo.getByText("409 slot_taken")).toBeHidden();
   await button("Book another").click();
   await expect(button(slot)).toBeDisabled();
   await button("Reset demo").click();
@@ -34,26 +37,52 @@ test("the demo releases, confirms, remembers and resets slots locally", async ({
   expect(requests).toEqual([]);
 });
 
-test("an expired hold returns to selection", async ({ page }) => {
+test("the 10:30 hold blocks a competing request until it expires", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.clock.install();
   await page.goto("/");
-  await page.getByRole("button", { name: "Hold slot" }).click();
+  await page.getByRole("link", { name: "Try it here" }).click();
+  await expect(page).toHaveURL(/\/#demo$/);
+  const demo = page.getByRole("region", { name: "Studio booking demo" });
+  await expect(demo).toBeInViewport();
+  await expect(demo).toBeFocused();
+  const slot = demo.getByRole("button", { name: "10:30" });
+  await expect(slot).toHaveAttribute("aria-pressed", "true");
+  const start = new Date(Number(await slot.getAttribute("value"))).toISOString();
+  await demo.getByRole("button", { name: "Hold slot" }).click();
+  const conflict = demo.getByRole("link", { name: "409 slot_taken" });
+  await expect(conflict).toBeVisible();
+  await expect(conflict).toHaveAttribute("href", "/slot-holds/#one-slot-two-people");
+  await demo.getByRole("button", { name: "Copy hold request" }).click();
+  await expect(demo.getByText("Copied!")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `await api.hold({ resource, service, startTime: '${start}' })`,
+  );
   await page.clock.fastForward(31_000);
   await expect(page.getByText("Hold expired")).toBeVisible();
+  await expect(slot).toBeEnabled();
   await expect(page.getByRole("button", { name: "Confirm booking" })).toBeHidden();
 });
 
-test("the client import can be copied and documentation is searchable", async ({ page, context }) => {
+test("install and import commands can be copied and documentation is searchable", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
-  await page.getByLabel("Import example").selectOption({ label: "Client" });
+  const picker = page.getByLabel("Install or import");
+  const download = new URL(archive, process.env.SITE_URL || page.url()).href;
+  await expect(page.locator("engine-install code")).toHaveText(`npm i ${download}`);
+  await picker.selectOption({ label: "pnpm" });
+  await page.getByLabel("Copy install command").click();
+  await expect(page.getByText("Copied!")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`pnpm add ${download}`);
+  await picker.selectOption({ label: "Client" });
+  await expect(page.getByText("Copied!")).toBeHidden();
   await page.getByLabel("Copy import").click();
   await expect(page.getByText("Copied!")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("reservation-engine/api");
   await page.locator("starlight-theme-select select").selectOption("light");
-  await page.getByRole("link", { name: "Get started" }).click();
+  await page.getByRole("link", { name: "Install the plugin" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(page.locator("h1")).toHaveText("Getting Started");
+  await expect(page.locator("h1")).toHaveText("Getting started");
   await page.locator("[data-open-modal]").click();
   await page.locator("dialog input").fill("booking policies");
   await page.locator('dialog a[href*="/policies/"]').first().click();
@@ -67,9 +96,27 @@ test("small screens retain navigation, demo and readable content", async ({ page
     await expect(page.getByRole("button", { name: "Hold slot" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole("button", { name: "Hold slot" }).click();
+  await expect(page.getByRole("button", { name: "Copy hold request" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("button", { name: "Navigation menu" }).click();
   await page.locator("#navigation").getByRole("link", { name: "REST API" }).click();
   await expect(page.locator("h1")).toHaveText("REST API");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("the changelog links to a checked release and the roadmap", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: `What’s new in v${version}` }).click();
+  await expect(page.locator("h1")).toHaveText("Changelog");
+  await expect(page.getByRole("link", { name: "Download the plugin" })).toHaveAttribute("href", archive);
+  const file = await request.get(archive);
+  expect(file.ok()).toBe(true);
+  const digest = createHash("sha256").update(await file.body()).digest("hex");
+  const checksum = await request.get(`${archive}.sha256`);
+  expect((await checksum.text()).trim()).toBe(`${digest}  ${archive.split("/").pop()}`);
+  await page.getByRole("link", { name: "Road to 5.0" }).first().click();
+  await expect(page.locator("h1")).toHaveText("Road to 5.0");
 });

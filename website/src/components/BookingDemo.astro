@@ -1,12 +1,13 @@
 ---
+import CopyCommand from "./CopyCommand.astro";
 import { Icon } from "@astrojs/starlight/components";
 ---
 
-<booking-demo data-pagefind-ignore>
+<booking-demo id="demo" tabindex="-1" aria-label="Studio booking demo" role="region" data-pagefind-ignore>
   <div class="window">
     <div class="bar">
       <span class="dots" aria-hidden="true"></span>
-      Booking demo
+      Just a demo. No real bookings.
       <button class="reset" title="Reset demo" aria-label="Reset demo">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -41,7 +42,11 @@ import { Icon } from "@astrojs/starlight/components";
           </svg>
           <h2 tabindex="-1"></h2>
           <p class="when"></p>
+          <p class="rival">My turn? <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
           <p class="timer" role="timer"></p>
+          <div class="request">
+            <CopyCommand label="Copy hold request"><span class="snippet"></span></CopyCommand>
+          </div>
         </div>
         <div class="controls">
           <button class="release">Release</button>
@@ -101,6 +106,22 @@ import { Icon } from "@astrojs/starlight/components";
           .filter(({ start }) => start.getUTCMinutes() % 30 === 0);
       }
 
+      // Both visitors check the same single-capacity room. Keep 10:30 free
+      // in the sample schedule so the first visit matches the invitation.
+      const studio = () => {
+        const date = new Date(first + day * dayMs);
+        const choices = slots(date);
+        const busy = date.getUTCDate() % 3;
+        const peak = capacityProfile(choices
+          .filter((slot, i) => i === busy || i === 7 - busy || booked.has(+slot.start)
+            || (+slot.start === start && expires > Date.now()))
+          .map(({ start, end }) => ({ blockedStart: start, blockedEnd: end, units: 1 })));
+        return choices.map(({ start, end }) => ({
+          start,
+          available: evaluateCapacity("per-reservation", 1, 1, peak(start, end)).available,
+        }));
+      };
+
       const render = () => {
         const date = new Date(first + day * dayMs);
         this.querySelector("strong")!.textContent = label(date, { month: "long", year: "numeric" });
@@ -112,18 +133,14 @@ import { Icon } from "@astrojs/starlight/components";
           item.querySelector("span")!.textContent = label(value, { weekday: "short" });
           item.querySelector("b")!.textContent = String(value.getUTCDate());
         });
-        const choices = slots(date);
-        const busy = date.getUTCDate() % 4;
-        const peak = capacityProfile(choices
-          .filter(({ start }, i) => i === busy || i === 7 - busy || booked.has(+start))
-          .map(({ start, end }) => ({ blockedStart: start, blockedEnd: end, units: 1 })));
-        choices.forEach(({ start, end }, i) => {
+        const choices = studio();
+        choices.forEach(({ start, available }, i) => {
           times[i].value = String(+start);
           times[i].textContent = time(start);
-          times[i].disabled = !evaluateCapacity("per-reservation", 1, 1, peak(start, end)).available;
+          times[i].disabled = !available;
         });
-        const free = times.flatMap((item, i) => item.disabled ? [] : [i]);
-        select(free[1] ?? free[0] ?? -1);
+        const featured = choices.findIndex((slot) => slot.available && time(slot.start) === "10:30");
+        select(featured < 0 ? choices.findIndex((slot) => slot.available) : featured);
       };
 
       const returnToPicker = (message?: string) => {
@@ -151,7 +168,14 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("summary").hidden = false;
         button("release").hidden = button("confirm").hidden = false;
         button("again").hidden = true;
-        heading.textContent = "Slot held";
+        heading.textContent = "You got " + time(new Date(start)) + ".";
+        // A second visitor asks for the very same start after the hold.
+        const second = studio().find((slot) => +slot.start === start);
+        byClass("rival").hidden = second?.available !== false;
+        byClass("request").hidden = false;
+        byClass("snippet").textContent =
+          `await api.hold({ resource, service, startTime: '${new Date(start).toISOString()}' })`;
+        this.querySelector("engine-copy")!.dispatchEvent(new Event("command-changed"));
         byClass("when").textContent = label(new Date(start), { dateStyle: "medium" }) +
           " · " + time(new Date(start)) + "–" + time(new Date(start + 1800000)) + " UTC";
         tick();
@@ -163,8 +187,9 @@ import { Icon } from "@astrojs/starlight/components";
         if (expires <= Date.now() || start === undefined) return returnToPicker("Hold expired");
         window.clearInterval(this.interval);
         booked.add(start);
-        heading.textContent = "Booking confirmed";
-        byClass("timer").textContent = "Saved in this demo only";
+        byClass("request").hidden = byClass("rival").hidden = true;
+        heading.textContent = "You’re booked.";
+        byClass("timer").textContent = "I’ll find another studio.";
         button("release").hidden = button("confirm").hidden = true;
         button("again").hidden = false;
         heading.focus({ preventScroll: true });
@@ -185,6 +210,7 @@ import { Icon } from "@astrojs/starlight/components";
 
 <style>
   booking-demo {
+    scroll-margin-top: var(--sl-nav-height);
     display: grid;
     place-items: center;
     min-width: 0;
@@ -275,7 +301,19 @@ import { Icon } from "@astrojs/starlight/components";
   }
   .receipt svg { color: var(--sl-color-accent); margin-bottom: .4rem; }
   h2 { font-size: 1.25rem; font-weight: 550; letter-spacing: -.025em; }
-  .when { font-size: .9rem; }
+  .when, .rival { font-size: .9rem; }
+  .rival a { color: var(--command); text-underline-offset: .23em; }
+  .request {
+    width: 100%;
+    margin-top: .25rem;
+    color: var(--command);
+    padding: .5rem .3rem .5rem .75rem;
+    border-radius: .45rem;
+    background: var(--soft);
+    text-align: left;
+    font: .73rem/1.5 var(--sl-font-mono);
+  }
+  .receipt:has(.request:not([hidden])) > svg { display: none; }
   .timer { font: .8rem var(--sl-font-mono); color: var(--muted); }
   .again { margin-inline: auto; }
   [hidden] { display: none; }
@@ -287,7 +325,7 @@ import { Icon } from "@astrojs/starlight/components";
     .summary .receipt { min-height: 14.4rem; }
   }
   @media (max-width: 23rem) {
-    .days span, .times button, .controls { font-size: .7rem; }
+    .days span, .times button, .controls, .bar { font-size: .7rem; }
     .controls button { font-size: .78rem; padding-inline: .5rem; }
   }
 </style>

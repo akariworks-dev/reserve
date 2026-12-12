@@ -1,5 +1,5 @@
 ---
-import { version } from "../../../package.json";
+import { version } from "../data/release";
 import Search from "@astrojs/starlight/components/Search.astro";
 import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
@@ -10,7 +10,7 @@ const links = [
   ["Docs", "/getting-started/"],
   ["REST API", "/rest-api/"],
   ["Configuration", "/configuration/"],
-  ["Changelog", "https://github.com/wojtowicz-artur/payload-reserve/blob/main/CHANGELOG.md"],
+  ["Changelog", "/changelog/"],
 ];
 ---
 
@@ -22,7 +22,7 @@ const links = [
   <nav aria-label={siteTitle} class="links">
     {links.map(([label, url]) => (
       <a href={url} aria-current={Astro.url.pathname === url ? "page" : undefined}>
-        {label} {url.startsWith("https") && <Icon name="external" size="0.9rem" />}
+        {label}
       </a>
     ))}
   </nav>
@@ -39,6 +39,7 @@ const links = [
           {links.map(([label, url]) => <a href={url}>{label}</a>)}
           <a href="/adapters/">UI adapters</a>
           <a href="/policies/">Booking policies</a>
+          <a href="/roadmap/">Road to 5.0</a>
         </nav>
       </>
     )}
@@ -175,6 +176,9 @@ const links = [
       display: grid;
       position: fixed;
       inset: var(--sl-nav-height) 0 auto;
+      max-height: calc(100dvh - var(--sl-nav-height));
+      overflow-y: auto;
+      overscroll-behavior: contain;
       width: 100%;
       background: var(--sl-color-bg);
       border: 0;

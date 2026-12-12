@@ -1,26 +1,37 @@
 # REST API
 
+Is 10:30 free? Check availability. Want to keep it while you type in your details? Hold it. Ready to commit? Book it with the hold token.
+
+## Look things up
+
+| GET | What you get |
+|---|---|
+| [`/api/reserve/capabilities`](#get-apireservecapabilities) | The features your adapter can use on this server |
+| [`/api/reserve/availability`](#get-apireserveavailability) | Open times for a service and date, including group size and extra resources |
+| [`/api/reserve/slots`](#get-apireserveslots) | Open times with the requested date and guest count echoed back |
+| [`/api/reserve/resource-availability`](#get-apireserveresource-availability) | Shifts, time off and busy intervals over a date range for staff and admins |
+| [`/api/reserve/effective-timezone`](#get-apireserveeffective-timezone) | The selected tenant’s timezone, falling back to the global setting and then UTC. Sign-in required |
+| [`/api/reservation-customer-search`](#get-apireservation-customer-search) | Customer matches by name, email or phone for privileged staff and admins |
+
+## Change a booking or hold
+
+| POST | What happens |
+|---|---|
+| [`/api/reserve/hold`](./slot-holds.md#turn-on-holds) | Save a spot during checkout. Requires `slotHolds.enabled` |
+| [`/api/reserve/hold/release`](./slot-holds.md#turn-on-holds) | Free the spot with its token. Requires `slotHolds.enabled` |
+| [`/api/reserve/book`](#post-apireservebook) | Create a booking, including guest and multi-item bookings. Runs `beforeBookingCreate` hooks |
+| [`/api/reserve/v2/book`](./booking-commands.md) | Create a booking you can retry with the same `Idempotency-Key`. Requires `bookingCommands` |
+| [`/api/reserve/cancel`](#post-apireservecancel) | Cancel as the owner, an admin or a guest with a cancellation token |
+
+## Access and errors
+
+Eight routes are on by default. Each one checks who’s calling. Some writes then override collection access, so [check the endpoint rules](./access-control.md#endpoints-enforce-collection-access-control) before you ship.
+
 With [reservation versioning](./reliability.md) enabled, send the original revision in `If-Match` on cancellation and PATCH updates. A stale revision returns 409. [Required external calendars](./external-busy.md) can return a retryable 503 on reads, holds and bookings.
 
 When a booking, cancellation or hold cannot obtain a transaction, its endpoint returns HTTP 503 with `{ "error": "transaction_required", "retryable": false }`. Check the [database configuration](./concurrency.md) before retrying.
 
 A [booking policy](./policies.md) veto on a booking or hold returns HTTP 422 with `policy_denied` and a public `policy` code. A faulty policy returns HTTP 503 with `policy_unavailable`.
-
-The plugin mounts eight endpoints by default. `slotHolds` adds two and `bookingCommands` adds one. The routes live under `/api/reserve/` except for `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/reserve/capabilities` | Versioned feature discovery for UI adapters |
-| GET | `/api/reserve/availability` | Available time slots for a resource+service on a date (`guestCount`, `resources`) |
-| GET | `/api/reserve/slots` | Available slots with echoed `date`/`guestCount` |
-| GET | `/api/reserve/resource-availability` | Shift windows, time-off, and busy intervals for a resource over a date range; staff/admin only |
-| GET | `/api/reserve/effective-timezone` | The business timezone for the current request's selected tenant (`tenant → global → UTC`); authenticated only |
-| POST | `/api/reserve/book` | Create a booking (supports `guest` and `items`); fires `beforeBookingCreate` hooks |
-| POST | `/api/reserve/v2/book` | Opt-in [retry-safe booking command](./booking-commands.md) with an `Idempotency-Key` header |
-| POST | `/api/reserve/cancel` | Cancel a booking (authenticated owner/admin, or guest via `token`) |
-| GET | `/api/reservation-customer-search` | Search customers by name/email/phone; privileged staff/admin only |
-| POST | `/api/reserve/hold` | Only with `slotHolds.enabled`: hold a slot during checkout — see [Slot Holds](./slot-holds.md) |
-| POST | `/api/reserve/hold/release` | Only with `slotHolds.enabled`: release a hold by token |
 
 ---
 

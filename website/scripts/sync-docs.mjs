@@ -14,6 +14,8 @@ export async function syncDocs() {
     const body = lines.join("\n")
       .replace(/(?:\n---\s*)?\n[←↑] .*\s*$/, "")
       .replace(/\]\(\.\/([\w-]+)\.md(?=[#)])/g, "](/$1/")
+      .replaceAll("](../website/README.md#booking-demo)", "](/#demo)")
+      .replaceAll("](../website/public/releases/", "](/releases/")
       .replaceAll("](../", "](" + repo)
       .replaceAll("](./architecture/", "](" + repo + "docs/architecture/");
     const frontmatter = "---\ntitle: " + JSON.stringify(heading.slice(2)) + "\n---\n\n";

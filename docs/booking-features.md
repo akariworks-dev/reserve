@@ -59,9 +59,7 @@ Used for day-rate resources: hotel rooms, venue hire, equipment daily rental.
 
 ## Multi-Resource Bookings
 
-A single reservation can include multiple resources simultaneously using the `items` array. This is used for bookings that require a combination of resources — a couple's massage (two therapists), a wedding (venue + catering team), a film shoot (studio + equipment set).
-
-On create, the top-level `service`, `resource` and `startTime` describe the primary booking. List additional resources in `items`.
+Booked the studio? You’ll probably want the lights and a camera too. Put the studio in `resource`, set its `service` and `startTime`, then list the gear in `items`. You get one reservation for the whole shoot.
 
 ```typescript
 await payload.create({
@@ -70,13 +68,13 @@ await payload.create({
     service: primaryServiceId,
     resource: primaryResourceId,
     customer: customerId,
-    startTime: '2025-06-15T14:00:00.000Z',
+    startTime: '2035-06-15T14:00:00.000Z',
     items: [
       {
         resource: secondResourceId,
         service: secondServiceId,
-        startTime: '2025-06-15T14:00:00.000Z',
-        endTime: '2025-06-15T15:00:00.000Z',
+        startTime: '2035-06-15T14:00:00.000Z',
+        endTime: '2035-06-15T15:00:00.000Z',
         guestCount: 2,
       },
       {

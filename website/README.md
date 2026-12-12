@@ -23,8 +23,27 @@ npm run preview
 
 Set `CHROMIUM_PATH` to use an existing local Chromium installation. The build checks page links and anchors. Playwright exercises the static output, including search, theme selection, navigation, copy and booking controls.
 
-The booking demo runs entirely in the browser. The engine generates candidate times and checks capacity against a sample studio schedule in UTC. The 30-second hold and confirmed slots live in memory until reset or reload. The demo sends no booking requests.
+## Booking demo
+
+The booking demo runs entirely in the browser. The engine generates candidate times and checks capacity against a sample studio schedule in UTC. The 30-second hold and confirmed slots live in memory until reset or reload. A second capacity check simulates someone else trying the same time. The conflict message and SDK snippet illustrate what a real server would do. The demo sends no booking requests.
+
+## Release downloads
+
+The commands on the homepage install a versioned archive from `/releases/`. The download contains the Payload 3 plugin. It is separate from the private Payload 4 workspace and requires no npm publication. The build verifies the archive name, package version and SHA-256.
+
+To prepare a new candidate, run these commands from the repository root with the engine dependencies installed. Keep existing downloads unchanged.
+
+```sh
+pnpm build
+version=$(node -p "require('./package.json').version")
+archive="reservation-engine-$version.tgz"
+test ! -e "website/public/releases/$archive" && \
+  bash scripts/check-package.sh "website/public/releases/$archive" && \
+  (cd website/public/releases && sha256sum "$archive" > "$archive.sha256")
+```
+
+Update `website/src/data/release.ts`, the [getting started guide](../docs/getting-started.md) and the [changelog](src/content/docs/changelog.mdx) together. Run the website checks above.
 
 ## Hosting
 
-Serve `website/dist/` at the root of a static origin. Set `SITE_URL` to the public origin at build time for canonical URLs and a sitemap. Configure the build to include files above the website directory. The website has a separate lockfile and is excluded from the engine's published package.
+Serve `website/dist/` at the root of a static origin. Set `SITE_URL` to the public origin at build time for canonical URLs, the install command and a sitemap. Without it, install commands use the current origin. Configure the build to include files above the website directory. The website has a separate lockfile and is excluded from the engine's published package.

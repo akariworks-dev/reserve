@@ -1,6 +1,8 @@
 # Retry-safe booking commands
 
-Use `POST /api/reserve/v2/book` when the caller can lose the response after a successful checkout. For each attempt, send the same booking and the same `Idempotency-Key` header. The server checks authorization again before returning the original receipt.
+Someone hit **Book** twice. Or the booking went through and the Wi-Fi cut out before the receipt arrived. You want the same reservation ID back.
+
+Enable `POST /api/reserve/v2/book` and generate one key per checkout. Reuse the same booking and `Idempotency-Key` on every retry. The server checks authorization again before returning the original receipt.
 
 ## Enable the endpoint
 

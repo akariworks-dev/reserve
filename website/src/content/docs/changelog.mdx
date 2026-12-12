@@ -1,0 +1,28 @@
+---
+title: Changelog
+description: See what changed in the Payload 3 release candidate, download the plugin and check the upgrade steps for 4.x.
+---
+
+import { archive, version } from "../../data/release";
+
+## Reservation Engine 5.0.0-rc.1
+
+<a href="/getting-started/">Install {version}</a> · <a href={archive} download>Download the plugin</a> · <a href={archive + ".sha256"}>SHA-256</a>
+
+### Keep your calendar
+
+FullCalendar? A hand-rolled grid? Either works. [Ask the server what it supports](/adapters/#discover-server-features) with `api.capabilities()`. Then [map the slots](/adapters/#connect-a-third-party-calendar) to your own events. If you skip ahead to Friday while Thursday is still loading, Friday wins.
+
+### Make the rules once
+
+Need two hours to set up the studio? Add a [booking window](/policies/). The same rule filters the slots people see and checks the times they submit, even when they go straight to the API.
+
+### Coming from payload-reserve 4.x?
+
+The package name changed to `@wojtowicz-artur/reservation-engine`. Your server still calls `payloadReserve()`. [Remove the old calendar imports](/adapters/#upgrading-from-4x) and regenerate your Payload import map. Before switching writers, check [transactions](/concurrency/) and [migrations](https://github.com/wojtowicz-artur/payload-reserve/blob/main/migrations/README.md).
+
+## Earlier builds
+
+**5.0.0-rc.0** was an internal build. It introduced [retry-safe checkout](/booking-commands/), [multi-stage holds](/slot-holds/#hold-an-itinerary) and [reservation revisions](/reliability/).
+
+The [older 4.x entries](https://github.com/wojtowicz-artur/payload-reserve/blob/main/CHANGELOG.md) cover the original plugin. This download targets Payload 3. The [standalone workspace for Payload 4](https://github.com/wojtowicz-artur/payload-reserve/tree/main/packages) is separate.

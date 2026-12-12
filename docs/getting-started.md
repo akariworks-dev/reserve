@@ -1,81 +1,83 @@
-# Getting Started
+# Getting started
 
-Add scheduling and reservations to a Payload CMS project. The server plugin requires `payload ^3.86.0`. Your frontend can use the [adapter SDK](./adapters.md) without installing Payload.
+Want to see what happens when two people go for the same slot? [Try the studio demo](../website/README.md#booking-demo). It stays in your browser.
 
 ## Installation
 
-To try the release candidate before its first npm publication, build the package from source with Node 22 and pnpm 9.15.9.
+This release candidate works with `payload ^3.86.0`. [Download the plugin](../website/public/releases/reservation-engine-5.0.0-rc.1.tgz) and put the file next to your app’s `package.json`. You can check the [SHA-256](../website/public/releases/reservation-engine-5.0.0-rc.1.tgz.sha256) before you install it.
 
 ```bash
-git clone https://github.com/wojtowicz-artur/payload-reserve.git
-cd payload-reserve
-pnpm install --frozen-lockfile
-pnpm build
-bash scripts/check-package.sh /tmp/reservation-engine.tgz
+npm install ./reservation-engine-5.0.0-rc.1.tgz
+npm ls @wojtowicz-artur/reservation-engine --depth=0
 ```
 
-In your Payload project, install the archive you just checked.
+Look for `@wojtowicz-artur/reservation-engine@5.0.0-rc.1`. Building from source? [Here’s how to pack it yourself](./releases.md#test-a-release-candidate-locally).
 
-```bash
-pnpm add /tmp/reservation-engine.tgz
-```
+## Quick start
 
-After the first [npm release](./releases.md), you can also install `@wojtowicz-artur/reservation-engine@rc`.
+Add the plugin to `payload.config.ts`. This example lets signed-in customers hold a slot for 30 seconds.
 
-### Upgrading from an earlier version
-
-Review the [database migration templates](../migrations/README.md), remove old presentation options, regenerate your Payload import map and restart. See [External UI adapters](./adapters.md).
-
-## Quick Start
-
-Add the plugin to your `payload.config.ts`:
-
-```typescript
+```ts
 import { buildConfig } from 'payload'
 import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 
 export default buildConfig({
-  collections: [
-    // Your existing collections including your users/auth collection
-  ],
+  // Keep your existing collections and plugins.
   plugins: [
-    payloadReserve(),
+    payloadReserve({
+      slotHolds: { enabled: true, requireAuth: true, ttlMinutes: 0.5 },
+    }),
   ],
 })
 ```
 
-The plugin registers collections and REST endpoints. Payload provides the standard admin screens.
+[Enable transactions](./concurrency.md) before you take bookings. SQLite needs `transactionOptions: {}` and MongoDB needs a replica set.
 
-> Booking, hold and schedule writes require transactions. Set `transactionOptions: {}` on the SQLite adapter or use a replica set with MongoDB. See [Concurrent Bookings](./concurrency.md).
+## Check what’s free
 
-## What Gets Created
+In the Payload admin, create a 30-minute service and a studio with a capacity of one. Link the service to the studio and [give it some hours](./collections.md#schedules). In your frontend, pass their IDs and an open date to the client.
 
-By default, with no options set, the plugin creates:
+```ts
+import { createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
 
-**5 collections:**
-- `services` — what can be booked (treatments, room types, service offerings)
-- `resources` — who/what performs the service (staff, rooms, equipment)
-- `schedules` — when resources are available (recurring weekly patterns + manual dates)
-- `customers` — a standalone auth collection for customers to log in (a customer can read and update only their own document and their own reservations; staff see everything — see [Configuration → Access control for customers](./configuration.md#access-control-for-customers))
-- `reservations` — the core booking records
+const api = createReserveApi()
+const { slots } = await api.availability({ resource, service, date })
+```
 
-**REST endpoints:**
-- `GET /api/reserve/capabilities` — [discover supported features](./adapters.md#discover-server-features)
-- `GET /api/reserve/availability` — available slots for a date (guest-count and multi-resource aware)
-- `GET /api/reserve/slots` — slots with richer metadata + guest count support
-- `GET /api/reserve/resource-availability` — shift windows, time off and busy intervals for authorized staff
-- `POST /api/reserve/book` — create a booking (supports account-less `guest` bookings and multi-resource `items`)
-- `POST /api/reserve/v2/book` — retry-safe checkout with [booking commands](./booking-commands.md) enabled
-- `POST /api/reserve/cancel` — cancel a booking (authenticated owner/admin, or guest via cancellation token)
-- `GET /api/reservation-customer-search` — customer search (privileged staff/admin only)
-- `GET /api/reserve/effective-timezone` — the business timezone for the signed-in user's selected tenant
-- `POST /api/reserve/hold` and `/api/reserve/hold/release` — only when [`slotHolds`](./slot-holds.md) is enabled
+Use a date like `2030-06-10` in the studio’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability leaves every slot up for grabs.
 
-> For multi-tenant setups where staff own their own resources, see [`resourceOwnerMode` and `staffProvisioning`](./configuration.md). The admin UI is fully translatable — see [Internationalization](./i18n.md).
+## Hold it, then book it
 
-## Using Your Existing Users Collection
+Once a signed-in customer picks a slot, save the token and the exact details they picked.
 
-By default the plugin creates a standalone `customers` auth collection. To extend your own users collection instead, set the `userCollection` option:
+```ts
+const plan = { resource, service, startTime: selectedSlot.start }
+const hold = await api.hold(plan)
+```
+
+When they confirm, send the same plan with the token.
+
+```ts
+const booking = await api.book({ ...plan, holdToken: hold.token })
+```
+
+Changed their mind? Call `api.release(hold.token)`. Someone beat them to it? [Handle the conflict](./slot-holds.md#one-slot-two-people) and show fresh times.
+
+## Upgrading from an earlier version
+
+Check the [migration templates](../migrations/README.md), remove old presentation options and regenerate the Payload import map. [See the adapter changes](./adapters.md#upgrading-from-4x).
+
+## What gets created
+
+Out of the box you get [five collections](./collections.md). Use `services` for what people can book, `resources` for rooms or staff and `schedules` for opening hours. The plugin gives customers their own `customers` login and stores bookings in `reservations`.
+
+The [REST API](./rest-api.md) has eight routes by default. The example above adds two for holds. Want to retry checkout without creating a second booking? [Enable booking commands](./booking-commands.md).
+
+If staff manage their own resources, see `resourceOwnerMode` and `staffProvisioning` in [configuration](./configuration.md). You can also [translate the admin UI](./i18n.md).
+
+## Using your existing users collection
+
+Already have a `users` collection? Pass its slug and tell the plugin how to spot staff.
 
 ```typescript
 payloadReserve({
@@ -84,7 +86,7 @@ payloadReserve({
 })
 ```
 
-Staff and customers then share one collection, so `staff` tells the plugin which users are staff; without it every user is treated as a customer. See [Telling staff from customers](./configuration.md#usercollection-mode--telling-staff-from-customers).
+Without `staff` the plugin treats everyone in that collection as a customer. See [Telling staff from customers](./configuration.md#usercollection-mode--telling-staff-from-customers).
 
 When `userCollection` is set, the plugin injects `name`, `phone`, `notes`, and a `bookings` join field into your existing collection rather than creating a separate Customers collection. Existing fields with the same name are preserved (the plugin only injects what's missing). See [Collections → Customers](./collections.md#customers) for details.
 

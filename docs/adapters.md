@@ -28,6 +28,8 @@ The request checks version 1 of the adapter contract and rejects incomplete or i
 
 ## Connect a third-party calendar
 
+Keep your calendar. Give `createOfferSource` a function that turns each available slot into an event your calendar understands. When the customer picks a day, call `load` with that date.
+
 ```ts
 import { createOfferSource, createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
 
