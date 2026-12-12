@@ -1,18 +1,18 @@
 # Getting Started
 
-Everything you need to install `payload-reserve` and have it running in your Payload CMS project.
+Everything you need to install `@wojtowicz-artur/reservation-engine` and have it running in your Payload CMS project.
 
 ## Installation
 
-For the unreleased headless branch, build with `pnpm build` and `pnpm pack` and install the resulting tarball in the host. The registry commands below install the published release.
+Before an npm release, run `pnpm build` followed by `pnpm pack` in the engine repository. Install that tarball in the host with `pnpm add /path/to/package.tgz`. After the first release candidate is published, use the scoped package.
 
 ```bash
-pnpm add payload-reserve
+pnpm add @wojtowicz-artur/reservation-engine@rc
 # or
-npm install payload-reserve
+npm install @wojtowicz-artur/reservation-engine@rc
 ```
 
-The headless plugin has one peer dependency, `payload ^3.86.0`.
+The server plugin requires `payload ^3.86.0`. The peer is optional for clients that only use `/api`.
 
 ### ⚠️ Upgrading from an earlier version
 
@@ -24,7 +24,7 @@ Add the plugin to your `payload.config.ts`:
 
 ```typescript
 import { buildConfig } from 'payload'
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 
 export default buildConfig({
   collections: [

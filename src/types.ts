@@ -1,6 +1,7 @@
 import type { CollectionConfig, Field, PayloadRequest } from 'payload'
 
 import type { BookingCommand, ResourceID } from './contracts.js'
+import type { BookingPolicy } from './domain/bookingPolicies.js'
 import type { StatusMachineConfig } from './domain/model.js'
 import type {ReservationTelemetry} from './integrations/telemetry.js'
 
@@ -232,6 +233,8 @@ export type ReservationPluginConfig = {
   allowGuestBooking?: boolean
   /** Opt in to POST /reserve/v2/book and its transactional command ledger. */
   bookingCommands?: BookingCommandsConfig
+  /** Ordered vetoes for offers, holds, booking and rescheduling. */
+  bookingPolicies?: readonly BookingPolicy[]
   /** Hours of notice required before cancellation */
   cancellationNoticePeriod?: number
   /** Per-collection overrides applied to the generated collections (issue #4) */
@@ -376,6 +379,7 @@ export type ResolvedReservationPluginConfig = {
   adminGroup: string
   allowGuestBooking: boolean
   bookingCommands?: Required<BookingCommandsConfig>
+  bookingPolicies: readonly BookingPolicy[]
   cancellationNoticePeriod: number
   collectionOverrides: {
     customers?: CollectionOverride

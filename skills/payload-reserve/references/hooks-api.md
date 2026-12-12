@@ -3,7 +3,7 @@
 The plugin exposes hook callbacks that fire at key points in the booking lifecycle. Register them in the `hooks` option. All hooks receive the `req` object (Payload request) so you have access to the full Payload instance and request context.
 
 ```typescript
-import type { ReservationPluginHooks } from 'payload-reserve'
+import type { ReservationPluginHooks } from '@wojtowicz-artur/reservation-engine'
 
 const hooks: ReservationPluginHooks = {
   // ... hook definitions

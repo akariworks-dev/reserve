@@ -7,6 +7,7 @@ import type { ReservationPlan } from '../../domain/reservationPlan.js'
 import type { PluginT } from '../../translations/index.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { checkBookingPolicies } from '../../adapters/payload/bookingPolicies.js'
 import { readByIds, readSchedules } from '../../adapters/payload/catalog.js'
 import { resourceOffersService } from '../../domain/resource.js'
 import { permitsWindow } from '../../domain/schedule.js'
@@ -153,4 +154,5 @@ export async function assertBookingPolicy({
       reject(prefix + 'startTime', "The requested time is outside the resource's schedule")
     }
   }
+  checkBookingPolicies(config, lines)
 }

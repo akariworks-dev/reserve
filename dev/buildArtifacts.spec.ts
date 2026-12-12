@@ -9,7 +9,7 @@
  * SWC strips the attribute by default. It only survives because `.swcrc` sets
  * `jsc.experimental.keepImportAssertions`. Without that flag the SOURCE stays
  * valid and every other test still passes, but the PUBLISHED package cannot be
- * imported by plain Node ESM at all — `import('payload-reserve')` dies on
+ * imported by plain Node ESM at all — `import('@wojtowicz-artur/reservation-engine')` dies on
  * `dist/translations/ar.json`. That shipped broken in 2.4.0 and 3.0.0.
  *
  * Nothing else in the suite can catch this, which is why it exists:

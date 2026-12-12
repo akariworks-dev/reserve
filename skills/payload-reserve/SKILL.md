@@ -1,7 +1,7 @@
 ---
 name: payload-reserve
 description: >
-  Expert guide for the payload-reserve plugin — a reservation and booking system for Payload CMS 3.x.
+  Expert guide for the @wojtowicz-artur/reservation-engine plugin — a reservation and booking system for Payload CMS 3.x.
   Use when working with: reservation systems, booking systems, appointment scheduling, calendar views,
   availability checks, conflict detection, double-booking prevention, status workflows
   (pending/confirmed/completed/cancelled/no-show), buffer times, cancellation policies, schedule management,
@@ -9,7 +9,7 @@ description: >
   staff scheduling and auto-provisioning, guest (account-less) bookings, multi-resource bookings,
   required resource pools, time-off / leave management, capacity and inventory, extra reservation fields,
   headless HTTP adapters, internationalization and integrating
-  payments (Stripe) and notifications with a Payload CMS reservation plugin. Triggers on: "payload-reserve",
+  payments (Stripe) and notifications with a Payload CMS reservation plugin. Triggers on: "payload-reserve", "reservation-engine",
   "payloadReserve", "reservation plugin", "booking plugin", "appointment plugin", "schedule plugin",
   "availability overview", "calendar view", "reservation conflict", "double booking", "booking status",
   "cancellation policy", "resource owner", "resourceOwnerMode", "multi-tenant reservations",
@@ -27,10 +27,12 @@ guest bookings, extra reservation fields, REST endpoints and a typed Fetch clien
 
 ## Install
 
+Before the first public release, build and pack the repository and install the tarball. Once the RC is published, use the scoped package.
+
 ```bash
-pnpm add payload-reserve
+pnpm add @wojtowicz-artur/reservation-engine@rc
 # or
-npm install payload-reserve
+npm install @wojtowicz-artur/reservation-engine@rc
 ```
 
 The headless plugin requires `payload ^3.86.0`.
@@ -39,7 +41,7 @@ The headless plugin requires `payload ^3.86.0`.
 
 ```typescript
 import { buildConfig } from 'payload'
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 
 export default buildConfig({
   collections: [/* your collections */],
@@ -53,9 +55,9 @@ export default buildConfig({
 
 **5 collections:** `services`, `resources`, `schedules`, `customers` (auth), `reservations`
 
-Connect external components through `createReserveApi` from `payload-reserve/api`.
+Connect external components through `createReserveApi` from `@wojtowicz-artur/reservation-engine/api`.
 
-The REST API exposes availability, slots, resource availability, booking, cancellation, effective timezone, customer search and optional hold and release endpoints.
+Call `api.capabilities()` to discover optional holds, booking commands, revision checks and the reservation slug. Use `createOfferSource` to discard outdated calendar responses. The server applies `bookingPolicies` to availability and writes.
 
 **Default status flow:** `pending` -> `confirmed` -> `completed | cancelled | no-show`
 
@@ -149,7 +151,7 @@ payloadReserve({
 
 - **Escape hatch** — bypass all validation hooks: `context: { skipReservationHooks: true }` on any `payload.create/update` call
 - **Status machine** — fully configurable; `blockingStatuses` control conflict detection, `terminalStatuses` lock records
-- **Idempotency** — pass `idempotencyKey` on POST /api/reserve/book to prevent duplicate submissions
+- **Idempotency** — for retry-safe checkout use `bookOnce` with `bookingCommands` enabled. A legacy `idempotencyKey` on `/api/reserve/book` only checks duplicates.
 - **endTime** — always auto-calculated from `startTime + service.duration`; do not set manually for `fixed` services
 - **Guest vs customer** — a reservation needs **either** a `customer` **or** a `guest` (not both); guest cancellation uses the `cancellationToken` delivered via `afterBookingCreate`
 - **Role-aware staff/admin detection** — in single-collection (`userCollection`) setups, staff are detected by role (`adminRoles ∪ staffRoles`), not just collection; required for staff to create non-default-status bookings, cancel others' bookings, and use customer search

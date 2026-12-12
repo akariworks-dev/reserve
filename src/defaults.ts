@@ -6,6 +6,7 @@ import type {
   StatusMachineConfig,
 } from './types.js'
 
+import { preparePolicies } from './domain/bookingPolicies.js'
 import { DEFAULT_STATUS_MACHINE } from './types.js'
 import { validateTimezone } from './utilities/timezoneUtils.js'
 
@@ -69,11 +70,11 @@ function resolveStaff(staff: ReservationPluginConfig['staff']): ResolvedStaffCon
   }
   const roles = staff.roles ?? []
   if (!Array.isArray(roles) || roles.some((r) => typeof r !== 'string')) {
-    throw new Error('payload-reserve: staff.roles must be an array of strings')
+    throw new Error('reservation-engine: staff.roles must be an array of strings')
   }
   if (roles.length === 0 && typeof staff.isStaff !== 'function') {
     throw new Error(
-      'payload-reserve: staff needs a non-empty "roles" array or an "isStaff" function',
+      'reservation-engine: staff needs a non-empty "roles" array or an "isStaff" function',
     )
   }
   return { isStaff: staff.isStaff, roleField: staff.roleField ?? 'role', roles }
@@ -163,6 +164,7 @@ export function resolveConfig(
       slug: pluginOptions.bookingCommands.slug ?? 'reservation-commands',
       authorize: pluginOptions.bookingCommands.authorize,
     },
+    bookingPolicies: preparePolicies(disabled ? [] : pluginOptions.bookingPolicies ?? []),
     cancellationNoticePeriod:
       pluginOptions.cancellationNoticePeriod ?? DEFAULT_CANCELLATION_NOTICE_PERIOD,
     collectionOverrides: pluginOptions.collectionOverrides ?? {},

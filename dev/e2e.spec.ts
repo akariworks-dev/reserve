@@ -7,6 +7,13 @@ test('headless checkout uses live offer, hold, release and booking routes', asyn
   request,
 }) => {
   const api = createReserveApi({ baseURL: baseURL + '/api' })
+  expect(await api.capabilities()).toMatchObject({
+    apiVersion: 1,
+    bookingCommands: true,
+    holds: { multiStage: true, ttlMinutes: 10 },
+    reservationsSlug: 'reservations',
+    reservationVersioning: 'optional',
+  })
   async function lookup(slug: string, name: string) {
     const response = await request.get('/api/' + slug, {
       params: { depth: 0, 'where[name][equals]': name },

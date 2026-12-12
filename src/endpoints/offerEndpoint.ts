@@ -124,6 +124,7 @@ export function offerEndpoint(
       const { reason, slots } = await listOffers(
         {
           blockingStatuses: config.statusMachine.blockingStatuses,
+          bookingPolicies: config.bookingPolicies,
           date: dayKey,
           debug: dbg,
           defaultBufferTime: config.defaultBufferTime,

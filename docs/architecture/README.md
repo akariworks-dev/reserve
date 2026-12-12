@@ -2,7 +2,7 @@
 
 **Analiza wersji wyjściowej • 12.12.2026 • payload-reserve 4.5.0 • Payload 3.86.0 • `f762316`**
 
-## Stan prac na gałęzi headless
+## Stan silnika rezerwacji
 
 [Ochrona zapisu i pomiary PostgreSQL](./hardening.md) opisują reguły katalogu, kolejność rozszerzeń hosta, strefy czasowe, modele rezerwacji i wymagane zmiany schematu.
 
@@ -18,9 +18,11 @@ Wydzielono [reguły domenowe](../../src/domain), [operacje aplikacji](../../src/
 
 Pomiary obejmują `find`, `findByID` i `count`. Pierwsza kolumna wyników pochodzi z [pomiaru początkowego](./baseline.md) i testu oferty. W tej iteracji powtórzono test zapisu z `dev/offerParity.int.spec.ts` na `b2bc77c` na MongoDB i SQLite. Na obu bazach odnotowano 13 odczytów, a po zmianach na wszystkich trzech bazach po 8. [Pomiar czasów odpowiedzi](./hardening.md#pomiar-postgresql) oddziela koszt odczytu oferty i zapisu.
 
-Na MongoDB przeszło 709 testów, na PostgreSQL i SQLite po 708, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
+Przed dodaniem reguł i SDK (PR #1) na MongoDB przeszło 709 testów, na PostgreSQL i SQLite po 708, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
 
-Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Poniższe mechanizmy chronią zapis i komunikację z integracjami.
+Wersja `5.0.0-rc.1` dodaje [reguły rezerwacji](../policies.md) dla ofert i zapisów. Zewnętrzny adapter może odczytać funkcje serwera przez `GET /api/reserve/capabilities`. [Wersjonowanie paczki](../releases.md) jest niezależne od wersji protokołu adapterów.
+
+Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `@wojtowicz-artur/reservation-engine/api`. Poniższe mechanizmy chronią zapis i komunikację z integracjami.
 
 - [Komenda utworzenia rezerwacji](../booking-commands.md) zachowuje minimalne potwierdzenie w prywatnej kolekcji. Próba ponowiona z tym samym kluczem przechodzi autoryzację przed odczytem wyniku. Zapis rezerwacji i potwierdzenia korzysta z jednej transakcji.
 - [Blokada wymaganych zasobów](../slot-holds.md) obejmuje pule jednej usługi, a po włączeniu `slotHolds.multiStage` także różne usługi, liczby osób i przedziały czasu. Zajętość, zwolnienie, wygaśnięcie i konwersja dotyczą całej grupy.

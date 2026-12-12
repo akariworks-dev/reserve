@@ -7,8 +7,8 @@ All options are optional — the plugin works with sensible defaults.
 ## Full Config Example
 
 ```typescript
-import { payloadReserve } from 'payload-reserve'
-import type { ReservationPluginConfig } from 'payload-reserve'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
+import type { ReservationPluginConfig } from '@wojtowicz-artur/reservation-engine'
 
 payloadReserve({
   // Disable the plugin's behavior while keeping the config type-safe.
@@ -267,6 +267,7 @@ payloadReserve({
 | `staffProvisioning.resourceType` | `string` | `'staff'` | resourceType stamped on the Resource (must be a valid `resourceType`) |
 | `staffProvisioning.nameFrom` | `string` | `'name'` | User field copied into `Resource.name` (falls back to email) |
 | `staffProvisioning.beforeCreate` | `function` | `undefined` | Stamp tenant/custom fields onto the Resource before create |
+| `bookingPolicies` | `readonly BookingPolicy[]` | `[]` | [Synchronous rules](./policies.md) on offers and writes |
 | `telemetry` | `ReservationTelemetry` | disabled | [HTTP metrics and spans](./reliability.md#opentelemetry-and-worker-health) using host instruments |
 | `externalBusyPolicy` | `ExternalBusyPolicy` | ignore, 5000 ms | [Failure mode, timeout and optional freshness requirement](./external-busy.md) |
 | `getExternalBusy` | `GetExternalBusy` | `undefined` | Resolver folding external busy intervals (calendar sync etc.) into availability — see [External Busy](./external-busy.md) |

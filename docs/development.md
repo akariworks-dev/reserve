@@ -83,17 +83,7 @@ pnpm changeset
 
 This prompts for the semver bump type (patch/minor/major) and a summary. Commit the generated changeset file with your PR.
 
-**Releasing:**
-
-```bash
-pnpm changeset:version   # consume changesets, bump version, update CHANGELOG.md
-# then fix the new CHANGELOG heading to `## [X.Y.Z] - YYYY-MM-DD` (the release workflow extracts it)
-git add -A && git commit -m "chore: release v<version>"
-git tag v<version>
-git push && git push --tags
-```
-
-The GitHub Action will create a release with the changelog content and publish to npm.
+See [releasing the scoped package](./releases.md) for the RC process, archive checks, channel selection and trusted publishing setup.
 
 ---
 

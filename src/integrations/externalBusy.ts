@@ -103,7 +103,7 @@ export async function readExternalBusy(
     const reject = policy?.failureMode === 'reject' || req.signal?.aborted
     req.payload?.logger?.warn({
       action: reject ? 'reject' : 'ignore',
-      msg: 'payload-reserve: external calendar read failed',
+      msg: 'reservation-engine: external calendar read failed',
       resourceId,
     })
     if (reject) {

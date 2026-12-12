@@ -1,33 +1,18 @@
-# payload-reserve
+# @wojtowicz-artur/reservation-engine
 
-[![npm version](https://img.shields.io/npm/v/payload-reserve.svg)](https://www.npmjs.com/package/payload-reserve)
-[![npm downloads](https://img.shields.io/npm/dm/payload-reserve.svg)](https://www.npmjs.com/package/payload-reserve)
-[![license](https://img.shields.io/npm/l/payload-reserve.svg)](./LICENSE)
-[![Payload Directory](https://payloaddirectory.dev/badge/1157211530-root.svg)](https://payloaddirectory.dev/plugins/1157211530-root)
+A headless reservation engine for Payload CMS 3. It manages schedules, holds, capacity, multi-resource bookings and status transitions. Connect your own calendar or form with the [adapter SDK](./docs/adapters.md).
 
-A headless reservation engine for Payload CMS 3. It manages schedules, holds, capacity, multi-resource bookings and status transitions. Connect an external UI with [`payload-reserve/api`](./docs/adapters.md).
-
-Use it for staff appointments, shared equipment, flexible rentals and group bookings.
-
-📦 **npm:** https://www.npmjs.com/package/payload-reserve
-
-**[Website](https://payloadreserve.com)** · **[Documentation](https://docs.payloadreserve.com)** · **[Live demos](#live-demos)** · **[Demo source code](https://github.com/elghaied/payloadreserve-demos)**
-
----
+This independent release line builds on [elghaied/payload-reserve](https://github.com/elghaied/payload-reserve) under the [MIT license](./LICENSE). The original unscoped npm package follows a separate release cycle.
 
 ## Compatibility
 
-| payload-reserve | Payload | Install |
-|---|---|---|
-| Headless branch (unreleased) | 3.x (`^3.86.0`) | Run `pnpm build` and `pnpm pack` and install the generated tarball in the host. |
-| 4.x (published) | 3.x (`^3.86.0`) | `pnpm add payload-reserve` |
-| 5.x (prerelease) | 4.x beta — Next.js or TanStack Start | `pnpm add payload-reserve@next` — see the [`next` branch](https://github.com/elghaied/payload-reserve/tree/next) |
+The 5.0 release candidate targets `payload ^3.86.0`. Before publication, run `pnpm build` and `pnpm pack` and install the generated tarball in the host. See [getting started](./docs/getting-started.md), [database migrations](./migrations/README.md) and [release instructions](./docs/releases.md).
 
 ## Quick Start
 
 ```typescript
 import { buildConfig } from 'payload'
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 
 export default buildConfig({
   collections: [/* your collections */],
@@ -63,26 +48,7 @@ Two things to know before going live:
 - **External calendars** — fold busy time from Google/Outlook sync or a legacy system into availability
 - **12 languages**, fully typed, MongoDB / Postgres / SQLite
 
-## Live Demos
-
-Four standalone booking apps, each fully themed and running the **same plugin** with completely different business logic — the fastest way to see whether payload-reserve fits your use case before wiring anything up.
-
-| Demo | What it books | Plugin features it exercises |
-|------|---------------|------------------------------|
-| **[Salon](https://salon.payloadreserve.com)** — Lumiere Salon | Appointments with a specific stylist | 1:1 resource booking, per-resource schedules, 5 min buffer, abandoned-payment jobs |
-| **[Hotel](https://hotel.payloadreserve.com)** — Grand Hotel | Multi-night stays across 5 room types | Date-range booking, `flexible` duration, quantity pools (2–40 units), 4–6 h turnover buffer |
-| **[Restaurant](https://restaurant.payloadreserve.com)** — Le Jardin Doré | Tables by party size across 5 dining spaces | Custom reservation fields (`partySize`), per-guest capacity, 15 min turnover, 4 h cancellation notice |
-| **[Events](https://events.payloadreserve.com)** — Éclat Festival | Tickets for events across 5 venues (50–500 seats) | Ticket quantities, per-reservation capacity mode, resource–event restrictions |
-
-All four ship Stripe payments and EN/FR internationalization.
-
-**Source code:** [`elghaied/payloadreserve-demos`](https://github.com/elghaied/payloadreserve-demos) — a Turborepo containing all four apps plus shared seed, email-template, and types packages. This is the reference implementation for taking the plugin from Payload config to a shipped Next.js 15 / React 19 frontend.
-
-**Want your own instance?** [payloadreserve.com/demo](https://payloadreserve.com/demo) provisions a private, fully seeded copy of any demo — its own database, storage, and admin credentials, emailed to you. It self-destructs after 24 hours, so you can change anything without consequence.
-
 ## Documentation
-
-Also published at **[docs.payloadreserve.com](https://docs.payloadreserve.com)**.
 
 | Start here | |
 |---|---|
@@ -105,6 +71,7 @@ Also published at **[docs.payloadreserve.com](https://docs.payloadreserve.com)**
 |---|---|
 | [REST API](./docs/rest-api.md) | Endpoints, parameters, responses |
 | [Hooks API](./docs/hooks-api.md) | The seven lifecycle hooks and when they fire |
+| [Booking policies](./docs/policies.md) | Set a booking window or add a custom rule |
 | [External UI adapters](./docs/adapters.md) | Upgrading from the built-in UI and integrating a calendar |
 | [External Busy](./docs/external-busy.md) | Calendar sync and other busy-time sources |
 | [Internationalization](./docs/i18n.md) | Bundled languages, overriding strings |

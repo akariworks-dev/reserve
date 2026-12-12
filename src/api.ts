@@ -8,18 +8,29 @@ import type {
   ResourceID,
 } from './contracts.js'
 
+import { readCapabilities } from './sdk/capabilities.js'
 import { extractErrorMessage } from './utilities/extractErrorMessage.js'
 
+export { RESERVE_API_VERSION } from './contracts.js'
 export type {
   BookingCommand,
   BookingReceipt,
   EmptyReason,
   HoldRequest,
+  ReservationStage,
+  ReserveCapabilities,
   ResourceAvailability,
   ResourceID,
 } from './contracts.js'
-
 export { planRental, planSeries, planStay } from './domain/bookingModels.js'
+export { ReserveProtocolError } from './sdk/capabilities.js'
+
+export {
+  createOfferSource,
+  type OfferReader,
+  type OfferSnapshot,
+  type OfferSource,
+} from './sdk/offerSource.js'
 
 export type OfferRequest = {
   date: string
@@ -28,9 +39,10 @@ export type OfferRequest = {
   resources?: ResourceID[]
   service: ResourceID
 }
+export type OfferSlot = { end: string; start: string }
 export type OfferResponse = {
   reason?: EmptyReason
-  slots: Array<{ end: string; start: string }>
+  slots: OfferSlot[]
 }
 export type BookingRequest = {
   [field: string]: unknown
@@ -58,12 +70,19 @@ export type CustomerPage = {
 }
 
 export class ReserveApiError extends Error {
+  readonly code?: string
+  readonly policy?: string
   readonly retryable: boolean
   constructor(
     readonly status: number,
     readonly body: unknown,
   ) {
-    const error = body as { error?: unknown; message?: unknown; retryable?: unknown } | null
+    const error = body as {
+      error?: unknown
+      message?: unknown
+      policy?: unknown
+      retryable?: unknown
+    } | null
     const message = error?.error ?? error?.message
     super(
       extractErrorMessage(
@@ -72,9 +91,23 @@ export class ReserveApiError extends Error {
       ),
     )
     this.name = 'ReserveApiError'
+    if (typeof error?.error === 'string' && /^[a-z][a-z0-9_]*$/.test(error.error)) {
+      this.code = error.error
+    }
+    if (typeof error?.policy === 'string') {
+      this.policy = error.policy
+    }
     this.retryable = error?.retryable === true
   }
 }
+
+export type ReserveApiOptions = {
+  baseURL?: string
+  fetch?: typeof globalThis.fetch
+  reservationsSlug?: string
+}
+export type ReserveApi = ReturnType<typeof createReserveApi>
+export type HoldReceipt = { expiresAt: string; token: string }
 
 /** Pass an absolute API base for server-side use. Authentication, request
  * cancellation and retry policy belong to the caller. Writes are never replayed. */
@@ -82,11 +115,7 @@ export function createReserveApi({
   baseURL = '/api',
   fetch: send = globalThis.fetch,
   reservationsSlug = 'reservations',
-}: {
-  baseURL?: string
-  fetch?: typeof globalThis.fetch
-  reservationsSlug?: string
-} = {}) {
+}: ReserveApiOptions = {}) {
   const base = baseURL.replace(/\/+$/, '')
   async function request<T>(
     path: string,
@@ -138,6 +167,8 @@ export function createReserveApi({
       }: { reason?: string; reservationId: ResourceID; revision?: number; token?: string },
       signal?: AbortSignal,
     ) => request<Reservation>('/reserve/cancel', signal, input, { revision }),
+    capabilities: async (signal?: AbortSignal) =>
+      readCapabilities(await request<unknown>('/reserve/capabilities', signal)),
     customers: (
       options: { limit?: number; page?: number; search?: string } = {},
       signal?: AbortSignal,
@@ -145,7 +176,7 @@ export function createReserveApi({
     effectiveTimezone: (signal?: AbortSignal) =>
       request<{ timeZone: string }>('/reserve/effective-timezone', signal),
     hold: (input: HoldRequest, signal?: AbortSignal) =>
-      request<{ expiresAt: string; token: string }>('/reserve/hold', signal, input),
+      request<HoldReceipt>('/reserve/hold', signal, input),
     /** Claim in order. Never try another resource after an ambiguous failure. */
     holdFirstAvailable: async (
       resources: readonly ResourceID[],
@@ -160,11 +191,7 @@ export function createReserveApi({
         seen.add(String(resource))
         const plan = { ...input, resource }
         try {
-          const hold = await request<{ expiresAt: string; token: string }>(
-            '/reserve/hold',
-            signal,
-            plan,
-          )
+          const hold = await request<HoldReceipt>('/reserve/hold', signal, plan)
           return { ...hold, plan }
         } catch (error) {
           if (
@@ -176,7 +203,7 @@ export function createReserveApi({
               'resource_inactive',
               'service_not_offered',
               'slot_taken',
-            ].includes(error.message)
+            ].includes(error.code ?? '')
           ) {
             throw error
           }

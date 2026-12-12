@@ -3,7 +3,7 @@
 The host can enable revisions and an outbox independently. Both require transactions on the reservation write path. Both are off by default.
 
 ```ts
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 
 payloadReserve({
   outbox: {},
@@ -17,7 +17,7 @@ payloadReserve({
 Start with `optional` to accept old writers while checking every supplied condition. The server assigns revision 1 on creation and increments the number on every update, including notes, rescheduling and cancellation. An older document without a revision has expected revision 0. A body field named `revision` cannot set the new value.
 
 ```ts
-import { createReserveApi, type Reservation } from 'payload-reserve/api'
+import { createReserveApi, type Reservation } from '@wojtowicz-artur/reservation-engine/api'
 
 const api = createReserveApi({ reservationsSlug: 'reservations' })
 
@@ -44,7 +44,7 @@ Run a bounded batch from a host job or a scheduled process. The plugin starts no
 
 ```ts
 import type { Payload } from 'payload'
-import { dispatchReservationEvents } from 'payload-reserve'
+import { dispatchReservationEvents } from '@wojtowicz-artur/reservation-engine'
 
 export function deliverBatch(payload: Payload, endpoint: URL, signal: AbortSignal) {
   return dispatchReservationEvents(payload, {
@@ -102,7 +102,7 @@ import { metrics, trace } from '@opentelemetry/api'
 import {
   createReserveTelemetry, dispatchReservationEvents,
   inspectReservationQueue, payloadReserve,
-} from 'payload-reserve'
+} from '@wojtowicz-artur/reservation-engine'
 
 const telemetry = createReserveTelemetry({
   meter: metrics.getMeter('reservations'),

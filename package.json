@@ -1,6 +1,6 @@
 {
-  "name": "payload-reserve",
-  "version": "4.5.0",
+  "name": "@wojtowicz-artur/reservation-engine",
+  "version": "5.0.0-rc.1",
   "description": "Headless reservation engine for Payload CMS with scheduling, capacity, holds and booking APIs",
   "keywords": [
     "payload",
@@ -14,13 +14,16 @@
   ],
   "license": "MIT",
   "author": "elghaied",
+  "contributors": [
+    "wojtowicz-artur"
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/elghaied/payload-reserve.git"
+    "url": "git+https://github.com/wojtowicz-artur/payload-reserve.git"
   },
-  "homepage": "https://github.com/elghaied/payload-reserve#readme",
+  "homepage": "https://github.com/wojtowicz-artur/payload-reserve#readme",
   "bugs": {
-    "url": "https://github.com/elghaied/payload-reserve/issues"
+    "url": "https://github.com/wojtowicz-artur/payload-reserve/issues"
   },
   "type": "module",
   "exports": {
@@ -106,11 +109,17 @@
   "peerDependencies": {
     "payload": "^3.86.0"
   },
+  "peerDependenciesMeta": {
+    "payload": {
+      "optional": true
+    }
+  },
   "engines": {
     "node": "^18.20.2 || >=20.9.0",
     "pnpm": "^9 || ^10"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       ".": {
         "import": "./dist/index.js",
