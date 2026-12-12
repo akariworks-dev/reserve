@@ -9,6 +9,7 @@ import { createCheckAvailabilityEndpoint } from '../src/endpoints/checkAvailabil
 import { createBookingEndpoint } from '../src/endpoints/createBooking.js'
 import { createGetSlotsEndpoint } from '../src/endpoints/getSlots.js'
 import { createHoldSlotEndpoint } from '../src/endpoints/holdSlot.js'
+import { createReleaseSlotEndpoint } from '../src/endpoints/releaseSlot.js'
 
 let payload: Payload
 beforeAll(async () => {
@@ -198,4 +199,82 @@ test('conversion binds one active hold to the exact item and rolls back on a lat
   expect((await hold('10:00')).status).toBe(409)
   expect((await convert()).status).toBe(201)
   expect((await convert()).status).toBe(409)
+})
+
+test('one claim covers the shared pool in offers, holds, writes and release', async () => {
+  const a = await scenario('chair A')
+  const b = await scenario('chair B')
+  const pool = await a.add('resources', { name: 'shared chair', active: true, quantity: 1 })
+  const service = await a.service({ requiredResources: [pool] })
+  const attempts = await Promise.all([a.hold('10:00', service), b.hold('10:00', service)])
+  expect(attempts.map(({ status }) => status).sort()).toEqual([201, 409])
+  const winner = attempts.find((r) => r.status === 201)!
+  const { token } = (await winner.json()) as { token: string }
+  const other = attempts[0] === winner ? b : a
+  expect((await other.list(service)).some((s) => s.start === at('10:00'))).toBe(false)
+  await expect(other.book('10:00', service)).rejects.toBeInstanceOf(ValidationError)
+  await expect(payload.delete({ id: pool, collection: 'resources' })).rejects.toMatchObject({
+    status: 400,
+  })
+  const response = await createReleaseSlotEndpoint(options).handler({
+    json: () => Promise.resolve({ token }),
+    payload,
+    user: null,
+  } as never)
+  expect(await response.json()).toEqual({ released: 1 })
+  expect((await other.book('10:00', service)).status).toBe(201)
+})
+
+test('a bundled hold converts every item together, including guest units', async () => {
+  const a = await scenario('party')
+  const b = await scenario('other party')
+  const pool = await a.add('resources', {
+    name: 'room',
+    active: true,
+    capacityMode: 'per-guest',
+    quantity: 3,
+  })
+  const service = await a.service({ requiredResources: [pool] })
+  const input = { guestCount: 2, resource: a.resource, service, startTime: at('14:00') }
+  const held = await createHoldSlotEndpoint(options).handler({
+    json: () => Promise.resolve(input),
+    payload,
+    user: null,
+  } as never)
+  expect(held.status).toBe(201)
+  const { token } = (await held.json()) as { token: string }
+  const another = () =>
+    createHoldSlotEndpoint(options).handler({
+      json: () => Promise.resolve({ ...input, resource: b.resource }),
+      payload,
+      user: null,
+    } as never)
+  expect((await another()).status).toBe(409)
+  const convert = () =>
+    createBookingEndpoint(options).handler({
+      json: () =>
+        Promise.resolve({
+          ...input,
+          guest: { name: 'Checkout', phone: '+12025550123' },
+          holdToken: token,
+        }),
+      payload,
+      user: null,
+    } as never)
+  // Catalog drift cannot silently release part of the promised allocation.
+  await payload.update({ id: service, collection: 'services', data: { requiredResources: [] } })
+  expect((await convert()).status).toBe(409)
+  await payload.update({ id: service, collection: 'services', data: { requiredResources: [pool] } })
+  expect((await convert()).status).toBe(201)
+  expect((await another()).status).toBe(409)
+  expect((await b.hold('14:00', service)).status).toBe(201)
+})
+
+test('a closed required pool refuses the complete hold without leaving a partial claim', async () => {
+  const a = await scenario('closed room')
+  const pool = await a.add('resources', { name: 'room', active: true, quantity: 1 })
+  await a.schedule({ exceptions: [{ date: at('00:00') }], resource: pool })
+  const service = await a.service({ requiredResources: [pool] })
+  expect((await a.hold('10:00', service)).status).toBe(409)
+  expect((await a.hold('10:00')).status).toBe(201)
 })

@@ -2,12 +2,20 @@ import type { CollectionBeforeChangeHook } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { assertCurrentReservation } from '../../adapters/payload/assertCurrentReservation.js'
 import { lockResources } from '../../adapters/payload/lockResources.js'
 import {
   mergeReservationData,
   schedulingFieldsChanged,
 } from '../../utilities/reservationChanges.js'
-import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
+import { extractId } from '../../utilities/resolveReservationItems.js'
+
+function resourceIds(doc: Record<string, unknown>) {
+  const items = Array.isArray(doc.items) ? (doc.items as Record<string, unknown>[]) : []
+  return [doc.resource, ...items.map((item) => item.resource)]
+    .map(extractId)
+    .filter((id): id is number | string => id !== undefined)
+}
 
 /**
  * Serialize concurrent bookings that claim the same resource.
@@ -43,39 +51,27 @@ export const acquireBookingLock =
       return data
     }
 
-    // Mirror validateConflicts' guard exactly. A benign edit claims no resource
-    // time, so it needs no lock — and taking one would resolve items on a row
-    // whose items[] may hold a duplicate (resource, startTime) pair that
-    // resolveReservationItems rejects, breaking edits that must stay possible.
-    const isUpdate = operation === 'update'
+    const previous = originalDoc as Record<string, unknown> | undefined
+    const patch = data as Record<string, unknown>
+    const update = operation === 'update' && previous
+    const statusChange = update && patch.status !== undefined && patch.status !== previous.status
     if (
-      isUpdate &&
-      !schedulingFieldsChanged({
-        blockingStatuses: config.statusMachine.blockingStatuses,
-        data: data as Record<string, unknown>,
-        originalDoc: originalDoc as Record<string, unknown> | undefined,
-      })
+      update &&
+      !statusChange &&
+      !schedulingFieldsChanged({ data: patch, originalDoc: previous })
     ) {
       return data
     }
 
-    const source = isUpdate
-      ? mergeReservationData(
-          data as Record<string, unknown>,
-          originalDoc as Record<string, unknown> | undefined,
-        )
-      : (data as Record<string, unknown>)
-
-    const items = resolveReservationItems(source)
-    if (items.length === 0) {
-      return data
+    // Moving A -> B and A -> C must contend on A. A cancellation or a
+    // confirmation must also serialize against a move from the same state.
+    // Read raw IDs so a legacy duplicate item cannot block a cancellation.
+    const ids = update
+      ? [...resourceIds(previous), ...resourceIds(mergeReservationData(patch, previous))]
+      : resourceIds(patch)
+    await lockResources(req, config.slugs.resources, ids)
+    if (update) {
+      await assertCurrentReservation(req, config.slugs.reservations, previous)
     }
-
-    await lockResources(
-      req,
-      config.slugs.resources,
-      items.map((item) => item.resource),
-    )
-
     return data
   }

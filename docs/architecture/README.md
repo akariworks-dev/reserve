@@ -12,9 +12,15 @@ Wydzielono [reguły domenowe](../../src/domain), [operacje aplikacji](../../src/
 | 5 | 28 → 5 | 52 → 16 |
 | 10 | 53 → 5 | 97 → 16 |
 
-Pomiary obejmują `find`, `findByID` i `count`. Liczba zapytań bazodanowych i czas odpowiedzi wymagają osobnego pomiaru. Na MongoDB przeszło 645 testów, na PostgreSQL i SQLite po 644, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
+Pomiary obejmują `find`, `findByID` i `count`. Liczba zapytań bazodanowych i czas odpowiedzi wymagają osobnego pomiaru. W bieżącej iteracji na MongoDB przeszło 657 testów, na PostgreSQL i SQLite po 656, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
 
-Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Docelowy model trwałych alokacji, hold całego pakietu, rejestr komend, dostarczanie zdarzeń i pilotaż Effect pozostają w planie.
+Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Kolejna iteracja obejmuje trzy zmiany.
+
+- [Komenda utworzenia rezerwacji](../booking-commands.md) zachowuje minimalne potwierdzenie w prywatnej kolekcji. Próba ponowiona z tym samym kluczem przechodzi autoryzację przed odczytem wyniku. Zapis rezerwacji i potwierdzenia korzysta z jednej transakcji.
+- [Blokada wymaganych zasobów](../slot-holds.md) obejmuje wszystkie pule jednej usługi w tym samym przedziale. Zajętość, zwolnienie, wygaśnięcie i konwersja dotyczą całej grupy.
+- Przy przenoszeniu rezerwacji silnik blokuje stare i nowe zasoby. Po uzyskaniu blokady ponownie sprawdza właściciela, termin i status. Konflikt w trakcie zapisu kończy się odpowiedzią 409.
+
+Obie funkcje zmieniające schemat są opcjonalne. Pełne wersjonowanie dokumentów po stronie klienta, trwały indeks alokacji, pakiety z różnymi terminami, dostarczanie zdarzeń i pilotaż Effect pozostają w planie.
 
 ## Założenia pierwotnego projektu
 

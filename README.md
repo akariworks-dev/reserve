@@ -50,7 +50,8 @@ Two things to know before going live:
 - **Schedules** — weekly or one-off hours, exceptions and multi-day time off, in your business timezone
 - **Configurable status machine** — your own statuses and transitions, with a cancellation notice period
 - **Guest bookings** — no account needed; cancel by token
-- **Slot holds** — reserve a slot for a few minutes while the customer pays
+- **Slot holds** — claim a resource and optionally every required pool during checkout
+- **Retry-safe booking** — recover a committed receipt after losing the HTTP response
 - **Lifecycle hooks** — seven hooks for email, payments and webhooks
 - **External UI adapters** — a typed Fetch client with request cancellation and structured HTTP errors
 - **Public REST API** — availability, slots, book, cancel, holds

@@ -18,6 +18,7 @@ pnpm test:int               # Run integration tests (Vitest)
 pnpm test:e2e               # HTTP checkout against an isolated SQLite dev server
 pnpm test                   # Both test suites
 pnpm lint                   # ESLint check
+pnpm typecheck              # TypeScript across the plugin and test harness
 pnpm lint:fix               # ESLint auto-fix
 pnpm dev:generate-types     # Regenerate payload-types.ts after schema changes
 pnpm dev:generate-importmap # Regenerate the native Payload import map
@@ -35,6 +36,10 @@ bash scripts/check-package.sh # Check the built tarball after pnpm build
 - `dev` hosts the Payload test application, fixtures, Vitest suite and Playwright HTTP test.
 
 Run `MT=1` to enable the multi-tenant development harness. Use disposable databases for tests.
+
+### Type checking
+
+The test harness builds several Payload configurations, including installations with different collection names and SQL IDs. Generated types stay local to the dev app. `pnpm typecheck` checks the source and tests against the generic Payload contract. After `pnpm build`, `bash scripts/check-package.sh` compiles a separate consumer that binds the generated schema to Payload and loads the package from the tarball.
 
 ## Key Conventions
 

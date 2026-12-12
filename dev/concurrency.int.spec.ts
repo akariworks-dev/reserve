@@ -185,17 +185,18 @@ describe('Booking write path under concurrency', () => {
 
     const settled = await Promise.allSettled(
       Array.from({ length: 8 }, () =>
-        retryOnWriteConflict(() =>
-          payload.create({
-            collection: col('reservations'),
-            data: {
-              customer: customer.id,
-              resource: resource.id,
-              service: service.id,
-              startTime,
-              status: 'pending',
-            },
-          }),
+        retryOnWriteConflict(
+          () =>
+            payload.create({
+              collection: col('reservations'),
+              data: {
+                customer: customer.id,
+                resource: resource.id,
+                service: service.id,
+                startTime,
+                status: 'pending',
+              },
+            }),
           { db: payload.db },
         ),
       ),
@@ -244,4 +245,54 @@ describe('Booking write path under concurrency', () => {
 
     expect(totalDocs).toBe(1)
   })
+})
+
+test('a move locks both the old and new resource and rejects a stale status change', async () => {
+  const { customer, resource, service } = await seed({ tag: 'move-locks' })
+  const target = await payload.create({
+    collection: 'resources',
+    data: { name: 'destination', active: true, quantity: 1 },
+  })
+  const original = await payload.create({
+    collection: 'reservations',
+    data: {
+      customer: customer.id,
+      resource: resource.id,
+      service: service.id,
+      startTime: '2035-02-10T10:00:00Z',
+    },
+    depth: 0,
+  })
+  const lock = async (id: number | string) =>
+    (await payload.findByID({ id, collection: 'resources', depth: 0 })).bookingLock as
+      | string
+      | undefined
+  const before = await lock(resource.id)
+  await payload.update({
+    id: original.id,
+    collection: 'reservations',
+    data: { resource: target.id },
+  })
+  const oldLock = await lock(resource.id)
+  expect(oldLock).toBeTruthy()
+  expect(oldLock).not.toEqual(before)
+  expect(await lock(target.id)).toEqual(oldLock)
+
+  // Reproduce an update whose initial read happened before the move committed.
+  // This is deterministic even on databases with snapshot isolation.
+  const { acquireBookingLock } = await import('../src/hooks/reservations/acquireBookingLock.js')
+  const { resolveConfig } = await import('../src/defaults.js')
+  const hook = acquireBookingLock(resolveConfig({}))
+  await expect(
+    hook({
+      context: {},
+      data: { status: 'cancelled' },
+      operation: 'update',
+      originalDoc: original,
+      req: { payload },
+    } as never),
+  ).rejects.toMatchObject({ status: 409 })
+  const current = await payload.findByID({ id: original.id, collection: 'reservations', depth: 0 })
+  expect(current.resource).toBe(target.id)
+  expect(current.status).toBe(original.status)
 })

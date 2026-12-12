@@ -52,6 +52,7 @@ payloadReserve({
   // to anonymous callers, and `maxActivePerCustomer` bounds a signed-in one.
   slotHolds: {
     enabled: false,
+    includeRequiredResources: false,
     maxActivePerCustomer: 5, // or false to disable the cap
     requireAuth: false,
     ttlMinutes: 10,
@@ -222,6 +223,7 @@ payloadReserve({
 | `maxPublicItems` | `number` | `10` | Most `items[]` entries a public actor may send in one booking. Staff and userless Local API calls are not limited. Must be a positive integer. Separately, a public booking whose `items[]` leave out the top-level resource may not span more than `maxFlexibleDuration` minutes |
 | `bookingCommands` | `BookingCommandsConfig` | `undefined` | [Authenticated scope and optional private collection slug](./booking-commands.md) for retry-safe checkout |
 | `slotHolds.enabled` | `boolean` | `false` | Create the `reservation-holds` collection and register `/reserve/hold` + `/reserve/hold/release`. See the [Slot Holds](./slot-holds.md) |
+| `slotHolds.includeRequiredResources` | `boolean` | `false` | [Claim required pools](./slot-holds.md#hold-required-resources-together) with one token. Requires a schema migration and database transactions. |
 | `slotHolds.ttlMinutes` | `number` | `10` | Minutes an unconverted hold occupies its slot |
 | `slotHolds.requireAuth` | `boolean` | `false` | Refuse `/reserve/hold` to anonymous callers (`401 authentication_required`). Off by default because holds exist so a customer can claim a slot before an account exists — **if you leave it off, rate-limit the endpoint at your proxy or middleware**: an anonymous script can otherwise hold every future slot of a resource and re-hold each as it lapses, and the plugin has no trustworthy client address to throttle on |
 | `slotHolds.maxActivePerCustomer` | `number \| false` | `5` | Ceiling on the unexpired holds one signed-in customer may have at once (`429 hold_limit_reached` past it). Counted for non-staff users of the customers collection only; staff are exempt and an anonymous caller has no identity to count against. Must be a positive integer; `false` disables the cap |

@@ -1,5 +1,6 @@
 import type { PayloadRequest } from 'payload'
 
+import type { Row } from '../adapters/payload/catalog.js'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 import type { ReserveDebug } from '../utilities/reserveDebug.js'
 import type { ResolvedItem } from '../utilities/resolveReservationItems.js'
@@ -15,23 +16,29 @@ export async function checkPlan(
   req: PayloadRequest,
   items: ResolvedItem[],
   debug: ReserveDebug,
-  exclude: { excludeReservationId?: number | string },
+  options: {
+    excludeReservationId?: number | string
+    resources?: Map<string, Row>
+    services?: Map<string, Row>
+  },
 ) {
   const { slugs } = config
-  const services = await readByIds(
-    req.payload,
-    slugs.services,
-    items.flatMap((i) => (i.service === undefined ? [] : [i.service])),
-    req,
-  )
-  const { allocations, groups } = planAllocations(items, services, config.defaultBufferTime)
+  const services =
+    options.services ??
+    (await readByIds(
+      req.payload,
+      slugs.services,
+      items.flatMap((i) => (i.service === undefined ? [] : [i.service])),
+      req,
+    ))
+  const { byResource, groups } = planAllocations(items, services, config.defaultBufferTime)
   for (const group of groups.values()) {
     const snapshots = await readOccupancies(
       {
-        ...exclude,
         blockingStatuses: config.statusMachine.blockingStatuses,
         debug,
         defaultBufferTime: config.defaultBufferTime,
+        excludeReservationId: options.excludeReservationId,
         getExternalBusy: config.getExternalBusy,
         holdsSlug: config.slotHolds.enabled ? slugs.holds : undefined,
         payload: req.payload,
@@ -43,15 +50,16 @@ export async function checkPlan(
         windowStart: group[0].blockedStart,
       },
       group.map((a) => a.resource),
+      options.resources,
     )
     for (const entry of group) {
-      const index = allocations.indexOf(entry)
-      const { blockedEnd, blockedStart, guests, resource } = entry
+      const { blockedEnd, blockedStart, guests, index, resource } = entry
       const { capacityMode, occupancies, peak, quantity, sources } = snapshots.get(
         String(resource),
       )!
-      const siblings = allocations
-        .filter((a) => a !== entry && String(a.resource) === String(resource))
+      const siblings = byResource
+        .get(String(resource))!
+        .filter((a) => a !== entry)
         .map((a) => ({ ...a, units: unitsFor(capacityMode, a.guests) }))
       const currentUnits =
         !siblings.length && peak

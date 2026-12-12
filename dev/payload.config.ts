@@ -199,7 +199,7 @@ const buildConfigWithMemoryDB = async () => {
           },
         ],
       },
-      slotHolds: { enabled: true, ttlMinutes: 10 },
+      slotHolds: { enabled: true, includeRequiredResources: true, ttlMinutes: 10 },
       // statusMachine: {
       //   statuses: ['pending', 'waitlisted', 'confirmed', 'completed', 'cancelled', 'no-show'],
       //   transitions: {

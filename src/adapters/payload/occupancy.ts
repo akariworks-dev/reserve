@@ -123,12 +123,19 @@ export async function readOccupancies(
     }
   }
   if (holdsSlug) {
+    // Discover the optional array on the registered collection. Public helpers
+    // receive a collection slug and must also work with the legacy schema.
+    const hasItems = payload.collections?.[holdsSlug]?.config?.fields.some(
+      (field) => field.type === 'array' && field.name === 'items',
+    )
     const { docs: holds } = await payload.find({
       ...options,
       collection: holdsSlug,
       where: {
         and: [
-          { resource: match },
+          hasItems
+            ? { or: [{ resource: match }, { 'items.resource': match }] }
+            : { resource: match },
           { expiresAt: { greater_than: new Date().toISOString() } },
           { startTime: { less_than: effectiveEnd.toISOString() } },
           { endTime: { greater_than: effectiveStart.toISOString() } },

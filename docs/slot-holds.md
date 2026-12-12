@@ -6,6 +6,7 @@ Short-lived claims on a slot, taken while a customer completes an external step 
 payloadReserve({
   slotHolds: {
     enabled: true,
+    includeRequiredResources: true, // opt into a shared claim for required pools
     ttlMinutes: 10, // default; how long an unconverted hold blocks its slot
     requireAuth: false, // default; true refuses anonymous callers with 401
     maxActivePerCustomer: 5, // default; unexpired holds one signed-in customer may hold (false = no cap)
@@ -20,7 +21,17 @@ Disabled by default — when absent, no `reservation-holds` collection is create
 | POST | `/api/reserve/hold` | `{ resource, service, startTime, endTime?, guestCount? }` | `201 { token, expiresAt }`; `409 { error: 'slot_taken' \| 'resource_inactive' \| 'service_inactive' \| 'outside_schedule' \| 'service_not_offered' }` when the slot genuinely isn't available; `409 { error, retryable: true }` when lock contention outlived the retry budget; `404 { error: 'service_not_found' \| 'resource_not_found' }`; `400 { error: 'invalid_window', detail }` for a start in the past or a `flexible` window outside `[duration, maxFlexibleDuration]`; `400` for a missing or unparseable field; `401 { error: 'authentication_required' }` for an anonymous caller when `slotHolds.requireAuth` is on; `429 { error: 'hold_limit_reached', detail }` when a signed-in customer already has `slotHolds.maxActivePerCustomer` unexpired holds |
 | POST | `/api/reserve/hold/release` | `{ token }` | `200 { released: 0 \| 1 }` — `200` even for an already-released or expired token (idempotent); `400 { error: 'token is required' }` for a missing or non-string token, `400 { error: 'Invalid JSON body' }` for an unparseable body |
 
-Send the token as `holdToken` with `POST /api/reserve/book`. Conversion requires a transaction and an active hold matching the resource, service, interval and guest count of a booking item. Invalid or expired claims return 409. A failed booking rolls back the conversion. A hold protects one resource. Additional required resources are checked at booking time.
+Send the token as `holdToken` with `POST /api/reserve/book`. Conversion requires a transaction and an active hold matching the resource, service, interval and guest count of a booking item. Invalid or expired claims return 409. A failed booking rolls back the conversion. By default a hold protects the primary resource and additional required resources are checked at booking time.
+
+## Hold required resources together
+
+Enable `slotHolds.includeRequiredResources` when a service needs a staff member and a shared pool, such as a treatment room or a piece of equipment. One call to `/reserve/hold` then locks the primary resource and every distinct ID in `service.requiredResources` in a stable order. Each resource must have capacity and pass the configured schedule and activity checks. The group occupies one hold against the customer's limit.
+
+The server snapshots the additional resource IDs in `reservation-holds.items[]`. All members share the service, interval, guest count, token and expiration. Each pool applies its own capacity mode. Two different workers who both need the last chair cannot take simultaneous holds for it. One release frees the entire group. If any held allocation is missing from the final booking, conversion returns HTTP 409 and the claim remains active until release or expiry. Additional booking items are still independently validated. Arbitrary multi-service itineraries with different windows are outside this hold mode.
+
+### Deployment
+
+This setting adds an optional array with indexed resource relationships. Generate and review the host's schema migration before switching on the endpoint and enable transactions. Stop issuing holds while updating all writers and readers. Let prior claims expire or release them before cutover. A legacy row with no items continues to occupy only its original resource. Drain grouped claims before reverting to a version that reads only the primary resource.
 
 **The hold token is a bearer secret, and the collection is closed to the REST API entirely** — `create`, `read`, `update` and `delete` all return `false`, so `GET /api/reservation-holds` is denied for every caller including admins. Anyone who can read a live token can release someone else's hold or book their slot with it, and `admin: { hidden: true }` hides only the nav link, not the route. The plugin's own reads and writes reach the collection through the Local API privileged, so nothing internal depends on those rules. **Under `multiTenant`, list the holds slug in the multi-tenant plugin's own `collections` option** alongside the scheduling collections — the boot diagnostic warns if you don't.
 

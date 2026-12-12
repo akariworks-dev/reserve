@@ -4,6 +4,8 @@
 
 Zobacz [stan wdrożenia i pomiary](./README.md). Poniższe szacunki pochodzą z pierwotnego planu. Etapy 0–2 dotyczą wspólnych reguł i odczytów bez zmiany formatu danych. Część zmian transakcyjnych i etap integracji z zewnętrznym UI trafiły na gałąź wcześniej.
 
+Wprowadzono część etapów 3 i 4. Powtórzenia utworzenia rezerwacji obsługuje `POST /reserve/v2/book`. Włączenie `bookingCommands` wymaga migracji prywatnej kolekcji i jej unikalnego indeksu. Włączenie `slotHolds.includeRequiredResources` wymaga migracji pozycji holdu. Przed przełączeniem wszystkich procesów należy wstrzymać nowe blokady i poczekać na wygaśnięcie starych.
+
 ## Pierwotne kryteria odbioru
 
 | PR | Zakres | Warunek odbioru |

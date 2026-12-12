@@ -1,90 +1,87 @@
 import type { CollectionBeforeChangeHook } from 'payload'
 
-import { ValidationError } from 'payload'
+import { APIError, ValidationError } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { readByIds, readSchedules } from '../../adapters/payload/catalog.js'
 import { lockResources } from '../../adapters/payload/lockResources.js'
-import { checkAvailability } from '../../services/AvailabilityService.js'
-import { extractId } from '../../utilities/resolveReservationItems.js'
+import { checkPlan } from '../../application/checkPlan.js'
+import { permitsWindow } from '../../domain/schedule.js'
+import { createReserveDebug } from '../../utilities/reserveDebug.js'
+import { extractId, mergeResourceIds } from '../../utilities/resolveRequiredResources.js'
+import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
 
-/**
- * Serialize and validate a slot hold, inside the hold's own transaction.
- *
- * This deliberately lives in a `beforeChange` hook rather than in a service
- * function that calls the pieces in sequence. The lock only serializes anything
- * if the lock write, the availability read, and the insert all share one
- * transaction — and Payload opens that transaction around `create`, so a hook
- * is inside it while an orchestrating caller is not. An earlier version of this
- * ran the same three steps from a service function and granted 3 of 8
- * simultaneous holds for one slot; moved here, it grants exactly 1.
- */
+function unavailable(path: string, message: string): never {
+  throw new ValidationError({ errors: [{ message, path }] })
+}
+
+/** Payload owns the transaction around the entire claim. Never take a
+ * separate hold per pool, which could leave half a checkout reserved. */
 export const validateHoldSlot =
   (config: ResolvedReservationPluginConfig): CollectionBeforeChangeHook =>
   async ({ context, data, operation, req }) => {
     if (context?.skipReservationHooks || operation !== 'create') {
       return data
     }
-
-    const resourceId = extractId(data.resource)
+    const primary = extractId(data.resource)
     const serviceId = extractId(data.service)
-
-    if (resourceId === undefined || !data.startTime || !data.endTime) {
+    if (primary === undefined || serviceId === undefined || !data.startTime || !data.endTime) {
       return data
     }
 
-    // Claim the resource first. Two simultaneous holds — or a hold racing a
-    // booking — now collide on this one document and the database serializes
-    // them. See acquireBookingLock for the full rationale.
-    await lockResources(req, config.slugs.resources, [resourceId])
-
-    let bufferBefore = config.defaultBufferTime
-    let bufferAfter = config.defaultBufferTime
-
-    if (serviceId !== undefined) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const service = await (req.payload.findByID as any)({
-        id: serviceId,
-        collection: config.slugs.services,
-        depth: 0,
-        joins: false,
-        req,
-      })
-
-      if (service) {
-        if (config.enforceActive && service.active === false) {
-          throw new ValidationError({
-            errors: [{ message: 'Service is not active', path: 'service' }],
-          })
+    const { slugs } = config
+    const services = await readByIds(req.payload, slugs.services, [serviceId], req)
+    const service = services.get(String(serviceId))
+    if (!service || (config.enforceActive && service.active === false)) {
+      unavailable('service', 'Service is unavailable')
+    }
+    const required =
+      config.slotHolds.includeRequiredResources && Array.isArray(service.requiredResources)
+        ? service.requiredResources.map(extractId)
+        : []
+    const ids = mergeResourceIds([primary], required)
+    if (ids.length > 1 && (await req.transactionID) == null) {
+      throw new APIError('Multi-resource holds require database transactions', 503)
+    }
+    // Only the catalog may choose required pools. Legacy rows have no items.
+    if (config.slotHolds.includeRequiredResources) {
+      data.items = ids.slice(1).map((resource) => ({ resource }))
+    }
+    await lockResources(req, slugs.resources, ids)
+    const resources = await readByIds(req.payload, slugs.resources, ids, req)
+    for (const id of ids) {
+      const row = resources.get(String(id))
+      if (!row || (config.enforceActive && row.active === false)) {
+        unavailable('resource', 'Resource is unavailable')
+      }
+    }
+    if (config.enforceSchedule && ids.length > 1) {
+      const schedules = await readSchedules(req.payload, slugs.schedules, ids, req)
+      for (const id of ids) {
+        if (
+          !permitsWindow(
+            schedules.get(String(id)) ?? [],
+            new Date(data.startTime as string),
+            new Date(data.endTime as string),
+            service.durationType === 'full-day',
+            config.timezone,
+          )
+        ) {
+          unavailable('startTime', 'Required resource is outside its schedule')
         }
-        bufferBefore = (service.bufferTimeBefore as number) ?? config.defaultBufferTime
-        bufferAfter = (service.bufferTimeAfter as number) ?? config.defaultBufferTime
       }
     }
 
-    const availability = await checkAvailability({
-      blockingStatuses: config.statusMachine.blockingStatuses,
-      bufferAfter,
-      bufferBefore,
-      defaultBufferTime: config.defaultBufferTime,
-      endTime: new Date(data.endTime as string),
-      getExternalBusy: config.getExternalBusy,
-      guestCount: (data.guestCount as number) ?? 1,
-      holdsSlug: config.slugs.holds,
-      payload: req.payload,
+    const conflict = await checkPlan(
+      config,
       req,
-      reservationSlug: config.slugs.reservations,
-      resourceId,
-      resourceSlug: config.slugs.resources,
-      servicesSlug: config.slugs.services,
-      startTime: new Date(data.startTime as string),
-    })
-
-    if (!availability.available) {
-      throw new ValidationError({
-        errors: [{ message: availability.reason ?? 'Slot is not available', path: 'startTime' }],
-      })
+      resolveReservationItems(data as Record<string, unknown>),
+      createReserveDebug(req.payload.logger, config.debug),
+      { resources, services },
+    )
+    if (conflict) {
+      unavailable('startTime', conflict.reason ?? 'Slot is not available')
     }
-
     return data
   }

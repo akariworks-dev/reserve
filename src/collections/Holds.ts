@@ -8,10 +8,8 @@ import { validateHoldSlot } from '../hooks/holds/validateHoldSlot.js'
  * Short-lived claims on a slot, taken while a customer completes an external
  * step (typically payment) before the booking itself exists.
  *
- * A hold occupies its resource exactly as a blocking reservation does — see
- * `checkAvailability`, which folds unexpired holds into the same `Occupancy[]`
- * reduction as reservations and external busy intervals. Holds do not have
- * statuses, buffers, or items: they are one resource, one window, one clock.
+ * One token and expiry cover the primary resource and any required pools.
+ * All items inherit the same window, service and guest count.
  *
  * Rows are never trusted past `expiresAt`. Expiry is enforced by filtering at
  * read time rather than by a TTL index, because TTL indexes are MongoDB-only
@@ -53,6 +51,23 @@ export function createHoldsCollection(config: ResolvedReservationPluginConfig): 
         relationTo: config.slugs.resources as unknown as CollectionSlug,
         required: true,
       },
+      ...(config.slotHolds.includeRequiredResources
+        ? [
+            {
+              name: 'items',
+              type: 'array' as const,
+              fields: [
+                {
+                  name: 'resource',
+                  type: 'relationship' as const,
+                  index: true,
+                  relationTo: config.slugs.resources as unknown as CollectionSlug,
+                  required: true,
+                },
+              ],
+            },
+          ]
+        : []),
       {
         name: 'service',
         type: 'relationship',

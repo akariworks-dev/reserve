@@ -201,6 +201,7 @@ export function resolveConfig(
     resourceTypes,
     slotHolds: {
       enabled: !disabled && (pluginOptions.slotHolds?.enabled ?? false),
+      includeRequiredResources: pluginOptions.slotHolds?.includeRequiredResources ?? false,
       maxActivePerCustomer:
         pluginOptions.slotHolds?.maxActivePerCustomer === false
           ? Infinity

@@ -26,15 +26,21 @@ export function planAllocations(
   services: Map<string, Buffers>,
   fallback: number,
 ) {
-  const allocations = items.map((item) =>
-    allocate(item, services.get(String(item.service)), fallback),
-  )
+  const allocations = items.map((item, index) => ({
+    ...allocate(item, services.get(String(item.service)), fallback),
+    index,
+  }))
   const groups = new Map<string, typeof allocations>()
+  const byResource = new Map<string, typeof allocations>()
   for (const entry of allocations) {
+    const id = String(entry.resource)
+    const resourceItems = byResource.get(id) ?? []
+    resourceItems.push(entry)
+    byResource.set(id, resourceItems)
     const key = `${entry.blockedStart.getTime()}:${entry.blockedEnd.getTime()}`
     const group = groups.get(key) ?? []
     group.push(entry)
     groups.set(key, group)
   }
-  return { allocations, groups }
+  return { byResource, groups }
 }

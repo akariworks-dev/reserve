@@ -414,6 +414,12 @@ export interface Customer {
 export interface ReservationHold {
   id: string;
   resource: string | Resource;
+  items?:
+    | {
+        resource: string | Resource;
+        id?: string | null;
+      }[]
+    | null;
   service: string | Service;
   startTime: string;
   endTime: string;
@@ -795,6 +801,12 @@ export interface CustomersSelect<T extends boolean = true> {
  */
 export interface ReservationHoldsSelect<T extends boolean = true> {
   resource?: T;
+  items?:
+    | T
+    | {
+        resource?: T;
+        id?: T;
+      };
   service?: T;
   startTime?: T;
   endTime?: T;

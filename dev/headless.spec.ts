@@ -82,3 +82,46 @@ test('a failed SQLite command releases the queue and nested writes cannot deadlo
   await expect(first).rejects.toThrow('Nested SQLite writes')
   await expect(second).resolves.toBe(1)
 })
+
+test('private command storage and hold pools are opt-in schema changes', () => {
+  const base = () => ({ collections: [{ slug: 'users', auth: true, fields: [] }] }) as never
+  const legacy = payloadReserve({ slotHolds: { enabled: true } })(base())
+  expect(legacy.collections?.some((c) => c.slug === 'reservation-commands')).toBe(false)
+  expect(
+    legacy.collections
+      ?.find((c) => c.slug === 'reservation-holds')
+      ?.fields.some((f) => 'name' in f && f.name === 'items'),
+  ).toBe(false)
+  expect(legacy.endpoints && legacy.endpoints.some((e) => e.path === '/reserve/v2/book')).toBe(
+    false,
+  )
+  const enabled = payloadReserve({
+    bookingCommands: { slug: 'shop-commands', authorize: () => null },
+    slotHolds: { enabled: true, includeRequiredResources: true },
+  })(base())
+  const commands = enabled.collections?.find((c) => c.slug === 'shop-commands')
+  expect(commands?.admin?.hidden).toBe(true)
+  expect(commands?.graphQL).toBe(false)
+  expect(commands?.fields).toContainEqual(
+    expect.objectContaining({ name: 'keyDigest', unique: true }),
+  )
+  expect(enabled.collections?.find((c) => c.slug === 'reservation-holds')?.fields).toContainEqual(
+    expect.objectContaining({ name: 'items', type: 'array' }),
+  )
+  expect(enabled.endpoints && enabled.endpoints.some((e) => e.path === '/reserve/v2/book')).toBe(
+    true,
+  )
+  expect(() =>
+    payloadReserve({ bookingCommands: { slug: 'reservations', authorize: () => null } })(base()),
+  ).toThrow('distinct collection slug')
+})
+
+test('bookOnce keeps the idempotency key separate from the reservation data', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 'a' }))
+  const input = { resource: 1, service: 2, startTime: '2035-02-05T10:00:00Z' }
+  await createReserveApi({ fetch: send }).bookOnce('checkout-order', input)
+  const [url, init] = send.mock.calls[0]
+  expect(url).toBe('/api/reserve/v2/book')
+  expect(init?.body).toBe(JSON.stringify(input))
+  expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('checkout-order')
+})

@@ -325,6 +325,8 @@ export type ReservationPluginConfig = {
    */
   slotHolds?: {
     enabled?: boolean
+    /** Snapshot and claim the service's required resources for the same interval. */
+    includeRequiredResources?: boolean
     /**
      * Ceiling on the unexpired holds one customer may have at once (default 5).
      * Counted for authenticated non-staff callers only — an anonymous caller
@@ -411,6 +413,7 @@ export type ResolvedReservationPluginConfig = {
   resourceTypes: string[]
   slotHolds: {
     enabled: boolean
+    includeRequiredResources: boolean
     /** `Infinity` when the cap is disabled. */
     maxActivePerCustomer: number
     requireAuth: boolean
