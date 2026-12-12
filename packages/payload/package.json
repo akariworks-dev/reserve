@@ -1,0 +1,18 @@
+{
+  "name": "@reserve/payload",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "dependencies": {
+    "@reserve/engine": "0.1.0"
+  },
+  "peerDependencies": {
+    "payload": "^4.0.0-beta.9"
+  }
+}

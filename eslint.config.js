@@ -19,6 +19,7 @@ export const defaultESLintIgnores = [
   '**/.yarn/',
   '**/build/',
   '**/node_modules/',
+  'packages/**', // Isolated Payload 4 workspace with its own checks.
   'website/**', // Separate Astro project, checked by the website workflow.
   '**/temp/',
   '**/test-results/',

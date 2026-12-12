@@ -1,0 +1,27 @@
+{
+  "name": "reserve-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "engine",
+    "payload",
+    "sdk",
+    "testing"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p engine/tsconfig.json",
+    "check": "npm run build && tsc -p contract/tsconfig.json",
+    "test": "npm run check && node --test contract/*.test.js",
+    "benchmark": "npm run build && node contract/benchmark.js"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "^22.19.0",
+    "payload": "4.0.0-beta.9",
+    "@payloadcms/db-sqlite": "4.0.0-beta.9",
+    "graphql": "^16.8.1"
+  }
+}
