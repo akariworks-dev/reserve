@@ -6,6 +6,7 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
   const select = (rows, ids) => new Map(copy(rows.filter(row => ids.includes(row.id))).map(r => [r.id, r]))
   function reader(get) {
     return {
+      claim: async key => copy(get().claims.get(key)),
       services: async ids => { onRead?.('services'); return select(services, ids) },
       resources: async ids => { onRead?.('resources'); return select(resources, ids) },
       async busy(ids, from, to, now, exclude) {
@@ -13,7 +14,7 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
         const result = []
         for (const claim of get().claims.values()) {
           if (claim.id === exclude || ['released', 'cancelled'].includes(claim.status) ||
-            (claim.status === 'held' && claim.expiresAt <= now)) continue
+            (claim.expiresAt !== null && claim.expiresAt <= now)) continue
           for (const line of claim.lines) {
             if (ids.includes(line.resource) && line.blockedStart < to && line.blockedEnd > from) {
               result.push(copy(line))
@@ -33,7 +34,6 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
         const result = await work({
           ...reader(() => draft),
           lock: async () => {},
-          claim: async key => copy(draft.claims.get(key)),
           command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
           save: async claim => { draft.claims.set(claim.id, copy(claim)) },
           record: async (actor, key, row) => { draft.commands.set(JSON.stringify([actor, key]), copy(row)) },

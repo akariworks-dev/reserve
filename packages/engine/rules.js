@@ -3,7 +3,7 @@ import { deniedBy } from './dist/domain/bookingPolicies.js'
 import { planReservation, InvalidPlan } from './dist/domain/reservationPlan.js'
 import { resolveResourceDay } from './dist/domain/schedule.js'
 import { resourceOffersService } from './dist/domain/resource.js'
-import { getDayKeyInTimezone } from './dist/utilities/timezoneUtils.js'
+import { getDayKeyInTimezone, isValidDayKey } from './dist/utilities/timezoneUtils.js'
 
 export class ReservationError extends Error {
   constructor(code, status = 400) {
@@ -20,6 +20,44 @@ export function requireThat(value, code = 'invalid_input', status = 400) {
 export function id(value) {
   requireThat(typeof value === 'string' && value.length > 0 && value.length <= 128)
   return value
+}
+
+export function fields(value, allowed) {
+  requireThat(value && typeof value === 'object' && !Array.isArray(value))
+  requireThat(Object.keys(value).every(key => allowed.includes(key)), 'unknown_field')
+}
+
+export function instant(value) {
+  requireThat(typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+    isValidDayKey(value.slice(0, 10)) && Number.isFinite(Date.parse(value)), 'invalid_time')
+  return new Date(value).toISOString()
+}
+
+export function normalize(stages) {
+  requireThat(Array.isArray(stages) && stages.length > 0 && stages.length <= 16)
+  return stages.map(stage => {
+    fields(stage, ['service', 'resource', 'guestCount', 'startTime', 'endTime', 'durationMinutes'])
+    const { guestCount = 1, durationMinutes } = stage
+    requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
+    return {
+      service: id(stage.service), resource: id(stage.resource), guestCount,
+      startTime: instant(stage.startTime),
+      ...(stage.endTime === undefined ? {} : { endTime: instant(stage.endTime) }),
+      ...(durationMinutes === undefined ? {} : { durationMinutes }),
+    }
+  })
+}
+
+export function durationFor(service, minutes, options) {
+  if (minutes === undefined) return service.duration
+  const limits = service.durationOverride
+  requireThat(options.allowDurationOverride === true && service.durationType === 'fixed' && limits,
+    'duration_forbidden', 403)
+  requireThat(Number.isSafeInteger(minutes) && Number.isSafeInteger(limits.min) &&
+    Number.isSafeInteger(limits.max) && limits.min >= 1 && limits.max <= 1440 &&
+    minutes >= limits.min && minutes <= limits.max, 'invalid_duration')
+  return minutes
 }
 
 export const unique = values => [...new Set(values)].sort()
@@ -43,10 +81,18 @@ export function validateService(service) {
 export function plan(stages, services, options) {
   let lines
   try {
-    lines = planReservation(stages[0], stages.slice(1), services, options).lines
+    lines = planReservation(stages[0], stages.slice(1), services, {
+      ...options,
+      durationFor: (stage, service) => durationFor(service, stage.durationMinutes, options),
+    }).lines
   } catch (error) {
     if (error instanceof InvalidPlan) throw new ReservationError('invalid_plan')
     throw error
+  }
+  for (const stage of stages) {
+    if (stage.endTime === undefined) continue
+    const actual = lines.find(l => l.resource === stage.resource && l.startTime === stage.startTime)
+    requireThat(actual?.endTime === stage.endTime, 'end_time_mismatch')
   }
   return lines.map(line => {
     const service = services.get(line.service)
@@ -121,7 +167,7 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
         return 'resource_unavailable'
       }
       const start = new Date(line.startTime)
-      if (start.getTime() < now) return 'past'
+      if (start.getTime() < now || (options.pendingUntil === 'start' && start.getTime() === now)) return 'past'
       const hours = day(line.resource, getDayKeyInTimezone(start, options.timezone))
       const stage = JSON.stringify([line.service, line.startTime, line.endTime, line.guestCount])
       scheduled.set(stage, hours.constrained || scheduled.get(stage) || false)

@@ -19,7 +19,7 @@ export function createReserveClient({ baseURL = '/api', fetch: send = globalThis
     return response.json()
   }
   return {
-    availability: { search: operation('availability/search') },
+    availability: { search: operation('availability/search'), check: operation('availability/check') },
     bookings: {
       create: operation('bookings/create'), confirm: operation('bookings/confirm'),
       cancel: operation('bookings/cancel'), reschedule: operation('bookings/reschedule'),

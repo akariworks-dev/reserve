@@ -10,7 +10,11 @@ export type ServiceRule = {
   requiredResources: ResourceID[]
 }
 
-type Policy = { maxFlexibleDuration: number; timezone: string }
+type Policy = {
+  durationFor?: (stage: ReservationStage, service: ServiceRule) => number
+  maxFlexibleDuration: number
+  timezone: string
+}
 type PlannedItem = Required<ReservationStage>
 
 export type ReservationPlan = {
@@ -65,7 +69,7 @@ function bound(
   const { endTime } = computeEndTime({
     durationType,
     endTime: input.endTime ? new Date(input.endTime) : undefined,
-    serviceDuration: duration,
+    serviceDuration: policy.durationFor?.(input, service) ?? duration,
     startTime: start,
     timeZone: policy.timezone,
   })

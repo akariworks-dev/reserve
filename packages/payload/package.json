@@ -13,6 +13,10 @@
     "@reserve/engine": "0.1.0"
   },
   "peerDependencies": {
-    "payload": "^4.0.0-beta.9"
+    "payload": "^4.0.0-beta.14",
+    "@payloadcms/db-postgres": "^4.0.0-beta.14"
+  },
+  "peerDependenciesMeta": {
+    "@payloadcms/db-postgres": { "optional": true }
   }
 }

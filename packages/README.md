@@ -20,7 +20,7 @@ Availability is a range query. The engine owns its internal snapshot and discard
 
 Search, booking, rescheduling and holds call the same planner and decision code. The planner expands every service stage into allocations, including mandatory pools. Each allocation records its actual service interval and the interval expanded by buffers. Existing reservations keep their original buffers. Adjacent half-open intervals can touch. A stage needs at least one active schedule. A pool without its own schedule can share the hours of the primary resource.
 
-Queries are advisory. A write starts a new storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
+Queries are advisory. A write starts or joins a storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
 
 Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. On simultaneous writes to unrelated resources with the same key, the unique command constraint can abort one caller. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
 
@@ -60,6 +60,37 @@ Use string IDs, absolute ISO timestamps and local YYYY-MM-DD dates. Choose `anyO
 | first | Earliest matching offer across groups |
 | days | One date per bookable day, stopping at its first match |
 | resources | Earliest offer per selected group |
+| summary | Every day, including closed days, with distinct start count and first instant or null |
+
+For several valid combinations of people and rooms, replace `resources` with
+`alternatives: [{ id: 'team-a', resources: ['anna', 'room-a'] }, { id: 'team-b', resources: ['anna', 'room-b'] }]`.
+Each group is simultaneous. The query reads the union once. Offers carry the selected
+`alternativeId`. A start available to both groups counts once in `summary`.
+
+Check a chosen instant through the SDK or server engine with the same call.
+
+```js
+const result = await engine.availability.check({
+  serviceId: 'visit', resourceIds: ['anna'], startTime: '2032-01-05T11:00:00+01:00',
+})
+if (result.available) console.log(result.startTime, result.endTime)
+else console.log(result.reason)
+```
+
+This checks whether the proposed interval can be booked, including off-grid
+starts allowed by the planner. Enforce an advertised grid in host policy if needed.
+Both availability methods accept `excludeReservationId` for previewing a move
+of the actor's own pending or confirmed booking. A successful preview confers no lock.
+
+Requests reject unknown fields. In particular, sending `startTime` to search or
+`holdToken` to create returns 400. Convert with `holds.convert` and pass only
+`id`, `revision`, `key` and `stages`. A missing hold returns 404.
+For a fixed service, any supplied end must match the planned end. An authorized
+staff member can set `durationMinutes` on search, check and individual stages
+if the catalog service specifies e.g. `durationOverride: { min: 30, max: 90 }`
+and the trusted engine configuration or authorization result grants
+`allowDurationOverride: true`. Never derive this permission from request data.
+Repeat the same duration on conversion.
 
 The limits are 90 calendar days, 100 alternative resources or 16 simultaneous resources, 50,000 returned slots, 16 input stages per command and 32 mandatory resources per service. Use smaller windows for dense calendars. Search handles a single service per request. A multi-stage checkout should claim all stages in one hold.
 
@@ -86,6 +117,65 @@ await store.setSchedules('anna', validatedSchedules, 0)
 The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, actor, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, quotas and guest session identity in the host. A principal can mutate only its own claims. A staff workflow acting on behalf of another owner needs explicit delegated authorization in the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. The host can return a scoped `externalBusy` callback with the principal. Return blocked intervals in epoch milliseconds, already filtered to the requested resources. Invalid or unavailable data fails closed. Use a synchronized local source, as writes read under lock.
 
 The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@reserve/sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host still needs to consume events, deduplicate by eventId and implement its retention policy.
+
+### Checkout in a host transaction
+
+The workspace tests target Payload 4.0.0-beta.14. A server checkout can share
+one active SQL transaction with CRM updates, consent records and the outbox.
+
+```js
+import { createPayloadRequest, initTransaction, commitTransaction, killTransaction } from 'payload'
+
+const req = await createPayloadRequest({ payload })
+if (!await initTransaction(req)) throw Error('Checkout needs a transaction')
+try {
+  const storage = createPayloadStorage(payload, { scope, req })
+  const engine = createReservationEngine({
+    actor, storage, timezone: 'Europe/Warsaw',
+    pendingUntil: 'start', rescheduleStatus: 'pending', externalBusy,
+  })
+  const receipt = await engine.holds.convert(command)
+  await persistCheckout({ req, receipt })
+  await commitTransaction(req)
+} catch (error) {
+  await killTransaction(req)
+  throw error
+}
+```
+
+Use the same request for every Local API call. The owner must roll back on
+any failure and send mail only after commit. Bound storage rejects missing,
+ended or replaced transactions. Without a request, each command owns its
+transaction. The plugin joins an active request transaction and rethrows
+errors to the owner. For SQLite, serialize the entire host checkout.
+
+PostgreSQL locks selected resources exclusively, then uses ordered service
+row locks with `FOR SHARE`. Separate workers can book the same service while
+catalog edits wait. Shared resources such as rooms still serialize. Keep
+the matching PostgreSQL adapter installed. Its Drizzle session registry
+and table mapping are integration points to retest on Payload upgrades.
+
+Use the same lifecycle options on all writers in a scope. By default a
+pending claim occupies its windows through the end and a move preserves
+confirmation. With `pendingUntil: 'start'`, a pending claim's `expiresAt`
+is the first actual stage start in epoch milliseconds, independent of buffers.
+All allocations then stop blocking and late confirmation fails. Confirmation
+before expiry clears the cutoff. With `rescheduleStatus: 'pending'`, a move
+requires fresh confirmation. Switching options does not rewrite existing
+claims. Backfill pending cutoffs and indexed allocation expiries together
+before enabling this rule on existing data.
+
+### PostgreSQL concurrency benchmark
+
+Use the same disposable database requirements as the PostgreSQL contract.
+Run `npm run benchmark:postgres` on a fresh database. Each scenario warms up
+with 16 requests and measures two rounds of 80, reversing scenario order.
+Four concurrent loopback HTTP calls use eight staff members, 10,000 synthetic
+historical claims outside the queried dates and the embedded layout. The
+read requests cover two staff members. Concurrent bookings use independent
+workers without a shared room, with either one common service or separate
+services. Compare runs on the same host and dependency versions. The harness
+excludes the public application RPC, CRM and email.
 
 ## Layout and rollout
 

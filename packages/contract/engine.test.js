@@ -22,9 +22,9 @@ test('required pool is enforced by search, holds and bookings for every staff me
   }
   const [first] = await e.availability.search({ ...query, projection: 'first' })
   assert.equal(first.startTime, '2032-01-05T10:00:00.000Z')
-  const confirmed = await e.bookings.confirm({ ...created, key: 'confirm' })
-  await assert.rejects(e.bookings.cancel({ ...created, key: 'cancel' }), { code: 'stale_revision' })
-  await e.bookings.cancel({ ...confirmed, key: 'cancel' })
+  const confirmed = await e.bookings.confirm({ id: created.id, revision: created.revision, key: 'confirm' })
+  await assert.rejects(e.bookings.cancel({ id: created.id, revision: created.revision, key: 'cancel' }), { code: 'stale_revision' })
+  await e.bookings.cancel({ id: confirmed.id, revision: confirmed.revision, key: 'cancel' })
   assert.equal((await e.availability.search(query))[0].startTime, stage.startTime)
 })
 
@@ -50,8 +50,8 @@ test('hold conversion, expiry, actor isolation and rollback on outbox failure', 
   const e = setup({ ...catalog(), beforeEnqueue() { if (fail) throw Error('outbox') } }, { clock: () => now })
   const hold = await e.holds.create({ stages: [stage], key: 'h' })
   const stranger = createReservationEngine({ storage: e.storage, clock, actor: 'bob' })
-  await assert.rejects(stranger.holds.release({ ...hold, key: 'r' }), { code: 'not_found' })
-  const cmd = { ...hold, stages: [stage], key: 'buy' }
+  await assert.rejects(stranger.holds.release({ id: hold.id, revision: hold.revision, key: 'r' }), { code: 'not_found' })
+  const cmd = { id: hold.id, revision: hold.revision, stages: [stage], key: 'buy' }
   fail = true
   await assert.rejects(e.holds.convert(cmd), /outbox/)
   assert.equal(e.storage.inspect().claims.get(hold.id).status, 'held')
@@ -60,7 +60,7 @@ test('hold conversion, expiry, actor isolation and rollback on outbox failure', 
   const later = { ...stage, startTime: '2032-01-05T11:00Z' }
   const expiring = await e.holds.create({ stages: [later], key: 'h2' })
   now = expiring.expiresAt
-  await assert.rejects(e.holds.convert({ ...expiring, key: 'b2', stages: [later] }), { code: 'hold_mismatch' })
+  await assert.rejects(e.holds.convert({ id: expiring.id, revision: expiring.revision, key: 'b2', stages: [later] }), { code: 'hold_mismatch' })
   await e.bookings.create({ key: 'new', stages: [later] })
 })
 
@@ -78,7 +78,7 @@ test('policies and service buffers apply on both paths', async () => {
   const e = setup(seed)
   const booking = await e.bookings.create({ key: 'book', stages: [stage] })
   assert.equal((await e.availability.search(query))[0].startTime, '2032-01-05T10:30:00.000Z')
-  await e.bookings.reschedule({ ...booking, key: 'move', stages: [{ ...stage, startTime: '2032-01-05T11:00Z' }] })
+  await e.bookings.reschedule({ id: booking.id, revision: booking.revision, key: 'move', stages: [{ ...stage, startTime: '2032-01-05T11:00Z' }] })
   assert.equal((await e.availability.search(query))[0].startTime, stage.startTime)
   const denied = setup(seed, { policies: [bookingWindow({ maximumAdvanceMinutes: 60 })] })
   assert.deepEqual(await denied.availability.search(query), [])
@@ -91,8 +91,8 @@ test('overlapping stages and shifts use actual capacity at touching boundaries',
   await assert.rejects(e.holds.create({ key: 'conflict', stages: [stage, second] }), { code: 'slot_taken' })
   second.startTime = '2032-01-05T10:00Z'
   const hold = await e.holds.create({ key: 'hold', stages: [stage, second] })
-  await assert.rejects(e.holds.convert({ ...hold, key: 'partial', stages: [stage] }), { code: 'hold_mismatch' })
-  await e.holds.release({ ...hold, key: 'release' })
+  await assert.rejects(e.holds.convert({ id: hold.id, revision: hold.revision, key: 'partial', stages: [stage] }), { code: 'hold_mismatch' })
+  await e.holds.release({ id: hold.id, revision: hold.revision, key: 'release' })
   await e.bookings.create({ key: 'full', stages: [stage, second] })
   assert.equal((await e.availability.search(query))[0].startTime, '2032-01-05T11:00:00.000Z')
 })

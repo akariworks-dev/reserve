@@ -1,24 +1,5 @@
 import { unitsFor } from './dist/domain/capacity.js'
-import { id, plan, requireThat, snapshot, unique, validateService } from './rules.js'
-
-function normalize(stages) {
-  requireThat(Array.isArray(stages) && stages.length > 0 && stages.length <= 16)
-  function instant(value) {
-    requireThat(typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
-      Number.isFinite(Date.parse(value)), 'invalid_time')
-    return new Date(value).toISOString()
-  }
-  return stages.map(stage => {
-    requireThat(stage && typeof stage === 'object')
-    const { guestCount = 1 } = stage
-    requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
-    return {
-      service: id(stage.service), resource: id(stage.resource), guestCount,
-      startTime: instant(stage.startTime),
-      ...(stage.endTime === undefined ? {} : { endTime: instant(stage.endTime) }),
-    }
-  })
-}
+import { fields, id, normalize, plan, requireThat, snapshot, unique, validateService } from './rules.js'
 
 const transitions = {
   confirm: ['pending', 'confirmed'],
@@ -63,11 +44,12 @@ export async function execute(store, options, action, input) {
   const { actor, clock } = options
   const key = id(input?.key)
   const creating = action === 'create' || action === 'hold'
+  const withStages = creating || action === 'reschedule' || action === 'convert'
+  fields(input, ['key', ...(creating ? [] : ['id', 'revision']), ...(withStages ? ['stages'] : [])])
   const claimId = creating ? undefined : id(input.id)
   const revision = creating ? undefined : input.revision
   if (!creating) requireThat(Number.isSafeInteger(revision) && revision > 0)
-  const stages = creating || action === 'reschedule' || action === 'convert'
-    ? normalize(input.stages) : undefined
+  const stages = withStages ? normalize(input.stages) : undefined
   const intent = JSON.stringify([action, claimId, revision, stages])
   return store.transaction(async tx => {
     const prior = replay(await tx.command(actor, key), intent)
@@ -82,6 +64,9 @@ export async function execute(store, options, action, input) {
     if (repeated) return repeated
     const old = await current(tx, claimId, actor, revision, action)
     const now = clock()
+    if (action === 'confirm') {
+      requireThat(old.expiresAt === null || old.expiresAt > now, 'pending_expired', 409)
+    }
     if (action === 'cancel' && options.cancellationNoticeMinutes > 0) {
       requireThat(old.lines.every(line => Date.parse(line.startTime) - now >=
         options.cancellationNoticeMinutes * 60000), 'notice_required', 409)
@@ -112,10 +97,18 @@ export async function execute(store, options, action, input) {
       }
     }
     const status = action === 'hold' ? 'held' : action === 'create' ? 'pending' :
-      action === 'reschedule' ? old.status : transitions[action].at(-1)
+      action === 'reschedule' ? (options.rescheduleStatus === 'pending' ? 'pending' : old.status)
+        : transitions[action].at(-1)
+    // Persist the occupancy cutoff on both the claim and its indexed allocations.
+    const expiresAt = status === 'held' ? clock() + options.holdMs :
+      status === 'pending' && options.pendingUntil === 'start'
+        ? Math.min(...lines.map(line => Date.parse(line.startTime))) : null
+    if (status === 'pending' && expiresAt !== null) {
+      requireThat(expiresAt > clock(), 'pending_expired', 409)
+    }
     const receipt = {
       id: claimId ?? options.newId(), revision: (revision ?? 0) + 1, status,
-      expiresAt: status === 'held' ? clock() + options.holdMs : null,
+      expiresAt,
     }
     await tx.save({ ...receipt, actor, lines })
     await tx.record(actor, key, { intent, receipt })
