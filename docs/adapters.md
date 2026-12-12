@@ -9,7 +9,7 @@ The plugin owns collections, rules and HTTP endpoints. The host owns the interfa
 3. Import `payloadReserve` from `payload-reserve` on the server. In a UI adapter import `createReserveApi` from `payload-reserve/api`. This entry point needs Fetch and has no React, Next or Payload runtime imports.
 4. Use a transactional database to convert holds. An expired, consumed or mismatched token now fails with HTTP 409. See [slot holds](./slot-holds.md).
 
-The stored reservation format and collection slugs stay the same. The plugin's sole peer dependency is `payload ^3.86.0`. Keep the dependencies your own Payload installation requires.
+The default slugs stay the same. Review the [optional schema changes](./reliability.md#rollout) before enabling revisions, the outbox or multi-stage holds. The plugin's sole peer dependency is `payload ^3.86.0`. Keep the dependencies your own Payload installation requires.
 
 ## Load offers for an external calendar
 
@@ -38,7 +38,8 @@ Pass a business day such as `2035-01-08`. Render the returned instants in the ap
 | Adapter operation | Method |
 | --- | --- |
 | Public offers, with optional additional resources and guest count | `availability` or `slots` |
-| Claim a resource and optionally its required pools, or release early | `hold`, `release` |
+| [Save an edit with the revision from the form](./reliability.md#editing-from-an-external-adapter) | `update` |
+| Claim one or more service windows and their required pools, or release early | `hold`, `release` |
 | Write or cancel a reservation | `book`, `cancel` |
 | Retry-safe checkout (requires [booking commands](./booking-commands.md)) | `bookOnce` |
 | Authorized staff availability and customer lookup | `resourceAvailability`, `customers` |

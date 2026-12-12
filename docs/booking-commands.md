@@ -49,9 +49,10 @@ The request requires `resource`, `service` and `startTime`. Optional fields are 
 | 409 `idempotency_conflict` | This key was used with different input. Reconcile the original checkout before starting another. |
 | 409 `hold_unavailable` | The supplied claim cannot be converted. |
 | 409 `write_conflict` | The retry budget was exhausted. The caller can retry with the same key and body. |
+| 503 `calendar_unavailable` | A required calendar read failed. Retry with the same key and body. |
 | 503 `transaction_required` | Configure a transactional database. |
 
-Both success responses contain only `id`, `startTime`, `endTime` and the creation-time `status`. Query the reservation separately for its current state. After a network failure reuse the original key, body, session and scope, even if a submitted hold has since expired. Generating a new key can create another booking.
+Both responses contain `id`, `startTime`, `endTime` and the creation-time `status`. New receipts also include the original `revision` when [versioning](./reliability.md) is enabled. Query the reservation separately for its current state. After a network failure reuse the original key, body, session and scope, even if a submitted hold has since expired. Generating a new key can create another booking.
 
 ## Storage and deployment
 
@@ -59,4 +60,4 @@ The private collection defaults to `reservation-commands`. Override it with `boo
 
 The ledger stores a digest of the scoped key, an HMAC of the validated input and the minimal receipt. Client keys, guest contact details and hold secrets are absent from this collection. Rotating the Payload secret makes old intent digests fail the equality check. Reconcile outstanding checkouts before rotation. Keep the ledger through rollback and restore it with the reservations. Records have no automatic expiry. Deleting a record permits the same command to execute again.
 
-Database rollback cannot undo a payment or email sent by a host hook. Use independently idempotent handlers for external side effects.
+Database rollback cannot undo a payment or email sent by a host hook. Use the [outbox](./reliability.md) with an idempotent receiver for external side effects.

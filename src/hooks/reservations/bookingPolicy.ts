@@ -93,7 +93,7 @@ export async function assertBookingPolicy({
 
   const ids = [...new Set(lines.map((item) => item.resource))]
   const resources =
-    config.enforceActive || (publicActor && config.enforceServiceMatch)
+    config.enforceActive || publicActor
       ? await readByIds(req.payload, config.slugs.resources, ids, req)
       : undefined
   const schedules =
@@ -106,6 +106,9 @@ export async function assertBookingPolicy({
     const key = String(item.resource)
     const service = services.get(String(item.service))!
     const resource = resources?.get(key)
+    if (publicActor && !resource) {
+      reject(prefix + 'resource', 'Resource not found')
+    }
     if (config.enforceActive) {
       if (service.active === false) {
         reject(

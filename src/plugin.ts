@@ -8,6 +8,7 @@ import type { ReservationPluginConfig } from './types.js'
 import { createBookingCommandsCollection } from './collections/BookingCommands.js'
 import { createCustomersCollection } from './collections/Customers.js'
 import { createHoldsCollection } from './collections/Holds.js'
+import { createOutboxCollection } from './collections/Outbox.js'
 import { createReservationsCollection } from './collections/Reservations.js'
 import { createResourcesCollection } from './collections/Resources.js'
 import { createSchedulesCollection } from './collections/Schedules.js'
@@ -24,6 +25,7 @@ import { createHoldSlotEndpoint } from './endpoints/holdSlot.js'
 import { createReleaseSlotEndpoint } from './endpoints/releaseSlot.js'
 import { createResourceAvailabilityEndpoint } from './endpoints/resourceAvailability.js'
 import { provisionStaffResource } from './hooks/users/provisionStaffResource.js'
+import { CalendarUnavailable } from './integrations/externalBusy.js'
 import { translations } from './translations/index.js'
 import { applyCollectionOverride } from './utilities/collectionOverrides.js'
 import { makeDisabledWriteAccess } from './utilities/ownerAccess.js'
@@ -172,6 +174,21 @@ export const payloadReserve =
       ...(resolved.userCollection ? [] : [resolved.slugs.customers]),
     ]
 
+    const outbox = resolved.outbox
+    if (
+      outbox &&
+      (!outbox.slug.trim() ||
+        [
+          'reservation-customer-search',
+          'reserve',
+          resolved.bookingCommands?.slug,
+          resolved.slugs.holds,
+          ...slugsToRegister,
+        ].includes(outbox.slug) ||
+        config.collections.some((col) => col.slug === outbox.slug))
+    ) {
+      throw new Error('outbox.slug must be a distinct collection slug')
+    }
     const commands = resolved.bookingCommands
     if (
       commands &&
@@ -256,6 +273,7 @@ export const payloadReserve =
       // extra collection and no schema change.
       ...(resolved.slotHolds.enabled ? [createHoldsCollection(resolved)] : []),
       ...(commands ? [createBookingCommandsCollection(commands.slug)] : []),
+      ...(outbox ? [createOutboxCollection(outbox.slug)] : []),
     )
 
     // C3: collections are registered (above) even when disabled so the DB schema
@@ -497,7 +515,7 @@ export const payloadReserve =
     if (!config.endpoints) {
       config.endpoints = []
     }
-    config.endpoints.push(
+    const reserveEndpoints = [
       createCancelBookingEndpoint(resolved),
       createCheckAvailabilityEndpoint(resolved),
       createBookingEndpoint(resolved),
@@ -511,7 +529,25 @@ export const payloadReserve =
       ...(resolved.slotHolds.enabled
         ? [createHoldSlotEndpoint(resolved), createReleaseSlotEndpoint(resolved)]
         : []),
-    )
+    ]
+    for (const endpoint of reserveEndpoints) {
+      config.endpoints.push({
+        ...endpoint,
+        handler: async (req) => {
+          try {
+            return await endpoint.handler(req)
+          } catch (error) {
+            if (error instanceof CalendarUnavailable) {
+              return Response.json(
+                { error: 'calendar_unavailable', retryable: true },
+                { status: 503 },
+              )
+            }
+            throw error
+          }
+        },
+      })
+    }
 
     // Wire staff auto-provisioning onto the staff user collection
     if (resolved.staffProvisioning) {

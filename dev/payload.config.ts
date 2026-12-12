@@ -14,7 +14,7 @@ import { payloadReserve } from 'payload-reserve'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
-import { externalBusyResolver } from './helpers/externalBusyState.js'
+import { externalBusyPolicy, externalBusyResolver } from './helpers/externalBusyState.js'
 import { guestCancelOtpEndpoints } from './helpers/guestCancelEndpoints.js'
 import { testEmailAdapter } from './helpers/testEmailAdapter.js'
 import { seed } from './seed.js'
@@ -171,6 +171,7 @@ const buildConfigWithMemoryDB = async () => {
       },
       cancellationNoticePeriod: 24,
       defaultBufferTime: 10,
+      externalBusyPolicy,
       getExternalBusy: externalBusyResolver,
       hooks: {
         afterBookingCreate: [
@@ -199,7 +200,9 @@ const buildConfigWithMemoryDB = async () => {
           },
         ],
       },
-      slotHolds: { enabled: true, includeRequiredResources: true, ttlMinutes: 10 },
+      outbox: {},
+      reservationVersioning: 'optional',
+      slotHolds: { enabled: true, includeRequiredResources: true, multiStage: true, ttlMinutes: 10 },
       // statusMachine: {
       //   statuses: ['pending', 'waitlisted', 'confirmed', 'completed', 'cancelled', 'no-show'],
       //   transitions: {

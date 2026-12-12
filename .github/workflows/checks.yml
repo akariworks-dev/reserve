@@ -25,6 +25,16 @@ jobs:
       - run: bash scripts/check-package.sh
       - run: pnpm test:int run
       - run: pnpm test:e2e
+      - name: Compare Promise and Effect delivery runners
+        working-directory: examples/effect-worker
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm test
+      - name: Exercise Effect delivery with the transactional worker
+        run: pnpm test:int run dev/reliability.int.spec.ts
+        env:
+          RESERVE_EFFECT_PILOT: '1'
+          SQLITE: '1'
 
   databases:
     runs-on: ubuntu-latest

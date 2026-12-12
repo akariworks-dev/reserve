@@ -12,14 +12,14 @@ export class HoldUnavailable extends APIError {
   }
 }
 
-function sameAllocation(held: ResolvedItem, booked: ResolvedItem) {
-  return (
-    String(held.resource) === String(booked.resource) &&
-    String(held.service) === String(booked.service) &&
-    held.guestCount === booked.guestCount &&
-    Date.parse(held.startTime) === Date.parse(booked.startTime) &&
-    Date.parse(held.endTime) === Date.parse(booked.endTime)
-  )
+function allocationKey(item: ResolvedItem) {
+  return JSON.stringify([
+    String(item.resource),
+    String(item.service),
+    item.guestCount,
+    Date.parse(item.startTime),
+    Date.parse(item.endTime),
+  ])
 }
 
 /** The resource locks serialize conversions. Check every allocation before
@@ -47,7 +47,15 @@ export async function consumeHold(
     throw new HoldUnavailable()
   }
   const held = resolveReservationItems(hold)
-  if (!held.length || !held.every((claim) => items.some((item) => sameAllocation(claim, item)))) {
+  // Multi-stage snapshots have explicit services on every line. A new stage
+  // or a newly required pool changes the customer's checkout contract.
+  const booked = new Set(items.map(allocationKey))
+  const explicit = Array.isArray(hold.items) && hold.items.some((row) => row.service != null)
+  if (
+    (explicit && items.length !== held.length) ||
+    !held.length ||
+    !held.every((claim) => booked.delete(allocationKey(claim)))
+  ) {
     throw new HoldUnavailable()
   }
   const consumed = await db.deleteOne({

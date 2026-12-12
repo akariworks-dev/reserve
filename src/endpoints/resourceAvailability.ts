@@ -1,9 +1,9 @@
-import type { Busy, DayAvailability, ResourceAvailability } from '../contracts.js'
-export type { ResourceAvailability } from '../contracts.js'
 import type { Endpoint, Payload, PayloadRequest } from 'payload'
 
+import type { Busy, DayAvailability, ResourceAvailability } from '../contracts.js'
 import type {
   ExternalBusyInterval,
+  ExternalBusyPolicy,
   GetExternalBusy,
   ResolvedReservationPluginConfig,
 } from '../types.js'
@@ -11,6 +11,7 @@ import type {
 import { readByIds, readSchedules } from '../adapters/payload/catalog.js'
 import { readOccupancies } from '../adapters/payload/occupancy.js'
 import { resolveResourceDay } from '../domain/schedule.js'
+import { readExternalBusy } from '../integrations/externalBusy.js'
 import {
   createReserveDebug,
   NOOP_RESERVE_DEBUG,
@@ -25,6 +26,8 @@ import {
 } from '../utilities/timezoneUtils.js'
 import { isPrivilegedUser } from '../utilities/userRoles.js'
 
+export type { ResourceAvailability } from '../contracts.js'
+
 const MAX_RANGE_MS = 90 * 86_400_000
 
 export async function buildResourceAvailability(params: {
@@ -32,6 +35,7 @@ export async function buildResourceAvailability(params: {
   debug?: ReserveDebug
   defaultBufferTime?: number
   end: Date
+  externalBusyPolicy?: ExternalBusyPolicy
   getExternalBusy?: GetExternalBusy
   /** Slot-holds slug; omit to ignore holds (i.e. when `slotHolds` is off). */
   holdsSlug?: string
@@ -155,19 +159,15 @@ export async function buildResourceAvailability(params: {
       quantity: snapshots.get(id)!.quantity,
     }))
 
-  // External busy — display only (enforcement lives in checkAvailability).
-  // Fail-open: a resolver error must never break the grid.
-  let external: ExternalBusyInterval[] = []
-  if (getExternalBusy && req) {
-    try {
-      external = (await getExternalBusy({ end, req, resourceId, start })).filter(
-        (iv) => !isNaN(Date.parse(iv.start)) && !isNaN(Date.parse(iv.end)),
-      )
-    } catch (err) {
-      trace.dbg('error', { err, resourceId, where: 'getExternalBusy' })
-      external = []
-    }
-  }
+  const external: ExternalBusyInterval[] =
+    getExternalBusy && req
+      ? await readExternalBusy(
+          getExternalBusy,
+          { end, req, resourceId, start },
+          params.externalBusyPolicy,
+          trace,
+        )
+      : []
 
   return { busy, capacityMode, days, external, quantity, requiredPools, timeZone }
 }
@@ -256,6 +256,7 @@ export function createResourceAvailabilityEndpoint(
         debug: dbg,
         defaultBufferTime: config.defaultBufferTime,
         end: endDate,
+        externalBusyPolicy: config.externalBusyPolicy,
         getExternalBusy: config.getExternalBusy,
         holdsSlug: config.slotHolds.enabled ? config.slugs.holds : undefined,
         payload: req.payload,

@@ -1,4 +1,7 @@
+export { dispatchReservationEvents } from './application/dispatchReservationEvents.js'
+export type { DispatchOptions, ReservationEvent } from './application/dispatchReservationEvents.js'
 export { provisionStaffResource, roleMatches } from './hooks/users/provisionStaffResource.js'
+export type { DeliveryAttempt, DeliveryOutcome, DeliveryRunner } from './integrations/delivery.js'
 export { payloadReserve } from './plugin.js'
 export {
   buildOverlapQuery,
@@ -15,9 +18,12 @@ export type {
   CapacityMode,
   DurationType,
   ExternalBusyInterval,
+  ExternalBusyPolicy,
   GetExternalBusy,
+  OutboxConfig,
   ReservationPluginConfig,
   ReservationPluginHooks,
+  ReservationVersioning,
   ResolvedReservationPluginConfig,
   StaffConfig,
   StaffProvisioningConfig,

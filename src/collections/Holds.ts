@@ -9,7 +9,7 @@ import { validateHoldSlot } from '../hooks/holds/validateHoldSlot.js'
  * step (typically payment) before the booking itself exists.
  *
  * One token and expiry cover the primary resource and any required pools.
- * All items inherit the same window, service and guest count.
+ * Multi-stage holds persist explicit allocations under a shared search span.
  *
  * Rows are never trusted past `expiresAt`. Expiry is enforced by filtering at
  * read time rather than by a TTL index, because TTL indexes are MongoDB-only
@@ -64,6 +64,19 @@ export function createHoldsCollection(config: ResolvedReservationPluginConfig): 
                   relationTo: config.slugs.resources as unknown as CollectionSlug,
                   required: true,
                 },
+                ...(config.slotHolds.multiStage
+                  ? [
+                      {
+                        name: 'service',
+                        type: 'relationship' as const,
+                        index: true,
+                        relationTo: config.slugs.services,
+                      },
+                      { name: 'startTime', type: 'date' as const },
+                      { name: 'endTime', type: 'date' as const },
+                      { name: 'guestCount', type: 'number' as const, min: 1 },
+                    ]
+                  : []),
               ],
             },
           ]

@@ -1,0 +1,20 @@
+{
+  "name": "reservation-delivery-pilot",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "tsc -p tsconfig.json && node --test build/examples/effect-worker/compare.mjs",
+    "measure": "node build/examples/effect-worker/measure.mjs"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.9",
+    "esbuild": "0.28.1",
+    "typescript": "5.9.3"
+  }
+}

@@ -2,15 +2,19 @@ import type { CollectionBeforeChangeHook } from 'payload'
 
 import { APIError, ValidationError } from 'payload'
 
+import type { ID, Row } from '../../adapters/payload/catalog.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
 import { readByIds, readSchedules } from '../../adapters/payload/catalog.js'
 import { lockResources } from '../../adapters/payload/lockResources.js'
+import { line, serviceRules } from '../../adapters/payload/planInput.js'
 import { checkPlan } from '../../application/checkPlan.js'
+import { InvalidPlan, planReservation } from '../../domain/reservationPlan.js'
 import { permitsWindow } from '../../domain/schedule.js'
 import { createReserveDebug } from '../../utilities/reserveDebug.js'
 import { extractId, mergeResourceIds } from '../../utilities/resolveRequiredResources.js'
 import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
+import { assertBookingPolicy } from '../reservations/bookingPolicy.js'
 
 function unavailable(path: string, message: string): never {
   throw new ValidationError({ errors: [{ message, path }] })
@@ -31,6 +35,54 @@ export const validateHoldSlot =
     }
 
     const { slugs } = config
+    const rows = Array.isArray(data.items) ? (data.items as Row[]) : []
+    if (config.slotHolds.multiStage && rows.length) {
+      if ((await req.transactionID) == null) {
+        throw new APIError('Multi-stage holds require database transactions', 503)
+      }
+      if (rows.length > config.maxPublicItems) {
+        unavailable('items', 'Too many stages')
+      }
+      const serviceIds = [
+        serviceId,
+        ...rows.map((row) => extractId(row.service)).filter((id): id is ID => id !== undefined),
+      ]
+      const services = await readByIds(req.payload, slugs.services, serviceIds, req)
+      try {
+        const primaryStage = line(data)
+        const plan = planReservation(
+          primaryStage,
+          rows.map((row) => line(row, primaryStage)),
+          serviceRules(services),
+          config,
+        )
+        await assertBookingPolicy({ config, guest: false, plan, publicActor: true, req, services })
+        await lockResources(
+          req,
+          slugs.resources,
+          plan.lines.map((item) => item.resource),
+        )
+        const conflict = await checkPlan(
+          config,
+          req,
+          plan.lines,
+          createReserveDebug(req.payload.logger, config.debug),
+          { services },
+        )
+        if (conflict) {
+          unavailable('items', conflict.reason ?? 'Slot is not available')
+        }
+        data.items = plan.lines
+        data.startTime = plan.startTime
+        data.endTime = plan.endTime
+        return data
+      } catch (error) {
+        if (error instanceof InvalidPlan) {
+          unavailable(error.path, error.message)
+        }
+        throw error
+      }
+    }
     const services = await readByIds(req.payload, slugs.services, [serviceId], req)
     const service = services.get(String(serviceId))
     if (!service || (config.enforceActive && service.active === false)) {

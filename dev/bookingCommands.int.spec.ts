@@ -66,7 +66,7 @@ test('replays the creation receipt without credentials and rejects changed inten
   const first = await submit()
   expect(first.status).toBe(201)
   const receipt = await first.json()
-  expect(Object.keys(receipt).sort()).toEqual(['endTime', 'id', 'startTime', 'status'])
+  expect(Object.keys(receipt).sort()).toEqual(['endTime', 'id', 'revision', 'startTime', 'status'])
   const same = await submit({
     guest: { name: guest.name, phone: guest.phone },
     guestCount: 1,

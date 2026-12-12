@@ -124,6 +124,7 @@ export function offerEndpoint(
           debug: dbg,
           defaultBufferTime: config.defaultBufferTime,
           enforceActive: config.enforceActive,
+          externalBusyPolicy: config.externalBusyPolicy,
           getExternalBusy: config.getExternalBusy,
           guestCount,
           // Held slots are busy. Omitting this advertises a slot the write path

@@ -39,6 +39,7 @@ export async function checkPlan(
         debug,
         defaultBufferTime: config.defaultBufferTime,
         excludeReservationId: options.excludeReservationId,
+        externalBusyPolicy: config.externalBusyPolicy,
         getExternalBusy: config.getExternalBusy,
         holdsSlug: config.slotHolds.enabled ? slugs.holds : undefined,
         payload: req.payload,

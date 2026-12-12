@@ -3,7 +3,7 @@ import type { Payload, PayloadRequest } from 'payload'
 import type { Row } from '../adapters/payload/catalog.js'
 import type { LoadedOccupancy } from '../adapters/payload/occupancy.js'
 import type { EmptyReason } from '../contracts.js'
-import type { DurationType, GetExternalBusy } from '../types.js'
+import type { DurationType, ExternalBusyPolicy, GetExternalBusy } from '../types.js'
 import type { ResolvedItem } from '../utilities/resolveReservationItems.js'
 
 import { readByIds, readSchedules } from '../adapters/payload/catalog.js'
@@ -29,6 +29,7 @@ export async function checkAvailability(params: {
   excludeHoldToken?: string
   excludeReservationId?: number | string
   /** External busy resolver (calendar sync etc.) — intervals block the whole resource. */
+  externalBusyPolicy?: ExternalBusyPolicy
   getExternalBusy?: GetExternalBusy
   guestCount: number
   /** Slug of the slot-holds collection; omit to ignore holds entirely. */
@@ -106,6 +107,7 @@ export type OfferQuery = {
    */
   excludeReservationId?: number | string
   /** External busy resolver (calendar sync etc.) — intervals block the whole resource. */
+  externalBusyPolicy?: ExternalBusyPolicy
   getExternalBusy?: GetExternalBusy
   guestCount?: number
   /**

@@ -225,6 +225,9 @@ export function createServicesCollection(config: ResolvedReservationPluginConfig
                   field: 'service',
                   label: 'active hold',
                 },
+                ...(config.slotHolds.multiStage ? [{
+                  collection: config.slugs.holds, expiresField:'expiresAt',field:'items.service',label:'active hold',
+                }] : []),
               ]
             : [],
           field: 'service',

@@ -31,15 +31,23 @@ W poprzedniej wersji osobne hooki ustalały wymagane zasoby i wyliczały czas. K
 
 - Format bazy rezerwacji pozostaje zgodny. Nowe złożone rezerwacje zapisują główny zasób w `items`. Adapter UI powinien czytać godziny z poszczególnych pozycji i nie dodawać drugi raz głównego zasobu. [Instrukcja edycji](../booking-features.md#updating-reservations) opisuje obsługę zmian.
 - Przed przełączeniem instancji warto sprawdzić istniejące aktywne rezerwacje pod kątem brakujących pul i niespójnych przedziałów. Kod nie poprawia historii automatycznie. Po zmianie katalogu dawną pulę trudno odróżnić od ręcznie dodanej pozycji. Próba automatycznego przesunięcia niejednoznacznego pakietu zwraca błąd pola `items`.
-- Wyszukiwanie i blokada zakupu obejmują jedno okno usługi. Zapis etapów o różnych godzinach nie daje gwarancji wcześniejszego zablokowania wszystkich tych godzin. Wtyczka nadal wymaga transakcyjnej bazy do konwersji blokad.
+- Wyszukiwanie nadal obejmuje jedno okno usługi. Przy sprzedaży pakietów należy przesłać wszystkie etapy do [jednego holdu](../slot-holds.md#hold-an-itinerary). Ich rezerwacja, wygaśnięcie i zwolnienie są wspólne.
 
-## Kolejne ryzyka według priorytetu
+## Realizacja zaleceń po przeglądzie
 
-| Priorytet | Ryzyko i miejsce w kodzie | Proponowany test odbioru |
+| Obszar | Zmiana | Co sprawdziliśmy |
 | --- | --- | --- |
-| 1 | [Hooki integracji](../hooks-api.md) mogą wysłać wiadomość przed zatwierdzeniem zapisu. | Zapisać zdarzenie w tej samej transakcji co rezerwację. Po rollbacku brak komunikatu. Po restarcie i ponownym dostarczeniu odbiorca rozpoznaje ten sam identyfikator. |
-| 2 | [Błąd zewnętrznego kalendarza](../../src/adapters/payload/occupancy.ts) skutkuje pominięciem niedostępności. Oczekiwanie na integrację może wydłużyć trzymanie blokad. | Sprawdzić timeout, nieaktualny odczyt i przerwanie dla oferty, holdu i zapisu. Host wybiera, czy awaria ma wstrzymać sprzedaż. |
-| 3 | [Kontrola bieżącego dokumentu](../../src/adapters/payload/assertCurrentReservation.ts) wykrywa wyścig podczas zapisu. Formularz otwarty przed cudzą edycją może nadal nadpisać nowszy stan. Zmiany katalogu nie mają wspólnej wersji z planem. | Dwie sesje edytują tę samą wersję. Drugi zapis zwraca konflikt. Równoległa zmiana wymagań usługi wymusza ponowne planowanie lub konflikt. |
-| 4 | Rozszerzenia hosta mogą modyfikować dokument po walidacji. [Wczytywanie zajętości](../../src/adapters/payload/occupancy.ts) nadal zależy od szerokiego zakresu wyszukiwania. | Porównać plan ze stanem zapisanym po hookach hosta, następnie zmierzyć odczytane wiersze, liczbę zapytań i p95 przy rosnącej liczbie rezerwacji. |
+| [Outbox](../../src/adapters/payload/outbox.ts) | Zapis zdarzenia w transakcji rezerwacji, krótka dzierżawa i wysyłka poza transakcją. | Wycofanie zapisu, błąd kolejki podczas konwersji holdu, równoległe przejęcie, utrata dzierżawy, kolejność wersji, wyczerpanie prób i odrzucenie trwałe. |
+| [Kalendarz](../../src/integrations/externalBusy.ts) | Limit oczekiwania i opcjonalne wymaganie świeżych danych. | Awaria przy ofercie, holdzie i zapisie daje 503 w trybie obowiązkowym. Osobne testy obejmują przerwanie, timeout i nieaktualny odczyt. |
+| [Wersja rezerwacji](../../src/adapters/payload/assertCurrentReservation.ts) | Warunek z formularza oraz ponowna kontrola po uzyskaniu blokady. | Zmiana notatki podnosi wersję. HTTP odrzuca edycję i anulowanie ze starą wersją. Wymagany warunek można wprowadzić po aktualizacji klientów. |
+| [Pakiety](../../src/hooks/holds/validateHoldSlot.ts) | Wspólny planer rezerwacji i holdów wyznacza osobne przedziały dla każdego zasobu. | Dwie oferty z różnymi pierwszymi etapami konkurują o ostatnie miejsce później. Wygrywa jedna. Przerwa pozostaje dostępna, a konwersja wymaga zgodności całego planu. |
+| [Effect 4](../../examples/effect-worker/README.md) | Wymienny wykonawca jednej próby. Proces wysyłający zachowuje stan ponowień w bazie. | Obie implementacje przechodzą te same testy. Osobne pakiety po minifikacji mają 536 B dla Promise i 41 237 B dla Effect. Domyślnie pozostaje Promise, dzięki czemu wtyczka zachowuje obsługiwane wersje Node i TypeScript. |
 
-Pilotaż Effect ma największy sens w procesie dostarczającym zdarzenia. Warto tam porównać obsługę przerwania, ponowień i limitu czasu z wersją opartą na Promise, zgodnie z [planem wdrożenia](./rollout.md). Decyzja o wersji środowiska pozostaje otwarta.
+[Testy integracyjne](../../dev/reliability.int.spec.ts) ujawniły dodatkowy problem. Payload stosuje wybór pól odpowiedzi przed `afterChange`. Przy żądaniu samej notatki w zdarzeniu brakowało statusu i wersji na każdej z trzech baz. Adapter doczytuje brakujące dane w transakcji. Odpowiedź klienta zachowuje wybrany zakres.
+
+## Pozostałe ryzyka
+
+- Host musi uruchomić [proces wysyłający](../reliability.md), przenieść powiadomienia z dotychczasowych hooków i zapewnić deduplikację po `eventId`. Awaria po przyjęciu wiadomości przez odbiorcę może spowodować ponowne dostarczenie. Wcześniejsza wersja w stanie `dead` nie wstrzymuje kolejnych zmian.
+- Wersjonowanie dotyczy rezerwacji. Równoległe zmiany katalogu, grafików i mutacje przez rozszerzenia hosta po walidacji wymagają osobnego sprawdzenia. Po zmianie reguł ponowne planowanie może uniemożliwić konwersję starego holdu.
+- Odczyty kalendarza mogą odbywać się pod blokadą. Warto synchronizować dane do lokalnej tabeli i monitorować opóźnienie synchronizacji. Odbiorca sygnału przerwania musi sam zakończyć pracę.
+- [Wczytywanie zajętości](../../src/adapters/payload/occupancy.ts) nadal zależy od szerokiego zakresu wyszukiwania. Przed wprowadzeniem indeksu alokacji należy zmierzyć liczbę odczytanych wierszy i czas p95 pod obciążeniem.

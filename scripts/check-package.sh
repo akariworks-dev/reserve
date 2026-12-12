@@ -13,12 +13,16 @@ echo '{"name":"reserve-consumer","private":true,"type":"module"}' >package.json
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve, dispatchReservationEvents } from 'payload-reserve'
 import { createReserveApi } from 'payload-reserve/api'
 
 const root = './node_modules/payload-reserve/'
 const pkg = JSON.parse(readFileSync(root + 'package.json', 'utf8'))
 assert.equal(typeof payloadReserve, 'function')
+assert.equal(typeof dispatchReservationEvents, 'function')
+assert.equal(typeof createReserveApi().update, 'function')
+assert.ok(!pkg.dependencies?.effect && !pkg.peerDependencies?.effect)
+assert.ok(!existsSync(root + 'examples/effect-worker'))
 assert.equal(typeof createReserveApi().book, 'function')
 assert.deepEqual(Object.keys(pkg.exports).sort(), ['.', './api'])
 for (const entry of Object.values(pkg.exports)) {
@@ -35,7 +39,7 @@ JS
 # binds one concrete schema to catch incompatible published declarations.
 cat >consumer.mts <<'TS'
 import type { Config } from './payload-types.js'
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve, dispatchReservationEvents } from 'payload-reserve'
 import { createReserveApi, type BookingReceipt } from 'payload-reserve/api'
 
 declare module 'payload' {
@@ -43,11 +47,23 @@ declare module 'payload' {
 }
 
 payloadReserve({
+  outbox: {},
+  reservationVersioning: 'required',
+  slotHolds: {enabled:true, multiStage:true},
+  externalBusyPolicy:{failureMode:'reject', maxAgeMs:30000},
+  getExternalBusy: async () => ({intervals:[], syncedAt:new Date().toISOString()}),
   bookingCommands: {
     authorize: ({req}) => req.user ? {scope: 'store'} : null,
   },
 })
 
+declare const payload: import('payload').Payload
+dispatchReservationEvents(payload, {
+  deliver: async (event, { signal }) => {
+    const id: string = event.eventId
+    signal.throwIfAborted()
+  },
+})
 const receipt: Promise<BookingReceipt> = createReserveApi().bookOnce('checkout-test', {
   resource: 'room',
   service: 'service',

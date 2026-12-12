@@ -76,7 +76,18 @@ test('authenticated HTTP checkout recovers the original receipt and isolates cus
   const customer = await login('jane@example.com')
   const receipt = await customer.bookOnce(key, input)
   expect(await customer.bookOnce(key, input)).toEqual(receipt)
-  expect(Object.keys(receipt).sort()).toEqual(['endTime', 'id', 'startTime', 'status'])
+  expect(Object.keys(receipt).sort()).toEqual(['endTime', 'id', 'revision', 'startTime', 'status'])
+  expect(receipt.revision).toBe(1)
+  const updated = await customer.update(receipt.id, 1, { notes: 'early arrival', revision: 777 })
+  expect(updated.revision).toBe(2)
+  await expect(customer.update(receipt.id, 1, { notes: 'stale form' })).rejects.toMatchObject({
+    status: 409,
+  })
+  await expect(customer.cancel({ reservationId: receipt.id, revision: 1 })).rejects.toMatchObject({
+    status: 409,
+  })
+  expect(await customer.bookOnce(key, input)).toEqual(receipt)
+  expect((await request.get('/api/reservation-outbox')).status()).toBe(403)
   const alternative = { ...input, startTime: slots.at(-1)!.start }
   await expect(customer.bookOnce(key, alternative)).rejects.toMatchObject({
     message: 'idempotency_conflict',

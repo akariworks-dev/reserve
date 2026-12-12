@@ -2,6 +2,7 @@ import type { PayloadRequest } from 'payload'
 
 import { ValidationError } from 'payload'
 
+import type { HoldRequest } from '../contracts.js'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
 import { resourceOffersService } from '../domain/resource.js'
@@ -53,6 +54,7 @@ export async function takeHold(params: {
   config: ResolvedReservationPluginConfig
   endTime?: Date
   guestCount?: number
+  items?: HoldRequest['items']
   req: PayloadRequest
   resourceId: number | string
   serviceId: number | string
@@ -177,6 +179,9 @@ export async function takeHold(params: {
     return { detail: 'startTime cannot be in the past', ok: false, reason: 'invalid_window' }
   }
   if (service.durationType === 'flexible') {
+    if (params.items?.length && !params.endTime) {
+      return { ok: false, reason: 'invalid_window' }
+    }
     const problem = flexibleWindowProblem({
       config,
       end: endTime,
@@ -250,6 +255,7 @@ export async function takeHold(params: {
         endTime: endTime.toISOString(),
         expiresAt,
         guestCount,
+        ...(params.items?.length && { items: structuredClone(params.items) }),
         resource: resourceId,
         service: serviceId,
         startTime: startTime.toISOString(),

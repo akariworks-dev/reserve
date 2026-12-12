@@ -1,5 +1,7 @@
 # Hooks API
 
+Lifecycle callbacks including `afterBookingCreate` and `afterStatusChange` run before the enclosing transaction commits. For emails, payment requests or webhooks, use [committed events](./reliability.md#delivering-committed-changes) and deduplicate by event ID. Avoid sending the same message from both paths.
+
 The plugin exposes hook callbacks that fire at key points in the booking lifecycle. Register them in the `hooks` option. All hooks receive the `req` object (Payload request) so you have access to the full Payload instance and request context.
 
 ```typescript

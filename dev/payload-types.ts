@@ -80,6 +80,7 @@ export interface Config {
     customers: Customer;
     'reservation-holds': ReservationHold;
     'reservation-commands': ReservationCommand;
+    'reservation-outbox': ReservationOutbox;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -106,6 +107,7 @@ export interface Config {
     customers: CustomersSelect<false> | CustomersSelect<true>;
     'reservation-holds': ReservationHoldsSelect<false> | ReservationHoldsSelect<true>;
     'reservation-commands': ReservationCommandsSelect<false> | ReservationCommandsSelect<true>;
+    'reservation-outbox': ReservationOutboxSelect<false> | ReservationOutboxSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -368,6 +370,7 @@ export interface Reservation {
       }[]
     | null;
   idempotencyKey?: string | null;
+  revision?: number | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -417,6 +420,10 @@ export interface ReservationHold {
   items?:
     | {
         resource: string | Resource;
+        service?: (string | null) | Service;
+        startTime?: string | null;
+        endTime?: string | null;
+        guestCount?: number | null;
         id?: string | null;
       }[]
     | null;
@@ -447,6 +454,32 @@ export interface ReservationCommand {
     | number
     | boolean
     | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "reservation-outbox".
+ */
+export interface ReservationOutbox {
+  id: string;
+  eventId: string;
+  event:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  reservationId: string;
+  revision?: number | null;
+  state: string;
+  availableAt: string;
+  attempts: number;
+  lease?: string | null;
+  writeLock?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -521,6 +554,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'reservation-commands';
         value: string | ReservationCommand;
+      } | null)
+    | ({
+        relationTo: 'reservation-outbox';
+        value: string | ReservationOutbox;
       } | null);
   globalSlug?: string | null;
   user:
@@ -765,6 +802,7 @@ export interface ReservationsSelect<T extends boolean = true> {
         id?: T;
       };
   idempotencyKey?: T;
+  revision?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -805,6 +843,10 @@ export interface ReservationHoldsSelect<T extends boolean = true> {
     | T
     | {
         resource?: T;
+        service?: T;
+        startTime?: T;
+        endTime?: T;
+        guestCount?: T;
         id?: T;
       };
   service?: T;
@@ -825,6 +867,23 @@ export interface ReservationCommandsSelect<T extends boolean = true> {
   keyDigest?: T;
   intentDigest?: T;
   receipt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "reservation-outbox_select".
+ */
+export interface ReservationOutboxSelect<T extends boolean = true> {
+  eventId?: T;
+  event?: T;
+  reservationId?: T;
+  revision?: T;
+  state?: T;
+  availableAt?: T;
+  attempts?: T;
+  lease?: T;
+  writeLock?: T;
   updatedAt?: T;
   createdAt?: T;
 }

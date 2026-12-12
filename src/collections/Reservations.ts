@@ -8,6 +8,7 @@ import type {
 import type { PluginT } from '../translations/index.js'
 import type { ReservationPluginHooks, ResolvedReservationPluginConfig } from '../types.js'
 
+import { enqueueReservationEvent } from '../adapters/payload/outbox.js'
 import { acquireBookingLock } from '../hooks/reservations/acquireBookingLock.js'
 import { limitPublicItems } from '../hooks/reservations/bookingPolicy.js'
 import { checkIdempotency } from '../hooks/reservations/checkIdempotency.js'
@@ -272,10 +273,25 @@ export function createReservationsCollection(
         index: true,
         unique: true,
       },
+      ...(config.reservationVersioning
+        ? [
+            {
+              name: 'revision',
+              type: 'number' as const,
+              admin: { readOnly: true },
+            },
+          ]
+        : []),
       ...config.extraReservationFields,
     ],
     hooks: {
-      afterChange: [createPluginHooksAfterCreate(config.hooks), onStatusChange(config)],
+      afterChange: [
+        ...(config.outbox
+          ? [enqueueReservationEvent(config.outbox.slug, Boolean(config.reservationVersioning))]
+          : []),
+        createPluginHooksAfterCreate(config.hooks),
+        onStatusChange(config),
+      ],
       beforeChange: [
         // Before everything, host hooks included: reject an oversized public
         // request before any per-item work is done for it.

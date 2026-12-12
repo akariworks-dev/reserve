@@ -38,7 +38,9 @@ export type ReservationStage = {
   startTime: string
 }
 
-export type HoldRequest = ReservationStage
+export type HoldRequest = {
+  items?: Array<{ resource: ResourceID } & Partial<ReservationStage>>
+} & ReservationStage
 
 /** Explicit fields supported by the versioned booking command. */
 export type BookingCommand = {
@@ -53,6 +55,7 @@ export type BookingCommand = {
 export type BookingReceipt = {
   endTime: string
   id: ResourceID
+  revision?: number
   startTime: string
   status: string
 }

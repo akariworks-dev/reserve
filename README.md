@@ -50,7 +50,9 @@ Two things to know before going live:
 - **Schedules** — weekly or one-off hours, exceptions and multi-day time off, in your business timezone
 - **Configurable status machine** — your own statuses and transitions, with a cancellation notice period
 - **Guest bookings** — no account needed; cancel by token
-- **Slot holds** — claim a resource and optionally every required pool during checkout
+- **Slot holds** — claim multiple stages and their required pools with one token
+- **Reservation revisions** — reject stale edits and cancellations
+- **Transactional outbox** — deliver committed changes from a host worker
 - **Retry-safe booking** — recover a committed receipt after losing the HTTP response
 - **Lifecycle hooks** — seven hooks for email, payments and webhooks
 - **External UI adapters** — a typed Fetch client with request cancellation and structured HTTP errors
@@ -92,6 +94,7 @@ Also published at **[docs.payloadreserve.com](https://docs.payloadreserve.com)**
 | [Booking Features](./docs/booking-features.md) | Duration types, multi-resource, capacity, guest bookings |
 | [Status Machine](./docs/status-machine.md) | Statuses, transitions, the hook chain |
 | [Booking commands](./docs/booking-commands.md) | Safe checkout retries and durable receipts |
+| [Reliable writes and delivery](./docs/reliability.md) | Revisions, transactional outbox, worker operation and rollout |
 | [Slot Holds](./docs/slot-holds.md) | Holding a slot during checkout |
 | [Staff Scheduling](./docs/staff-scheduling.md) | Auto-provisioned staff resources, time off |
 | [Timezones](./docs/timezones.md) | Business and per-tenant timezones |

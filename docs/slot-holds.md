@@ -18,7 +18,7 @@ Disabled by default — when absent, no `reservation-holds` collection is create
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/api/reserve/hold` | `{ resource, service, startTime, endTime?, guestCount? }` | `201 { token, expiresAt }`; `409 { error: 'slot_taken' \| 'resource_inactive' \| 'service_inactive' \| 'outside_schedule' \| 'service_not_offered' }` when the slot genuinely isn't available; `409 { error, retryable: true }` when lock contention outlived the retry budget; `404 { error: 'service_not_found' \| 'resource_not_found' }`; `400 { error: 'invalid_window', detail }` for a start in the past or a `flexible` window outside `[duration, maxFlexibleDuration]`; `400` for a missing or unparseable field; `401 { error: 'authentication_required' }` for an anonymous caller when `slotHolds.requireAuth` is on; `429 { error: 'hold_limit_reached', detail }` when a signed-in customer already has `slotHolds.maxActivePerCustomer` unexpired holds |
+| POST | `/api/reserve/hold` | `{ resource, service, startTime, endTime?, guestCount?, items? }` | `201 { token, expiresAt }`; `409 { error: 'slot_taken' \| 'resource_inactive' \| 'service_inactive' \| 'outside_schedule' \| 'service_not_offered' }` when the slot genuinely isn't available; `409 { error, retryable: true }` when lock contention outlived the retry budget; `404 { error: 'service_not_found' \| 'resource_not_found' }`; `400 { error: 'invalid_window', detail }` for a start in the past or a `flexible` window outside `[duration, maxFlexibleDuration]`; `400` for a missing or unparseable field; `401 { error: 'authentication_required' }` for an anonymous caller when `slotHolds.requireAuth` is on; `429 { error: 'hold_limit_reached', detail }` when a signed-in customer already has `slotHolds.maxActivePerCustomer` unexpired holds |
 | POST | `/api/reserve/hold/release` | `{ token }` | `200 { released: 0 \| 1 }` — `200` even for an already-released or expired token (idempotent); `400 { error: 'token is required' }` for a missing or non-string token, `400 { error: 'Invalid JSON body' }` for an unparseable body |
 
 Send the token as `holdToken` with `POST /api/reserve/book`. Conversion requires a transaction and an active hold matching the resource, service, interval and guest count of a booking item. Invalid or expired claims return 409. A failed booking rolls back the conversion. By default a hold protects the primary resource and additional required resources are checked at booking time.
@@ -29,9 +29,24 @@ Enable `slotHolds.includeRequiredResources` when a service needs a staff member 
 
 The server snapshots the additional resource IDs in `reservation-holds.items[]`. All members share the service, interval, guest count, token and expiration. Each pool applies its own capacity mode. Two different workers who both need the last chair cannot take simultaneous holds for it. One release frees the entire group. If any held allocation is missing from the final booking, conversion returns HTTP 409 and the claim remains active until release or expiry. Additional booking items are still independently validated. Arbitrary multi-service itineraries with different windows are outside this hold mode.
 
-### Deployment
+## Hold an itinerary
 
-This setting adds an optional array with indexed resource relationships. Generate and review the host's schema migration before switching on the endpoint and enable transactions. Stop issuing holds while updating all writers and readers. Let prior claims expire or release them before cutover. A legacy row with no items continues to occupy only its original resource. Drain grouped claims before reverting to a version that reads only the primary resource.
+Set `slotHolds: { enabled: true, multiStage: true }` to accept `items` in the same format as a [booking command](./booking-commands.md). This also enables required resource claims. With the option off, supplying `items` returns HTTP 400. Each stage can have a different service, party size and interval. Supply end times for flexible services.
+
+```ts
+const plan = {
+  resource: 12, service: 3, startTime: '2037-01-05T10:00:00Z',
+  items: [{ resource: 27, service: 9, startTime: '2037-01-05T14:00:00Z', guestCount: 2 }],
+}
+const { token } = await api.hold(plan)
+const receipt = await api.bookOnce(checkoutKey, { ...plan, holdToken: token })
+```
+
+For a nonempty array the server expands all stages, checks schedules and capacity, and stores each allocation, including the primary, in one transaction. A gap between stages remains available. A conflict at any stage prevents the entire claim. Conversion requires exactly the same allocations, including required pools, service IDs, guest counts and intervals. If the catalog changes the plan, release and reacquire it. One expiry or release frees all stages. A request without stages uses the single-window flow. Slot listings still search a single service window.
+
+## Deployment
+
+Grouped holds add an optional array with indexed resource relationships. Multi-stage holds also add service, start, end and guest count fields to each row. Generate and review the host's schema migration before switching on the endpoint and enable transactions. Stop issuing holds while updating all writers and readers. Let prior claims expire or release them before cutover. A legacy row with no items continues to occupy only its original resource. Drain grouped claims before reverting to a version that reads only the primary resource.
 
 **The hold token is a bearer secret, and the collection is closed to the REST API entirely** — `create`, `read`, `update` and `delete` all return `false`, so `GET /api/reservation-holds` is denied for every caller including admins. Anyone who can read a live token can release someone else's hold or book their slot with it, and `admin: { hidden: true }` hides only the nav link, not the route. The plugin's own reads and writes reach the collection through the Local API privileged, so nothing internal depends on those rules. **Under `multiTenant`, list the holds slug in the multi-tenant plugin's own `collections` option** alongside the scheduling collections — the boot diagnostic warns if you don't.
 

@@ -100,6 +100,7 @@ export function receiptFor(value: RecordInput) {
     id: id(value.id),
     endTime: instant(value.endTime),
     startTime: instant(value.startTime),
+    ...(typeof value.revision === 'number' && { revision: value.revision }),
     status: text(value.status, 256),
   }
 }

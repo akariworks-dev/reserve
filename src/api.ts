@@ -38,6 +38,7 @@ export type Reservation = {
   [field: string]: unknown
   endTime: string
   id: ResourceID
+  revision?: number
   startTime: string
   status: string
 }
@@ -78,17 +79,20 @@ export class ReserveApiError extends Error {
 export function createReserveApi({
   baseURL = '/api',
   fetch: send = globalThis.fetch,
+  reservationsSlug = 'reservations',
 }: {
   baseURL?: string
   fetch?: typeof globalThis.fetch
+  reservationsSlug?: string
 } = {}) {
   const base = baseURL.replace(/\/+$/, '')
   async function request<T>(
     path: string,
     signal?: AbortSignal,
     body?: unknown,
-    key?: string,
+    options: { key?: string; method?: 'PATCH' | 'POST'; revision?: number } = {},
   ): Promise<T> {
+    const { key, revision } = options
     const response = await send(base + path, {
       cache: 'no-store',
       signal,
@@ -98,9 +102,10 @@ export function createReserveApi({
             body: JSON.stringify(body),
             headers: {
               'Content-Type': 'application/json',
+              ...(revision !== undefined ? { 'If-Match': '"' + String(revision) + '"' } : {}),
               ...(key !== undefined ? { 'Idempotency-Key': key } : {}),
             },
-            method: 'POST',
+            method: options.method ?? 'POST',
           }),
     })
     if (!response.ok) {
@@ -123,11 +128,14 @@ export function createReserveApi({
     book: (input: BookingRequest, signal?: AbortSignal) =>
       request<Reservation>('/reserve/book', signal, input),
     bookOnce: (key: string, input: BookingCommand, signal?: AbortSignal) =>
-      request<BookingReceipt>('/reserve/v2/book', signal, input, key),
+      request<BookingReceipt>('/reserve/v2/book', signal, input, { key }),
     cancel: (
-      input: { reason?: string; reservationId: ResourceID; token?: string },
+      {
+        revision,
+        ...input
+      }: { reason?: string; reservationId: ResourceID; revision?: number; token?: string },
       signal?: AbortSignal,
-    ) => request<Reservation>('/reserve/cancel', signal, input),
+    ) => request<Reservation>('/reserve/cancel', signal, input, { revision }),
     customers: (
       options: { limit?: number; page?: number; search?: string } = {},
       signal?: AbortSignal,
@@ -147,5 +155,19 @@ export function createReserveApi({
         '/reserve/slots' + query(options),
         signal,
       ),
+    update: async (
+      id: ResourceID,
+      revision: number,
+      patch: Record<string, unknown>,
+      signal?: AbortSignal,
+    ) =>
+      (
+        await request<{ doc: Reservation }>(
+          '/' + encodeURIComponent(reservationsSlug) + '/' + encodeURIComponent(String(id)),
+          signal,
+          patch,
+          { method: 'PATCH', revision },
+        )
+      ).doc,
   }
 }

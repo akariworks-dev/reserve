@@ -50,8 +50,24 @@ payloadReserve({
 
 - **Enforcement:** any booking (hooks, endpoints, slot listings) overlapping an interval is unavailable. An interval blocks the WHOLE resource (all `quantity` units) — external calendars aren't unit-aware.
 - The `resource-availability` response includes a separate `external[]` array for the host to render.
-- **Fail-open:** if the resolver throws, the plugin treats it as no external busy for that call — a sync failure never blocks a real booking or breaks the grid.
+- By default, the plugin logs a resolver failure or timeout and proceeds without that source for the failed call. Malformed intervals are filtered. A cancelled request stops processing.
 - Offer generation calls the resolver once per resource for the search window. Use a local synchronization table or request cache.
+
+## Required calendars
+
+```ts
+payloadReserve({
+  externalBusyPolicy: { failureMode: 'reject', timeoutMs: 750, maxAgeMs: 60_000 },
+  getExternalBusy: async ({ resourceId, start, end, signal }) => {
+    const snapshot = await calendarStore.read(resourceId, start, end, { signal })
+    return { intervals: snapshot.intervals, syncedAt: snapshot.lastSuccessfulSync }
+  },
+})
+```
+
+The timeout defaults to 5000 ms per call. The resolver can still return an array when `maxAgeMs` is absent. When it is present, supply an ISO timestamp for the actual last successful sync, including for an empty calendar. Missing, invalid, future or stale timestamps count as failures. A rejected read, malformed interval or expired timeout in `reject` mode returns HTTP 503 with `{ error: 'calendar_unavailable', retryable: true }` from the plugin routes. Use `ignore` for advisory sources only.
+
+Reads may run while a booking transaction holds resource locks. Prefer a local synchronized snapshot. Honor the supplied signal and stop using the request and its transaction on abort. A timeout cannot stop an integration that ignores cancellation. A fresh snapshot cannot guarantee exclusive access to a remote calendar.
 
 ---
 

@@ -1,12 +1,13 @@
 import type { Payload, PayloadRequest, Where } from 'payload'
 
 import type { Occupancy } from '../../domain/capacity.js'
-import type { CapacityMode, GetExternalBusy } from '../../types.js'
+import type { CapacityMode, ExternalBusyPolicy, GetExternalBusy } from '../../types.js'
 import type { ReserveDebug } from '../../utilities/reserveDebug.js'
 import type { ResolvedItem } from '../../utilities/resolveReservationItems.js'
 import type { ID, Row } from './catalog.js'
 
 import { capacityProfile, unitsFor } from '../../domain/capacity.js'
+import { readExternalBusy } from '../../integrations/externalBusy.js'
 import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
 import { computeBlockedWindow, doRangesOverlap } from '../../utilities/slotUtils.js'
 import { readByIds } from './catalog.js'
@@ -25,6 +26,7 @@ export type OccupancyQuery = {
   defaultBufferTime?: number
   excludeHoldToken?: string
   excludeReservationId?: ID
+  externalBusyPolicy?: ExternalBusyPolicy
   getExternalBusy?: GetExternalBusy
   holdsSlug?: string
   payload: Payload
@@ -202,27 +204,24 @@ export async function readOccupancies(
       debug?.dbg('check_holds', { activeHolds: sources.holds, resourceId })
     }
     if (params.getExternalBusy && req) {
-      try {
-        const intervals = await params.getExternalBusy({
+      const intervals = await readExternalBusy(
+        params.getExternalBusy,
+        {
           end: windowEnd,
           req,
           resourceId,
           start: windowStart,
+        },
+        params.externalBusyPolicy,
+        debug,
+      )
+      for (const iv of intervals) {
+        snapshot.occupancies.push({
+          blockedEnd: new Date(iv.end),
+          blockedStart: new Date(iv.start),
+          units: quantity,
         })
-        for (const iv of intervals) {
-          const blockedStart = new Date(iv.start)
-          const blockedEnd = new Date(iv.end)
-          if (blockedStart < blockedEnd) {
-            snapshot.occupancies.push({ blockedEnd, blockedStart, units: quantity })
-            sources.external++
-          }
-        }
-      } catch (err) {
-        debug?.dbg('error', { err, resourceId, where: 'getExternalBusy' })
-        payload.logger.warn({
-          err,
-          msg: `payload-reserve: getExternalBusy failed for resource ${String(resourceId)}; external busy intervals are being ignored for this check`,
-        })
+        sources.external++
       }
     }
     snapshot.peak = capacityProfile(snapshot.occupancies)

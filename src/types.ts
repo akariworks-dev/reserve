@@ -192,24 +192,29 @@ export type CollectionOverride = {
 /** One external busy interval returned by `getExternalBusy` (ISO date strings). */
 export type ExternalBusyInterval = { end: string; label?: string; start: string }
 
+export type ExternalBusyPolicy = {
+  /** Ignore integration failures by default. Reject returns HTTP 503. */
+  failureMode?: 'ignore' | 'reject'
+  /** Require a snapshot with an ISO timestamp when configured. */
+  maxAgeMs?: number
+  timeoutMs?: number
+}
+
 /**
- * App-supplied resolver mapping an external source (e.g. Google/Outlook sync
- * tables) to busy intervals for one resource over [start, end). Wired into
- * checkAvailability (bookings overlapping an interval are unavailable — the
- * interval blocks the WHOLE resource, all units) and into the
- * resource-availability endpoint (returned as `external` for distinct
- * rendering). The plugin calls it inside try/catch and treats an error as []
- * (fail-open): a calendar/sync failure must never block a real booking.
- * Called once per resource for the offer window. Keep it cheap —
- * read a local sync table or a per-request cache,
- * never a remote API directly.
+ * Return whole-resource busy intervals for [start, end). This can run under
+ * a booking lock. Read a local snapshot and honor cancellation. Supply the
+ * last successful sync time when the host sets externalBusyPolicy.maxAgeMs.
  */
 export type GetExternalBusy = (args: {
   end: Date
   req: PayloadRequest
   resourceId: number | string
+  signal?: AbortSignal
   start: Date
-}) => Promise<ExternalBusyInterval[]>
+}) => Promise<{ intervals: ExternalBusyInterval[]; syncedAt: string } | ExternalBusyInterval[]>
+
+export type OutboxConfig = { slug?: string }
+export type ReservationVersioning = 'optional' | 'required'
 
 export type ReservationPluginConfig = {
   /** Override access control per collection */
@@ -263,6 +268,8 @@ export type ReservationPluginConfig = {
    * in `requiredResources` are exempt. Default `true`.
    */
   enforceServiceMatch?: boolean
+  /** Set a timeout, freshness check and failure policy for getExternalBusy. */
+  externalBusyPolicy?: ExternalBusyPolicy
   /** @deprecated Use `collectionOverrides.reservations.fields` instead. Extra fields appended to Reservations. */
   extraReservationFields?: Field[]
   /** Resolve external busy intervals (calendar sync etc.) folded into availability + calendar display. */
@@ -295,6 +302,10 @@ export type ReservationPluginConfig = {
      */
     timezoneField?: string
   }
+  /** Persist minimal events in the reservation transaction for a separate worker. */
+  outbox?: OutboxConfig
+  /** Server-owned revision with optional or mandatory optimistic checks on update. */
+  reservationVersioning?: ReservationVersioning
   /** Enable resource-owner multi-tenancy (opt-in) */
   resourceOwnerMode?: ResourceOwnerModeConfig
   /** Configurable resourceType vocabulary (default: staff/equipment/room) */
@@ -317,6 +328,8 @@ export type ReservationPluginConfig = {
      * `requireAuth`. `false` disables the cap.
      */
     maxActivePerCustomer?: false | number
+    /** Allow one token for multiple services, windows and their required pools. */
+    multiStage?: boolean
     /**
      * Refuse `/reserve/hold` to anonymous callers (401 `authentication_required`).
      * Default `false`: holds exist so a customer can claim a slot before an
@@ -375,6 +388,7 @@ export type ResolvedReservationPluginConfig = {
   enforceActive: boolean
   enforceSchedule: boolean
   enforceServiceMatch: boolean
+  externalBusyPolicy?: ExternalBusyPolicy
   extraReservationFields: Field[]
   getExternalBusy: GetExternalBusy | undefined
   /** Whether the media collection (`slugs.media`) exists — set by the plugin; gates the image upload fields. */
@@ -392,6 +406,8 @@ export type ResolvedReservationPluginConfig = {
     tenantField: string
     timezoneField: string
   }
+  outbox?: Required<OutboxConfig>
+  reservationVersioning?: ReservationVersioning
   resourceOwnerMode: ResolvedResourceOwnerModeConfig | undefined
   resourceTypes: string[]
   slotHolds: {
@@ -399,6 +415,7 @@ export type ResolvedReservationPluginConfig = {
     includeRequiredResources: boolean
     /** `Infinity` when the cap is disabled. */
     maxActivePerCustomer: number
+    multiStage: boolean
     requireAuth: boolean
     ttlMinutes: number
   }

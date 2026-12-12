@@ -172,6 +172,7 @@ export function resolveConfig(
     enforceActive: pluginOptions.enforceActive ?? true,
     enforceSchedule: pluginOptions.enforceSchedule ?? true,
     enforceServiceMatch: pluginOptions.enforceServiceMatch ?? true,
+    externalBusyPolicy: pluginOptions.externalBusyPolicy,
     extraReservationFields: pluginOptions.extraReservationFields ?? [],
     getExternalBusy: pluginOptions.getExternalBusy,
     // Real value is set by the plugin once config.collections is known (C8)
@@ -189,6 +190,8 @@ export function resolveConfig(
       tenantField: pluginOptions.multiTenant?.tenantField ?? 'tenant',
       timezoneField: pluginOptions.multiTenant?.timezoneField ?? 'timezone',
     },
+    outbox: pluginOptions.outbox && { slug: pluginOptions.outbox.slug ?? 'reservation-outbox' },
+    reservationVersioning: pluginOptions.reservationVersioning,
     resourceOwnerMode: rom
       ? {
           adminRoles: rom.adminRoles ?? [],
@@ -201,12 +204,15 @@ export function resolveConfig(
     resourceTypes,
     slotHolds: {
       enabled: !disabled && (pluginOptions.slotHolds?.enabled ?? false),
-      includeRequiredResources: pluginOptions.slotHolds?.includeRequiredResources ?? false,
+      includeRequiredResources: Boolean(
+        pluginOptions.slotHolds?.multiStage || pluginOptions.slotHolds?.includeRequiredResources,
+      ),
       maxActivePerCustomer:
         pluginOptions.slotHolds?.maxActivePerCustomer === false
           ? Infinity
           : (pluginOptions.slotHolds?.maxActivePerCustomer ??
             DEFAULT_MAX_ACTIVE_HOLDS_PER_CUSTOMER),
+      multiStage: pluginOptions.slotHolds?.multiStage ?? false,
       requireAuth: pluginOptions.slotHolds?.requireAuth ?? false,
       ttlMinutes: pluginOptions.slotHolds?.ttlMinutes ?? DEFAULT_HOLD_TTL_MINUTES,
     },
@@ -241,6 +247,25 @@ export function resolveConfig(
   }
 
   if (!disabled) {
+    if (
+      resolved.reservationVersioning !== undefined &&
+      !['optional', 'required'].includes(resolved.reservationVersioning)
+    ) {
+      throw new Error('reservationVersioning must be optional or required')
+    }
+    const busy = resolved.externalBusyPolicy
+    if (
+      busy &&
+      (!resolved.getExternalBusy ||
+        (busy.failureMode !== undefined && !['ignore', 'reject'].includes(busy.failureMode)) ||
+        [busy.timeoutMs, busy.maxAgeMs].some(
+          (n) => n !== undefined && (!Number.isSafeInteger(n) || n < 1 || n > 2147483647),
+        ))
+    ) {
+      throw new Error(
+        'externalBusyPolicy requires getExternalBusy and valid timing and failure options',
+      )
+    }
     validateStatusMachine(resolved.statusMachine)
     validateTimezone(resolved.timezone)
     if (!(resolved.maxFlexibleDuration > 0)) {

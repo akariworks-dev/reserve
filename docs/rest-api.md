@@ -1,5 +1,8 @@
 # REST API
 
+With [reservation versioning](./reliability.md) enabled, send the original revision in `If-Match` on cancellation and PATCH updates. A stale revision returns 409. [Required external calendars](./external-busy.md) can return a retryable 503 on reads, holds and bookings.
+
+
 The plugin mounts seven endpoints by default. `slotHolds` adds two and `bookingCommands` adds one. All but one are under `/api/reserve/`; the customer-search endpoint is mounted at `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
 
 | Method | Path | Description |

@@ -222,6 +222,9 @@ payloadReserve({
 | `enforceServiceMatch` | `boolean` | `true` | Public actors (same definition as `enforceSchedule`) and slot holds may only book a service the resource lists in `services`. A resource with an empty `services` list is unconstrained, and the pools a service names in `requiredResources` are exempt. Holds answer `409 service_not_offered` |
 | `maxPublicItems` | `number` | `10` | Most `items[]` entries a public actor may send in one booking. Staff and userless Local API calls are not limited. Must be a positive integer. Separately, a public booking whose `items[]` leave out the top-level resource may not span more than `maxFlexibleDuration` minutes |
 | `bookingCommands` | `BookingCommandsConfig` | `undefined` | [Authenticated scope and optional private collection slug](./booking-commands.md) for retry-safe checkout |
+| `reservationVersioning` | `ReservationVersioning` | `undefined` | [Check expected revisions](./reliability.md) on updates in optional or required mode |
+| `outbox` | `OutboxConfig` | `undefined` | Create the [private event collection](./reliability.md) for a host worker |
+| `slotHolds.multiStage` | `boolean` | `false` | Accept [multiple windows](./slot-holds.md#hold-an-itinerary) on an enabled hold endpoint and include required resources |
 | `slotHolds.enabled` | `boolean` | `false` | Create the `reservation-holds` collection and register `/reserve/hold` + `/reserve/hold/release`. See the [Slot Holds](./slot-holds.md) |
 | `slotHolds.includeRequiredResources` | `boolean` | `false` | [Claim required pools](./slot-holds.md#hold-required-resources-together) with one token. Requires a schema migration and database transactions. |
 | `slotHolds.ttlMinutes` | `number` | `10` | Minutes an unconverted hold occupies its slot |
@@ -264,6 +267,7 @@ payloadReserve({
 | `staffProvisioning.resourceType` | `string` | `'staff'` | resourceType stamped on the Resource (must be a valid `resourceType`) |
 | `staffProvisioning.nameFrom` | `string` | `'name'` | User field copied into `Resource.name` (falls back to email) |
 | `staffProvisioning.beforeCreate` | `function` | `undefined` | Stamp tenant/custom fields onto the Resource before create |
+| `externalBusyPolicy` | `ExternalBusyPolicy` | ignore, 5000 ms | [Failure mode, timeout and optional freshness requirement](./external-busy.md) |
 | `getExternalBusy` | `GetExternalBusy` | `undefined` | Resolver folding external busy intervals (calendar sync etc.) into availability — see [External Busy](./external-busy.md) |
 
 > **Vocabularies:** `resourceTypes` (default `['staff', 'equipment', 'room']`) and `leaveTypes` (default `['vacation', 'sick', 'personal', 'closure', 'other']`) customize the option lists for `Resource.resourceType` and `Schedule.exceptions[].type`. See [Staff Scheduling](./staff-scheduling.md).

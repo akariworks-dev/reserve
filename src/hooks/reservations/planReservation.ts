@@ -3,11 +3,11 @@ import type { CollectionBeforeChangeHook } from 'payload'
 import { ValidationError } from 'payload'
 
 import type { ID, Row } from '../../adapters/payload/catalog.js'
-import type { ReservationStage } from '../../contracts.js'
 import type { ServiceRule } from '../../domain/reservationPlan.js'
-import type { DurationType, ResolvedReservationPluginConfig } from '../../types.js'
+import type { ResolvedReservationPluginConfig } from '../../types.js'
 
 import { readByIds } from '../../adapters/payload/catalog.js'
+import { line, serviceRules } from '../../adapters/payload/planInput.js'
 import { InvalidPlan, planReservation } from '../../domain/reservationPlan.js'
 import {
   mergeReservationData,
@@ -16,34 +16,6 @@ import {
 import { extractId } from '../../utilities/resolveReservationItems.js'
 import { isPrivilegedUser } from '../../utilities/userRoles.js'
 import { assertBookingPolicy } from './bookingPolicy.js'
-
-function serviceRules(rows: Map<string, Row>) {
-  const rules = new Map<string, ServiceRule>()
-  for (const [id, service] of rows) {
-    const required = Array.isArray(service.requiredResources) ? service.requiredResources : []
-    rules.set(id, {
-      duration: Number(service.duration ?? 0),
-      durationType: (service.durationType ?? 'fixed') as DurationType,
-      requiredResources: required.map(extractId).filter((r): r is ID => r !== undefined),
-    })
-  }
-  return rules
-}
-
-function line(row: Row, parent?: ReservationStage): ReservationStage {
-  const resource = extractId(row.resource)
-  const service = extractId(row.service) ?? parent?.service
-  if (resource === undefined || service === undefined) {
-    throw new InvalidPlan(parent ? 'items' : 'resource', 'A resource and service are required')
-  }
-  return {
-    endTime: row.endTime as string | undefined,
-    guestCount: (row.guestCount as number | undefined) ?? parent?.guestCount ?? 1,
-    resource,
-    service,
-    startTime: (row.startTime ?? parent?.startTime) as string,
-  }
-}
 
 /** Payload can backfill the old array on PATCH. Rebuild only a single
  * synchronized service and its required pools. Do not shift or discard
