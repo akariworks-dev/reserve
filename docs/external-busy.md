@@ -65,7 +65,7 @@ payloadReserve({
 })
 ```
 
-The timeout defaults to 5000 ms per call. The resolver can still return an array when `maxAgeMs` is absent. When it is present, supply an ISO timestamp for the actual last successful sync, including for an empty calendar. Missing, invalid, future or stale timestamps count as failures. A rejected read, malformed interval or expired timeout in `reject` mode returns HTTP 503 with `{ error: 'calendar_unavailable', retryable: true }` from the plugin routes. Use `ignore` for advisory sources only.
+The default timeout is a shared 5000 ms budget for calendar reads across resources and stages in a single offer or write attempt. Database time is excluded. In advisory mode the adapter skips remaining calendars after the budget runs out. Each transaction retry gets a new budget. The resolver can still return an array when `maxAgeMs` is absent. When it is present, supply an ISO timestamp for the actual last successful sync, including for an empty calendar. Missing, invalid, future or stale timestamps count as failures. A rejected read, malformed interval or expired timeout in `reject` mode returns HTTP 503 with `{ error: 'calendar_unavailable', retryable: true }` from the plugin routes. Use `ignore` for advisory sources only.
 
 Reads may run while a booking transaction holds resource locks. Prefer a local synchronized snapshot. Honor the supplied signal and stop using the request and its transaction on abort. A timeout cannot stop an integration that ignores cancellation. A fresh snapshot cannot guarantee exclusive access to a remote calendar.
 

@@ -5,6 +5,7 @@ import { ValidationError } from 'payload'
 import type { PluginT } from '../translations/index.js'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
+import { scheduleLocks } from '../adapters/payload/catalogLock.js'
 import {
   composeAccess,
   isOwnerModeAdmin,
@@ -25,6 +26,7 @@ const validateTime = (value: null | string | undefined): string | true => {
 export function createSchedulesCollection(
   config: ResolvedReservationPluginConfig,
 ): CollectionConfig {
+  const locks = scheduleLocks(config.slugs.resources)
   const rom = config.resourceOwnerMode
   const access =
     composeAccess(
@@ -201,6 +203,7 @@ export function createSchedulesCollection(
       },
     ],
     hooks: {
+      afterDelete: [locks.afterDelete],
       beforeChange: [
         // Owner mode: `create` is any authenticated user (owners must be able to
         // add schedules), but nothing checked WHICH resource — any user could
@@ -232,6 +235,7 @@ export function createSchedulesCollection(
           }
           return data
         },
+        locks.beforeChange,
       ],
       beforeValidate: [
         ({ data }) => {

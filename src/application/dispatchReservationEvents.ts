@@ -1,12 +1,7 @@
-import type { Payload } from 'payload'
-
-import { randomUUID } from 'node:crypto'
-
 import type { ResourceID } from '../contracts.js'
 import type { DeliveryRunner } from '../integrations/delivery.js'
-
-import { outboxStore } from '../adapters/payload/outbox.js'
-import { deliverWithPromise } from '../integrations/delivery.js'
+import type { ReservationTelemetry } from '../integrations/telemetry.js'
+import type { EventStore } from './ports.js'
 
 export type ReservationEvent = {
   eventId: string
@@ -30,20 +25,25 @@ export type DispatchOptions = {
   runner?: DeliveryRunner
   signal?: AbortSignal
   slug?: string
+  telemetry?: ReservationTelemetry
   timeoutMs?: number
 }
 
 /** Process one bounded batch from a host job. The receiver deduplicates by
  * eventId. A process may stop after sending and before recording success. */
-export async function dispatchReservationEvents(payload: Payload, options: DispatchOptions) {
+export async function dispatchEvents(
+  store: EventStore,
+  options: DispatchOptions,
+  newLease: () => string,
+  defaultRunner: DeliveryRunner,
+) {
   const {
-    slug = 'reservation-outbox',
     deliver,
     leaseMs = 30000,
     limit = 25,
     maxAttempts = 8,
     retryDelayMs = 1000,
-    runner = deliverWithPromise,
+    runner = defaultRunner,
     signal,
     timeoutMs = 10000,
   } = options
@@ -58,7 +58,6 @@ export async function dispatchReservationEvents(payload: Payload, options: Dispa
       'Invalid dispatch options. Use a batch of at most 1000 and a timeout shorter than the lease.',
     )
   }
-  const store = outboxStore(payload, slug)
   const result = { dead: 0, delivered: 0, lost: 0, retried: 0 }
   if (signal?.aborted) {
     return result
@@ -67,7 +66,7 @@ export async function dispatchReservationEvents(payload: Payload, options: Dispa
     if (signal?.aborted) {
       break
     }
-    const lease = randomUUID()
+    const lease = newLease()
     const row = await store.claim(id, lease, leaseMs)
     if (!row) {
       continue

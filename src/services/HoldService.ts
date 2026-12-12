@@ -9,6 +9,7 @@ import { resourceOffersService } from '../domain/resource.js'
 import { flexibleWindowProblem } from '../utilities/flexibleWindow.js'
 import { isTransientWriteConflict } from '../utilities/retryOnWriteConflict.js'
 import { isWithinSchedule } from '../utilities/scheduleWindow.js'
+import { schedulingConfig } from '../utilities/tenantTimezone.js'
 import { isPrivilegedUser } from '../utilities/userRoles.js'
 import { computeEndTime } from './AvailabilityService.js'
 
@@ -60,7 +61,8 @@ export async function takeHold(params: {
   serviceId: number | string
   startTime: Date
 }): Promise<TakeHoldResult> {
-  const { config, guestCount = 1, req, resourceId, serviceId, startTime } = params
+  const { guestCount = 1, req, resourceId, serviceId, startTime } = params
+  const config = await schedulingConfig(params.config, req)
   const { payload } = req
 
   // Abuse limits (4.1.3). This endpoint needs no login by default, and a hold
@@ -179,7 +181,7 @@ export async function takeHold(params: {
     return { detail: 'startTime cannot be in the past', ok: false, reason: 'invalid_window' }
   }
   if (service.durationType === 'flexible') {
-    if (params.items?.length && !params.endTime) {
+    if (!params.endTime) {
       return { ok: false, reason: 'invalid_window' }
     }
     const problem = flexibleWindowProblem({
@@ -236,12 +238,11 @@ export async function takeHold(params: {
   }
 
   const token = crypto.randomUUID()
-  const expiresAt = new Date(Date.now() + config.slotHolds.ttlMinutes * 60_000).toISOString()
 
   // The lock, the availability check and this insert must share one
   // transaction for the lock to serialize anything — Payload opens that
   // transaction around `create`, and validateHoldSlot runs inside it.
-  let created: { id: number | string }
+  let created: { expiresAt: string; id: number | string }
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     created = await (payload.create as any)({
@@ -253,7 +254,6 @@ export async function takeHold(params: {
         customer:
           req.user && req.user.collection === config.slugs.customers ? req.user.id : undefined,
         endTime: endTime.toISOString(),
-        expiresAt,
         guestCount,
         ...(params.items?.length && { items: structuredClone(params.items) }),
         resource: resourceId,
@@ -282,7 +282,10 @@ export async function takeHold(params: {
     throw error
   }
 
-  return { hold: { id: created.id, expiresAt, token }, ok: true }
+  if (Date.parse(created.expiresAt) <= Date.now()) {
+    return { ok: false, reason: 'slot_taken' }
+  }
+  return { hold: { id: created.id, expiresAt: created.expiresAt, token }, ok: true }
 }
 
 /** Release a hold early. Idempotent: releasing an unknown token is not an error. */

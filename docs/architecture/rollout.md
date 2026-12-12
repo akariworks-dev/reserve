@@ -6,7 +6,7 @@ Zobacz [stan wdrożenia i pomiary](./README.md). Poniższe szacunki pochodzą z 
 
 Wprowadzono część etapów 3 i 4. Powtórzenia utworzenia rezerwacji obsługuje `POST /reserve/v2/book`. Włączenie `bookingCommands` wymaga migracji prywatnej kolekcji i jej unikalnego indeksu. Włączenie `slotHolds.includeRequiredResources` wymaga migracji pozycji holdu. Przed przełączeniem wszystkich procesów należy wstrzymać nowe blokady i poczekać na wygaśnięcie starych.
 
-[Planer rezerwacji](./quality.md) obejmuje teraz wiele etapów i wymagane pule każdej usługi. Do wdrożenia wystarcza dotychczasowe pole `items`. Przed przełączeniem trzeba sprawdzić, czy adaptery odczytują godziny pozycji i przesyłają [właściwy zestaw danych przy edycji](../booking-features.md#updating-reservations). Wielookienny hold wymaga `slotHolds.multiStage` i migracji pozycji holdu.
+[Planer rezerwacji](./quality.md) obejmuje teraz wiele etapów i wymagane pule każdej usługi. Pozycje nadal korzystają z `items`. Przed aktualizacją trzeba dodać `services.bookingLock` i [indeksy rezerwacji](./hardening.md). Przed przełączeniem trzeba sprawdzić, czy adaptery odczytują godziny pozycji i przesyłają [właściwy zestaw danych przy edycji](../booking-features.md#updating-reservations). Wielookienny hold wymaga `slotHolds.multiStage` i migracji pozycji holdu.
 
 [Procedura wdrożenia](../reliability.md#rollout) obejmuje także migrację prywatnej kolejki zdarzeń, przejście klientów na `If-Match` i uruchomienie procesu wysyłającego. [Pilotaż Effect](../../examples/effect-worker/README.md) jest osobnym projektem dla procesu hosta.
 

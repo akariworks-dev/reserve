@@ -60,6 +60,8 @@ export function createServicesCollection(config: ResolvedReservationPluginConfig
       useAsTitle: 'name',
     },
     fields: [
+      // Serialized with every plan using the service. Raw writes bypass hooks.
+      { name: 'bookingLock', type: 'text', hidden: true },
       {
         name: 'name',
         type: 'text',

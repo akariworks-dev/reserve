@@ -6,14 +6,19 @@ import type { ID, Row } from '../../adapters/payload/catalog.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
 import { readByIds, readSchedules } from '../../adapters/payload/catalog.js'
+import { lockCatalog } from '../../adapters/payload/catalogLock.js'
+import { checkPlan } from '../../adapters/payload/checkPlan.js'
 import { lockResources } from '../../adapters/payload/lockResources.js'
 import { line, serviceRules } from '../../adapters/payload/planInput.js'
-import { checkPlan } from '../../application/checkPlan.js'
 import { InvalidPlan, planReservation } from '../../domain/reservationPlan.js'
+import { resourceOffersService } from '../../domain/resource.js'
 import { permitsWindow } from '../../domain/schedule.js'
+import { computeEndTime } from '../../domain/time.js'
 import { createReserveDebug } from '../../utilities/reserveDebug.js'
 import { extractId, mergeResourceIds } from '../../utilities/resolveRequiredResources.js'
 import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
+import { schedulingConfig } from '../../utilities/tenantTimezone.js'
+import { isPrivilegedUser } from '../../utilities/userRoles.js'
 import { assertBookingPolicy } from '../reservations/bookingPolicy.js'
 
 function unavailable(path: string, message: string): never {
@@ -23,7 +28,7 @@ function unavailable(path: string, message: string): never {
 /** Payload owns the transaction around the entire claim. Never take a
  * separate hold per pool, which could leave half a checkout reserved. */
 export const validateHoldSlot =
-  (config: ResolvedReservationPluginConfig): CollectionBeforeChangeHook =>
+  (base: ResolvedReservationPluginConfig): CollectionBeforeChangeHook =>
   async ({ context, data, operation, req }) => {
     if (context?.skipReservationHooks || operation !== 'create') {
       return data
@@ -34,6 +39,12 @@ export const validateHoldSlot =
       return data
     }
 
+    const config = await schedulingConfig(base, req)
+    // Only the endpoint omits expiresAt. Imported rows may already have a deadline.
+    const finish = () => {
+      data.expiresAt ??= new Date(Date.now() + config.slotHolds.ttlMinutes * 60000).toISOString()
+      return data
+    }
     const { slugs } = config
     const rows = Array.isArray(data.items) ? (data.items as Row[]) : []
     if (config.slotHolds.multiStage && rows.length) {
@@ -56,12 +67,13 @@ export const validateHoldSlot =
           serviceRules(services),
           config,
         )
-        await assertBookingPolicy({ config, guest: false, plan, publicActor: true, req, services })
         await lockResources(
           req,
           slugs.resources,
           plan.lines.map((item) => item.resource),
         )
+        await lockCatalog(req, slugs.services, services)
+        await assertBookingPolicy({ config, guest: false, plan, publicActor: true, req, services })
         const conflict = await checkPlan(
           config,
           req,
@@ -75,7 +87,7 @@ export const validateHoldSlot =
         data.items = plan.lines
         data.startTime = plan.startTime
         data.endTime = plan.endTime
-        return data
+        return finish()
       } catch (error) {
         if (error instanceof InvalidPlan) {
           unavailable(error.path, error.message)
@@ -101,6 +113,7 @@ export const validateHoldSlot =
       data.items = ids.slice(1).map((resource) => ({ resource }))
     }
     await lockResources(req, slugs.resources, ids)
+    await lockCatalog(req, slugs.services, services)
     const resources = await readByIds(req.payload, slugs.resources, ids, req)
     for (const id of ids) {
       const row = resources.get(String(id))
@@ -108,7 +121,29 @@ export const validateHoldSlot =
         unavailable('resource', 'Resource is unavailable')
       }
     }
-    if (config.enforceSchedule && ids.length > 1) {
+    if (
+      config.enforceServiceMatch &&
+      !isPrivilegedUser(req.user, config) &&
+      !resourceOffersService(
+        resources.get(String(primary)),
+        serviceId,
+        service.requiredResources,
+        primary,
+      )
+    ) {
+      unavailable('service', 'Resource does not offer this service')
+    }
+    const end = computeEndTime({
+      durationType: (service.durationType ?? 'fixed') as 'fixed' | 'flexible' | 'full-day',
+      endTime: new Date(data.endTime as string),
+      serviceDuration: Number(service.duration),
+      startTime: new Date(data.startTime as string),
+      timeZone: config.timezone,
+    }).endTime
+    if (end.getTime() !== Date.parse(data.endTime as string)) {
+      unavailable('endTime', 'Service duration changed')
+    }
+    if (config.enforceSchedule) {
       const schedules = await readSchedules(req.payload, slugs.schedules, ids, req)
       for (const id of ids) {
         if (
@@ -135,5 +170,5 @@ export const validateHoldSlot =
     if (conflict) {
       unavailable('startTime', conflict.reason ?? 'Slot is not available')
     }
-    return data
+    return finish()
   }

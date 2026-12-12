@@ -3,7 +3,7 @@ import type { Endpoint } from 'payload'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
 import { HoldUnavailable } from '../adapters/payload/consumeHold.js'
-import { prepareBooking } from '../application/createBooking.js'
+import { prepareBooking } from '../adapters/payload/createBooking.js'
 import { flattenRelations } from '../utilities/flattenRelations.js'
 import {
   isTransientWriteConflict,

@@ -55,6 +55,8 @@ Two things to know before going live:
 - **Transactional outbox** — deliver committed changes from a host worker
 - **Retry-safe booking** — recover a committed receipt after losing the HTTP response
 - **Lifecycle hooks** — seven hooks for email, payments and webhooks
+- **Booking plans** — build stays, timed rentals and group series or claim the first available resource from a list
+- **Observability** — optional OpenTelemetry spans, metrics and queue health checks
 - **External UI adapters** — a typed Fetch client with request cancellation and structured HTTP errors
 - **Public REST API** — availability, slots, book, cancel, holds
 - **Multi-tenancy** — resource-owner mode, and support for `@payloadcms/plugin-multi-tenant` with per-tenant timezones

@@ -2,9 +2,10 @@ import type { Endpoint } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
+import { bookOnce, CommandDenied } from '../adapters/payload/bookOnce.js'
 import { CommandTransactionRequired } from '../adapters/payload/commandStore.js'
 import { HoldUnavailable } from '../adapters/payload/consumeHold.js'
-import { bookOnce, CommandConflict, CommandDenied } from '../application/bookOnce.js'
+import { CommandConflict } from '../application/bookOnce.js'
 import { decodeBookingCommand, InvalidBookingCommand } from '../domain/bookingCommand.js'
 import { isTransientWriteConflict } from '../utilities/retryOnWriteConflict.js'
 

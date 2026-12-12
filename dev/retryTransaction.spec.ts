@@ -66,6 +66,20 @@ function fakeAdapter(beginTransaction: () => Promise<null | string>) {
 }
 
 describe('retryOnWriteConflict — transaction hygiene across attempts', () => {
+  test('MongoDB retries longer lock races and still stops after eight attempts', async () => {
+    let calls = 0
+    await expect(
+      retryOnWriteConflict(
+        () => {
+          calls++
+          return Promise.reject(writeConflict())
+        },
+        { baseDelayMs: 0, db: { name: 'mongoose' } },
+      ),
+    ).rejects.toMatchObject({ code: 112 })
+    expect(calls).toBe(8)
+  })
+
   test('each attempt starts with no stale transactionID (normal abort path)', async () => {
     let n = 0
     // eslint-disable-next-line @typescript-eslint/require-await

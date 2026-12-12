@@ -170,10 +170,46 @@ const buildConfigWithMemoryDB = async () => {
         authorize: ({ req }) => req.user && !MT ? { scope: 'dev' } : null,
       },
       cancellationNoticePeriod: 24,
+      collectionOverrides: {
+        reservations: {
+          fields: ({ defaultFields }) => defaultFields.map((field) => {
+            if (!('name' in field) || field.name !== 'startTime' || field.type !== 'date') {
+              return field
+            }
+            return {
+              ...field,
+              hooks: {
+                ...field.hooks,
+                beforeChange: [
+                  ...(field.hooks?.beforeChange ?? []),
+                  ({ context, value }) => context.testLateMove ?? value,
+                ],
+              },
+            }
+          }),
+          hooks: {
+            beforeChange: [
+              ({ context, data }) => {
+                if (typeof context.testMoveTo === 'string') {
+                  data.startTime = context.testMoveTo
+                }
+                return data
+              },
+            ],
+          },
+        },
+      },
       defaultBufferTime: 10,
       externalBusyPolicy,
       getExternalBusy: externalBusyResolver,
       hooks: {
+        afterBookingConfirm: [
+          ({ req }) => {
+            if (typeof req.context.testObserve === 'function') {
+              req.context.testObserve('confirmed')
+            }
+          },
+        ],
         afterBookingCreate: [
           ({ doc }) => {
             // eslint-disable-next-line no-console
@@ -192,7 +228,10 @@ const buildConfigWithMemoryDB = async () => {
           },
         ],
         afterStatusChange: [
-          ({ doc, newStatus, previousStatus }) => {
+          ({ doc, newStatus, previousStatus, req }) => {
+            if (typeof req.context.testObserve === 'function') {
+              req.context.testObserve(previousStatus, newStatus)
+            }
             // eslint-disable-next-line no-console
             console.log(
               `[reservation-plugin] Status changed: ${String(doc.id)} ${String(previousStatus)} -> ${String(newStatus)}`,

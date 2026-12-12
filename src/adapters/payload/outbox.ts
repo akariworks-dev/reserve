@@ -177,3 +177,40 @@ export function outboxStore(payload: Payload, collection: string) {
       ),
   }
 }
+
+/** Privileged worker health check. Independent counts are approximate during live writes. */
+export async function inspectReservationQueue(payload: Payload, slug = 'reservation-outbox') {
+  const now = Date.now()
+  const where: Where = {
+    availableAt: { less_than_equal: new Date(now).toISOString() },
+    state: { in: ['pending', 'leased'] },
+  }
+  const [due, dead, leased, first] = await Promise.all([
+    payload.count({ collection: slug, overrideAccess: true, where }),
+    payload.count({ collection: slug, overrideAccess: true, where: { state: { equals: 'dead' } } }),
+    payload.count({
+      collection: slug,
+      overrideAccess: true,
+      where: {
+        availableAt: { greater_than: new Date(now).toISOString() },
+        state: { equals: 'leased' },
+      },
+    }),
+    payload.find({
+      collection: slug,
+      depth: 0,
+      limit: 1,
+      overrideAccess: true,
+      select: { availableAt: true },
+      sort: 'availableAt',
+      where,
+    }),
+  ])
+  const oldest = first.docs[0] as unknown as { availableAt: string } | undefined
+  return {
+    dead: dead.totalDocs,
+    due: due.totalDocs,
+    leased: leased.totalDocs,
+    oldestDueMs: oldest ? Math.max(0, now - Date.parse(oldest.availableAt)) : 0,
+  }
+}

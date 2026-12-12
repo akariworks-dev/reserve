@@ -91,8 +91,8 @@ describe('collectionOverrides wired through payloadReserve', () => {
     })(minimalConfig())
 
     const reservations = config.collections!.find((c) => c.slug === 'reservations')!
-    // plugin registers several beforeChange hooks; the user's is appended after them
-    expect(reservations.hooks!.beforeChange!.length).toBeGreaterThan(1)
-    expect(reservations.hooks!.beforeChange!.at(-1)).toBe(userHook)
+    const chain = reservations.hooks!.beforeChange!
+    expect(chain.filter((hook) => hook === userHook)).toHaveLength(1)
+    expect(chain.findIndex((hook) => hook === userHook)).toBeLessThan(chain.length - 1)
   })
 })

@@ -1,7 +1,9 @@
-export { dispatchReservationEvents } from './application/dispatchReservationEvents.js'
+export { dispatchReservationEvents } from './adapters/payload/dispatch.js'
+export { inspectReservationQueue } from './adapters/payload/outbox.js'
 export type { DispatchOptions, ReservationEvent } from './application/dispatchReservationEvents.js'
 export { provisionStaffResource, roleMatches } from './hooks/users/provisionStaffResource.js'
 export type { DeliveryAttempt, DeliveryOutcome, DeliveryRunner } from './integrations/delivery.js'
+export { createReserveTelemetry, type ReservationTelemetry } from './integrations/telemetry.js'
 export { payloadReserve } from './plugin.js'
 export {
   buildOverlapQuery,

@@ -13,12 +13,14 @@ echo '{"name":"reserve-consumer","private":true,"type":"module"}' >package.json
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { payloadReserve, dispatchReservationEvents } from 'payload-reserve'
-import { createReserveApi } from 'payload-reserve/api'
+import { payloadReserve, dispatchReservationEvents, inspectReservationQueue, createReserveTelemetry } from 'payload-reserve'
+import { createReserveApi, planStay, planRental, planSeries } from 'payload-reserve/api'
 
 const root = './node_modules/payload-reserve/'
 const pkg = JSON.parse(readFileSync(root + 'package.json', 'utf8'))
-assert.equal(typeof payloadReserve, 'function')
+for (const fn of [payloadReserve, inspectReservationQueue, createReserveTelemetry, planStay, planRental, planSeries, createReserveApi().holdFirstAvailable]) {
+  assert.equal(typeof fn, 'function')
+}
 assert.equal(typeof dispatchReservationEvents, 'function')
 assert.equal(typeof createReserveApi().update, 'function')
 assert.ok(!pkg.dependencies?.effect && !pkg.peerDependencies?.effect)
@@ -39,8 +41,8 @@ JS
 # binds one concrete schema to catch incompatible published declarations.
 cat >consumer.mts <<'TS'
 import type { Config } from './payload-types.js'
-import { payloadReserve, dispatchReservationEvents } from 'payload-reserve'
-import { createReserveApi, type BookingReceipt } from 'payload-reserve/api'
+import { payloadReserve, dispatchReservationEvents, inspectReservationQueue, createReserveTelemetry } from 'payload-reserve'
+import { createReserveApi, planSeries, type BookingReceipt } from 'payload-reserve/api'
 
 declare module 'payload' {
   interface GeneratedTypes extends Config {}
@@ -58,6 +60,11 @@ payloadReserve({
 })
 
 declare const payload: import('payload').Payload
+inspectReservationQueue(payload).then(({oldestDueMs}) => oldestDueMs.toFixed())
+createReserveApi().hold(planSeries({
+  resource: 'studio', service: 'class', first: {date:'2030-10-24',time:'09:00'},
+  timeZone: 'Europe/Warsaw', count: 4, everyDays: 7, durationMinutes: 45, guestCount: 2,
+}))
 dispatchReservationEvents(payload, {
   deliver: async (event, { signal }) => {
     const id: string = event.eventId

@@ -1,9 +1,9 @@
 import type { PayloadRequest } from 'payload'
 
-import type { ResolvedReservationPluginConfig } from '../types.js'
+import type { ResolvedReservationPluginConfig } from '../../types.js'
 
-import { callerMayUseTenant } from '../utilities/tenantTimezone.js'
-import { isPrivilegedUser } from '../utilities/userRoles.js'
+import { callerMayUseTenant } from '../../utilities/tenantTimezone.js'
+import { isPrivilegedUser } from '../../utilities/userRoles.js'
 
 type BookingData = Record<string, unknown>
 

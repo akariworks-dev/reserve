@@ -100,9 +100,11 @@ export function isTransientWriteConflict(error: unknown): boolean {
 export async function retryOnWriteConflict<T>(
   operation: () => Promise<T>,
   {
-    attempts = 5,
-    baseDelayMs = 10,
     db,
+    // MongoDB aborts immediately on contention. Give concurrent claimants
+    // enough time for several winners to complete the catalog and event writes.
+    attempts = db?.name === 'mongoose' ? 8 : 5,
+    baseDelayMs = 10,
     req,
   }: {
     attempts?: number
@@ -137,7 +139,7 @@ export async function retryOnWriteConflict<T>(
       lastError = error
 
       if (attempt < attempts - 1) {
-        const ceiling = baseDelayMs * 2 ** attempt
+        const ceiling = Math.min(250, baseDelayMs * 2 ** attempt)
         await new Promise((resolve) => setTimeout(resolve, Math.random() * ceiling))
       }
     }

@@ -7,6 +7,7 @@ import type { ServiceRule } from '../../domain/reservationPlan.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
 import { readByIds } from '../../adapters/payload/catalog.js'
+import { lockCatalog } from '../../adapters/payload/catalogLock.js'
 import { line, serviceRules } from '../../adapters/payload/planInput.js'
 import { InvalidPlan, planReservation } from '../../domain/reservationPlan.js'
 import {
@@ -14,7 +15,9 @@ import {
   schedulingFieldsChanged,
 } from '../../utilities/reservationChanges.js'
 import { extractId } from '../../utilities/resolveReservationItems.js'
+import { schedulingConfig } from '../../utilities/tenantTimezone.js'
 import { isPrivilegedUser } from '../../utilities/userRoles.js'
+import { acquireBookingLock } from './acquireBookingLock.js'
 import { assertBookingPolicy } from './bookingPolicy.js'
 
 /** Payload can backfill the old array on PATCH. Rebuild only a single
@@ -41,7 +44,9 @@ function canRebuild(rows: Row[], previous: Row, rules: Map<string, ServiceRule>)
 
 export const prepareReservationPlan =
   (config: ResolvedReservationPluginConfig): CollectionBeforeChangeHook =>
-  async ({ context, data, operation, originalDoc, req }) => {
+  async (args) => {
+    const { context, data, operation, originalDoc, req } = args
+    const lock = acquireBookingLock(config)
     const previous = operation === 'update' ? (originalDoc as Row | undefined) : undefined
     if (
       context?.skipReservationHooks ||
@@ -51,13 +56,13 @@ export const prepareReservationPlan =
         originalDoc: previous,
       })
     ) {
-      return data
+      return lock(args)
     }
 
     const merged = mergeReservationData(data, previous)
     const service = extractId(merged.service)
     if (service === undefined || !merged.startTime) {
-      return data
+      return lock(args)
     }
     const rows = Array.isArray(merged.items) ? (merged.items as Row[]) : []
     const { items, ...fields } = merged
@@ -100,7 +105,8 @@ export const prepareReservationPlan =
           parent.endTime = primary.endTime ?? parent.endTime
         }
       }
-      const plan = planReservation(parent, stages, rules, config)
+      const scoped = await schedulingConfig(config, req, merged)
+      const plan = planReservation(parent, stages, rules, scoped)
       data.startTime = plan.startTime
       data.endTime = plan.endTime
       if (rows.length || plan.lines.length > 1) {
@@ -113,11 +119,14 @@ export const prepareReservationPlan =
             }))
           : []
       }
+      await lock(args)
+      await lockCatalog(req, config.slugs.services, services)
+      // Read eligibility and schedules after the parent locks.
       // Confirming or cancelling an existing reservation must stay possible
       // after deactivation. A move, however, must satisfy today's policies.
       if (schedulingFieldsChanged({ data, originalDoc: previous })) {
         await assertBookingPolicy({
-          config,
+          config: scoped,
           guest: operation === 'create' && (merged.customer == null || merged.customer === ''),
           plan,
           publicActor:

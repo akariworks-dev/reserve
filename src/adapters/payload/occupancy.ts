@@ -1,27 +1,21 @@
 import type { Payload, PayloadRequest, Where } from 'payload'
 
-import type { Occupancy } from '../../domain/capacity.js'
+import type { LoadedOccupancy } from '../../application/ports.js'
 import type { CapacityMode, ExternalBusyPolicy, GetExternalBusy } from '../../types.js'
 import type { ReserveDebug } from '../../utilities/reserveDebug.js'
 import type { ResolvedItem } from '../../utilities/resolveReservationItems.js'
 import type { ID, Row } from './catalog.js'
 
 import { capacityProfile, unitsFor } from '../../domain/capacity.js'
-import { readExternalBusy } from '../../integrations/externalBusy.js'
+import { calendarBudget } from '../../integrations/externalBusy.js'
 import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
 import { computeBlockedWindow, doRangesOverlap } from '../../utilities/slotUtils.js'
 import { readByIds } from './catalog.js'
 
-export type LoadedOccupancy = {
-  capacityMode: CapacityMode
-  occupancies: Occupancy[]
-  peak?: ReturnType<typeof capacityProfile>
-  quantity: number
-  sources: { external: number; fetched: number; holds: number; sibling: number }
-}
-
+export type { LoadedOccupancy } from '../../application/ports.js'
 export type OccupancyQuery = {
   blockingStatuses: string[]
+  calendar?: ReturnType<typeof calendarBudget>
   debug?: ReserveDebug
   defaultBufferTime?: number
   excludeHoldToken?: string
@@ -188,6 +182,7 @@ export async function readOccupancies(
     })
     snapshot.sources[source]++
   }
+  const calendar = params.calendar ?? calendarBudget(params.externalBusyPolicy)
   for (const resourceId of resourceIds) {
     const snapshot = snapshots.get(String(resourceId))!
     const { capacityMode, quantity, sources } = snapshot
@@ -204,7 +199,7 @@ export async function readOccupancies(
       debug?.dbg('check_holds', { activeHolds: sources.holds, resourceId })
     }
     if (params.getExternalBusy && req) {
-      const intervals = await readExternalBusy(
+      const intervals = await calendar(
         params.getExternalBusy,
         {
           end: windowEnd,
@@ -212,7 +207,6 @@ export async function readOccupancies(
           resourceId,
           start: windowStart,
         },
-        params.externalBusyPolicy,
         debug,
       )
       for (const iv of intervals) {

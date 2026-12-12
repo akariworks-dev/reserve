@@ -14,7 +14,9 @@ payloadReserve({
 })
 ```
 
-Disabled by default — when absent, no `reservation-holds` collection is created, neither endpoint below is registered, and availability behaviour is byte-identical to a plugin build without this feature at all. A hold occupies its resource exactly like a blocking reservation (folded into the same availability/conflict calculations); it carries no status, buffer, or `items[]` — one resource, one window, one clock. Expired holds are never trusted and are swept opportunistically, so no background job is required.
+Holds are disabled by default. When enabled each claim blocks the same capacity and buffers as a reservation. The simplest claim covers one resource and one interval. Enable the options below to cover required pools or multiple stages. Expired claims are ignored and swept opportunistically.
+
+For a flexible service send `endTime` on both the hold and booking. For HTTP holds the TTL starts after the availability checks. `ttlMinutes` must represent at least one millisecond. Use the returned `expiresAt` for checkout and check it again before submitting. Network delay and later catalog changes can still prevent conversion.
 
 | Method | Path | Body | Response |
 |---|---|---|---|

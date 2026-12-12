@@ -2,20 +2,23 @@ import type { Endpoint } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
+import { listOffers } from '../adapters/payload/availability.js'
 import { readByIds } from '../adapters/payload/catalog.js'
-import { listOffers } from '../application/availability.js'
 import { createReserveDebug } from '../utilities/reserveDebug.js'
 import { extractId, mergeResourceIds } from '../utilities/resolveRequiredResources.js'
+import { schedulingConfig } from '../utilities/tenantTimezone.js'
 import { getDayKeyInTimezone, isValidDayKey } from '../utilities/timezoneUtils.js'
+import { isPrivilegedUser } from '../utilities/userRoles.js'
 
 const MAX_EXPLICIT_RESOURCES = 20
 
 export function offerEndpoint(
-  config: ResolvedReservationPluginConfig,
+  base: ResolvedReservationPluginConfig,
   endpoint: 'availability' | 'slots',
 ): Endpoint {
   return {
     handler: async (req) => {
+      const config = await schedulingConfig(base, req)
       const dbg = createReserveDebug(req.payload.logger, config.debug)
       const url = new URL(req.url!)
       const date = url.searchParams.get('date')
@@ -117,13 +120,16 @@ export function offerEndpoint(
         timeZone: config.timezone,
       })
 
+      const publicActor = !isPrivilegedUser(req.user, config)
       const { reason, slots } = await listOffers(
         {
           blockingStatuses: config.statusMachine.blockingStatuses,
           date: dayKey,
           debug: dbg,
           defaultBufferTime: config.defaultBufferTime,
+          earliestStart: publicActor ? Date.now() : undefined,
           enforceActive: config.enforceActive,
+          enforceServiceMatch: publicActor && config.enforceServiceMatch,
           externalBusyPolicy: config.externalBusyPolicy,
           getExternalBusy: config.getExternalBusy,
           guestCount,

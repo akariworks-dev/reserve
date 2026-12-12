@@ -20,6 +20,12 @@ Each hook type is an array — hooks fire sequentially.
 
 ---
 
+## Reservation extensions
+
+`collectionOverrides.reservations.hooks.beforeChange` runs after `beforeBookingCreate` and before ownership, policy and conflict checks. The public item limit is checked again after these transformations. Put changes to the booking window here. When you customize reservation fields, the plugin also checks the persisted plan inside the transaction before creating outbox events or invoking callbacks. A late field hook that changes the checked allocation, status or revision causes a 409 rollback. Reservation field extensions require transactions.
+
+A selected PATCH response may omit `status`. Status callbacks still receive the actual new status. Other fields follow the caller's selection. Do not rely on the returned document being complete.
+
 ## beforeBookingCreate
 
 Fires before any new reservation is saved — through `POST /api/reserve/book`, the admin panel, `POST /api/reservations` or the Local API. Can modify the booking data. It fires **exactly once** per booking (it is a collection `beforeChange` hook).

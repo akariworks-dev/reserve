@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.domain.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": [
+    "src/contracts.ts",
+    "src/domain/**/*.ts",
+    "src/application/**/*.ts",
+    "src/integrations/delivery.ts",
+    "src/integrations/telemetry.ts",
+    "src/utilities/flexibleWindow.ts",
+    "src/utilities/reserveDebug.ts",
+    "src/utilities/scheduleUtils.ts",
+    "src/utilities/slotUtils.ts",
+    "src/utilities/timezoneUtils.ts"
+  ]
+}

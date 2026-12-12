@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 
 import type { DispatchOptions } from '../src/application/dispatchReservationEvents.js'
 
-import { outboxStore } from '../src/adapters/payload/outbox.js'
-import { dispatchReservationEvents } from '../src/application/dispatchReservationEvents.js'
+import { dispatchReservationEvents } from '../src/adapters/payload/dispatch.js'
+import { inspectReservationQueue, outboxStore } from '../src/adapters/payload/outbox.js'
 import { resolveConfig } from '../src/defaults.js'
 import { acquireBookingLock } from '../src/hooks/reservations/acquireBookingLock.js'
 import { externalBusyPolicy, externalBusyState } from './helpers/externalBusyState.js'
@@ -425,5 +425,26 @@ test('a later revision cannot overtake an earlier retry or lease', async () => {
   expect(await store.claim(second.id, 'next', 30000)).toMatchObject({
     attempts: 1,
     event: { revision: 2 },
+  })
+})
+
+test('worker health exposes counts without event contents and survives instrumentation failure', async () => {
+  const { book } = await fixture()
+  await book()
+  expect(await inspectReservationQueue(payload)).toMatchObject({ dead: 0, due: 1, leased: 0 })
+  const result = await dispatch(payload, {
+    deliver: () => Promise.resolve('discard' as const),
+    telemetry: {
+      start: () => () => {
+        throw Error('offline')
+      },
+    },
+  })
+  expect(result.dead).toBe(1)
+  expect(await inspectReservationQueue(payload)).toEqual({
+    dead: 1,
+    due: 0,
+    leased: 0,
+    oldestDueMs: 0,
   })
 })

@@ -25,7 +25,7 @@ W poprzedniej wersji osobne hooki ustalały wymagane zasoby i wyliczały czas. K
 3. [Walidacja](../../src/hooks/reservations/bookingPolicy.ts) używa tego samego odczytu usług dla rezerwacji gościa, aktywności, dopasowania i grafików. Błąd pobierania katalogu przerywa operację. Zniknęło przechwytywanie dowolnego wyjątku jako braku ograniczeń dla gościa.
 4. [Blokady](../../src/hooks/reservations/acquireBookingLock.ts) i [kontrola pojemności](../../src/application/checkPlan.ts) chronią docelowe zasoby. Po założeniu blokad silnik ponownie odczytuje dane potrzebne do rozliczenia buforów i zajętości. Limit odczytów w [teście](../../dev/offerParity.int.spec.ts) dotyczy jednego wspólnego przedziału. Rozłączne przedziały wymagają osobnych odczytów.
 
-`pnpm typecheck` kompiluje [domenę](../../tsconfig.domain.json) z biblioteką ES2022 oraz [klienta HTTP](../../tsconfig.api.json) z dodatkowymi typami DOM. Obydwa projekty mają zamknięte listy źródeł. Próbne importy `payload`, `node:fs` i modułu serwerowego w obu konfiguracjach dały błąd kompilacji. Warstwa `application` nadal korzysta bezpośrednio z adaptera Payload.
+`pnpm typecheck` kompiluje [domenę](../../tsconfig.domain.json) z biblioteką ES2022 oraz [klienta HTTP](../../tsconfig.api.json) z dodatkowymi typami DOM. Obydwa projekty mają zamknięte listy źródeł. Próbne importy `payload`, `node:fs` i modułu serwerowego w obu konfiguracjach dały błąd kompilacji. Osobny [projekt warstwy aplikacji](../../tsconfig.application.json) sprawdza teraz zależności operacji i [portów](../../src/application/ports.ts) niezależnie od Payload.
 
 ## Decyzje przed wdrożeniem
 
@@ -48,6 +48,6 @@ W poprzedniej wersji osobne hooki ustalały wymagane zasoby i wyliczały czas. K
 ## Pozostałe ryzyka
 
 - Host musi uruchomić [proces wysyłający](../reliability.md), przenieść powiadomienia z dotychczasowych hooków i zapewnić deduplikację po `eventId`. Awaria po przyjęciu wiadomości przez odbiorcę może spowodować ponowne dostarczenie. Wcześniejsza wersja w stanie `dead` nie wstrzymuje kolejnych zmian.
-- Wersjonowanie dotyczy rezerwacji. Równoległe zmiany katalogu, grafików i mutacje przez rozszerzenia hosta po walidacji wymagają osobnego sprawdzenia. Po zmianie reguł ponowne planowanie może uniemożliwić konwersję starego holdu.
+- Przy zapisie [ochrona katalogu](./hardening.md) sprawdza reguły usług pod blokadą. Wspólna usługa może ograniczyć przepustowość wielu zasobów. Zmiana reguł po zatwierdzeniu holdu może uniemożliwić jego późniejszą konwersję.
 - Odczyty kalendarza mogą odbywać się pod blokadą. Warto synchronizować dane do lokalnej tabeli i monitorować opóźnienie synchronizacji. Odbiorca sygnału przerwania musi sam zakończyć pracę.
-- [Wczytywanie zajętości](../../src/adapters/payload/occupancy.ts) nadal zależy od szerokiego zakresu wyszukiwania. Przed wprowadzeniem indeksu alokacji należy zmierzyć liczbę odczytanych wierszy i czas p95 pod obciążeniem.
+- [Pomiar na PostgreSQL](./hardening.md) obejmuje dużą historię prostych rezerwacji. Przed wydzieleniem osobnej tabeli alokacji warto sprawdzić również udział wieloetapowych rezerwacji i liczbę wierszy w aktywnym oknie na danych hosta.

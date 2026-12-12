@@ -18,11 +18,11 @@ Without this, day resolution mixes server-local and UTC semantics — on non-UTC
 
 ## External calendars
 
-Use the business timezone to construct day keys and render timestamps. Public offers use the plugin timezone. Authorized resource availability includes its resolved `timeZone`.
+Use the business timezone to construct day keys and render timestamps. Guest offers, holds and bookings use the global timezone. For authenticated customers and staff these operations resolve the selected tenant through an access-checked lookup. A supplied reservation tenant takes precedence over the cookie. Keep the same tenant throughout checkout. Authorized resource availability includes its resolved `timeZone`.
 
 ## Per-tenant timezones (`multiTenant`)
 
-Set `multiTenant.timezoneField` to the IANA timezone field on your tenant document to resolve staff availability for the selected tenant.
+Set `multiTenant.timezoneField` to the IANA timezone field on your tenant document to resolve scheduling rules for the selected tenant.
 
 ```typescript
 payloadReserve({

@@ -1,75 +1,23 @@
-import type { Payload, PayloadRequest } from 'payload'
+import type { EmptyReason, ResourceID } from '../contracts.js'
+import type { DurationType } from '../domain/model.js'
+import type { CatalogRepository, LoadedOccupancy, OccupancyReader, Row } from './ports.js'
 
-import type { Row } from '../adapters/payload/catalog.js'
-import type { LoadedOccupancy } from '../adapters/payload/occupancy.js'
-import type { EmptyReason } from '../contracts.js'
-import type { DurationType, ExternalBusyPolicy, GetExternalBusy } from '../types.js'
-import type { ResolvedItem } from '../utilities/resolveReservationItems.js'
-
-import { readByIds, readSchedules } from '../adapters/payload/catalog.js'
-import { loadOccupancy, readOccupancies } from '../adapters/payload/occupancy.js'
 import { evaluateCapacity, peakUnits } from '../domain/capacity.js'
+import { resourceOffersService } from '../domain/resource.js'
 import { resolveResourceDay } from '../domain/schedule.js'
 import { candidates } from '../domain/time.js'
 import { NOOP_RESERVE_DEBUG, type ReserveDebug } from '../utilities/reserveDebug.js'
 import { addMinutes, computeBlockedWindow, intersectIntervals } from '../utilities/slotUtils.js'
 import { endOfDayInTimezone } from '../utilities/timezoneUtils.js'
 
-export type { EmptyReason } from '../contracts.js'
-
-export async function checkAvailability(params: {
-  blockingStatuses: string[]
-  bufferAfter: number
-  bufferBefore: number
-  /** Optional tracer — emits check/check_result/error lines when enabled. */
-  debug?: ReserveDebug
-  defaultBufferTime?: number
-  endTime: Date
-  /** Token of the hold being converted into this booking — never self-blocks. */
-  excludeHoldToken?: string
-  excludeReservationId?: number | string
-  /** External busy resolver (calendar sync etc.) — intervals block the whole resource. */
-  externalBusyPolicy?: ExternalBusyPolicy
-  getExternalBusy?: GetExternalBusy
-  guestCount: number
-  /** Slug of the slot-holds collection; omit to ignore holds entirely. */
-  holdsSlug?: string
-  payload: Payload
-  /** Occupancy already loaded for a window covering this candidate (read path). */
-  preloaded?: LoadedOccupancy
-  req: PayloadRequest
-  reservationSlug: string
-  resourceId: number | string
-  resourceSlug: string
-  servicesSlug: string
-  /** Other items from the same booking — counted as occupancy (review A5). */
-  siblingItems?: ResolvedItem[]
-  startTime: Date
-}): Promise<{
-  available: boolean
-  currentCount: number
-  reason?: string
-  totalCapacity: number
-}> {
-  const { bufferAfter, bufferBefore, debug, endTime, guestCount, resourceId, startTime } = params
-
-  const trace = debug ?? NOOP_RESERVE_DEBUG
-
-  // Candidate window expanded by its own buffers
-  const { effectiveEnd: candidateEnd, effectiveStart: candidateStart } = computeBlockedWindow(
-    startTime,
-    endTime,
-    bufferBefore,
-    bufferAfter,
-  )
-
-  const snapshot =
-    params.preloaded ??
-    (await loadOccupancy({
-      ...params,
-      windowEnd: candidateEnd,
-      windowStart: candidateStart,
-    }))
+export function evaluateSnapshot(
+  snapshot: LoadedOccupancy,
+  candidateStart: Date,
+  candidateEnd: Date,
+  guestCount: number,
+  resourceId: ResourceID,
+  trace: ReserveDebug,
+) {
   const { capacityMode, occupancies, quantity, sources } = snapshot
   const currentUnits =
     snapshot.peak?.(candidateStart, candidateEnd) ??
@@ -91,66 +39,27 @@ export async function checkAvailability(params: {
   return decision
 }
 
-export type OfferQuery = {
-  blockingStatuses: string[]
+type OfferRequest = {
   date: Date | string
-  /** Optional tracer — emits per-stage slot-generation lines when enabled. */
   debug?: ReserveDebug
   defaultBufferTime?: number
-  /** Skip the service/resource `active` short-circuits when explicitly `false`. */
+  earliestStart?: number
   enforceActive?: boolean
-  /**
-   * A reservation to leave out of the occupancy count — the one being MOVED.
-   * A reschedule that asks "which starts are on offer?" must not be told that
-   * its own current window is taken, or no move shorter than the service
-   * duration can ever be offered. Same contract as `checkAvailability`.
-   */
-  excludeReservationId?: number | string
-  /** External busy resolver (calendar sync etc.) — intervals block the whole resource. */
-  externalBusyPolicy?: ExternalBusyPolicy
-  getExternalBusy?: GetExternalBusy
+  enforceServiceMatch?: boolean
   guestCount?: number
-  /**
-   * Slug of the slot-holds collection; omit to ignore holds entirely.
-   *
-   * Load-bearing, not optional polish: without it every read-path caller
-   * (`/reserve/availability`, `/reserve/slots`, the reservation form's slot
-   * picker) advertises a held slot as FREE, and the customer who clicks it is
-   * rejected by the write path — which DOES count holds — as a 409. Pass it
-   * whenever `slotHolds.enabled`.
-   */
-  holdsSlug?: string
-  payload: Payload
-  req: PayloadRequest
-  reservationSlug: string
-  resourceId?: number | string
-  resourceIds?: Array<number | string>
-  resourceSlug: string
-  scheduleSlug: string
-  serviceId: number | string
-  serviceSlug: string
+  resourceId?: ResourceID
+  resourceIds?: ResourceID[]
+  serviceId: ResourceID
   timeZone?: string
 }
 
-export async function getAvailableSlots(
-  params: OfferQuery,
+export async function findOffers(
+  params: OfferRequest,
+  service: Row | undefined,
+  catalog: CatalogRepository,
+  read: OccupancyReader,
 ): Promise<{ reason?: EmptyReason; slots: Array<{ end: Date; start: Date }> }> {
-  const service = await readByIds(
-    params.payload,
-    params.serviceSlug,
-    [params.serviceId],
-    params.req,
-  )
-  return listOffers(params, service.get(String(params.serviceId)))
-}
-
-/** Internal entry point for endpoints which already loaded requiredResources. */
-export async function listOffers(
-  params: OfferQuery,
-  service?: Row,
-  knownResources?: Map<string, Row>,
-): Promise<{ reason?: EmptyReason; slots: Array<{ end: Date; start: Date }> }> {
-  const { date, defaultBufferTime = 0, payload, req, serviceId, timeZone: tz = 'UTC' } = params
+  const { date, defaultBufferTime = 0, serviceId, timeZone: tz = 'UTC' } = params
   const ids = params.resourceIds?.length
     ? params.resourceIds
     : params.resourceId !== undefined
@@ -173,7 +82,7 @@ export async function listOffers(
   const bufferBefore = (service.bufferTimeBefore as number) ?? defaultBufferTime
   const bufferAfter = (service.bufferTimeAfter as number) ?? defaultBufferTime
   trace.dbg('service', { bufferAfter, bufferBefore, duration, durationType })
-  const resources = knownResources ?? (await readByIds(payload, params.resourceSlug, ids, req))
+  const resources = await catalog.resources(ids)
   for (const id of ids) {
     const resource = resources.get(String(id))
     if (!resource) {
@@ -182,8 +91,14 @@ export async function listOffers(
     if (params.enforceActive !== false && resource.active === false) {
       return empty('resource_inactive')
     }
+    if (
+      params.enforceServiceMatch &&
+      !resourceOffersService(resource, serviceId, service.requiredResources, id)
+    ) {
+      return empty('service_not_offered')
+    }
   }
-  const schedules = await readSchedules(payload, params.scheduleSlug, ids, req)
+  const schedules = await catalog.schedules(ids)
   let ranges: Array<{ end: Date; start: Date }> | undefined
   for (const resourceId of ids) {
     const rows = schedules.get(String(resourceId)) ?? []
@@ -212,35 +127,40 @@ export async function listOffers(
   }
   const last = ranges[ranges.length - 1]
   const windowEnd = durationType === 'full-day' ? endOfDayInTimezone(last.start, tz) : last.end
-  const snapshots = await readOccupancies(
-    {
-      ...params,
-      debug: trace,
-      servicesSlug: params.serviceSlug,
-      windowEnd: addMinutes(windowEnd, bufferAfter),
-      windowStart: addMinutes(ranges[0].start, -bufferBefore),
-    },
+  if (params.earliestStart !== undefined && windowEnd.getTime() <= params.earliestStart) {
+    return empty('past')
+  }
+  const snapshots = await read(
     ids,
+    addMinutes(ranges[0].start, -bufferBefore),
+    addMinutes(windowEnd, bufferAfter),
     resources,
   )
   const slots = []
   let candidatesGenerated = 0
+  let past = false
   for (const slot of candidates(ranges, durationType, duration, tz)) {
+    if (params.earliestStart !== undefined && slot.start.getTime() < params.earliestStart) {
+      past = true
+      continue
+    }
     candidatesGenerated++
     let available = true
     for (const resourceId of ids) {
-      const result = await checkAvailability({
-        ...params,
-        bufferAfter,
+      const { effectiveEnd, effectiveStart } = computeBlockedWindow(
+        slot.start,
+        slot.end,
         bufferBefore,
-        debug: trace,
-        endTime: slot.end,
-        guestCount: params.guestCount ?? 1,
-        preloaded: snapshots.get(String(resourceId)),
+        bufferAfter,
+      )
+      const result = evaluateSnapshot(
+        snapshots.get(String(resourceId))!,
+        effectiveStart,
+        effectiveEnd,
+        params.guestCount ?? 1,
         resourceId,
-        servicesSlug: params.serviceSlug,
-        startTime: slot.start,
-      })
+        trace,
+      )
       if (!result.available) {
         available = false
         break
@@ -256,7 +176,7 @@ export async function listOffers(
     returnedCount: slots.length,
   })
   if (!slots.length) {
-    return empty(candidatesGenerated ? 'all_slots_taken' : 'window_too_short')
+    return empty(candidatesGenerated ? 'all_slots_taken' : past ? 'past' : 'window_too_short')
   }
   return { slots }
 }

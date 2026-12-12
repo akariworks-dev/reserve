@@ -6,6 +6,9 @@
   "include": [
     "src/api.ts",
     "src/contracts.ts",
+    "src/domain/bookingModels.ts",
+    "src/domain/model.ts",
+    "src/utilities/timezoneUtils.ts",
     "src/utilities/extractErrorMessage.ts"
   ]
 }

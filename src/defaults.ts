@@ -242,6 +242,7 @@ export function resolveConfig(
           transitions: userStatusMachine.transitions ?? DEFAULT_STATUS_MACHINE.transitions,
         }
       : { ...DEFAULT_STATUS_MACHINE },
+    telemetry: pluginOptions.telemetry,
     timezone: pluginOptions.timezone ?? 'UTC',
     userCollection: pluginOptions.userCollection ?? undefined,
   }
@@ -276,6 +277,16 @@ export function resolveConfig(
     }
     if (!Number.isInteger(resolved.maxPublicItems) || resolved.maxPublicItems < 1) {
       throw new Error('maxPublicItems must be a positive integer')
+    }
+    const ttl = resolved.slotHolds.ttlMinutes
+    if (
+      !Number.isFinite(ttl) ||
+      ttl * 60000 < 1 ||
+      !Number.isFinite(new Date(Date.now() + ttl * 60000).getTime())
+    ) {
+      throw new Error(
+        'slotHolds.ttlMinutes must represent a positive duration of at least one millisecond',
+      )
     }
     const cap = resolved.slotHolds.maxActivePerCustomer
     if (cap !== Infinity && !(Number.isInteger(cap) && cap > 0)) {

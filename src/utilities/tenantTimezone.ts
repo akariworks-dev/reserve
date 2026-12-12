@@ -2,7 +2,7 @@ import type { Payload, PayloadRequest } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
-import { collectionHasTenantField } from './tenantFilter.js'
+import { collectionHasTenantField, readCookie } from './tenantFilter.js'
 import { isValidTimezone } from './timezoneUtils.js'
 
 type CollectionLike = { fields?: unknown[] } | null | undefined
@@ -260,4 +260,36 @@ export async function callerMayUseTenant(args: {
   // Includes the empty-array case: no tenant is being written, so there is
   // nothing to authorize.
   return true
+}
+
+/** Share one access-checked zone across the reads and writes of an operation.
+ * Anonymous requests never choose a timezone by sending a cookie. */
+export async function schedulingConfig(
+  config: ResolvedReservationPluginConfig,
+  req: PayloadRequest,
+  data?: Record<string, unknown>,
+) {
+  if (!req.user) {
+    return config
+  }
+  const { cookieName, tenantField, timezoneField } = config.multiTenant
+  const tenant = normalizeRelationshipId(data?.[tenantField])
+  const tenantId =
+    tenant === null ? readCookie(req.headers?.get?.('cookie'), cookieName) : String(tenant)
+  if (!tenantId) {
+    return config
+  }
+  const scopedCollection = req.payload.config.collections?.find(
+    (c) => c.slug === config.slugs.reservations,
+  )
+  const timezone = await getEffectiveTenantTimezone({
+    globalTimezone: config.timezone,
+    payload: req.payload,
+    req,
+    scopedCollection,
+    tenantField,
+    tenantId,
+    timezoneField,
+  })
+  return { ...config, timezone }
 }

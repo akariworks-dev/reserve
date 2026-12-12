@@ -26,6 +26,7 @@ import { createReleaseSlotEndpoint } from './endpoints/releaseSlot.js'
 import { createResourceAvailabilityEndpoint } from './endpoints/resourceAvailability.js'
 import { provisionStaffResource } from './hooks/users/provisionStaffResource.js'
 import { CalendarUnavailable } from './integrations/externalBusy.js'
+import { measure } from './integrations/telemetry.js'
 import { translations } from './translations/index.js'
 import { applyCollectionOverride } from './utilities/collectionOverrides.js'
 import { makeDisabledWriteAccess } from './utilities/ownerAccess.js'
@@ -263,7 +264,14 @@ export const payloadReserve =
       applyCollectionOverride(createServicesCollection(resolved), ov.services),
       resourcesCollection,
       applyCollectionOverride(createSchedulesCollection(resolved), ov.schedules),
-      applyCollectionOverride(createReservationsCollection(resolved), ov.reservations),
+      applyCollectionOverride(
+        createReservationsCollection(resolved),
+        ov.reservations && {
+          ...ov.reservations,
+          // The collection runs transformations before its final validation.
+          hooks: { ...ov.reservations.hooks, beforeChange: [] },
+        },
+      ),
       // The customers override applies only in standalone mode; in userCollection
       // mode the host owns that collection and can edit it directly.
       ...(resolved.userCollection
@@ -534,9 +542,14 @@ export const payloadReserve =
       config.endpoints.push({
         ...endpoint,
         handler: async (req) => {
+          const done = measure(resolved.telemetry, endpoint.path)
           try {
-            return await endpoint.handler(req)
+            const response = await endpoint.handler(req)
+            done(response.status)
+            return response
           } catch (error) {
+            const status = (error as { status?: unknown } | null)?.status
+            done(typeof status === 'number' ? status : 500)
             if (error instanceof CalendarUnavailable) {
               return Response.json(
                 { error: 'calendar_unavailable', retryable: true },

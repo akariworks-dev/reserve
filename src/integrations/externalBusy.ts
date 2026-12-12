@@ -11,6 +11,39 @@ export class CalendarUnavailable extends APIError {
   }
 }
 
+/** Shared across all resources and stage windows in one attempt. Deduct
+ * only time spent in the integration. SQL and Mongo sessions stay sequential. */
+export function calendarBudget(policy?: ExternalBusyPolicy) {
+  let remaining = policy?.timeoutMs ?? 5000
+  return async (
+    resolve: GetExternalBusy,
+    args: Parameters<typeof readExternalBusy>[1],
+    debug?: ReserveDebug,
+  ) => {
+    if (remaining < 1) {
+      if (policy?.failureMode === 'reject' || args.req.signal?.aborted) {
+        throw new CalendarUnavailable()
+      }
+      return []
+    }
+    const started = performance.now()
+    const exhausted = () => {
+      remaining = 0
+    }
+    try {
+      return await readExternalBusy(
+        resolve,
+        args,
+        { ...policy, timeoutMs: Math.ceil(remaining) },
+        debug,
+        exhausted,
+      )
+    } finally {
+      remaining -= performance.now() - started
+    }
+  }
+}
+
 export async function readExternalBusy(
   resolve: GetExternalBusy,
   {
@@ -21,6 +54,7 @@ export async function readExternalBusy(
   }: { end: Date; req: PayloadRequest; resourceId: number | string; start: Date },
   policy?: ExternalBusyPolicy,
   debug?: ReserveDebug,
+  onTimeout?: () => void,
 ): Promise<ExternalBusyInterval[]> {
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -28,7 +62,10 @@ export async function readExternalBusy(
     throw new CalendarUnavailable()
   }
   req.signal?.addEventListener('abort', abort, { once: true })
-  const timer = setTimeout(abort, policy?.timeoutMs ?? 5000)
+  const timer = setTimeout(() => {
+    onTimeout?.()
+    abort()
+  }, policy?.timeoutMs ?? 5000)
   try {
     const stopped = new Promise<never>((_, reject) => {
       controller.signal.addEventListener(

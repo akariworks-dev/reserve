@@ -19,6 +19,8 @@ export type {
   ResourceID,
 } from './contracts.js'
 
+export { planRental, planSeries, planStay } from './domain/bookingModels.js'
+
 export type OfferRequest = {
   date: string
   guestCount?: number
@@ -144,6 +146,44 @@ export function createReserveApi({
       request<{ timeZone: string }>('/reserve/effective-timezone', signal),
     hold: (input: HoldRequest, signal?: AbortSignal) =>
       request<{ expiresAt: string; token: string }>('/reserve/hold', signal, input),
+    /** Claim in order. Never try another resource after an ambiguous failure. */
+    holdFirstAvailable: async (
+      resources: readonly ResourceID[],
+      input: Omit<HoldRequest, 'items' | 'resource'>,
+      signal?: AbortSignal,
+    ) => {
+      const seen = new Set<string>()
+      for (const resource of resources) {
+        if (seen.has(String(resource))) {
+          continue
+        }
+        seen.add(String(resource))
+        const plan = { ...input, resource }
+        try {
+          const hold = await request<{ expiresAt: string; token: string }>(
+            '/reserve/hold',
+            signal,
+            plan,
+          )
+          return { ...hold, plan }
+        } catch (error) {
+          if (
+            !(error instanceof ReserveApiError) ||
+            error.status !== 409 ||
+            error.retryable ||
+            ![
+              'outside_schedule',
+              'resource_inactive',
+              'service_not_offered',
+              'slot_taken',
+            ].includes(error.message)
+          ) {
+            throw error
+          }
+        }
+      }
+      return null
+    },
     release: (token: string, signal?: AbortSignal) =>
       request<{ released: number }>('/reserve/hold/release', signal, { token }),
     resourceAvailability: (

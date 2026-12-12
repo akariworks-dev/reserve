@@ -5,8 +5,8 @@ import { ValidationError } from 'payload'
 import type { PluginT } from '../../translations/index.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { checkPlan } from '../../adapters/payload/checkPlan.js'
 import { consumeHold } from '../../adapters/payload/consumeHold.js'
-import { checkPlan } from '../../application/checkPlan.js'
 import {
   mergeReservationData,
   schedulingFieldsChanged,

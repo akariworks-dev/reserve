@@ -24,8 +24,10 @@ export type EmptyReason =
   | 'empty_intersection'
   | 'no_resource_ids'
   | 'no_windows'
+  | 'past'
   | 'resource_inactive'
   | 'service_inactive'
+  | 'service_not_offered'
   | 'window_too_short'
 
 export type ResourceID = number | string

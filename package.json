@@ -57,9 +57,10 @@
     "changeset": "changeset",
     "changeset:version": "changeset version",
     "test": "pnpm test:int && pnpm test:e2e",
+    "benchmark": "node scripts/benchmark.mjs",
     "test:e2e": "playwright test",
     "test:int": "vitest",
-    "typecheck": "tsc -p tsconfig.domain.json && tsc -p tsconfig.api.json && tsc --project dev/tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.domain.json && tsc -p tsconfig.application.json && tsc -p tsconfig.api.json && tsc --project dev/tsconfig.json --noEmit",
     "prepublishOnly": "pnpm build"
   },
   "devDependencies": {

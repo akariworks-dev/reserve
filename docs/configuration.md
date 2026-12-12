@@ -245,7 +245,7 @@ payloadReserve({
 | `slugs.holds` | `string` | `'reservation-holds'` | Slot-holds collection slug (only created when `slotHolds.enabled`) |
 | `statusMachine` | `Partial<StatusMachineConfig>` | Default 5-status machine | Custom status machine (validated at init) |
 | `hooks` | `ReservationPluginHooks` | `{}` | Plugin hook callbacks |
-| `collectionOverrides` | `Record<collection, CollectionOverride>` | `{}` | Per-collection overrides (`services`/`resources`/`schedules`/`reservations`/`customers`). `fields` is a function `({ defaultFields }) => Field[]`; `hooks` merge with the plugin's (plugin first); `access` composes per operation; `slug` ignored. `customers` applies only in standalone mode |
+| `collectionOverrides` | `Record<collection, CollectionOverride>` | `{}` | Per-collection overrides (`services`/`resources`/`schedules`/`reservations`/`customers`). `fields` is a function `({ defaultFields }) => Field[]`; `hooks` merge with the plugin's. Reservation `beforeChange` runs before the final policy checks. See [hook order](./status-machine.md#business-logic-hooks); `access` composes per operation; `slug` ignored. `customers` applies only in standalone mode |
 | `extraReservationFields` | `Field[]` | `[]` | **Deprecated** — use `collectionOverrides.reservations.fields`. Still appends extra Payload fields to the Reservations collection |
 | `allowGuestBooking` | `boolean` | `false` | Allow bookings without a customer account (per-service override available) |
 | `multiTenant` | `object` | `undefined` | Opt-in tenant scoping for staff availability and customer search; scopes/zones only when the collection actually has the tenant field (see sub-options) |
@@ -267,6 +267,7 @@ payloadReserve({
 | `staffProvisioning.resourceType` | `string` | `'staff'` | resourceType stamped on the Resource (must be a valid `resourceType`) |
 | `staffProvisioning.nameFrom` | `string` | `'name'` | User field copied into `Resource.name` (falls back to email) |
 | `staffProvisioning.beforeCreate` | `function` | `undefined` | Stamp tenant/custom fields onto the Resource before create |
+| `telemetry` | `ReservationTelemetry` | disabled | [HTTP metrics and spans](./reliability.md#opentelemetry-and-worker-health) using host instruments |
 | `externalBusyPolicy` | `ExternalBusyPolicy` | ignore, 5000 ms | [Failure mode, timeout and optional freshness requirement](./external-busy.md) |
 | `getExternalBusy` | `GetExternalBusy` | `undefined` | Resolver folding external busy intervals (calendar sync etc.) into availability — see [External Busy](./external-busy.md) |
 

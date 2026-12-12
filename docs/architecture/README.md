@@ -4,6 +4,8 @@
 
 ## Stan prac na gałęzi headless
 
+[Ochrona zapisu i pomiary PostgreSQL](./hardening.md) opisują reguły katalogu, kolejność rozszerzeń hosta, strefy czasowe, modele rezerwacji i wymagane zmiany schematu.
+
 Wydzielono [reguły domenowe](../../src/domain), [operacje aplikacji](../../src/application) i [adapter Payload](../../src/adapters/payload). Lista terminów i zapisy uwzględniają te same wyjątki, bufory i koniec usługi całodniowej. [Testy regresji](../../dev/offerParity.int.spec.ts) sprawdzają też koszt odczytu i wycofanie konwersji holdu. Wspólna blokada zasobów poprzedza obliczenie pojemności. Kolejka SQLite porządkuje komendy w ramach jednej instancji adaptera.
 
 [Przegląd jakości po refaktoryzacji](./quality.md) opisuje pięć odtworzonych błędów, wyniki testów i ryzyka przed wdrożeniem. [Planer](../../src/domain/reservationPlan.ts) oblicza teraz godziny każdego etapu i jego wymaganych zasobów. Aktualizacja pojedynczej usługi przenosi cały zestaw. Zmiana godzin niezależnych etapów wymaga podania zmienionych pozycji.
@@ -14,9 +16,9 @@ Wydzielono [reguły domenowe](../../src/domain), [operacje aplikacji](../../src/
 | 5 | 28 → 5 | 52 → 13 → 8 |
 | 10 | 53 → 5 | 97 → 13 → 8 |
 
-Pomiary obejmują `find`, `findByID` i `count`. Pierwsza kolumna wyników pochodzi z [pomiaru początkowego](./baseline.md) i testu oferty. W tej iteracji powtórzono test zapisu z `dev/offerParity.int.spec.ts` na `b2bc77c` na MongoDB i SQLite. Na obu bazach odnotowano 13 odczytów, a po zmianach na wszystkich trzech bazach po 8. Liczba zapytań bazodanowych i czas odpowiedzi wymagają osobnego pomiaru.
+Pomiary obejmują `find`, `findByID` i `count`. Pierwsza kolumna wyników pochodzi z [pomiaru początkowego](./baseline.md) i testu oferty. W tej iteracji powtórzono test zapisu z `dev/offerParity.int.spec.ts` na `b2bc77c` na MongoDB i SQLite. Na obu bazach odnotowano 13 odczytów, a po zmianach na wszystkich trzech bazach po 8. [Pomiar czasów odpowiedzi](./hardening.md#pomiar-postgresql) oddziela koszt odczytu oferty i zapisu.
 
-Na MongoDB przeszło 688 testów, na PostgreSQL i SQLite po 687, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
+Na MongoDB przeszło 706 testów, na PostgreSQL i SQLite po 705, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
 
 Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Poniższe mechanizmy chronią zapis i komunikację z integracjami.
 
@@ -26,7 +28,7 @@ Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](
 - [Wersjonowanie i outbox](../reliability.md) można włączyć niezależnie. Serwer odrzuca edycję starej wersji i zapisuje zdarzenie w transakcji rezerwacji. Proces hosta doręcza je po zatwierdzeniu. Wersjonowanie pozwala porządkować próby dla jednej rezerwacji.
 - [Polityka kalendarza](../external-busy.md) ogranicza czas oczekiwania. Host może odmówić rezerwacji przy błędzie lub zbyt starych danych.
 
-[Pilotaż Effect](../../examples/effect-worker/README.md) objął wykonanie pojedynczej próby wysyłki, sześć testów porównawczych oraz 15 testów integracyjnych z SQLite. Domyślna implementacja używa Promise. Szczegóły decyzji i pozostałe ryzyka opisuje [przegląd jakości](./quality.md). Trwały indeks alokacji i wspólna wersja reguł katalogu pozostają poza tym zakresem.
+[Pilotaż Effect](../../examples/effect-worker/README.md) objął wykonanie pojedynczej próby wysyłki, sześć testów porównawczych oraz 16 testów integracyjnych z SQLite. Domyślna implementacja używa Promise. Szczegóły decyzji i pozostałe ryzyka opisuje [przegląd jakości](./quality.md). Reguły katalogu są porównywane pod blokadą. Osobna tabela alokacji pozostaje opcją do oceny na danych hosta.
 
 ## Założenia pierwotnego projektu
 

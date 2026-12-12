@@ -3,8 +3,9 @@ import type { Config, PayloadRequest } from 'payload'
 import { expect, test, vi } from 'vitest'
 
 import { resolveConfig } from '../src/defaults.js'
-import { readExternalBusy } from '../src/integrations/externalBusy.js'
+import { calendarBudget, readExternalBusy } from '../src/integrations/externalBusy.js'
 import { payloadReserve } from '../src/plugin.js'
+import { schedulingConfig } from '../src/utilities/tenantTimezone.js'
 
 const params = {
   end: new Date('2037-01-05T11:00:00Z'),
@@ -77,4 +78,45 @@ test('reliability features are opt-in and invalid configuration fails at startup
       ?.find((col) => col.slug === 'reservations')
       ?.fields.some((f) => 'name' in f && f.name === 'revision'),
   ).toBe(false)
+})
+
+test('one stalled calendar consumes the budget for all remaining stages', async () => {
+  const read = calendarBudget({ timeoutMs: 10 })
+  const stalled = vi.fn(() => new Promise<never>(() => {}))
+  await expect(read(stalled, params)).resolves.toEqual([])
+  await expect(read(stalled, { ...params, resourceId: 2 })).resolves.toEqual([])
+  expect(stalled).toHaveBeenCalledOnce()
+  expect(() => resolveConfig({ slotHolds: { enabled: true, ttlMinutes: 0 } })).toThrow('ttlMinutes')
+})
+
+test('use the authenticated tenant clock and never trust a guest cookie', async () => {
+  const config = resolveConfig({ timezone: 'UTC' })
+  const { cookieName, tenantField, timezoneField } = config.multiTenant
+  const findByID = vi.fn().mockResolvedValue({ [timezoneField]: 'Europe/Warsaw' })
+  const req = {
+    headers: new Headers({ cookie: cookieName + '=store' }),
+    payload: {
+      config: {
+        collections: [
+          {
+            slug: config.slugs.reservations,
+            fields: [{ name: tenantField, type: 'relationship', relationTo: 'tenants' }],
+          },
+        ],
+      },
+      findByID,
+    },
+  } as unknown as PayloadRequest
+  expect((await schedulingConfig(config, req)).timezone).toBe('UTC')
+  expect(findByID).not.toHaveBeenCalled()
+  const actor = { ...req, user: { id: 'member' } } as PayloadRequest
+  expect((await schedulingConfig(config, actor)).timezone).toBe('Europe/Warsaw')
+  expect(findByID).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'store', overrideAccess: false, req: actor }),
+  )
+  findByID.mockRejectedValueOnce(new Error('Forbidden'))
+  expect((await schedulingConfig(config, actor, { [tenantField]: 'other' })).timezone).toBe('UTC')
+  expect(findByID).toHaveBeenLastCalledWith(
+    expect.objectContaining({ id: 'other', overrideAccess: false }),
+  )
 })

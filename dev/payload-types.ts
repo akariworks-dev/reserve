@@ -259,6 +259,7 @@ export interface SmsLog {
  */
 export interface Service {
   id: string;
+  bookingLock?: string | null;
   name: string;
   image?: (string | null) | Media;
   description?: string | null;
@@ -699,6 +700,7 @@ export interface SmsLogsSelect<T extends boolean = true> {
  * via the `definition` "services_select".
  */
 export interface ServicesSelect<T extends boolean = true> {
+  bookingLock?: T;
   name?: T;
   image?: T;
   description?: T;

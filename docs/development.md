@@ -28,7 +28,7 @@ bash scripts/check-package.sh # Check the built tarball after pnpm build
 ## Project structure
 
 - `src/domain` contains deterministic time, schedule, allocation, capacity and status rules.
-- `src/application` handles offer generation and write-time plan checks.
+- `src/application` coordinates offers, plan checks, idempotent commands and event dispatch through typed ports. `tsconfig.application.json` checks this layer without Payload.
 - `src/adapters/payload` reads the catalog and occupancy, locks resources and consumes holds.
 - `src/collections` and `src/hooks` define the Payload schema and protect writes.
 - `src/endpoints` adapts HTTP requests. `src/services` retains public helper entry points.

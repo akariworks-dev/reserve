@@ -2,6 +2,7 @@ import type { CollectionConfig, Field, PayloadRequest } from 'payload'
 
 import type { BookingCommand, ResourceID } from './contracts.js'
 import type { StatusMachineConfig } from './domain/model.js'
+import type {ReservationTelemetry} from './integrations/telemetry.js'
 
 export type BookingScope = {
   /** Stable, server-verified session identity required for guests. */
@@ -357,6 +358,7 @@ export type ReservationPluginConfig = {
   staffProvisioning?: StaffProvisioningConfig
   /** Configurable status machine (defaults to current behavior) */
   statusMachine?: Partial<StatusMachineConfig>
+  telemetry?: ReservationTelemetry
   /** IANA business timezone governing schedules and day boundaries (default 'UTC') */
   timezone?: string
   /** Which existing auth collection to extend with customer fields */
@@ -431,6 +433,7 @@ export type ResolvedReservationPluginConfig = {
   staff: ResolvedStaffConfig | undefined
   staffProvisioning: ResolvedStaffProvisioningConfig | undefined
   statusMachine: StatusMachineConfig
+  telemetry?: ReservationTelemetry
   timezone: string
   userCollection: string | undefined
 }

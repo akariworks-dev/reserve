@@ -12,6 +12,7 @@ Defines what can be booked (e.g., "Haircut", "Consultation", "Massage").
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| `bookingLock` | Text | No | Internal service lock. Keep this hidden field when overriding the schema. |
 | `name` | Text | Yes | Service name (max 200 chars) |
 | `image` | Upload | No | Service image. Only added when a media collection (`slugs.media`, default `'media'`) exists in the Payload config — installs without one simply omit this field (no init error) |
 | `description` | Textarea | No | Service description |

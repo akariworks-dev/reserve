@@ -9,7 +9,6 @@ import type { PluginT } from '../translations/index.js'
 import type { ReservationPluginHooks, ResolvedReservationPluginConfig } from '../types.js'
 
 import { enqueueReservationEvent } from '../adapters/payload/outbox.js'
-import { acquireBookingLock } from '../hooks/reservations/acquireBookingLock.js'
 import { limitPublicItems } from '../hooks/reservations/bookingPolicy.js'
 import { checkIdempotency } from '../hooks/reservations/checkIdempotency.js'
 import { enforceCustomerOwnership } from '../hooks/reservations/enforceCustomerOwnership.js'
@@ -19,6 +18,7 @@ import { validateCancellation } from '../hooks/reservations/validateCancellation
 import { validateConflicts } from '../hooks/reservations/validateConflicts.js'
 import { validateGuestBooking } from '../hooks/reservations/validateGuestBooking.js'
 import { validateStatusTransition } from '../hooks/reservations/validateStatusTransition.js'
+import { verifiedPlan } from '../hooks/reservations/verifiedPlan.js'
 import { statusToI18nKey } from '../utilities/i18nUtils.js'
 import {
   composeAccess,
@@ -79,6 +79,10 @@ export function createReservationsCollection(
   config: ResolvedReservationPluginConfig,
 ): CollectionConfig {
   const { statusMachine } = config
+  const guard =
+    config.collectionOverrides.reservations?.fields || config.extraReservationFields.length
+      ? verifiedPlan()
+      : null
   const rom = config.resourceOwnerMode
   // Owner mode brings its own rules. Standalone mode (no userCollection) gets
   // customer-scoped defaults — see makeStandaloneReservationAccess for why
@@ -109,6 +113,7 @@ export function createReservationsCollection(
       {
         name: 'resource',
         type: 'relationship',
+        index: true,
         label: ({ t }) => (t as PluginT)('reservation:fieldResource'),
         relationTo: config.slugs.resources as unknown as CollectionSlug,
         required: true,
@@ -174,6 +179,7 @@ export function createReservationsCollection(
             pickerAppearance: 'dayAndTime',
           },
         },
+        index: true,
         label: ({ t }) => (t as PluginT)('reservation:fieldStartTime'),
         required: true,
       },
@@ -187,6 +193,7 @@ export function createReservationsCollection(
             pickerAppearance: 'dayAndTime',
           },
         },
+        index: true,
         label: ({ t }) => (t as PluginT)('reservation:fieldEndTime'),
       },
       {
@@ -234,6 +241,7 @@ export function createReservationsCollection(
           {
             name: 'resource',
             type: 'relationship',
+            index: true,
             label: ({ t }) => (t as PluginT)('reservation:fieldResource'),
             relationTo: config.slugs.resources as unknown as CollectionSlug,
             required: true,
@@ -286,6 +294,7 @@ export function createReservationsCollection(
     ],
     hooks: {
       afterChange: [
+        ...(guard ? [guard.verify] : []),
         ...(config.outbox
           ? [enqueueReservationEvent(config.outbox.slug, Boolean(config.reservationVersioning))]
           : []),
@@ -297,20 +306,21 @@ export function createReservationsCollection(
         // request before any per-item work is done for it.
         limitPublicItems(config),
         createPluginHooksBeforeCreate(config.hooks),
+        ...(config.collectionOverrides.reservations?.hooks?.beforeChange ?? []),
+        // Recheck the public size limit after host transformations.
+        limitPublicItems(config),
         enforceCustomerOwnership(config),
         checkIdempotency(config),
         validateGuestBooking,
         // Materialize the complete plan before applying policy or acquiring locks.
         prepareReservationPlan(config),
-        // Must precede validateConflicts: it manufactures the write contention
-        // that makes the conflict check meaningful under concurrency.
-        acquireBookingLock(config),
         validateConflicts(config),
         // validateCancellation runs BEFORE validateStatusTransition so a cancel
         // rejected by the notice period never fires the beforeBookingCancel
         // plugin hooks (e.g. refund initiation) for an update that won't land.
         validateCancellation(config),
         validateStatusTransition(config),
+        ...(guard ? [guard.capture] : []),
       ],
     },
     labels: {

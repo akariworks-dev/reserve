@@ -84,9 +84,37 @@ Monitor the returned `delivered`, `retried`, `dead` and `lost` counters. A lost 
 
 ## Rollout
 
+Before deploying **any** new writer, generate and review your Payload migration. Add the nullable hidden text field `bookingLock` to services. Preserve the existing resource lock and add reservation indexes on `resource`, `startTime`, `endTime` and `items.resource`. Review generated names with your own slugs and adapter. Verify MongoDB indexes on existing collections. No lock value needs backfilling. Upgrade all writers together to avoid mixing locking protocols. Roll back the application before removing additive schema changes.
+
 1. Check for slug and field collisions. For each enabled option review the host schema changes, including the outbox unique event ID and lookup indexes, the optional reservation revision, and [multi-stage hold fields](./slot-holds.md). Regenerate Payload types.
 2. On SQL, generate a migration with `payload migrate:create`, review and test it against a copy, then apply it with `payload migrate` before using the features. On MongoDB verify indexes and replica-set transactions. Drain holds before changing their format. Update all writers together.
 3. Enable optional checks, exercise stale edits and rollback, then start the job and monitor delivery. Validate the [calendar policy](./external-busy.md) against the freshness of the host's data. Require revisions only when all writers support them.
 4. To roll back, stop intake and drain live holds and outstanding events first. Reconcile dead records and keep the expanded schema until old and new processes no longer need it. Never silently drop pending events.
 
 The [Effect worker pilot](../examples/effect-worker/README.md) implements the optional `runner` interface in a separate project.
+
+## OpenTelemetry and worker health
+
+Use the application's OpenTelemetry provider. Initialize it before creating the plugin. The host chooses sampling, exporters and propagation. Supply the same instrumentation to the dispatcher in its own process.
+
+```ts
+import { metrics, trace } from '@opentelemetry/api'
+import {
+  createReserveTelemetry, dispatchReservationEvents,
+  inspectReservationQueue, payloadReserve,
+} from 'payload-reserve'
+
+const telemetry = createReserveTelemetry({
+  meter: metrics.getMeter('reservations'),
+  tracer: trace.getTracer('reservations'),
+})
+const plugin = payloadReserve({ telemetry, outbox: {} })
+
+// In the worker, with the host's Payload instance and delivery callback
+await dispatchReservationEvents(payload, { deliver, telemetry })
+const { dead, due, leased, oldestDueMs } = await inspectReservationQueue(payload)
+```
+
+`reserve.operations` counts operations and `reserve.duration` records milliseconds by operation and status. `reserve.outbox.events` counts delivered, retried, lost and dead events by outcome. The plugin uses static route names and emits no reservation IDs, customer data or tokens as labels. Instrumentation errors during a request do not change its result.
+
+Poll `inspectReservationQueue(payload, slug?)` from a trusted process with the outbox enabled. The helper uses privileged reads. Supply the configured slug if changed. Due work includes expired leases. Active leases are counted separately. The independent reads can differ slightly during writes. Alert on dead records, sustained overdue work and a rise in 503 responses. Set thresholds from the host's delivery and checkout targets.
