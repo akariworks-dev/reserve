@@ -151,7 +151,7 @@ export async function readOccupancies(
     debug?.dbg('error', { err, serviceId: ids[0], where: 'bufferFor' })
     payload.logger.error({
       err,
-      msg: 'payload-reserve: could not read service buffers, refusing the availability check',
+      msg: 'reservation-engine: could not read service buffers, refusing the availability check',
     })
     throw err
   }
@@ -159,7 +159,7 @@ export async function readOccupancies(
     if (!services.has(String(id))) {
       debug?.dbg('error', { serviceId: id, where: 'bufferFor' })
       payload.logger.warn(
-        `payload-reserve: a blocking reservation references service ${String(id)}, which no longer exists; its buffer times are treated as 0`,
+        `reservation-engine: a blocking reservation references service ${String(id)}, which no longer exists; its buffer times are treated as 0`,
       )
     }
   }

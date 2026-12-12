@@ -2,9 +2,9 @@ import type { Payload } from 'payload'
 
 import { mongooseAdapter } from '@payloadcms/db-mongodb'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 import path from 'path'
 import { buildConfig, getPayload } from 'payload'
-import { payloadReserve } from 'payload-reserve'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 

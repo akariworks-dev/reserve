@@ -3,14 +3,14 @@
 ## Installation
 
 ```bash
-npx  skills add elghaied/payload-reserve
+npx skills add wojtowicz-artur/payload-reserve
 ```
 
 ## Included Skills
 
 ### payload-reserve
 
-Expert guide for the `payload-reserve` Payload CMS 3.x reservation/booking plugin.
+Expert guide for the `@wojtowicz-artur/reservation-engine` Payload CMS 3.x reservation/booking plugin.
 
 **Covers:**
 
@@ -24,10 +24,10 @@ Expert guide for the `payload-reserve` Payload CMS 3.x reservation/booking plugi
 - Capacity / inventory (`quantity`, `capacityMode`)
 - Status state machine and hook behavior
 - Conflict detection and buffer times
-- Frontend booking integration (Local API and REST — 6 endpoints)
+- Booking policies, Local API writes and versioned SDK capabilities
 - Stripe payment integration
 - Notification hooks
 - Scheduled cleanup for stale reservations
-- External UI adapters through `payload-reserve/api`
+- External UI adapters through `@wojtowicz-artur/reservation-engine/api`
 - Internationalization (12 bundled admin-UI locales)
 - Troubleshooting common issues

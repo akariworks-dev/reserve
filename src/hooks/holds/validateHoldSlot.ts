@@ -5,6 +5,7 @@ import { ValidationError } from 'payload'
 import type { ID, Row } from '../../adapters/payload/catalog.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { checkBookingPolicies } from '../../adapters/payload/bookingPolicies.js'
 import { readByIds, readSchedules } from '../../adapters/payload/catalog.js'
 import { lockCatalog } from '../../adapters/payload/catalogLock.js'
 import { checkPlan } from '../../adapters/payload/checkPlan.js'
@@ -154,6 +155,23 @@ export const validateHoldSlot =
       }
     }
 
+    if (config.bookingPolicies.length) {
+      // The final booking always expands required resources, even when a
+      // legacy single hold claims only the primary.
+      const all = Array.isArray(service.requiredResources)
+        ? service.requiredResources.map(extractId)
+        : []
+      checkBookingPolicies(
+        config,
+        mergeResourceIds([primary], all).map((resource) => ({
+          endTime: end.toISOString(),
+          guestCount: (data.guestCount as number | undefined) ?? 1,
+          resource,
+          service: serviceId,
+          startTime: data.startTime as string,
+        })),
+      )
+    }
     const conflict = await checkPlan(
       config,
       req,

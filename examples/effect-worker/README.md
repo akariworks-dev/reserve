@@ -13,11 +13,11 @@ RESERVE_EFFECT_PILOT=1 SQLITE=1 pnpm test:int run dev/reliability.int.spec.ts
 
 The first tests compare both runners on successful delivery, permanent rejection, transient failure, timeout, cancellation in flight and cancellation before starting. The SQLite run injects the compiled Effect runner into the persistent worker and exercises claims, retries, recovery, ordering and terminal failures.
 
-To use the runner in a host worker, copy `runner.mts`, change its type-only import to `payload-reserve`, and install the pinned Effect version in that project. Pass the compiled runner alongside the delivery function.
+To use the runner in a host worker, copy `runner.mts`, change its type-only import to `@wojtowicz-artur/reservation-engine`, and install the pinned Effect version in that project. Pass the compiled runner alongside the delivery function.
 
 ```ts
 import type { Payload } from 'payload'
-import { dispatchReservationEvents, type DispatchOptions } from 'payload-reserve'
+import { dispatchReservationEvents, type DispatchOptions } from '@wojtowicz-artur/reservation-engine'
 import { deliverWithEffect } from './runner.mjs'
 
 export function runBatch(payload: Payload, deliver: DispatchOptions['deliver'], signal: AbortSignal) {

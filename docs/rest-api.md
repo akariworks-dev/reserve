@@ -2,13 +2,15 @@
 
 With [reservation versioning](./reliability.md) enabled, send the original revision in `If-Match` on cancellation and PATCH updates. A stale revision returns 409. [Required external calendars](./external-busy.md) can return a retryable 503 on reads, holds and bookings.
 
-
 When a booking, cancellation or hold cannot obtain a transaction, its endpoint returns HTTP 503 with `{ "error": "transaction_required", "retryable": false }`. Check the [database configuration](./concurrency.md) before retrying.
 
-The plugin mounts seven endpoints by default. `slotHolds` adds two and `bookingCommands` adds one. All but one are under `/api/reserve/`; the customer-search endpoint is mounted at `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
+A [booking policy](./policies.md) veto on a booking or hold returns HTTP 422 with `policy_denied` and a public `policy` code. A faulty policy returns HTTP 503 with `policy_unavailable`.
+
+The plugin mounts eight endpoints by default. `slotHolds` adds two and `bookingCommands` adds one. The routes live under `/api/reserve/` except for `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
 
 | Method | Path | Description |
 |--------|------|-------------|
+| GET | `/api/reserve/capabilities` | Versioned feature discovery for UI adapters |
 | GET | `/api/reserve/availability` | Available time slots for a resource+service on a date (`guestCount`, `resources`) |
 | GET | `/api/reserve/slots` | Available slots with echoed `date`/`guestCount` |
 | GET | `/api/reserve/resource-availability` | Shift windows, time-off, and busy intervals for a resource over a date range; staff/admin only |
@@ -21,6 +23,23 @@ The plugin mounts seven endpoints by default. `slotHolds` adds two and `bookingC
 | POST | `/api/reserve/hold/release` | Only with `slotHolds.enabled`: release a hold by token |
 
 ---
+
+## GET /api/reserve/capabilities
+
+Public, uncached deployment features for [external adapters](./adapters.md#discover-server-features). This endpoint exposes no customer records, hook settings, policy definitions or private collection names. Use the existing `/reserve/v2/book` command when `bookingCommands` is enabled and the caller is authorized.
+
+```json
+{
+  "apiVersion": 1,
+  "bookingCommands": false,
+  "holds": false,
+  "maxPublicItems": 10,
+  "reservationVersioning": false,
+  "reservationsSlug": "reservations"
+}
+```
+
+When enabled, `holds` is an object containing `ttlMinutes`, `requireAuth`, `includeRequiredResources` and `multiStage`. Revisions can be `"optional"` or `"required"`. The SDK accepts additive fields within this contract version.
 
 ## GET /api/reserve/availability
 
@@ -66,7 +85,7 @@ GET /api/reserve/availability?resource=abc123&service=def456&date=2025-06-15
 
 Public offers exclude past starts and, when `enforceServiceMatch` is enabled, services the resource does not offer. Staff can still view historical slots. Authenticated requests use the access-checked tenant timezone when available. Anonymous scheduling uses the global timezone.
 
-When `slots` comes back empty, the response also includes a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, `'service_not_offered'`, `'past'` or `'resource_inactive'` — explaining why. It is omitted whenever at least one slot is returned:
+When `slots` comes back empty, the response also includes a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, `'service_not_offered'`, `'past'`, `'policy_denied'` or `'resource_inactive'` — explaining why. It is omitted whenever at least one slot is returned:
 
 ```json
 {
@@ -119,7 +138,7 @@ GET /api/reserve/slots?resource=abc123&service=def456&date=2025-06-15&guestCount
 }
 ```
 
-As with `/availability`, an empty `slots` array is accompanied by a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, `'service_not_offered'`, `'past'` or `'resource_inactive'` — omitted whenever at least one slot is returned:
+As with `/availability`, an empty `slots` array is accompanied by a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, `'service_not_offered'`, `'past'`, `'policy_denied'` or `'resource_inactive'` — omitted whenever at least one slot is returned:
 
 ```json
 {

@@ -25,6 +25,7 @@ export type EmptyReason =
   | 'no_resource_ids'
   | 'no_windows'
   | 'past'
+  | 'policy_denied'
   | 'resource_inactive'
   | 'service_inactive'
   | 'service_not_offered'
@@ -60,4 +61,22 @@ export type BookingReceipt = {
   revision?: number
   startTime: string
   status: string
+}
+
+/** Version of the headless adapter contract, independent of npm and of
+ * the existing /reserve/v2/book command URL. */
+export const RESERVE_API_VERSION = 1
+
+export type ReserveCapabilities = {
+  apiVersion: typeof RESERVE_API_VERSION
+  bookingCommands: boolean
+  holds: {
+    includeRequiredResources: boolean
+    multiStage: boolean
+    requireAuth: boolean
+    ttlMinutes: number
+  } | false
+  maxPublicItems: number
+  reservationsSlug: string
+  reservationVersioning: 'optional' | 'required' | false
 }

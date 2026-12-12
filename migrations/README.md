@@ -1,6 +1,6 @@
 # Upgrading an existing reservation database
 
-These Payload migration templates cover the service lock and reservation indexes for the default collection and field names. They ship in `node_modules/payload-reserve/migrations`. Choose **one** adapter for your host. A fresh installation uses the host's generated schema.
+These Payload migration templates cover the service lock and reservation indexes for the default collection and field names. They ship in `node_modules/@wojtowicz-artur/reservation-engine/migrations`. Choose **one** adapter for your host. A fresh installation uses the host's generated schema.
 
 | Adapter | Template | Operations |
 | --- | --- | --- |

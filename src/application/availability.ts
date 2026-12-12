@@ -1,7 +1,9 @@
 import type { EmptyReason, ResourceID } from '../contracts.js'
+import type { BookingPolicy } from '../domain/bookingPolicies.js'
 import type { DurationType } from '../domain/model.js'
 import type { CatalogRepository, LoadedOccupancy, OccupancyReader, Row } from './ports.js'
 
+import { deniedBy } from '../domain/bookingPolicies.js'
 import { evaluateCapacity, peakUnits } from '../domain/capacity.js'
 import { resourceOffersService } from '../domain/resource.js'
 import { resolveResourceDay } from '../domain/schedule.js'
@@ -40,6 +42,7 @@ export function evaluateSnapshot(
 }
 
 type OfferRequest = {
+  bookingPolicies?: readonly BookingPolicy[]
   date: Date | string
   debug?: ReserveDebug
   defaultBufferTime?: number
@@ -47,6 +50,7 @@ type OfferRequest = {
   enforceActive?: boolean
   enforceServiceMatch?: boolean
   guestCount?: number
+  nowMs: number
   resourceId?: ResourceID
   resourceIds?: ResourceID[]
   serviceId: ResourceID
@@ -139,6 +143,7 @@ export async function findOffers(
   const slots = []
   let candidatesGenerated = 0
   let past = false
+  let policyDenied = false
   for (const slot of candidates(ranges, durationType, duration, tz)) {
     if (params.earliestStart !== undefined && slot.start.getTime() < params.earliestStart) {
       past = true
@@ -167,6 +172,24 @@ export async function findOffers(
       }
     }
     if (available) {
+      if (
+        params.bookingPolicies?.length &&
+        deniedBy(
+          params.bookingPolicies,
+          ids.map((resource) => ({
+            endTime: slot.end.toISOString(),
+            guestCount: params.guestCount ?? 1,
+            resource,
+            service: serviceId,
+            startTime: slot.start.toISOString(),
+          })),
+          tz,
+          params.nowMs,
+        )
+      ) {
+        policyDenied = true
+        continue
+      }
       slots.push(slot)
     }
   }
@@ -176,6 +199,9 @@ export async function findOffers(
     returnedCount: slots.length,
   })
   if (!slots.length) {
+    if (policyDenied) {
+      return empty('policy_denied')
+    }
     return empty(candidatesGenerated ? 'all_slots_taken' : past ? 'past' : 'window_too_short')
   }
   return { slots }

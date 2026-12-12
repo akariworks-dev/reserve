@@ -5,6 +5,7 @@
   },
   "include": [
     "src/api.ts",
+    "src/sdk/**/*.ts",
     "src/contracts.ts",
     "src/domain/bookingModels.ts",
     "src/domain/model.ts",

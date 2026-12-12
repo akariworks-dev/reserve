@@ -1,6 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import type { EmptyReason } from '../../contracts.js'
+import type { BookingPolicy } from '../../domain/bookingPolicies.js'
 import type { ExternalBusyPolicy, GetExternalBusy } from '../../types.js'
 import type { ResolvedItem } from '../../utilities/resolveReservationItems.js'
 import type { Row } from './catalog.js'
@@ -71,6 +72,7 @@ export async function checkAvailability(params: {
 
 export type OfferQuery = {
   blockingStatuses: string[]
+  bookingPolicies?: readonly BookingPolicy[]
   date: Date | string
   /** Optional tracer — emits per-stage slot-generation lines when enabled. */
   debug?: ReserveDebug
@@ -131,7 +133,7 @@ export async function listOffers(
   knownResources?: Map<string, Row>,
 ): Promise<{ reason?: EmptyReason; slots: Array<{ end: Date; start: Date }> }> {
   return findOffers(
-    params,
+    { ...params, nowMs: Date.now() },
     service,
     {
       resources: (ids) =>

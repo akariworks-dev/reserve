@@ -5,7 +5,7 @@ Use `POST /api/reserve/v2/book` when the caller can lose the response after a su
 ## Enable the endpoint
 
 ```ts
-import { payloadReserve } from 'payload-reserve'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 
 const reservations = payloadReserve({
   bookingCommands: {
@@ -25,7 +25,7 @@ For tenant-scoped reservations the callback must also return `tenant` in the sha
 ## Call from an external adapter
 
 ```ts
-import { createReserveApi } from 'payload-reserve/api'
+import { createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
 
 const api = createReserveApi()
 const checkout = {

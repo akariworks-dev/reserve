@@ -1,6 +1,6 @@
 # External Busy (Calendar Sync & Other Sources)
 
-`getExternalBusy` lets your app fold busy time that payload-reserve doesn't manage — an external calendar, a legacy booking system, ops tooling — into a resource's availability. The plugin never talks to any calendar API itself; it calls a resolver you provide once per candidate window and treats whatever it returns as busy time for that resource.
+`getExternalBusy` lets your app fold busy time that the reservation engine doesn't manage — an external calendar, a legacy booking system, ops tooling — into a resource's availability. The plugin never talks to any calendar API itself; it calls a resolver you provide once per candidate window and treats whatever it returns as busy time for that resource.
 
 Use it to:
 
@@ -12,7 +12,7 @@ Use it to:
 A realistic setup keeps a local collection in sync (via webhooks or a cron job) and has the resolver run a single indexed query against it — the resolver itself never calls a remote API:
 
 ```ts
-import type { ExternalBusyInterval, GetExternalBusy } from 'payload-reserve'
+import type { ExternalBusyInterval, GetExternalBusy } from '@wojtowicz-artur/reservation-engine'
 
 // A sync job (webhook handler or scheduled cron task) keeps this collection's
 // rows current from whatever external source you're integrating — a

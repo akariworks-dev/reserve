@@ -1,0 +1,11 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "@wojtowicz-artur/reservation-engine": "4.5.0"
+  },
+  "changesets": [
+    "adapter-sdk",
+    "headless-reserve"
+  ]
+}

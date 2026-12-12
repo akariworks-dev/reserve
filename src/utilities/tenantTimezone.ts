@@ -226,7 +226,7 @@ export async function callerMayUseTenant(args: {
     // and silently refusing every booking is indistinguishable from an outage.
     // The value itself is caller-supplied and is deliberately NOT logged.
     req.payload.logger.warn({
-      msg: `payload-reserve: refusing a booking because its "${tenantField}" value has an unrecognized shape. Expected an id, a { id } object, or an array of either (a "hasMany" tenant field). If your tenant field uses a shape this plugin does not recognize, every authenticated booking carrying an explicit tenant will be refused with a 403.`,
+      msg: `reservation-engine: refusing a booking because its "${tenantField}" value has an unrecognized shape. Expected an id, a { id } object, or an array of either (a "hasMany" tenant field). If your tenant field uses a shape this plugin does not recognize, every authenticated booking carrying an explicit tenant will be refused with a 403.`,
       tenantValueShape: Array.isArray(rawTenant) ? 'array' : typeof rawTenant,
     })
     return false
@@ -251,7 +251,7 @@ export async function callerMayUseTenant(args: {
       // outage, a genuine bug) still fails closed but is worth surfacing.
       const status = (err as { status?: number } | undefined)?.status
       if (status !== 403 && status !== 404) {
-        req.payload.logger.warn({ err, msg: 'payload-reserve: tenant membership probe failed' })
+        req.payload.logger.warn({ err, msg: 'reservation-engine: tenant membership probe failed' })
       }
       return false
     }

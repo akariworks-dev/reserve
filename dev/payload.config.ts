@@ -7,15 +7,16 @@ import { postgresAdapter } from '@payloadcms/db-postgres'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { multiTenantPlugin } from '@payloadcms/plugin-multi-tenant'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
+import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
 import { MongoMemoryReplSet } from 'mongodb-memory-server'
 import path from 'path'
 import { buildConfig } from 'payload'
-import { payloadReserve } from 'payload-reserve'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
 import { externalBusyPolicy, externalBusyResolver } from './helpers/externalBusyState.js'
 import { guestCancelOtpEndpoints } from './helpers/guestCancelEndpoints.js'
+import { policyFixture } from './helpers/policyFixture.js'
 import { testEmailAdapter } from './helpers/testEmailAdapter.js'
 import { seed } from './seed.js'
 
@@ -169,6 +170,9 @@ const buildConfigWithMemoryDB = async () => {
       bookingCommands: {
         authorize: ({ req }) => req.user && !MT ? { scope: 'dev' } : null,
       },
+      bookingPolicies: process.env.VITEST
+        ? [{ allows: (context) => policyFixture.allows(context), code: 'test_rule' }]
+        : [],
       cancellationNoticePeriod: 24,
       collectionOverrides: {
         reservations: {

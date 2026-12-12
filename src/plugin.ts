@@ -5,6 +5,7 @@ import { deepMergeSimple } from 'payload/shared'
 
 import type { ReservationPluginConfig } from './types.js'
 
+import { PolicyDenied, PolicyUnavailable } from './adapters/payload/bookingPolicies.js'
 import { createBookingCommandsCollection } from './collections/BookingCommands.js'
 import { createCustomersCollection } from './collections/Customers.js'
 import { createHoldsCollection } from './collections/Holds.js'
@@ -14,8 +15,10 @@ import { createResourcesCollection } from './collections/Resources.js'
 import { createSchedulesCollection } from './collections/Schedules.js'
 import { createServicesCollection } from './collections/Services.js'
 import { resolveConfig } from './defaults.js'
+import { PolicyFailure } from './domain/bookingPolicies.js'
 import { createBookingCommandEndpoint } from './endpoints/bookingCommand.js'
 import { createCancelBookingEndpoint } from './endpoints/cancelBooking.js'
+import { createCapabilitiesEndpoint } from './endpoints/capabilities.js'
 import { createCheckAvailabilityEndpoint } from './endpoints/checkAvailability.js'
 import { createBookingEndpoint } from './endpoints/createBooking.js'
 import { createCustomerSearchEndpoint } from './endpoints/customerSearch.js'
@@ -114,7 +117,7 @@ export const payloadReserve =
         // Fail loudly rather than silently skipping field injection and pointing
         // the customers slug at a collection that doesn't exist (review C2).
         throw new Error(
-          `payload-reserve: userCollection "${resolved.userCollection}" was not found in config.collections. ` +
+          `reservation-engine: userCollection "${resolved.userCollection}" was not found in config.collections. ` +
             `Define it before payloadReserve() runs, or correct the slug.`,
         )
       }
@@ -210,7 +213,7 @@ export const payloadReserve =
     for (const slug of slugsToRegister) {
       if (config.collections.some((col) => col.slug === slug)) {
         throw new Error(
-          `payload-reserve: a collection with slug "${slug}" already exists. ` +
+          `reservation-engine: a collection with slug "${slug}" already exists. ` +
             `Override the plugin's slug via the \`slugs\` option.`,
         )
       }
@@ -221,7 +224,7 @@ export const payloadReserve =
     for (const reserved of ['reserve', 'reservation-customer-search']) {
       if (config.collections.some((col) => col.slug === reserved)) {
         throw new Error(
-          `payload-reserve: a collection with slug "${reserved}" would shadow the plugin's ` +
+          `reservation-engine: a collection with slug "${reserved}" would shadow the plugin's ` +
             `/api/${reserved}/* endpoints. Rename that collection.`,
         )
       }
@@ -320,7 +323,7 @@ export const payloadReserve =
         // is a supported customization, not invalid config.
         if (!resolved.hasResourceServicesField) {
           payload.logger.warn(
-            `payload-reserve: the "${resolved.slugs.services}" collection's read-only "resources" join was skipped because "${resolved.slugs.resources}.services" is not a top-level relationship field. A collectionOverrides.resources override removed, renamed, or nested it inside a named group or tab.`,
+            `reservation-engine: the "${resolved.slugs.services}" collection's read-only "resources" join was skipped because "${resolved.slugs.resources}.services" is not a top-level relationship field. A collectionOverrides.resources override removed, renamed, or nested it inside a named group or tab.`,
           )
         }
 
@@ -381,7 +384,7 @@ export const payloadReserve =
           })
           if (unscoped.length > 0) {
             payload.logger.warn(
-              `payload-reserve: these collections are NOT tenant-scoped: ${unscoped.join(', ')}. This config looks like it enables multi-tenancy (another collection carries a "${tenantField}" field, or an auth collection carries a "${MT_TENANTS_ARRAY_FIELD}" membership array) — detection is a heuristic, so disregard this if you are not using multi-tenancy. Otherwise add these slugs to the multi-tenant plugin's "collections" option, or their documents stay readable across tenants.`,
+              `reservation-engine: these collections are NOT tenant-scoped: ${unscoped.join(', ')}. This config looks like it enables multi-tenancy (another collection carries a "${tenantField}" field, or an auth collection carries a "${MT_TENANTS_ARRAY_FIELD}" membership array) — detection is a heuristic, so disregard this if you are not using multi-tenancy. Otherwise add these slugs to the multi-tenant plugin's "collections" option, or their documents stay readable across tenants.`,
             )
           }
 
@@ -398,7 +401,7 @@ export const payloadReserve =
           // which is not observable from here), so warn about it.
           if (!resolved.userCollection) {
             payload.logger.warn(
-              `payload-reserve: in standalone mode (no "userCollection"), /reserve/book's tenant-membership check may not actually verify a logged-in customer's membership — customers authenticate against "${resolved.slugs.customers}", a collection multi-tenant never wraps, so its probe read passes for any tenant id. Detection is the same heuristic as the warning above (a top-level "${tenantField}" field is matched by NAME, not by type or relationship target, and the check cannot see whether "${resolved.slugs.customers}" is itself multi-tenant's admin/tenant-owning collection), so disregard this if you are not using multi-tenancy. Otherwise a malicious customer could supply an explicit foreign tenant: set "userCollection" to point at multi-tenant's own admin auth collection, or add your own tenant-membership check in front of /reserve/book.`,
+              `reservation-engine: in standalone mode (no "userCollection"), /reserve/book's tenant-membership check may not actually verify a logged-in customer's membership — customers authenticate against "${resolved.slugs.customers}", a collection multi-tenant never wraps, so its probe read passes for any tenant id. Detection is the same heuristic as the warning above (a top-level "${tenantField}" field is matched by NAME, not by type or relationship target, and the check cannot see whether "${resolved.slugs.customers}" is itself multi-tenant's admin/tenant-owning collection), so disregard this if you are not using multi-tenancy. Otherwise a malicious customer could supply an explicit foreign tenant: set "userCollection" to point at multi-tenant's own admin auth collection, or add your own tenant-membership check in front of /reserve/book.`,
             )
           }
 
@@ -427,7 +430,7 @@ export const payloadReserve =
               // plugin cannot tell which case applies from here, so the message
               // explains both rather than asserting the wrong one.
               payload.logger.warn(
-                `payload-reserve: the "${resolved.slugs.customers}" collection backs userCollection mode and holds the customer PII that /api/reservation-customer-search reads, but it carries neither a "${tenantField}" field nor a "${MT_TENANTS_ARRAY_FIELD}" membership array. Detection is a heuristic, so disregard this if you are not using multi-tenancy, or if you renamed the tenants array field, or set "tenantsArrayField.includeDefaultField: false" — both are supported multi-tenant configurations this check cannot see. Otherwise: multi-tenant does NOT scope an auth collection by listing it in its "collections" option — it rejects that with its own warning and skips the collection entirely. If this is the collection multi-tenant treats as its admin/tenant-owning collection ("admin.user" in your Payload config, or your only auth-enabled collection), it needs the "${MT_TENANTS_ARRAY_FIELD}" array instead, which multi-tenant adds automatically unless disabled. Only a SEPARATE auth collection from that one belongs in the "collections" option, where it gets an ordinary "${tenantField}" field.`,
+                `reservation-engine: the "${resolved.slugs.customers}" collection backs userCollection mode and holds the customer PII that /api/reservation-customer-search reads, but it carries neither a "${tenantField}" field nor a "${MT_TENANTS_ARRAY_FIELD}" membership array. Detection is a heuristic, so disregard this if you are not using multi-tenancy, or if you renamed the tenants array field, or set "tenantsArrayField.includeDefaultField: false" — both are supported multi-tenant configurations this check cannot see. Otherwise: multi-tenant does NOT scope an auth collection by listing it in its "collections" option — it rejects that with its own warning and skips the collection entirely. If this is the collection multi-tenant treats as its admin/tenant-owning collection ("admin.user" in your Payload config, or your only auth-enabled collection), it needs the "${MT_TENANTS_ARRAY_FIELD}" array instead, which multi-tenant adds automatically unless disabled. Only a SEPARATE auth collection from that one belongs in the "collections" option, where it gets an ordinary "${tenantField}" field.`,
               )
             }
           }
@@ -437,7 +440,7 @@ export const payloadReserve =
         // separately verifies the transaction on its own request.
         if (!resolved.disabled && !(await supportsTransactions(payload))) {
           payload.logger.warn(
-            'payload-reserve: this database does not support transactions or the transaction probe failed. Reservation, hold and schedule writes require a transaction. Use a MongoDB replica set, transactional PostgreSQL or SQLite with transactionOptions: {}.',
+            'reservation-engine: this database does not support transactions or the transaction probe failed. Reservation, hold and schedule writes require a transaction. Use a MongoDB replica set, transactional PostgreSQL or SQLite with transactionOptions: {}.',
           )
         }
 
@@ -446,7 +449,7 @@ export const payloadReserve =
         // customers to every plugin check (status changes, schedule, notice).
         if (!resolved.disabled && resolved.userCollection && !hasStaffRule(resolved)) {
           payload.logger.warn(
-            `payload-reserve: "userCollection" is set but no staff rule is configured, so every user of "${resolved.slugs.customers}" — admins included — is treated as a customer: they cannot change a reservation's status, are held to the schedule and the cancellation notice, bookings they make for someone else are reassigned to themselves, and the staff endpoints (customer search, resource availability) answer 403. Set "staff: { roleField, roles }" or "staff.isStaff" — see docs/configuration.md, "userCollection mode — telling staff from customers".`,
+            `reservation-engine: "userCollection" is set but no staff rule is configured, so every user of "${resolved.slugs.customers}" — admins included — is treated as a customer: they cannot change a reservation's status, are held to the schedule and the cancellation notice, bookings they make for someone else are reassigned to themselves, and the staff endpoints (customer search, resource availability) answer 403. Set "staff: { roleField, roles }" or "staff.isStaff" — see docs/configuration.md, "userCollection mode — telling staff from customers".`,
           )
         }
 
@@ -466,7 +469,7 @@ export const payloadReserve =
           !resolved.access.reservations?.read
         ) {
           payload.logger.warn(
-            `payload-reserve: "userCollection" is set but no "access.reservations" rule narrows reads, so every user of "${resolved.slugs.customers}" can read, update and delete every reservation through the collection REST API (Payload's default is any authenticated user). Fine if only staff can log in; if customers can, supply "access.reservations" that scopes non-staff users to "customer equals req.user.id" — see docs/configuration.md, "Access control for customers".`,
+            `reservation-engine: "userCollection" is set but no "access.reservations" rule narrows reads, so every user of "${resolved.slugs.customers}" can read, update and delete every reservation through the collection REST API (Payload's default is any authenticated user). Fine if only staff can log in; if customers can, supply "access.reservations" that scopes non-staff users to "customer equals req.user.id" — see docs/configuration.md, "Access control for customers".`,
           )
         }
         // D6b: same gap on the catalog collections. In standalone mode their
@@ -485,7 +488,7 @@ export const payloadReserve =
             .map(([name]) => name)
           if (openCatalog.length > 0) {
             payload.logger.warn(
-              `payload-reserve: "userCollection" is set but ${openCatalog.join(', ')} have no create/update/delete rule in "access", so every user of "${resolved.slugs.customers}" can create, edit and delete them (deactivate a resource, rewrite buffers, post a years-long exception) through the collection REST API. Fine if only staff can log in; otherwise restrict those operations to staff — see docs/configuration.md, "Access control for customers".`,
+              `reservation-engine: "userCollection" is set but ${openCatalog.join(', ')} have no create/update/delete rule in "access", so every user of "${resolved.slugs.customers}" can create, edit and delete them (deactivate a resource, rewrite buffers, post a years-long exception) through the collection REST API. Fine if only staff can log in; otherwise restrict those operations to staff — see docs/configuration.md, "Access control for customers".`,
             )
           }
         }
@@ -507,7 +510,7 @@ export const payloadReserve =
           }
           if (anonymousCreate) {
             payload.logger.warn(
-              `payload-reserve: "access.reservations.create" allows anonymous callers, so an unauthenticated POST /api/${resolved.slugs.reservations} can create a reservation on any customer's account. Public booking should go through POST /api/reserve/book, which refuses an anonymous "customer"; restrict the collection rule to authenticated users.`,
+              `reservation-engine: "access.reservations.create" allows anonymous callers, so an unauthenticated POST /api/${resolved.slugs.reservations} can create a reservation on any customer's account. Public booking should go through POST /api/reserve/book, which refuses an anonymous "customer"; restrict the collection rule to authenticated users.`,
             )
           }
         }
@@ -522,6 +525,7 @@ export const payloadReserve =
       config.endpoints = []
     }
     const reserveEndpoints = [
+      createCapabilitiesEndpoint(resolved),
       createCancelBookingEndpoint(resolved),
       createCheckAvailabilityEndpoint(resolved),
       createBookingEndpoint(resolved),
@@ -546,8 +550,19 @@ export const payloadReserve =
             done(response.status)
             return response
           } catch (error) {
+            if (error instanceof PolicyFailure || error instanceof PolicyUnavailable) {
+              done(503)
+              req.payload.logger.error({ msg: 'Booking policy failed', policy: error.policy })
+              return Response.json({ error: 'policy_unavailable', retryable: false }, { status: 503 })
+            }
             const status = (error as { status?: unknown } | null)?.status
             done(typeof status === 'number' ? status : 500)
+            if (error instanceof PolicyDenied) {
+              return Response.json(
+                { error: 'policy_denied', policy: error.policy, retryable: false },
+                { status: 422 },
+              )
+            }
             if (error instanceof ReservationTransactionRequired) {
               return Response.json({ error: 'transaction_required', retryable: false }, { status: 503 })
             }
