@@ -7,3 +7,8 @@ const slots = await engine.availability.search({
   resources: { anyOf: ['b'] }, projection: 'slots',
 })
 slots[0]?.startTime.toUpperCase()
+
+import { reservationPlugin } from '@reserve/payload'
+import { createReserveClient } from '@reserve/sdk'
+reservationPlugin({ authorize: () => null })
+createReserveClient().bookings.cancel({ id: 'b', key: 'cancel', revision: 1 })
