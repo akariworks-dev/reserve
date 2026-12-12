@@ -1,6 +1,7 @@
 import type { CollectionConfig, Field, PayloadRequest } from 'payload'
 
 import type { BookingCommand, ResourceID } from './contracts.js'
+import type { StatusMachineConfig } from './domain/model.js'
 
 export type BookingScope = {
   /** Stable, server-verified session identity required for guests. */
@@ -21,25 +22,7 @@ export type BookingCommandsConfig = {
   slug?: string
 }
 
-// --- Duration & Capacity models ---
-
-export type DurationType = 'fixed' | 'flexible' | 'full-day'
-
-export type CapacityMode = 'per-guest' | 'per-reservation'
-
-// --- Configurable status machine ---
-
-export type StatusMachineConfig = {
-  blockingStatuses: string[]
-  /** Status treated as "cancelled" — fires beforeBookingCancel/afterBookingCancel, the cancellation notice period, and the cancellationReason field. */
-  cancelStatus: string
-  /** Status treated as "confirmed" — fires beforeBookingConfirm/afterBookingConfirm. */
-  confirmStatus: string
-  defaultStatus: string
-  statuses: string[]
-  terminalStatuses: string[]
-  transitions: Record<string, string[]>
-}
+export type { CapacityMode, DayOfWeek, DurationType, StatusMachineConfig } from './domain/model.js'
 
 export const DEFAULT_STATUS_MACHINE: StatusMachineConfig = {
   blockingStatuses: ['pending', 'confirmed'],
@@ -436,8 +419,6 @@ export type ResolvedReservationPluginConfig = {
 }
 
 export type ReservationStatus = 'cancelled' | 'completed' | 'confirmed' | 'no-show' | 'pending'
-
-export type DayOfWeek = 'fri' | 'mon' | 'sat' | 'sun' | 'thu' | 'tue' | 'wed'
 
 export type ScheduleType = 'manual' | 'recurring'
 

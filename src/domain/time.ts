@@ -1,4 +1,4 @@
-import type { DurationType } from '../types.js'
+import type { DurationType } from './model.js'
 
 import { addMinutes } from '../utilities/slotUtils.js'
 import { endOfDayInTimezone } from '../utilities/timezoneUtils.js'

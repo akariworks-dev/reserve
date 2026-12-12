@@ -1,4 +1,4 @@
-import type { DayOfWeek } from '../types.js'
+import type { DayOfWeek } from '../domain/model.js'
 
 const DAY_BY_UTC_INDEX: DayOfWeek[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 

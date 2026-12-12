@@ -1,4 +1,4 @@
-import type { DayOfWeek } from '../types.js'
+import type { DayOfWeek } from '../domain/model.js'
 
 import {
   combineDayKeyAndTime,

@@ -39,6 +39,8 @@ Run `MT=1` to enable the multi-tenant development harness. Use disposable databa
 
 ### Type checking
 
+`pnpm typecheck` first compiles the domain with ES2022 only and the HTTP client with ES2022 and DOM types. [The domain project](../tsconfig.domain.json) and [the client project](../tsconfig.api.json) use explicit source lists, `noResolve` and no ambient package types. A new helper used by either project must be included in the appropriate list. Keep Payload, Node.js and framework dependencies in adapters.
+
 The test harness builds several Payload configurations, including installations with different collection names and SQL IDs. Generated types stay local to the dev app. `pnpm typecheck` checks the source and tests against the generic Payload contract. After `pnpm build`, `bash scripts/check-package.sh` compiles a separate consumer that binds the generated schema to Payload and loads the package from the tarball.
 
 ## Key Conventions

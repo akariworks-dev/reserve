@@ -1,5 +1,3 @@
-import type { ResolvedReservationPluginConfig } from '../types.js'
-
 /**
  * Validate the window of a `flexible`-duration booking or hold.
  *
@@ -17,7 +15,7 @@ export function flexibleWindowProblem({
   service,
   start,
 }: {
-  config: Pick<ResolvedReservationPluginConfig, 'maxFlexibleDuration'>
+  config: { maxFlexibleDuration: number }
   end: Date
   service: { duration?: null | number }
   start: Date

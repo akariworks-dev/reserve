@@ -1,4 +1,4 @@
-import type { CapacityMode } from '../types.js'
+import type { CapacityMode } from './model.js'
 
 /** A window during which a resource is occupied. Reservation/sibling
  * occupancies are expanded by buffer times; external intervals (from

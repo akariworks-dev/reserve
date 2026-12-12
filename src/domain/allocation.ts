@@ -1,4 +1,4 @@
-import type { ResolvedItem } from '../utilities/resolveReservationItems.js'
+import type { ResolvedItem } from './model.js'
 
 import { computeBlockedWindow } from '../utilities/slotUtils.js'
 

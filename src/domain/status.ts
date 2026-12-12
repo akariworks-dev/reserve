@@ -1,4 +1,4 @@
-import type { StatusMachineConfig } from '../types.js'
+import type { StatusMachineConfig } from './model.js'
 
 export function isBlockingStatus(status: string, statusMachine: StatusMachineConfig): boolean {
   return statusMachine.blockingStatuses.includes(status)
