@@ -94,6 +94,10 @@ export type EngineOptions = {
   policies?: readonly BookingPolicy[]
   newId?: () => string
   clock?: () => number
+  externalBusy?: (query: { ids: string[]; from: number; to: number; now: number; signal: AbortSignal }) =>
+    Promise<Omit<Busy, 'units'>[]>
+  calendarTimeoutMs?: number
+  cancellationNoticeMinutes?: number
   holdMs?: number
   maxFlexibleDuration?: number
 }

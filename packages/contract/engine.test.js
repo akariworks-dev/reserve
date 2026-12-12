@@ -114,3 +114,29 @@ test('intersections, exceptions, flexible durations and per-guest capacity', asy
     ...query, range: { from: '2032-01-01', to: '2033-01-01' },
   }), { code: 'invalid_range' })
 })
+
+test('external occupancy is loaded once per range and checked anew on mutation', async () => {
+  let calls = 0
+  const e = setup(catalog(), { externalBusy: async ({ ids }) => {
+    calls++
+    assert.ok(ids.includes('pool'))
+    return [{ resource: 'pool', blockedStart: Date.parse(stage.startTime),
+      blockedEnd: Date.parse(stage.startTime) + 3600000 }]
+  } })
+  const results = await e.availability.search({ ...query, range: { ...query.range, to: '2032-01-12' } })
+  assert.equal(results[0].startTime, '2032-01-05T10:00:00.000Z')
+  assert.equal(calls, 1)
+  await assert.rejects(e.bookings.create({ key: 'book', stages: [stage] }), { code: 'slot_taken' })
+  assert.equal(calls, 2)
+  const offline = setup(catalog(), { externalBusy: async () => { throw Error('offline') } })
+  await assert.rejects(offline.availability.search(query), { code: 'calendar_unavailable' })
+  await assert.rejects(offline.holds.create({ key: 'hold', stages: [stage] }), { code: 'calendar_unavailable' })
+})
+
+test('no schedules cannot be bypassed via a direct command', async () => {
+  const seed = catalog()
+  for (const r of seed.resources) r.schedules = []
+  const e = setup(seed)
+  assert.deepEqual(await e.availability.search(query), [])
+  await assert.rejects(e.bookings.create({ key: 'x', stages: [stage] }), { code: 'outside_schedule' })
+})

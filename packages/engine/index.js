@@ -9,14 +9,17 @@ export { bookingWindow } from './dist/domain/bookingPolicies.js'
 
 export function createReservationEngine({
   storage, actor, timezone = 'UTC', policies = [], clock = Date.now,
+  externalBusy, calendarTimeoutMs = 1000, cancellationNoticeMinutes = 0,
   newId = () => globalThis.crypto.randomUUID(), holdMs = 300000, maxFlexibleDuration = 1440,
 }) {
   validateTimezone(timezone)
+  requireThat(Number.isSafeInteger(calendarTimeoutMs) && calendarTimeoutMs > 0 && calendarTimeoutMs <= 30000)
+  requireThat(Number.isSafeInteger(cancellationNoticeMinutes) && cancellationNoticeMinutes >= 0)
   requireThat(Number.isSafeInteger(holdMs) && holdMs > 0 &&
     Number.isSafeInteger(maxFlexibleDuration) && maxFlexibleDuration > 0 && maxFlexibleDuration <= 1440)
   const options = {
     actor: id(actor), clock, timezone, policies: preparePolicies(policies), newId,
-    holdMs, maxFlexibleDuration,
+    holdMs, maxFlexibleDuration, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes,
   }
   const command = name => input => execute(storage, options, name, input)
   return {

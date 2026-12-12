@@ -82,6 +82,10 @@ export async function execute(store, options, action, input) {
     if (repeated) return repeated
     const old = await current(tx, claimId, actor, revision, action)
     const now = clock()
+    if (action === 'cancel' && options.cancellationNoticeMinutes > 0) {
+      requireThat(old.lines.every(line => Date.parse(line.startTime) - now >=
+        options.cancellationNoticeMinutes * 60000), 'notice_required', 409)
+    }
     if (action === 'convert') {
       requireThat(old.expiresAt > now && fingerprint(old.lines) === fingerprint(proposed), 'hold_mismatch', 409)
     }

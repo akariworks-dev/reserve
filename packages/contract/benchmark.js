@@ -59,6 +59,11 @@ async function measure(layout) {
       const receipt = await api.bookings.create({ key: 'book-' + i, stages: [{ ...stage, startTime }] })
       assert.equal(receipt.status, 'pending')
     })
+    await run('single', 100, async () => {
+      const slots = await api.availability.search({ ...query, resources: { anyOf: ['staff0'] } })
+      assert.equal(slots.length, 9)
+      assert.equal(slots[0].startTime, '2032-01-05T14:00:00.000Z')
+    })
     await run('day-slots', 100, async () => {
       const slots = await search(1, 'slots')
       assert.equal(slots.length, 90)

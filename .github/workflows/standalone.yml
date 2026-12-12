@@ -35,3 +35,30 @@ jobs:
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
       - run: npm run benchmark
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 9.15.9
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f76231630ceef8e3a4343dc6250c11ad3eb645b8
+          path: legacy
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 12165df04a488e11b01c1066428ef1dbada1091d
+          path: candidate
+          persist-credentials: false
+      - name: Compare the two Payload 3 releases on this runner
+        working-directory: .
+        run: |
+          for release in legacy candidate
+          do
+            cp packages/contract/legacy.mjs "$release/bench.mjs"
+            (
+              cd "$release"
+              pnpm install --frozen-lockfile
+              pnpm copyfiles
+              pnpm build:swc
+              node bench.mjs "$release"
+            )
+          done

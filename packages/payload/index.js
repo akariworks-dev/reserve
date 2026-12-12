@@ -10,7 +10,7 @@ const operations = [
   ['holds', 'release'], ['holds', 'convert'],
 ]
 
-export function reservationPlugin({ authorize, serialize, layout, policies }) {
+export function reservationPlugin({ authorize, serialize, layout, policies, cancellationNoticeMinutes, calendarTimeoutMs, holdMs }) {
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
   return config => ({
     ...config,
@@ -32,9 +32,11 @@ export function reservationPlugin({ authorize, serialize, layout, policies }) {
           // take scope, principal or time zone directly from a client.
           const context = await authorize(req, group + '.' + name, input)
           if (!context) return respond({ error: 'forbidden' }, 403)
-          const { scope, actor, timezone } = context
+          const { scope, actor, timezone, externalBusy } = context
           const storage = createPayloadStorage(req.payload, { scope, serialize, layout })
-          const engine = createReservationEngine({ storage, actor, timezone, policies })
+          const engine = createReservationEngine({
+            storage, actor, timezone, policies, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes, holdMs,
+          })
           try {
             const result = await engine[group][name](input)
             return respond(result, name === 'create' ? 201 : 200)

@@ -61,7 +61,28 @@ export function plan(stages, services, options) {
 // Lifetime: one query, or one locked transaction attempt. Never stored in a client.
 export async function snapshot(reader, resources, from, to, now, options, exclude) {
   const ids = [...resources.keys()]
-  const rows = await reader.busy(ids, from, to, now, exclude)
+  const rows = [...await reader.busy(ids, from, to, now, exclude)]
+  if (options.externalBusy) {
+    // One bounded, tenant-scoped batch. Prefer a local synchronized source during writes.
+    const controller = new AbortController()
+    let timer
+    try {
+      const intervals = await Promise.race([
+        options.externalBusy({ ids: [...ids], from, to, now, signal: controller.signal }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => { controller.abort(); reject(Error('timeout')) }, options.calendarTimeoutMs)
+        }),
+      ])
+      if (!Array.isArray(intervals)) throw Error('Invalid calendar response')
+      for (const { resource, blockedStart, blockedEnd } of intervals) {
+        rows.push({ resource, blockedStart, blockedEnd, units: resources.get(resource).quantity })
+      }
+    } catch {
+      throw new ReservationError('calendar_unavailable', 503)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   const grouped = new Map(ids.map(key => [key, []]))
   for (const row of rows) {
     requireThat(grouped.has(row.resource) && Number.isSafeInteger(row.units) && row.units > 0 &&
@@ -91,6 +112,7 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
   // Check each stage at its own boundaries, including simultaneous sibling claims.
   function evaluate(lines, services) {
     const demands = new Map()
+    const scheduled = new Map()
     for (const line of lines) {
       const resource = resources.get(line.resource)
       const service = services.get(line.service)
@@ -101,6 +123,8 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
       const start = new Date(line.startTime)
       if (start.getTime() < now) return 'past'
       const hours = day(line.resource, getDayKeyInTimezone(start, options.timezone))
+      const stage = JSON.stringify([line.service, line.startTime, line.endTime, line.guestCount])
+      scheduled.set(stage, hours.constrained || scheduled.get(stage) || false)
       if (hours.constrained && !hours.windows.some(w => w.start <= start && start < w.end &&
         (service.durationType === 'full-day' || Date.parse(line.endTime) <= w.end.getTime()))) {
         return 'outside_schedule'
@@ -112,6 +136,7 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
       })
       demands.set(line.resource, list)
     }
+    if ([...scheduled.values()].includes(false)) return 'outside_schedule'
     for (const [key, entries] of demands) {
       const quantity = resources.get(key).quantity
       if (entries.length === 1) {
