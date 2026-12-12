@@ -31,7 +31,7 @@ import { translations } from './translations/index.js'
 import { applyCollectionOverride } from './utilities/collectionOverrides.js'
 import { makeDisabledWriteAccess } from './utilities/ownerAccess.js'
 import { collectionHasTenantField } from './utilities/tenantFilter.js'
-import { supportsTransactions } from './utilities/transactionSupport.js'
+import { ReservationTransactionRequired, supportsTransactions } from './utilities/transactionSupport.js'
 import { hasStaffRule } from './utilities/userRoles.js'
 
 /**
@@ -433,13 +433,11 @@ export const payloadReserve =
           }
         }
 
-        // The booking lock only serializes anything inside a transaction. On a
-        // standalone mongod Payload skips transactions entirely, so the lock
-        // degrades to a no-op and concurrent bookings double-book again — with
-        // no error anywhere. Say so at boot; there is no runtime signal.
+        // Keep startup and reads available during migrations. Each write
+        // separately verifies the transaction on its own request.
         if (!resolved.disabled && !(await supportsTransactions(payload))) {
           payload.logger.warn(
-            'payload-reserve: this database does not support transactions, so concurrent bookings for the same slot can double-book. MongoDB needs a replica set (even single-node) for transaction support. Postgres supports transactions by default. SQLite requires transactionOptions to be set on the adapter, or it silently runs without them.',
+            'payload-reserve: this database does not support transactions or the transaction probe failed. Reservation, hold and schedule writes require a transaction. Use a MongoDB replica set, transactional PostgreSQL or SQLite with transactionOptions: {}.',
           )
         }
 
@@ -550,6 +548,9 @@ export const payloadReserve =
           } catch (error) {
             const status = (error as { status?: unknown } | null)?.status
             done(typeof status === 'number' ? status : 500)
+            if (error instanceof ReservationTransactionRequired) {
+              return Response.json({ error: 'transaction_required', retryable: false }, { status: 503 })
+            }
             if (error instanceof CalendarUnavailable) {
               return Response.json(
                 { error: 'calendar_unavailable', retryable: true },

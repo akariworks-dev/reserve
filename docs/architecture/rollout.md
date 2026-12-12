@@ -48,7 +48,7 @@ Po ustabilizowaniu podstawy uruchomić **jeden pilotaż branżowy naraz**. Domy�
 | `idempotencyKey` z unikalnością globalną | 4.x zachowuje błąd dla powtórzenia. Nowa komenda korzysta z osobnego rejestru. Nie kopiować klucza v2 do globalnie unikalnego pola. Zachować identyfikatory wcześniejszych rezerwacji. |
 | Hooki hosta i `collectionOverrides` | Zidentyfikować mutacje wykonywane po sprawdzeniu planu. Transformacje przenieść przed decyzję. Oddzielić walidatory synchroniczne od powiadomień. Przełączać każdy odbiornik pojedynczo, z wyłączeniem starej wysyłki w tym samym momencie. |
 | Własny automat statusów i role | Utrzymać jawne `blockingStatuses`, `confirmStatus`, `cancelStatus`, przejścia, stany końcowe i politykę anulowania. Testować samodzielnych klientów, `userCollection`, właścicieli, gości oraz użytkownika należącego do kilku tenantów. |
-| SQLite i instalacje bez transakcji | SQLite z `transactionOptions` pozostawić do pracy lokalnej i niskiej współbieżności z udokumentowanym ograniczeniem. Dla obecnych instalacji najpierw raport zgodności, w nowym trybie wymagać transakcji przy zapisach pojemności. Pozostawić dostęp do odczytu i napraw. |
+| SQLite i instalacje bez transakcji | SQLite z `transactionOptions` pozostawić do pracy lokalnej i niskiej współbieżności z udokumentowanym ograniczeniem. Przed aktualizacją sprawdzić [migrację adaptera](../../migrations/README.md). Przy braku transakcji zapis rezerwacji, holdów i grafików jest blokowany, a odczyty pozostają dostępne. |
 
 ## Zmiana danych i powrót do poprzedniego silnika
 

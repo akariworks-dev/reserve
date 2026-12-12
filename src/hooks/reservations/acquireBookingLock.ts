@@ -1,7 +1,5 @@
 import type { CollectionBeforeChangeHook } from 'payload'
 
-import { APIError } from 'payload'
-
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
 import {
@@ -59,11 +57,6 @@ export const acquireBookingLock =
     const previous = originalDoc as Record<string, unknown> | undefined
     const patch = data as Record<string, unknown>
     const update = operation === 'update' && previous
-    if (config.reservationVersioning || config.outbox) {
-      if ((await req.transactionID) == null) {
-        throw new APIError('Reservation events and revisions require database transactions', 503)
-      }
-    }
     if (config.reservationVersioning) {
       const current = Number(previous?.revision ?? 0)
       if (update) {

@@ -9,6 +9,7 @@
     "**/*.ts",
     "**/*.tsx",
     "../src/**/*.ts",
+    "../migrations/*.ts",
     "../src/**/*.tsx",
     "next.config.mjs",
     ".next/types/**/*.ts"

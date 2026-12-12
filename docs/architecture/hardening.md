@@ -25,9 +25,11 @@ Przy badaniu równoległej zmiany katalogu MongoDB i PostgreSQL korzystają z ni
 
 ## Wdrożenie
 
-1. Wygenerować migrację dla konfiguracji hosta. Dodać ukryte opcjonalne pole tekstowe `services.bookingLock` i indeksy rezerwacji na `resource`, `startTime`, `endTime` oraz `items.resource`. Zachować blokadę zasobów. Sprawdzić utworzenie indeksów na istniejącej bazie. Uzupełnianie historycznych wartości blokady jest zbędne.
-2. Włączyć transakcje. Są wymagane także przy własnych polach rezerwacji. Przenieść zmiany planu z hooków pól do hooka kolekcji. Sprawdzić integracje korzystające z dotychczasowej kolejności `beforeChange`.
+1. Wygenerować migrację dla konfiguracji hosta i sprawdzić [szablon adaptera](../../migrations/README.md). Dodać ukryte opcjonalne pole tekstowe `services.bookingLock` i indeksy rezerwacji na `resource`, `startTime`, `endTime` oraz `items.resource`. Zachować blokadę zasobów. Sprawdzić utworzenie indeksów na istniejącej bazie. Uzupełnianie historycznych wartości blokady jest zbędne.
+2. Włączyć transakcje. Przy braku transakcji zapis rezerwacji, holdu lub grafiku zwraca błąd 503. Przenieść zmiany planu z hooków pól do hooka kolekcji. Sprawdzić integracje korzystające z dotychczasowej kolejności `beforeChange`.
 3. Zaktualizować wszystkie procesy zapisujące. Bezpośrednie zapisy do bazy pomijają protokół blokad. Zmiany reguł po zatwierdzeniu holdu mogą uniemożliwić późniejszą konwersję. Przy wycofaniu wersji zostawić rozszerzony schemat do czasu zatrzymania wszystkich nowych procesów.
+
+[Test migracji](../../dev/migrations.int.spec.ts) odtwarza poprzedni schemat blokad i indeksów. Tworzy rezerwację, dwukrotnie uruchamia migrację i ponownie otwiera tę samą bazę z nową konfiguracją. Sprawdza zachowanie rekordu, zapis blokady, wszystkie cztery indeksy oraz odmowę zapisu po wyłączeniu transakcji.
 
 ## Pomiar PostgreSQL
 
@@ -40,9 +42,9 @@ RESERVE_BENCH_BASELINE=1 pnpm benchmark
 pnpm benchmark
 ```
 
-PostgreSQL 18.7, 32 zasoby, jedna usługa, czterech równoległych klientów i po 32 próbki dla każdego endpointu na każdym poziomie obciążenia. Każdy etap dodaje kolejne dane historyczne do tej samej bazy i odświeża statystyki. Pomiar obejmuje wykonanie handlera Payload i odczyt JSON w jednym procesie. Porównanie zmienia jedynie cztery indeksy. Oba warianty sprawdzają, czy odczyt zwrócił terminy, a zapis zakończył się HTTP 201.
+PostgreSQL 18.7, 32 zasoby, jedna usługa, czterech równoległych klientów i po 32 próbki dla każdego endpointu na każdym poziomie obciążenia. Każdy etap dodaje kolejne dane historyczne do tej samej bazy i odświeża statystyki. Pomiar obejmuje wykonanie handlera Payload i odczyt JSON w jednym procesie. Porównanie wymusza wyłączenie wszystkich czterech indeksów w wariancie bazowym. Przy standardowej migracji SQL dwa indeksy relacji zwykle już istnieją. Wynik nie mierzy wtedy przyspieszenia względem konkretnej instalacji hosta. Oba warianty sprawdzają, czy odczyt zwrócił terminy, a zapis zakończył się HTTP 201.
 
-| Historia | Cztery nowe indeksy | Terminy p50 / p95 (ms) | Rezerwacja p50 / p95 (ms) |
+| Historia | Cztery indeksy | Terminy p50 / p95 (ms) | Rezerwacja p50 / p95 (ms) |
 | ---: | :---: | ---: | ---: |
 | 10 000 | nie | 15,77 / 22,25 | 42,51 / 67,84 |
 | 10 000 | tak | 15,49 / 27,04 | 45,32 / 161,06 |

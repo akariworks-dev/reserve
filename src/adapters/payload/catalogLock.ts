@@ -6,6 +6,7 @@ import { APIError } from 'payload'
 import type { ID, Row } from './catalog.js'
 
 import { extractId } from '../../utilities/resolveReservationItems.js'
+import { requireWriteTransaction } from '../../utilities/transactionSupport.js'
 import { lockResources } from './lockResources.js'
 
 /** Content version excludes administrative edits and lock writes. */
@@ -47,6 +48,7 @@ export async function lockCatalog(
  * schedule for a resource. A row lock on existing schedules would miss inserts. */
 export function scheduleLocks(resources: string) {
   const beforeChange: CollectionBeforeChangeHook = async ({ data, originalDoc, req }) => {
+    await requireWriteTransaction(req)
     const ids = [extractId(originalDoc?.resource), extractId(data.resource)].filter(
       (id): id is ID => id !== undefined,
     )

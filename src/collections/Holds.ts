@@ -3,6 +3,7 @@ import type { CollectionConfig, CollectionSlug } from 'payload'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
 import { validateHoldSlot } from '../hooks/holds/validateHoldSlot.js'
+import { guardReservationWrite } from '../utilities/transactionSupport.js'
 
 /**
  * Short-lived claims on a slot, taken while a customer completes an external
@@ -129,7 +130,7 @@ export function createHoldsCollection(config: ResolvedReservationPluginConfig): 
       },
     ],
     hooks: {
-      beforeChange: [validateHoldSlot(config)],
+      beforeChange: [guardReservationWrite, validateHoldSlot(config)],
     },
     labels: {
       plural: 'Slot Holds',

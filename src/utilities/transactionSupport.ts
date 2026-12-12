@@ -1,32 +1,46 @@
-import type { Payload } from 'payload'
+import type { CollectionBeforeChangeHook, Payload, PayloadRequest } from 'payload'
 
-/**
- * Whether this database will actually give the plugin a transaction.
- *
- * It matters because `acquireBookingLock` is only meaningful inside one. Without
- * a transaction the lock write still happens but serializes nothing, so
- * concurrent bookings silently double-book exactly as they did before the lock
- * existed — a failure that is open rather than closed, and invisible.
- *
- * Payload's mongoose adapter returns null from `beginTransaction` when the
- * connection is not a replica set. Probing costs one no-op transaction at boot.
- */
+import { APIError } from 'payload'
+
+export class ReservationTransactionRequired extends APIError {
+  constructor() {
+    super('Reservation writes require a database transaction', 503)
+  }
+}
+
+/** A boot probe cannot guarantee the current write is transactional. Payload
+ * may leave a promise resolving to null when the adapter skips BEGIN. */
+export async function requireWriteTransaction(req: PayloadRequest) {
+  if (!(await req.transactionID)) {
+    throw new ReservationTransactionRequired()
+  }
+}
+
+export const guardReservationWrite: CollectionBeforeChangeHook = async ({ context, data, req }) => {
+  if (!context?.skipReservationHooks) {
+    await requireWriteTransaction(req)
+  }
+  return data
+}
+
+/** Check both BEGIN and rollback without persisting a change. Mongoose
+ * returns null from BEGIN when connected to a standalone server. */
 export async function supportsTransactions(payload: Payload): Promise<boolean> {
   const db = payload.db as {
     beginTransaction?: (options?: unknown) => Promise<null | number | string>
     rollbackTransaction?: (id: unknown) => Promise<void>
   }
 
-  if (typeof db?.beginTransaction !== 'function') {
+  if (typeof db?.beginTransaction !== 'function' || typeof db.rollbackTransaction !== 'function') {
     return false
   }
 
   try {
     const id = await db.beginTransaction()
-    if (id === null || id === undefined) {
+    if (!id) {
       return false
     }
-    await db.rollbackTransaction?.(id)
+    await db.rollbackTransaction(id)
     return true
   } catch {
     // An adapter that throws here cannot give us a transaction, which is the

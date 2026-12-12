@@ -25,6 +25,7 @@ import {
   makeReservationOwnerAccess,
   makeStandaloneReservationAccess,
 } from '../utilities/ownerAccess.js'
+import { guardReservationWrite } from '../utilities/transactionSupport.js'
 import { isPrivilegedUser } from '../utilities/userRoles.js'
 
 /**
@@ -305,6 +306,7 @@ export function createReservationsCollection(
         // Before everything, host hooks included: reject an oversized public
         // request before any per-item work is done for it.
         limitPublicItems(config),
+        guardReservationWrite,
         createPluginHooksBeforeCreate(config.hooks),
         ...(config.collectionOverrides.reservations?.hooks?.beforeChange ?? []),
         // Recheck the public size limit after host transformations.

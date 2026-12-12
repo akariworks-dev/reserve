@@ -18,7 +18,7 @@ Wydzielono [reguły domenowe](../../src/domain), [operacje aplikacji](../../src/
 
 Pomiary obejmują `find`, `findByID` i `count`. Pierwsza kolumna wyników pochodzi z [pomiaru początkowego](./baseline.md) i testu oferty. W tej iteracji powtórzono test zapisu z `dev/offerParity.int.spec.ts` na `b2bc77c` na MongoDB i SQLite. Na obu bazach odnotowano 13 odczytów, a po zmianach na wszystkich trzech bazach po 8. [Pomiar czasów odpowiedzi](./hardening.md#pomiar-postgresql) oddziela koszt odczytu oferty i zapisu.
 
-Na MongoDB przeszło 706 testów, na PostgreSQL i SQLite po 705, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
+Na MongoDB przeszło 709 testów, na PostgreSQL i SQLite po 708, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
 
 Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Poniższe mechanizmy chronią zapis i komunikację z integracjami.
 

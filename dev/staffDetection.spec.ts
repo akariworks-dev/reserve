@@ -125,7 +125,7 @@ describe('D8: boot warning when userCollection has no staff rule', () => {
     const payload = {
       config: { collections: config.collections },
       // eslint-disable-next-line @typescript-eslint/require-await
-      db: { beginTransaction: async () => 'txn-1' },
+      db: { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() },
       logger: { warn: (msg: string) => messages.push(msg) },
     } as unknown as Payload
     await config.onInit!(payload)

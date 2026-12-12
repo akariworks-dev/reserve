@@ -28,12 +28,9 @@ function key(row: Row) {
  * mutates already checked fields there must roll back, even for selected reads. */
 export function verifiedPlan() {
   const validated = new WeakMap<object, string>()
-  const capture: CollectionBeforeChangeHook = async ({ context, data, originalDoc, req }) => {
+  const capture: CollectionBeforeChangeHook = ({ context, data, originalDoc }) => {
     if (context.skipReservationHooks) {
       return data
-    }
-    if ((await req.transactionID) == null) {
-      throw new APIError('Custom reservation fields require database transactions', 503)
     }
     validated.set(data, key({ ...originalDoc, ...data }))
     return data

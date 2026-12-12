@@ -84,7 +84,7 @@ Monitor the returned `delivered`, `retried`, `dead` and `lost` counters. A lost 
 
 ## Rollout
 
-Before deploying **any** new writer, generate and review your Payload migration. Add the nullable hidden text field `bookingLock` to services. Preserve the existing resource lock and add reservation indexes on `resource`, `startTime`, `endTime` and `items.resource`. Review generated names with your own slugs and adapter. Verify MongoDB indexes on existing collections. No lock value needs backfilling. Upgrade all writers together to avoid mixing locking protocols. Roll back the application before removing additive schema changes.
+Before deploying **any** new writer, generate and review your Payload migration with the [adapter templates](../migrations/README.md). Add the nullable hidden text field `bookingLock` to services. Preserve the existing resource lock and ensure reservation indexes on `resource`, `startTime`, `endTime` and `items.resource`. Review generated names with your own slugs and adapter. Verify MongoDB indexes on existing collections. No lock value needs backfilling. Upgrade all writers together to avoid mixing locking protocols. Roll back the application before removing additive schema changes.
 
 1. Check for slug and field collisions. For each enabled option review the host schema changes, including the outbox unique event ID and lookup indexes, the optional reservation revision, and [multi-stage hold fields](./slot-holds.md). Regenerate Payload types.
 2. On SQL, generate a migration with `payload migrate:create`, review and test it against a copy, then apply it with `payload migrate` before using the features. On MongoDB verify indexes and replica-set transactions. Drain holds before changing their format. Update all writers together.

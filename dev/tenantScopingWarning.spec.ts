@@ -14,7 +14,7 @@ function fakePayload(collections: Array<Record<string, unknown>>, throwOnWarn = 
     // transactionSupport.spec.ts for that check in isolation).
     config: { collections },
     // eslint-disable-next-line @typescript-eslint/require-await
-    db: { beginTransaction: async () => 'txn-1' },
+    db: { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() },
     logger: {
       warn: (msg: string) => {
         if (throwOnWarn) {

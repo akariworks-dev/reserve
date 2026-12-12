@@ -26,6 +26,9 @@ assert.equal(typeof createReserveApi().update, 'function')
 assert.ok(!pkg.dependencies?.effect && !pkg.peerDependencies?.effect)
 assert.ok(!existsSync(root + 'examples/effect-worker'))
 assert.equal(typeof createReserveApi().book, 'function')
+for (const name of ['postgres.ts', 'sqlite.ts', 'mongodb.ts', 'README.md']) {
+  assert.ok(existsSync(root + 'migrations/' + name), name)
+}
 assert.deepEqual(Object.keys(pkg.exports).sort(), ['.', './api'])
 for (const entry of Object.values(pkg.exports)) {
   for (const path of Object.values(entry)) assert.ok(existsSync(root + path), path)

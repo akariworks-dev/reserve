@@ -1,6 +1,6 @@
 import type { CollectionBeforeChangeHook } from 'payload'
 
-import { APIError, ValidationError } from 'payload'
+import { ValidationError } from 'payload'
 
 import type { ID, Row } from '../../adapters/payload/catalog.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
@@ -48,9 +48,6 @@ export const validateHoldSlot =
     const { slugs } = config
     const rows = Array.isArray(data.items) ? (data.items as Row[]) : []
     if (config.slotHolds.multiStage && rows.length) {
-      if ((await req.transactionID) == null) {
-        throw new APIError('Multi-stage holds require database transactions', 503)
-      }
       if (rows.length > config.maxPublicItems) {
         unavailable('items', 'Too many stages')
       }
@@ -105,9 +102,6 @@ export const validateHoldSlot =
         ? service.requiredResources.map(extractId)
         : []
     const ids = mergeResourceIds([primary], required)
-    if (ids.length > 1 && (await req.transactionID) == null) {
-      throw new APIError('Multi-resource holds require database transactions', 503)
-    }
     // Only the catalog may choose required pools. Legacy rows have no items.
     if (config.slotHolds.includeRequiredResources) {
       data.items = ids.slice(1).map((resource) => ({ resource }))

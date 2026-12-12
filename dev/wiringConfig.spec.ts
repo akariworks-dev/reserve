@@ -341,7 +341,7 @@ describe('resources join gate warns at init', () => {
   // tenant-scoping diagnostics aren't polluted by the unrelated no-transactions
   // diagnostic (see transactionSupport.spec.ts for that check in isolation).
   // eslint-disable-next-line @typescript-eslint/require-await
-  const transactionalDb = { beginTransaction: async () => 'txn-1' }
+  const transactionalDb = { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() }
 
   it('warns when resources.services was overridden away', async () => {
     const config = dropServicesField()(minimalConfig())
@@ -430,7 +430,7 @@ describe('transaction support diagnostic warns at init', () => {
     await config.onInit!({
       config: { collections: config.collections },
       // eslint-disable-next-line @typescript-eslint/require-await
-      db: { beginTransaction: async () => 'txn-1' },
+      db: { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() },
       logger: { warn },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any)
