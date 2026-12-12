@@ -5,12 +5,15 @@ import { createPayloadStorage } from './storage.js'
 export { createPayloadStorage, reservationCollections }
 
 const operations = [
-  ['availability', 'search'], ['bookings', 'create'], ['bookings', 'confirm'],
+  ['availability', 'search'], ['availability', 'check'], ['bookings', 'create'], ['bookings', 'confirm'],
   ['bookings', 'reschedule'], ['bookings', 'cancel'], ['holds', 'create'],
   ['holds', 'release'], ['holds', 'convert'],
 ]
 
-export function reservationPlugin({ authorize, serialize, layout, policies, cancellationNoticeMinutes, calendarTimeoutMs, holdMs }) {
+export function reservationPlugin({
+  authorize, serialize, layout, policies, cancellationNoticeMinutes, calendarTimeoutMs, holdMs,
+  pendingUntil, rescheduleStatus,
+}) {
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
   return config => ({
     ...config,
@@ -32,15 +35,18 @@ export function reservationPlugin({ authorize, serialize, layout, policies, canc
           // take scope, principal or time zone directly from a client.
           const context = await authorize(req, group + '.' + name, input)
           if (!context) return respond({ error: 'forbidden' }, 403)
-          const { scope, actor, timezone, externalBusy } = context
-          const storage = createPayloadStorage(req.payload, { scope, serialize, layout })
+          const { scope, actor, timezone, externalBusy, allowDurationOverride } = context
+          const joined = req.transactionID != null
+          const storage = createPayloadStorage(req.payload, { scope, serialize, layout, req: joined ? req : undefined })
           const engine = createReservationEngine({
+            allowDurationOverride, pendingUntil, rescheduleStatus,
             storage, actor, timezone, policies, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes, holdMs,
           })
           try {
             const result = await engine[group][name](input)
             return respond(result, name === 'create' ? 201 : 200)
           } catch (error) {
+            if (joined) throw error // The outer checkout must roll back on failure.
             if (error instanceof ReservationError) return respond({ error: error.code }, error.status)
             throw error
           }

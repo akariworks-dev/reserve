@@ -7,6 +7,27 @@ const identity = (...parts) => createHash('sha256').update(JSON.stringify(parts)
 const equals = value => ({ equals: value })
 const active = claim => !['cancelled', 'released'].includes(claim.status)
 
+// Payload 4 SQL adapters keep the Drizzle transaction in a request-scoped session.
+// Never fall back to a pooled connection when a session has ended.
+async function session(payload, req, expected) {
+  const id = await expected
+  if (req?.payload !== payload || id == null || await req.transactionID !== id ||
+      !payload.db.sessions?.[id]?.db) throw new ReservationError('transaction_lost', 503)
+  return payload.db.sessions[id].db
+}
+
+async function shareServices(payload, req, ids) {
+  const { inArray } = await import('@payloadcms/db-postgres/drizzle')
+  const db = payload.db
+  const tx = await session(payload, req, req.transactionID)
+  const table = db.tables[db.tableNameMap.get('reserve_services') ?? 'reserve_services']
+  if (!table) throw new ReservationError('service_lock_unavailable', 503)
+  // Compatible with other bookings, but blocks any concurrent catalog edit.
+  const locked = await tx.select({ id: table.id }).from(table)
+    .where(inArray(table.id, ids)).orderBy(table.id).for('share')
+  if (locked.length !== ids.length) throw new ReservationError('catalog_changed', 409)
+}
+
 function context(payload, scope, req, layout) {
   const local = { overrideAccess: true, depth: 0, req }
   async function find(collection, filters) {
@@ -50,8 +71,12 @@ function context(payload, scope, req, layout) {
         const docs = await find(collection, { ref: { in: ids } })
         if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
         const keys = new Map(docs.map(doc => [doc.ref, doc.id]))
+        if (ids.some(key => !keys.has(key))) throw new ReservationError('unknown_resource_or_service', 404)
+        if (collection === 'reserve-services' && payload.db.name === 'postgres') {
+          await shareServices(payload, req, ids.map(key => keys.get(key)))
+          continue
+        }
         for (const key of ids) {
-          if (!keys.has(key)) throw new ReservationError('unknown_resource_or_service', 404)
           await payload.db.updateOne({
             collection, req, id: keys.get(key), data: { bookingLock: randomUUID() }, returning: false,
           })
@@ -114,10 +139,26 @@ function context(payload, scope, req, layout) {
   }
 }
 
-export function createPayloadStorage(payload, { scope, layout = 'embedded', serialize = false }) {
+export function createPayloadStorage(payload, { scope, layout = 'embedded', serialize = false, req: host }) {
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
-  const { services, resources, busy } = context(payload, scope, undefined, layout)
+  const expected = host?.transactionID
+  const api = context(payload, scope, host, layout)
+  // The host owns the lifetime of a joined transaction, including error handling.
+  // Validate the captured session on every operation, including detached reads.
+  const reader = host === undefined ? api : Object.fromEntries(
+    Object.entries(api).map(([name, fn]) => [name, async (...args) => {
+      await session(payload, host, expected)
+      return fn(...args)
+    }]),
+  )
+  const { services, resources, busy, claim } = reader
+  async function joined(work) {
+    await session(payload, host, expected)
+    const result = await work(reader)
+    await session(payload, host, expected)
+    return result
+  }
   async function attempt(work) {
     const req = await createPayloadRequest({ payload })
     if (!await initTransaction(req)) throw new ReservationError('transaction_required', 503)
@@ -132,6 +173,7 @@ export function createPayloadStorage(payload, { scope, layout = 'embedded', seri
     }
   }
   function transaction(work) {
+    if (host !== undefined) return joined(work)
     if (!serialize) return attempt(work)
     // Share SQLite's single-writer queue across all requests to this adapter.
     const job = (serial.get(payload.db) ?? Promise.resolve()).then(() => attempt(work))
@@ -139,7 +181,7 @@ export function createPayloadStorage(payload, { scope, layout = 'embedded', seri
     return job
   }
   return {
-    services, resources, busy, transaction,
+    services, resources, busy, claim, transaction,
     // A trusted host operation. Schedule changes share the writer lock with
     // checkout. Existing bookings keep their allocation windows.
     async setSchedules(resourceId, schedules, revision) {
