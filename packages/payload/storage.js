@@ -99,13 +99,22 @@ function context(payload, scope, req, layout) {
     async enqueue(body) {
       await create('reserve-events', { identity: identity(scope, body.eventId), body })
     },
+    async replaceSchedules(resourceId, schedules, revision) {
+      const row = await one('reserve-resources', identity(scope, resourceId))
+      if (!row || (row.body.scheduleRevision ?? 0) !== revision) {
+        throw new ReservationError('stale_schedule', 409)
+      }
+      const body = { ...row.body, schedules, scheduleRevision: revision + 1 }
+      await payload.update({ ...local, collection: 'reserve-resources', id: row.id, data: { body } })
+      return body.scheduleRevision
+    },
     async insertCatalog(kind, body) {
       await create('reserve-' + kind, { identity: identity(scope, body.id), ref: body.id, layout, body })
     },
   }
 }
 
-export function createPayloadStorage(payload, { scope, layout = 'indexed', serialize = false }) {
+export function createPayloadStorage(payload, { scope, layout = 'embedded', serialize = false }) {
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
   const { services, resources, busy } = context(payload, scope, undefined, layout)
@@ -131,6 +140,17 @@ export function createPayloadStorage(payload, { scope, layout = 'indexed', seria
   }
   return {
     services, resources, busy, transaction,
+    // A trusted host operation. Schedule changes share the writer lock with
+    // checkout. Existing bookings keep their allocation windows.
+    async setSchedules(resourceId, schedules, revision) {
+      if (!Array.isArray(schedules) || !Number.isSafeInteger(revision) || revision < 0) {
+        throw new ReservationError('invalid_schedule')
+      }
+      return transaction(async tx => {
+        await tx.lock([resourceId], [])
+        return tx.replaceSchedules(resourceId, schedules, revision)
+      })
+    },
     async seed(catalog) {
       return transaction(async tx => {
         for (const kind of ['services', 'resources']) {

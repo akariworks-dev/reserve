@@ -16,6 +16,24 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     await assert.rejects(wrongLayout.resources(['staff0']), { code: 'layout_mismatch' })
     const engine = createReservationEngine({ storage, clock, actor: '1' })
     assert.equal((await engine.availability.search(query))[0].startTime, stage.startTime)
+    const hours = catalog().resources[0].schedules
+    const closed = [{ ...hours[0], exceptions: [{ date: query.range.from }] }]
+    assert.equal(await storage.setSchedules('staff0', closed, 0), 1)
+    await assert.rejects(storage.setSchedules('staff0', hours, 0), { code: 'stale_schedule' })
+    await assert.rejects(engine.bookings.create({ key: 'closed', stages: [stage] }), { code: 'outside_schedule' })
+    assert.equal(await storage.setSchedules('staff0', hours, 1), 2)
+    // Fail after persisting the claim and receipt. Confirm that neither survives.
+    const fault = createReservationEngine({
+      storage: {
+        ...storage,
+        transaction: work => storage.transaction(tx => work({
+          ...tx, enqueue: async () => { throw Error('outbox unavailable') },
+        })),
+      },
+      clock, actor: '1',
+    })
+    await assert.rejects(fault.holds.create({ stages: [stage], key: 'hold' }), /outbox unavailable/)
+    assert.equal((await engine.availability.search(query))[0].startTime, stage.startTime)
     const hold = await engine.holds.create({ stages: [stage], key: 'hold' })
     const buy = { ...hold, key: 'book', stages: [stage] }
     const booking = await engine.holds.convert(buy)

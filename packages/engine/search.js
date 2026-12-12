@@ -17,6 +17,8 @@ export async function search(reader, options, input) {
   const selected = any ?? all
   requireThat(Array.isArray(selected) && selected.length > 0 && selected.length <= 100)
   const choices = unique(selected.map(id))
+  // Every allOf selection must fit into one atomic checkout.
+  requireThat(!all || choices.length <= 16, 'too_many_stages')
   const groups = any ? choices.map(key => [key]) : [choices]
   const now = options.clock()
   const services = await reader.services([serviceId])

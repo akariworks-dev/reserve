@@ -12,7 +12,8 @@ export default defineConfig(() => {
     plugins: [tsconfigPaths({ ignoreConfigErrors: true })],
     test: {
       environment: 'node',
-      exclude: ['dev/e2e.spec.ts', '**/node_modules/**', '**/.claude/**', '**/.worktrees/**'],
+      // The independent Node contract suite installs Payload 4 in packages/.
+      exclude: ['packages/**', 'dev/e2e.spec.ts', '**/node_modules/**', '**/.claude/**', '**/.worktrees/**'],
       // A shared replica set and overlapping fixtures require serial execution.
       fileParallelism: false,
       globalSetup: ['./dev/globalSetup.ts'],

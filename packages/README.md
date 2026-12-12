@@ -1,0 +1,105 @@
+# Standalone reservation engine
+
+This workspace is the breaking-change implementation for Payload 4. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private, with local names pending release decisions.
+
+## Running the workspace
+
+Use Node 24.22.3 or a later 24.x release and npm. From this directory run
+
+```sh
+npm install
+npm test
+npm run benchmark
+```
+
+The build compiles the shared, framework-free TypeScript domain from `../src` into `engine/dist`. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+
+## Architecture decision
+
+Availability is a range query. The engine owns its internal snapshot and discards it after each search. The query loads a service, the union of alternative and mandatory resources with their schedules, and overlapping allocations. One call to each read port covers the entire request. A port can issue multiple storage queries. Calendar days use the business time zone and the exclusive upper bound. The engine reuses daily schedule windows and one capacity profile per resource. Neither the SDK nor the host can submit a previous snapshot as proof of availability.
+
+Search, booking, rescheduling and holds call the same planner and decision code. The planner expands every service stage into allocations, including mandatory pools. Each allocation records its actual service interval and the interval expanded by buffers. Existing reservations keep their original buffers. Adjacent half-open intervals can touch. A stage needs at least one active schedule. A pool without its own schedule can share the hours of the primary resource.
+
+Queries are advisory. A write starts a new storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
+
+Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. On simultaneous writes to unrelated resources with the same key, the unique command constraint can abort one caller. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
+
+## Standalone example
+
+```js
+import { createReservationEngine } from '@reserve/engine'
+import { memoryStorage } from '@reserve/testing'
+
+const storage = memoryStorage({
+  services: [{ id: 'visit', durationType: 'fixed', duration: 60, requiredResources: ['room'] }],
+  resources: [
+    { id: 'anna', quantity: 1, capacityMode: 'per-reservation', schedules: [{
+      scheduleType: 'recurring',
+      recurringSlots: [{ day: 'mon', startTime: '09:00', endTime: '17:00' }],
+    }] },
+    { id: 'room', quantity: 1, capacityMode: 'per-reservation', schedules: [] },
+  ],
+})
+const engine = createReservationEngine({ storage, actor: 'customer-1', timezone: 'Europe/Warsaw' })
+const [offer] = await engine.availability.search({
+  serviceId: 'visit', resources: { anyOf: ['anna'] },
+  range: { from: '2032-01-05', to: '2032-01-12' }, projection: 'first',
+})
+if (offer) {
+  const stages = [{ service: 'visit', resource: 'anna', startTime: offer.startTime }]
+  const held = await engine.holds.create({ stages, key: 'cart-1-hold' })
+  await engine.holds.convert({ id: held.id, revision: held.revision, stages, key: 'cart-1-book' })
+}
+```
+
+Use string IDs, absolute ISO timestamps and local YYYY-MM-DD dates. Choose `anyOf` for alternatives or `allOf` for simultaneous requirements. For the latter, submit the selected resources as simultaneous stages. The planner adds required pools. For a flexible service submit an explicit end time. The search advertises its minimum duration. Full-day offers run to the end of the business day.
+
+| Projection | Result |
+| --- | --- |
+| slots | All matching offers, ordered by start within each day |
+| first | Earliest matching offer across groups |
+| days | One date per bookable day, stopping at its first match |
+| resources | Earliest offer per selected group |
+
+The limits are 90 calendar days, 100 alternative resources or 16 simultaneous resources, 50,000 returned slots, 16 input stages per command and 32 mandatory resources per service. Use smaller windows for dense calendars. Search handles a single service per request. A multi-stage checkout should claim all stages in one hold.
+
+## Payload 4 integration
+
+```ts
+import { reservationPlugin, createPayloadStorage } from '@reserve/payload'
+
+// Add to the Payload plugins array. authorizeReservation is supplied by the host.
+const plugin = reservationPlugin({
+  authorize: authorizeReservation,
+  serialize: false, // true for a single SQLite instance
+  layout: 'embedded',
+  cancellationNoticeMinutes: 60,
+  holdMs: 300000,
+})
+
+// Server-only provisioning on a new scope after booting Payload.
+const store = createPayloadStorage(payload, { scope: 'clinic', layout: 'embedded' })
+await store.seed(catalog)
+await store.setSchedules('anna', validatedSchedules, 0)
+```
+
+The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, actor, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, quotas and guest session identity in the host. A principal can mutate only its own claims. A staff workflow acting on behalf of another owner needs explicit delegated authorization in the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. The host can return a scoped `externalBusy` callback with the principal. Return blocked intervals in epoch milliseconds, already filtered to the requested resources. Invalid or unavailable data fails closed. Use a synchronized local source, as writes read under lock.
+
+The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@reserve/sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host still needs to consume events, deduplicate by eventId and implement its retention policy.
+
+## Layout and rollout
+
+[First matched run](https://github.com/wojtowicz-artur/payload-reserve/actions/runs/49038818462) on SQLite, in milliseconds per operation. The sample contains 110 bookings for a single service with a shared pool. The day view has ten alternative staff members. Values are p50 / p95.
+
+| Operation | 4.5.0 | RC on Payload 3 | Embedded on Payload 4 | Indexed on Payload 4 |
+|---|---:|---:|---:|---:|
+| Single staff member | 10.44 / 12.73 | 5.19 / 6.91 | 3.27 / 5.03 | 2.92 / 4.58 |
+| Ten staff members | 80.37 / 86.00 | 50.50 / 56.22 | 6.67 / 7.87 | 6.36 / 7.41 |
+| Booking | 17.84 / 21.58 | 10.01 / 13.07 | 11.06 / 14.25 | 12.93 / 16.50 |
+| Bookable days in a month | — | — | 11.72 / 13.32 | 14.97 / 16.43 |
+
+Use embedded as the initial configuration because it keeps a single copy of each allocation and performed well for bookings and the month query on this small fixture. For a large deployment measure dense and sparse intervals, concurrent writers and cross-resource selectivity on the actual database before choosing a layout.
+
+The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
+
+This is a new schema. Rehearse on an isolated copy. Map tenant and principal IDs, convert services and resources to the catalog format and validate schedule exceptions. Reconstruct occupied intervals from historical items with original buffers and per-guest counts. Resolve missing pools and ambiguous items manually. Drain existing holds, stop old writers, reconcile active occupancy, and switch reads and writes together. No automatic import of legacy data, UI replacement or event delivery worker is included. Keep the previous database for rollback and reconcile new writes before reverting. Only SQLite and PostgreSQL are covered by the adapter contracts.

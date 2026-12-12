@@ -18,7 +18,7 @@ export async function start() {
     typescript: { autoGenerate: false },
     db: pg ? postgresAdapter({ pool: { connectionString: pg }, push: true }) : sqliteAdapter({ client: { url: 'file::memory:?cache=shared' }, transactionOptions: {}, push: true }),
     plugins: [reservationPlugin({
-      serialize: !pg,
+      serialize: !pg, layout: 'indexed',
       authorize: req => req.user ? { scope: 'alpha', actor: String(req.user.id) } : null,
     })],
   })

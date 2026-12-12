@@ -16,6 +16,7 @@ export interface Resource {
   id: string
   quantity: number
   capacityMode: 'per-guest' | 'per-reservation'
+  scheduleRevision?: number
   schedules: Schedule[]
   active?: boolean
   services?: string[]
