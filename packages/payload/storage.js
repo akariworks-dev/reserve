@@ -23,6 +23,7 @@ function context(payload, scope, req, layout) {
   }
   async function catalog(kind, ids) {
     const docs = await find('reserve-' + kind, { ref: { in: ids } })
+    if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
     return new Map(docs.map(doc => [doc.ref, doc.body]))
   }
   const getClaim = id => one('reserve-claims', identity(scope, id))
@@ -47,6 +48,7 @@ function context(payload, scope, req, layout) {
       for (const [collection, ids] of [['reserve-resources', resources], ['reserve-services', services]]) {
         if (!ids.length) continue
         const docs = await find(collection, { ref: { in: ids } })
+        if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
         const keys = new Map(docs.map(doc => [doc.ref, doc.id]))
         for (const key of ids) {
           if (!keys.has(key)) throw new ReservationError('unknown_resource_or_service', 404)
@@ -98,7 +100,7 @@ function context(payload, scope, req, layout) {
       await create('reserve-events', { identity: identity(scope, body.eventId), body })
     },
     async insertCatalog(kind, body) {
-      await create('reserve-' + kind, { identity: identity(scope, body.id), ref: body.id, body })
+      await create('reserve-' + kind, { identity: identity(scope, body.id), ref: body.id, layout, body })
     },
   }
 }

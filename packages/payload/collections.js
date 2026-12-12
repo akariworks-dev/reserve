@@ -12,7 +12,7 @@ const identity = () => ({ ...text('identity'), unique: true })
 export function reservationCollections() {
   return [
     ...['services', 'resources'].map(kind => collection('reserve-' + kind, [
-      identity(), text('ref'), { name: 'bookingLock', type: 'text' }, json(),
+      identity(), text('ref'), text('layout'), { name: 'bookingLock', type: 'text' }, json(),
     ])),
     collection('reserve-claims', [
       identity(), text('ref'), { name: 'low', type: 'number', index: true },

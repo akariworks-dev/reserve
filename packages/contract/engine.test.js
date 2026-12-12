@@ -84,3 +84,33 @@ test('policies and service buffers apply on both paths', async () => {
   assert.deepEqual(await denied.availability.search(query), [])
   await assert.rejects(denied.holds.create({ key: 'x', stages: [stage] }), { code: 'policy_denied' })
 })
+
+test('overlapping stages and shifts use actual capacity at touching boundaries', async () => {
+  const e = setup()
+  const second = { ...stage, resource: 'staff1', startTime: '2032-01-05T09:30Z' }
+  await assert.rejects(e.holds.create({ key: 'conflict', stages: [stage, second] }), { code: 'slot_taken' })
+  second.startTime = '2032-01-05T10:00Z'
+  const hold = await e.holds.create({ key: 'hold', stages: [stage, second] })
+  await assert.rejects(e.holds.convert({ ...hold, key: 'partial', stages: [stage] }), { code: 'hold_mismatch' })
+  await e.holds.release({ ...hold, key: 'release' })
+  await e.bookings.create({ key: 'full', stages: [stage, second] })
+  assert.equal((await e.availability.search(query))[0].startTime, '2032-01-05T11:00:00.000Z')
+})
+
+test('intersections, exceptions, flexible durations and per-guest capacity', async () => {
+  const seed = catalog()
+  seed.services[0].durationType = 'flexible'
+  seed.resources[1].schedules[0].exceptions = [{ date: query.range.from }]
+  seed.resources[2].capacityMode = 'per-guest'
+  seed.resources[2].quantity = 2
+  const e = setup(seed)
+  assert.deepEqual(await e.availability.search({
+    ...query, resources: { allOf: ['staff0', 'staff1'] },
+  }), [])
+  const [offer] = await e.availability.search(query)
+  await e.bookings.create({ key: 'a', stages: [{ ...stage, guestCount: 2, endTime: offer.endTime }] })
+  assert.equal((await e.availability.search(query))[0].startTime, offer.endTime)
+  await assert.rejects(e.availability.search({
+    ...query, range: { from: '2032-01-01', to: '2033-01-01' },
+  }), { code: 'invalid_range' })
+})

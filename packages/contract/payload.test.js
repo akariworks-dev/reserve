@@ -4,14 +4,16 @@ import { createReservationEngine } from '@reserve/engine'
 import { createPayloadStorage } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
-import { start } from './payload.js'
+import { pg, start } from './payload.js'
 
-test('Payload 4 SQLite contracts and SDK routing', async t => {
+test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const payload = await start()
   t.after(() => payload.destroy())
   for (const [scope, layout] of [['alpha', 'indexed'], ['beta', 'embedded']]) {
-    const storage = createPayloadStorage(payload, { scope, serialize: true, layout })
+    const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     await storage.seed(catalog())
+    const wrongLayout = createPayloadStorage(payload, { scope, layout: layout === 'indexed' ? 'embedded' : 'indexed' })
+    await assert.rejects(wrongLayout.resources(['staff0']), { code: 'layout_mismatch' })
     const engine = createReservationEngine({ storage, clock, actor: '1' })
     assert.equal((await engine.availability.search(query))[0].startTime, stage.startTime)
     const hold = await engine.holds.create({ stages: [stage], key: 'hold' })
@@ -23,6 +25,9 @@ test('Payload 4 SQLite contracts and SDK routing', async t => {
     await engine.bookings.cancel({ ...booking, key: 'cancel' })
     const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) =>
       engine.bookings.create({ key: 'race' + i, stages: [stage] })))
+    for (const r of results) {
+      if (r.status === 'rejected' && r.reason?.code !== 'slot_taken') throw r.reason
+    }
     assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
     assert.equal(results.filter(r => r.reason?.code === 'slot_taken').length, 7)
   }

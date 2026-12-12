@@ -9,7 +9,7 @@
     "testing"
   ],
   "engines": {
-    "node": ">=22.18"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
     "build": "tsc -p engine/tsconfig.json",
@@ -22,6 +22,7 @@
     "@types/node": "^22.19.0",
     "payload": "4.0.0-beta.9",
     "@payloadcms/db-sqlite": "4.0.0-beta.9",
-    "graphql": "^16.8.1"
+    "graphql": "^16.8.1",
+    "@payloadcms/db-postgres": "4.0.0-beta.9"
   }
 }

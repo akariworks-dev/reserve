@@ -1,8 +1,5 @@
 name: Standalone reservation contracts
 on:
-  push:
-    branches: [feat/standalone-engine-payload4]
-    paths: ['packages/**', 'src/domain/**', 'src/utilities/**', '.github/workflows/standalone.yml']
   pull_request:
     paths: ['packages/**', 'src/domain/**', 'src/utilities/**', '.github/workflows/standalone.yml']
 permissions:
@@ -11,6 +8,17 @@ jobs:
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local
+          POSTGRES_DB: reserve_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 12
     defaults:
       run:
         working-directory: packages
@@ -23,3 +31,7 @@ jobs:
           node-version: 24
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - run: node --test contract/payload.test.js
+        env:
+          RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
+      - run: npm run benchmark

@@ -28,6 +28,12 @@ const transitions = {
   convert: ['held', 'pending'],
 }
 
+// JSON stores can reorder object keys. Compare canonical tuples, including buffers.
+function fingerprint(lines) {
+  return JSON.stringify(lines.map(l => [l.service, l.resource, l.guestCount, l.startTime,
+    l.endTime, l.blockedStart, l.blockedEnd]))
+}
+
 function replay(command, intent) {
   if (!command) return
   requireThat(command.intent === intent, 'key_reused', 409)
@@ -77,8 +83,7 @@ export async function execute(store, options, action, input) {
     const old = await current(tx, claimId, actor, revision, action)
     const now = clock()
     if (action === 'convert') {
-      requireThat(old.expiresAt > now && JSON.stringify(old.lines.map(({ units, ...l }) => l)) ===
-        JSON.stringify(proposed), 'hold_mismatch', 409)
+      requireThat(old.expiresAt > now && fingerprint(old.lines) === fingerprint(proposed), 'hold_mismatch', 409)
     }
     let lines = old?.lines
     if (stages) {
@@ -86,7 +91,7 @@ export async function execute(store, options, action, input) {
       const catalog = await tx.services(services)
       services.forEach(k => validateService(catalog.get(k)))
       const actual = plan(stages, catalog, options)
-      requireThat(JSON.stringify(actual) === JSON.stringify(proposed), 'catalog_changed', 409)
+      requireThat(fingerprint(actual) === fingerprint(proposed), 'catalog_changed', 409)
       const resources = await tx.resources(ids)
       const start = Math.min(...actual.map(line => line.blockedStart))
       const end = Math.max(...actual.map(line => line.blockedEnd))
