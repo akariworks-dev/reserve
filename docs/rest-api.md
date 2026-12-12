@@ -1,6 +1,11 @@
 # REST API
 
-The plugin mounts seven endpoints, plus two more when `slotHolds` is enabled. All but one are under `/api/reserve/`; the customer-search endpoint is mounted at `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
+With [reservation versioning](./reliability.md) enabled, send the original revision in `If-Match` on cancellation and PATCH updates. A stale revision returns 409. [Required external calendars](./external-busy.md) can return a retryable 503 on reads, holds and bookings.
+
+
+When a booking, cancellation or hold cannot obtain a transaction, its endpoint returns HTTP 503 with `{ "error": "transaction_required", "retryable": false }`. Check the [database configuration](./concurrency.md) before retrying.
+
+The plugin mounts seven endpoints by default. `slotHolds` adds two and `bookingCommands` adds one. All but one are under `/api/reserve/`; the customer-search endpoint is mounted at `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -9,6 +14,7 @@ The plugin mounts seven endpoints, plus two more when `slotHolds` is enabled. Al
 | GET | `/api/reserve/resource-availability` | Shift windows, time-off, and busy intervals for a resource over a date range; staff/admin only |
 | GET | `/api/reserve/effective-timezone` | The business timezone for the current request's selected tenant (`tenant → global → UTC`); authenticated only |
 | POST | `/api/reserve/book` | Create a booking (supports `guest` and `items`); fires `beforeBookingCreate` hooks |
+| POST | `/api/reserve/v2/book` | Opt-in [retry-safe booking command](./booking-commands.md) with an `Idempotency-Key` header |
 | POST | `/api/reserve/cancel` | Cancel a booking (authenticated owner/admin, or guest via `token`) |
 | GET | `/api/reservation-customer-search` | Search customers by name/email/phone; privileged staff/admin only |
 | POST | `/api/reserve/hold` | Only with `slotHolds.enabled`: hold a slot during checkout — see [Slot Holds](./slot-holds.md) |
@@ -58,7 +64,9 @@ GET /api/reserve/availability?resource=abc123&service=def456&date=2025-06-15
 }
 ```
 
-When `slots` comes back empty, the response also includes a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, or `'resource_inactive'` — explaining why. It is omitted whenever at least one slot is returned:
+Public offers exclude past starts and, when `enforceServiceMatch` is enabled, services the resource does not offer. Staff can still view historical slots. Authenticated requests use the access-checked tenant timezone when available. Anonymous scheduling uses the global timezone.
+
+When `slots` comes back empty, the response also includes a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, `'service_not_offered'`, `'past'` or `'resource_inactive'` — explaining why. It is omitted whenever at least one slot is returned:
 
 ```json
 {
@@ -111,7 +119,7 @@ GET /api/reserve/slots?resource=abc123&service=def456&date=2025-06-15&guestCount
 }
 ```
 
-As with `/availability`, an empty `slots` array is accompanied by a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, or `'resource_inactive'` — omitted whenever at least one slot is returned:
+As with `/availability`, an empty `slots` array is accompanied by a `reason` field — one of `'no_resource_ids'`, `'no_windows'`, `'window_too_short'`, `'all_slots_taken'`, `'empty_intersection'`, `'service_inactive'`, `'service_not_offered'`, `'past'` or `'resource_inactive'` — omitted whenever at least one slot is returned:
 
 ```json
 {
@@ -135,7 +143,7 @@ With `slotHolds` enabled, an unexpired hold counts as busy here.
 
 ## GET /api/reserve/resource-availability
 
-Returns a resource's availability over a date range — its shift windows and time-off per day, plus busy intervals (with capacity units) for the resource and any resource pools its services also require. Powers the admin availability calendar shading.
+Returns a resource's availability over a date range — its shift windows and time-off per day, plus busy intervals (with capacity units) for the resource and any resource pools its services also require.
 
 **Authentication:** Staff/admin only — same gate as customer search. Unauthenticated requests get `401`, non-privileged (customer) users get `403`. Privilege is role-aware (`isPrivilegedUser`), so it works whether staff and customers share one auth collection (`userCollection` set) or use separate collections. In single-collection mode you must configure `resourceOwnerMode.adminRoles` and/or `staffProvisioning.staffRoles` so admins resolve as privileged — otherwise every request is treated as a customer and gets `403`.
 
@@ -192,7 +200,7 @@ GET /api/reserve/resource-availability?resource=abc123&start=2025-06-15&end=2025
 }
 ```
 
-- `busy` — blocking reservations overlapping the range, with `units` (1 per reservation, or `guestCount` when `capacityMode` is `per-guest`). Matches reservations referencing the resource either directly (`resource`) or via `items.resource`.
+- `busy` includes blocking reservation items and live holds with service buffers. Units follow the resource capacity mode.
 - `capacityMode` / `quantity` — the resource's capacity configuration.
 - `days[]` — one entry per day: `shiftWindows` (resolved schedule ranges) and `timeOff` (full-day exception ranges with optional `reason` and `type`).
 - `requiredPools[]` — for each distinct resource that this resource's services also require (e.g. a shared chair pool): its `quantity` and `busy` intervals, so callers can detect when a slot is blocked by a shared pool even when the resource itself is free.
@@ -203,7 +211,7 @@ GET /api/reserve/resource-availability?resource=abc123&start=2025-06-15&end=2025
 
 ## GET /api/reserve/effective-timezone
 
-The business timezone for the current request's selected tenant. The custom admin calendar calls this so its day-boundary rendering follows the tenant selector; the tenant is read from the cookie (`multiTenant.cookieName`, default `payload-tenant`), so no query params are needed.
+The business timezone for the current request's selected tenant. The tenant is read from the cookie (`multiTenant.cookieName`, default `payload-tenant`), so no query params are needed.
 
 Resolution precedence: **selected tenant's `timezoneField` → global `timezone` → `'UTC'`**. Requires an authenticated user (401 otherwise). On plain single-tenant installs this always returns the global `timezone` with no extra DB read.
 
@@ -343,4 +351,4 @@ Each `docs` entry always includes `id` and `email`; `name`, `firstName`, `lastNa
 
 ---
 
-← [Hooks API](./hooks-api.md) | → [Admin UI](./admin-ui.md) | ↑ [Back to README](../README.md)
+← [Hooks API](./hooks-api.md) | → [External adapters](./adapters.md) | ↑ [Back to README](../README.md)

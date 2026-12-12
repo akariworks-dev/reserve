@@ -1,5 +1,7 @@
 # Hooks API
 
+Lifecycle callbacks including `afterBookingCreate` and `afterStatusChange` run before the enclosing transaction commits. For emails, payment requests or webhooks, use [committed events](./reliability.md#delivering-committed-changes) and deduplicate by event ID. Avoid sending the same message from both paths.
+
 The plugin exposes hook callbacks that fire at key points in the booking lifecycle. Register them in the `hooks` option. All hooks receive the `req` object (Payload request) so you have access to the full Payload instance and request context.
 
 ```typescript
@@ -17,6 +19,12 @@ Each hook type is an array — hooks fire sequentially.
 > **Escape hatch:** All plugin hooks respect `context.skipReservationHooks`. When you call `payload.update()` or `payload.create()` with `context: { skipReservationHooks: true }`, none of these callbacks fire — including the `afterChange` hooks that trigger `afterBookingCancel`, `afterBookingConfirm`, and `afterStatusChange`. Use this when your code handles the side-effect (email, payment) itself and must not double-fire.
 
 ---
+
+## Reservation extensions
+
+`collectionOverrides.reservations.hooks.beforeChange` runs after `beforeBookingCreate` and before ownership, policy and conflict checks. The public item limit is checked again after these transformations. Put changes to the booking window here. When you customize reservation fields, the plugin also checks the persisted plan inside the transaction before creating outbox events or invoking callbacks. A late field hook that changes the checked allocation, status or revision causes a 409 rollback. Reservation field extensions require transactions.
+
+A selected PATCH response may omit `status`. Status callbacks still receive the actual new status. Other fields follow the caller's selection. Do not rely on the returned document being complete.
 
 ## beforeBookingCreate
 

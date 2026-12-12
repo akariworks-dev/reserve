@@ -266,6 +266,7 @@ describe('Slot holds', () => {
             serviceId: service.id,
             startTime,
           }),
+          { db: payload.db },
         ),
       ),
     )

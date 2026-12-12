@@ -71,15 +71,14 @@ export function createResourcesCollection(
     : null
 
   // Determine access: app override → owner-mode auto-wired → unrestricted
-  const access =
-    composeAccess(
-      rom
-        ? makeResourceOwnerAccess(rom, config)
-        : config.userCollection
-          ? {}
-          : makeStandaloneCatalogAccess(config),
-      config.access.resources,
-    )
+  const access = composeAccess(
+    rom
+      ? makeResourceOwnerAccess(rom, config)
+      : config.userCollection
+        ? {}
+        : makeStandaloneCatalogAccess(config),
+    config.access.resources,
+  )
 
   return {
     slug: config.slugs.resources,
@@ -211,6 +210,16 @@ export function createResourcesCollection(
                     field: 'resource',
                     label: 'active hold',
                   },
+                  ...(config.slotHolds.includeRequiredResources
+                    ? [
+                        {
+                          collection: config.slugs.holds,
+                          expiresField: 'expiresAt',
+                          field: 'items.resource',
+                          label: 'active hold',
+                        },
+                      ]
+                    : []),
                 ]
               : []),
           ],

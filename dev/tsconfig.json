@@ -9,6 +9,7 @@
     "**/*.ts",
     "**/*.tsx",
     "../src/**/*.ts",
+    "../migrations/*.ts",
     "../src/**/*.tsx",
     "next.config.mjs",
     ".next/types/**/*.ts"
@@ -22,12 +23,6 @@
       "reservation-plugin": [
         "../src/index.ts"
       ],
-      "reservation-plugin/client": [
-        "../src/exports/client.ts"
-      ],
-      "reservation-plugin/rsc": [
-        "../src/exports/rsc.ts"
-      ]
     },
     "noEmit": true,
     "emitDeclarationOnly": false,

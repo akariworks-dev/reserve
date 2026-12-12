@@ -8,8 +8,7 @@ description: >
   service/resource configuration, customer management, walk-in bookings, resource owner multi-tenancy,
   staff scheduling and auto-provisioning, guest (account-less) bookings, multi-resource bookings,
   required resource pools, time-off / leave management, capacity and inventory, extra reservation fields,
-  admin UI components (calendar, lanes timeline, dashboard widget, availability grid, availability-aware
-  time picker), CalendarView resource filter, internationalization / translations, or integrating
+  headless HTTP adapters, internationalization and integrating
   payments (Stripe) and notifications with a Payload CMS reservation plugin. Triggers on: "payload-reserve",
   "payloadReserve", "reservation plugin", "booking plugin", "appointment plugin", "schedule plugin",
   "availability overview", "calendar view", "reservation conflict", "double booking", "booking status",
@@ -24,10 +23,7 @@ description: >
 A full-featured reservation/booking plugin for Payload CMS 3.x. Adds scheduling with conflict
 detection, a configurable status machine, multi-resource bookings (with auto-expanded required
 resource pools), capacity tracking, resource owner multi-tenancy, staff scheduling & auto-provisioning,
-guest (account-less) bookings, extra reservation fields, 6 public REST endpoints, and admin UI
-components (calendar view with month/week/day/lanes/pending modes + availability shading and
-click-to-book, an availability-aware time picker, dashboard widget, availability grid). Fully
-internationalized — ships 12 admin-UI locales.
+guest bookings, extra reservation fields, REST endpoints and a typed Fetch client. The host provides the interface.
 
 ## Install
 
@@ -37,7 +33,7 @@ pnpm add payload-reserve
 npm install payload-reserve
 ```
 
-Peer dependencies: `payload ^3.79.0`, `@payloadcms/ui ^3.79.0`, `@payloadcms/translations ^3.79.0`
+The headless plugin requires `payload ^3.86.0`.
 
 ## Quick Start
 
@@ -57,9 +53,9 @@ export default buildConfig({
 
 **5 collections:** `services`, `resources`, `schedules`, `customers` (auth), `reservations`
 
-**Admin components:** Calendar view (replaces reservations list — month/week/day/lanes/pending, with availability shading + click-to-book), availability-aware `startTime` slot picker on the reservation form, Dashboard widget (today's stats), Availability overview at `/admin/reservation-availability`
+Connect external components through `createReserveApi` from `payload-reserve/api`.
 
-**6 REST endpoints:** `GET /api/reserve/availability`, `GET /api/reserve/slots`, `GET /api/reserve/resource-availability`, `POST /api/reserve/book` (supports `guest` + `items`), `POST /api/reserve/cancel` (owner/admin or guest via `token`), `GET /api/reservation-customer-search`
+The REST API exposes availability, slots, resource availability, booking, cancellation, effective timezone, customer search and optional hold and release endpoints.
 
 **Default status flow:** `pending` -> `confirmed` -> `completed | cancelled | no-show`
 
@@ -170,8 +166,8 @@ Load the relevant file when the user's question is about that topic:
 | Status machine config, custom statuses, transitions, internal hook order | `references/status-machine.md` |
 | Duration types, multi-resource bookings, required resources, capacity modes, guest bookings | `references/booking-features.md` |
 | Plugin hook callbacks + the staff-provisioning user hook | `references/hooks-api.md` |
-| REST API: all 6 endpoints (params, responses, fetch examples) | `references/rest-api.md` |
-| Admin UI: CalendarView (lanes/pending + shading), availability time field, dashboard widget, availability overview | `references/admin-ui.md` |
+| REST endpoints, parameters and responses | `references/rest-api.md` |
+| External UI adapters and host migration | `references/adapters.md` |
 | Real-world examples: salon, hotel, restaurant, staff scheduling, guest bookings, multi-resource, Stripe, email, multi-tenant | `references/examples.md` |
 | Internationalization: bundled locales, overriding strings, adding a language, Hindi setup | `references/i18n.md` |
 | DB indexes, reconciliation job, capacity/multi-resource race notes | `references/advanced.md` |

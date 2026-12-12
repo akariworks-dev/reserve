@@ -3,6 +3,7 @@ import type { Endpoint } from 'payload'
 import type { HoldRefusalReason } from '../services/HoldService.js'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
+import { decodeBookingCommand, InvalidBookingCommand } from '../domain/bookingCommand.js'
 import { takeHold } from '../services/HoldService.js'
 import {
   isTransientWriteConflict,
@@ -20,6 +21,7 @@ const REFUSAL_STATUS: Record<HoldRefusalReason, number> = {
   hold_limit_reached: 429,
   invalid_window: 400,
   outside_schedule: 409,
+  resource_inactive: 409,
   resource_not_found: 404,
   service_inactive: 409,
   service_not_found: 404,
@@ -98,6 +100,30 @@ export function createHoldSlotEndpoint(config: ResolvedReservationPluginConfig):
         guestCount = raw
       }
 
+      let items: ReturnType<typeof decodeBookingCommand>['items']
+      if (body.items !== undefined) {
+        if (!config.slotHolds.multiStage) {
+          return Response.json({ error: 'multi_stage_disabled' }, { status: 400 })
+        }
+        try {
+          items = decodeBookingCommand(
+            {
+              guestCount,
+              items: body.items,
+              resource,
+              service,
+              startTime,
+              ...(body.endTime != null && { endTime: body.endTime }),
+            },
+            config.maxPublicItems,
+          ).items
+        } catch (error) {
+          if (error instanceof InvalidBookingCommand) {
+            return Response.json({ error: 'invalid_items' }, { status: 400 })
+          }
+          throw error
+        }
+      }
       let result: Awaited<ReturnType<typeof takeHold>>
       try {
         result = await retryOnWriteConflict(
@@ -106,12 +132,13 @@ export function createHoldSlotEndpoint(config: ResolvedReservationPluginConfig):
               config,
               endTime: parsedEnd,
               guestCount,
+              items,
               req,
               resourceId: resource,
               serviceId: service,
               startTime: parsedStart,
             }),
-          { req },
+          { db: req.payload.db, req },
         )
       } catch (err) {
         // A conflict that survived every attempt is contention, not a verdict on

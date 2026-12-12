@@ -1,4 +1,4 @@
-import type { DayOfWeek } from '../types.js'
+import type { DayOfWeek } from '../domain/model.js'
 
 import {
   combineDayKeyAndTime,
@@ -87,9 +87,10 @@ type ManualSlot = {
   startTime: string
 }
 
-type Schedule = {
+export type Schedule = {
   active?: boolean
-  exceptions?: Array<{ date: string; endDate?: string }>
+  exceptions?: Array<{ date: string; endDate?: string; reason?: string; type?: string }>
+  id?: number | string
   manualSlots?: ManualSlot[]
   recurringSlots?: RecurringSlot[]
   scheduleType: 'manual' | 'recurring'
@@ -110,12 +111,16 @@ export function resolveScheduleForDate(
   date: Date | string,
   timeZone: string = 'UTC',
 ): TimeRange[] {
-  if (schedule.active === false) {return []}
+  if (schedule.active === false) {
+    return []
+  }
 
   const dayKey = typeof date === 'string' ? date : getDayKeyInTimezone(date, timeZone)
 
   const exceptions = schedule.exceptions ?? []
-  if (isExceptionDate(dayKey, exceptions, timeZone)) {return []}
+  if (isExceptionDate(dayKey, exceptions, timeZone)) {
+    return []
+  }
 
   const ranges: TimeRange[] = []
 

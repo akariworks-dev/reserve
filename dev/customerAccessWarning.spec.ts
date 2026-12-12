@@ -16,7 +16,7 @@ function fakePayload(collections: Array<Record<string, unknown>>) {
   const payload = {
     config: { collections },
     // eslint-disable-next-line @typescript-eslint/require-await
-    db: { beginTransaction: async () => 'txn-1' },
+    db: { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() },
     logger: {
       warn: (msg: string) => {
         messages.push(msg)

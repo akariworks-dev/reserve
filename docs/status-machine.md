@@ -80,30 +80,26 @@ type StatusMachineConfig = {
 
 ## Business Logic Hooks
 
-Thirteen `beforeChange` hooks run on the Reservations collection, in this order:
+Reservation writes run the following checks in order.
 
-1. **`limitPublicItems`** — public callers may send at most `maxPublicItems` (default 10) `items[]`
-2. **`beforeBookingCreate` plugin hooks** — your own hooks, on create
-3. **`enforceCustomerOwnership`** — a signed-in non-staff user can only book, or keep a booking, for themselves; a different `customer` is rewritten to their own id
-4. **`checkIdempotency`** — on create, rejects an `idempotencyKey` that has already been used
-5. **`validateGuestBooking`** — requires either a `customer` or guest contact details, never both (checked on create and update); on create also applies `allowGuestBooking` and the per-service overrides to every service the booking touches
-6. **`expandRequiredResources`** — on create, and on update when `service` changes, adds the service's `requiredResources` to `items[]` so every required pool is occupied
-7. **`validateActive`** — rejects a booking, or a reschedule, onto an inactive service or resource (`enforceActive`)
-8. **`calculateEndTime`** — computes `endTime` from `startTime + service.duration` (respects `durationType`); validates a `flexible` window; refuses a booking whose end cannot be determined
-9. **`validateBookingWindow`** — public callers may not book in the past or outside the resource's schedule (`enforceSchedule`), and a resource that lists `services` can only be booked with one of them (`enforceServiceMatch`)
-10. **`acquireBookingLock`** — locks each claimed resource inside the transaction so simultaneous bookers are serialized (see [Concurrent Bookings](./concurrency.md))
-11. **`validateConflicts`** — checks each item for overlapping reservations, using blocking statuses, buffer times and capacity
-12. **`validateCancellation`** — when moving to `cancelStatus`, the stored start time must be at least `cancellationNoticePeriod` hours away. A customer also may not reschedule inside that window or cancel after the booking has started. Staff are exempt
-13. **`validateStatusTransition`** — enforces the transitions in the status machine and fires `beforeBookingConfirm` / `beforeBookingCancel`. On create, new bookings start in `defaultStatus` (staff can also use statuses reachable from it; use `context.allowConfirmedOnCreate` for programmatic bypass). On update, a signed-in non-staff user may only move a booking to `cancelStatus`
+1. `limitPublicItems` caps the submitted array at `maxPublicItems` for public callers. The default is 10.
+2. The host's `beforeBookingCreate` hooks can transform new reservations. Custom reservation `beforeChange` hooks run next. The public size limit is checked again.
+3. `enforceCustomerOwnership` pins a signed-in customer's reservation to their own ID.
+4. `checkIdempotency` rejects a previously used legacy `idempotencyKey` on create.
+5. `validateGuestBooking` checks for a customer or guest contact details and generates a cancellation token for a new guest reservation.
+6. `prepareReservationPlan` computes service windows and required resources for every stage. It calls `acquireBookingLock` for old and proposed resources and checks for concurrent edits. It locks and verifies service rules before validating the booking policy, including schedules. See [concurrent bookings](./concurrency.md).
+7. `validateConflicts` converts any supplied hold and checks every allocation against blocking statuses, buffers and capacity. A failed transactional write restores the hold.
+8. `validateCancellation` enforces the notice period against the stored start. Customers cannot reschedule inside that window or cancel after the start. Staff are exempt.
+9. `validateStatusTransition` enforces the state machine and fires `beforeBookingConfirm` or `beforeBookingCancel`. New bookings start in `defaultStatus`. Staff may choose a reachable status, as may programmatic callers with `context.allowConfirmedOnCreate`. A signed-in customer may only transition to `cancelStatus`.
 
-Two `afterChange` hooks also run:
+For customized fields, the plugin captures the validated plan and checks the stored result in `afterChange`. The optional outbox records the event before the following callbacks.
 
 - **`createPluginHooksAfterCreate`** — on create, fires the `afterBookingCreate` plugin hooks
 - **`onStatusChange`** — on update, detects status changes and fires `afterStatusChange`, `afterBookingConfirm` and `afterBookingCancel` (each wrapped in try-catch — errors are logged, not thrown)
 
 ## Escape Hatch
 
-All hooks — both `beforeChange` and `afterChange` (including `onStatusChange`) — check `context.skipReservationHooks` and exit immediately when truthy. Use this for data migrations, seeding, and programmatic administrative operations where you want to handle side-effects (emails, payments) manually:
+Built-in reservation hooks — both `beforeChange` and `afterChange` (including `onStatusChange`) — check `context.skipReservationHooks` and exit immediately when truthy. Use this for data migrations, seeding, and programmatic administrative operations where you want to handle side-effects (emails, payments) manually:
 
 ```typescript
 await payload.create({

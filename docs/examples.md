@@ -425,4 +425,4 @@ payloadReserve({
 
 ---
 
-← [Admin UI](./admin-ui.md) | → [Advanced](./advanced.md) | ↑ [Back to README](../README.md)
+← [External adapters](./adapters.md) | → [Advanced](./advanced.md) | ↑ [Back to README](../README.md)

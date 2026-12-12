@@ -75,8 +75,9 @@ describe('Payload ValidationError REST shape', () => {
 
     // Reproduce exactly what the REST layer sends to the browser.
     // `formatErrors` is exported from the package root (payload/dist/index.d.ts:645).
-    const { formatErrors } = await import('payload')
-    const body = formatErrors(thrown as Error)
+    const { APIError, formatErrors } = await import('payload')
+    if (!(thrown instanceof APIError)) {throw thrown}
+    const body = formatErrors(thrown)
 
     // The generic wrapper is what a naive reader would surface — assert it is
     // NOT what the user sees.

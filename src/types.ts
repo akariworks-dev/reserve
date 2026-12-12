@@ -1,26 +1,29 @@
 import type { CollectionConfig, Field, PayloadRequest } from 'payload'
 
-import type { StatusPresentation } from './utilities/statusPresentation.js'
+import type { BookingCommand, ResourceID } from './contracts.js'
+import type { StatusMachineConfig } from './domain/model.js'
+import type {ReservationTelemetry} from './integrations/telemetry.js'
 
-// --- Duration & Capacity models ---
-
-export type DurationType = 'fixed' | 'flexible' | 'full-day'
-
-export type CapacityMode = 'per-guest' | 'per-reservation'
-
-// --- Configurable status machine ---
-
-export type StatusMachineConfig = {
-  blockingStatuses: string[]
-  /** Status treated as "cancelled" — fires beforeBookingCancel/afterBookingCancel, the cancellation notice period, and the cancellationReason field. */
-  cancelStatus: string
-  /** Status treated as "confirmed" — fires beforeBookingConfirm/afterBookingConfirm. */
-  confirmStatus: string
-  defaultStatus: string
-  statuses: string[]
-  terminalStatuses: string[]
-  transitions: Record<string, string[]>
+export type BookingScope = {
+  /** Stable, server-verified session identity required for guests. */
+  guestSession?: string
+  /** Stable host namespace, for example a store identifier. */
+  scope: string
+  /** Supplied by trusted host code when the reservation collection is tenant scoped. */
+  tenant?: ResourceID | ResourceID[]
 }
+
+export type BookingCommandsConfig = {
+  /** Called on every request, including replay. Return null to deny access. */
+  authorize: (args: {
+    booking: Readonly<BookingCommand>
+    req: PayloadRequest
+  }) => BookingScope | null | Promise<BookingScope | null>
+  /** Private collection with a unique command index. */
+  slug?: string
+}
+
+export type { CapacityMode, DayOfWeek, DurationType, StatusMachineConfig } from './domain/model.js'
 
 export const DEFAULT_STATUS_MACHINE: StatusMachineConfig = {
   blockingStatuses: ['pending', 'confirmed'],
@@ -190,85 +193,29 @@ export type CollectionOverride = {
 /** One external busy interval returned by `getExternalBusy` (ISO date strings). */
 export type ExternalBusyInterval = { end: string; label?: string; start: string }
 
+export type ExternalBusyPolicy = {
+  /** Ignore integration failures by default. Reject returns HTTP 503. */
+  failureMode?: 'ignore' | 'reject'
+  /** Require a snapshot with an ISO timestamp when configured. */
+  maxAgeMs?: number
+  timeoutMs?: number
+}
+
 /**
- * App-supplied resolver mapping an external source (e.g. Google/Outlook sync
- * tables) to busy intervals for one resource over [start, end). Wired into
- * checkAvailability (bookings overlapping an interval are unavailable — the
- * interval blocks the WHOLE resource, all units) and into the
- * resource-availability endpoint (returned as `external` for distinct
- * rendering). The plugin calls it inside try/catch and treats an error as []
- * (fail-open): a calendar/sync failure must never block a real booking.
- * Called once per candidate window during slot computation (N calls per
- * request) — keep it cheap: read a local sync table or a per-request cache,
- * never a remote API directly.
+ * Return whole-resource busy intervals for [start, end). This can run under
+ * a booking lock. Read a local snapshot and honor cancellation. Supply the
+ * last successful sync time when the host sets externalBusyPolicy.maxAgeMs.
  */
 export type GetExternalBusy = (args: {
   end: Date
   req: PayloadRequest
   resourceId: number | string
+  signal?: AbortSignal
   start: Date
-}) => Promise<ExternalBusyInterval[]>
+}) => Promise<{ intervals: ExternalBusyInterval[]; syncedAt: string } | ExternalBusyInterval[]>
 
-// --- Component slots (admin UI customization) ---
-
-/** A component slot: a Payload component path, or `false` to opt out. */
-export type ReservationComponentSlot = false | string
-
-/**
- * Per-slot overrides for the plugin's admin components.
- *
- * A **string** is your own Payload component path (e.g.
- * `'my-app/components#MyCalendar'`). **`false`** opts out. **Unset** uses the
- * plugin's own component.
- *
- * `false` is asymmetric: for five slots it falls back to Payload's default
- * (the default list view, a plain relationship field, a plain date field, or
- * simply not registering the widget/view). For `reservationDetail` there is no
- * Payload default, so `false` restores v3.1.1 behaviour — clicking a calendar
- * event opens the document drawer directly, with no detail step.
- */
-export type ReservationComponentOverrides = {
-  availabilityOverview?: ReservationComponentSlot
-  availabilityTimeField?: ReservationComponentSlot
-  calendarView?: ReservationComponentSlot
-  customerField?: ReservationComponentSlot
-  dashboardWidget?: ReservationComponentSlot
-  reservationDetail?: ReservationComponentSlot
-}
-
-/** Calendar view tabs a consumer may hide. `pending` is a VIEW here, not the status. */
-export type ReservationCalendarViewMode = 'day' | 'lanes' | 'month' | 'pending' | 'week'
-
-export type ReservationCalendarConfig = {
-  /**
-   * View tab the calendar opens on. Default `'month'`. Validated at init;
-   * must not also be listed in `hiddenViews`.
-   */
-  defaultView?: ReservationCalendarViewMode
-  /**
-   * View tabs to hide from the calendar toolbar. Hiding `pending` hides the TAB
-   * only — the `pending` status keeps its colour on events and its legend entry.
-   */
-  hiddenViews?: ReservationCalendarViewMode[]
-  /**
-   * View tab the calendar opens on when the viewport is ≤768px (Payload's `s`
-   * breakpoint). Falls back to `defaultView`. Applied once, on first render —
-   * rotating a tablet later never changes the view under the user.
-   */
-  mobileDefaultView?: ReservationCalendarViewMode
-  /**
-   * Per-status colour overrides. Values are plain CSS colour strings and are
-   * applied inline, so `var(--token)` works and the consumer can keep
-   * light/dark in its own stylesheet.
-   */
-  statusPresentation?: Partial<Record<string, StatusPresentation>>
-  /**
-   * First day of the week in the month/week grids and the availability
-   * overview. `0` = Sunday (default) … `6` = Saturday. Day headers rotate to
-   * match. Validated at init.
-   */
-  weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6
-}
+export type OutboxConfig = { slug?: string }
+export type ReservationVersioning = 'optional' | 'required'
 
 export type ReservationPluginConfig = {
   /** Override access control per collection */
@@ -283,8 +230,8 @@ export type ReservationPluginConfig = {
   adminGroup?: string
   /** Allow bookings without a customer account by default (per-service override available) */
   allowGuestBooking?: boolean
-  /** Calendar presentation: hidden view tabs and per-status colour overrides */
-  calendar?: ReservationCalendarConfig
+  /** Opt in to POST /reserve/v2/book and its transactional command ledger. */
+  bookingCommands?: BookingCommandsConfig
   /** Hours of notice required before cancellation */
   cancellationNoticePeriod?: number
   /** Per-collection overrides applied to the generated collections (issue #4) */
@@ -295,8 +242,6 @@ export type ReservationPluginConfig = {
     schedules?: CollectionOverride
     services?: CollectionOverride
   }
-  /** Per-slot overrides for the plugin's admin components (opt-in customization) */
-  components?: ReservationComponentOverrides
   /** Emit info-level `reserve_debug` traces for slot generation and conflict detection (default false) */
   debug?: boolean
   /** Default buffer time in minutes between reservations */
@@ -324,6 +269,8 @@ export type ReservationPluginConfig = {
    * in `requiredResources` are exempt. Default `true`.
    */
   enforceServiceMatch?: boolean
+  /** Set a timeout, freshness check and failure policy for getExternalBusy. */
+  externalBusyPolicy?: ExternalBusyPolicy
   /** @deprecated Use `collectionOverrides.reservations.fields` instead. Extra fields appended to Reservations. */
   extraReservationFields?: Field[]
   /** Resolve external busy intervals (calendar sync etc.) folded into availability + calendar display. */
@@ -343,7 +290,7 @@ export type ReservationPluginConfig = {
    * userless Local API calls are not limited). Default 10.
    */
   maxPublicItems?: number
-  /** Tenant scoping for the custom admin views (calendar, availability, dashboard). Applied only when the scoped collection has the tenant field AND the tenant cookie is set. */
+  /** Tenant scoping for staff availability and customer lookup. Applied only when the scoped collection has the tenant field AND the tenant cookie is set. */
   multiTenant?: {
     /** Cookie written by the tenant-selector (default 'payload-tenant'). */
     cookieName?: string
@@ -356,6 +303,10 @@ export type ReservationPluginConfig = {
      */
     timezoneField?: string
   }
+  /** Persist minimal events in the reservation transaction for a separate worker. */
+  outbox?: OutboxConfig
+  /** Server-owned revision with optional or mandatory optimistic checks on update. */
+  reservationVersioning?: ReservationVersioning
   /** Enable resource-owner multi-tenancy (opt-in) */
   resourceOwnerMode?: ResourceOwnerModeConfig
   /** Configurable resourceType vocabulary (default: staff/equipment/room) */
@@ -369,6 +320,8 @@ export type ReservationPluginConfig = {
    */
   slotHolds?: {
     enabled?: boolean
+    /** Snapshot and claim the service's required resources for the same interval. */
+    includeRequiredResources?: boolean
     /**
      * Ceiling on the unexpired holds one customer may have at once (default 5).
      * Counted for authenticated non-staff callers only — an anonymous caller
@@ -376,6 +329,8 @@ export type ReservationPluginConfig = {
      * `requireAuth`. `false` disables the cap.
      */
     maxActivePerCustomer?: false | number
+    /** Allow one token for multiple services, windows and their required pools. */
+    multiStage?: boolean
     /**
      * Refuse `/reserve/hold` to anonymous callers (401 `authentication_required`).
      * Default `false`: holds exist so a customer can claim a slot before an
@@ -403,6 +358,7 @@ export type ReservationPluginConfig = {
   staffProvisioning?: StaffProvisioningConfig
   /** Configurable status machine (defaults to current behavior) */
   statusMachine?: Partial<StatusMachineConfig>
+  telemetry?: ReservationTelemetry
   /** IANA business timezone governing schedules and day boundaries (default 'UTC') */
   timezone?: string
   /** Which existing auth collection to extend with customer fields */
@@ -419,7 +375,7 @@ export type ResolvedReservationPluginConfig = {
   }
   adminGroup: string
   allowGuestBooking: boolean
-  calendar: ReservationCalendarConfig
+  bookingCommands?: Required<BookingCommandsConfig>
   cancellationNoticePeriod: number
   collectionOverrides: {
     customers?: CollectionOverride
@@ -428,13 +384,13 @@ export type ResolvedReservationPluginConfig = {
     schedules?: CollectionOverride
     services?: CollectionOverride
   }
-  components: ReservationComponentOverrides
   debug: boolean
   defaultBufferTime: number
   disabled: boolean
   enforceActive: boolean
   enforceSchedule: boolean
   enforceServiceMatch: boolean
+  externalBusyPolicy?: ExternalBusyPolicy
   extraReservationFields: Field[]
   getExternalBusy: GetExternalBusy | undefined
   /** Whether the media collection (`slugs.media`) exists — set by the plugin; gates the image upload fields. */
@@ -452,12 +408,16 @@ export type ResolvedReservationPluginConfig = {
     tenantField: string
     timezoneField: string
   }
+  outbox?: Required<OutboxConfig>
+  reservationVersioning?: ReservationVersioning
   resourceOwnerMode: ResolvedResourceOwnerModeConfig | undefined
   resourceTypes: string[]
   slotHolds: {
     enabled: boolean
+    includeRequiredResources: boolean
     /** `Infinity` when the cap is disabled. */
     maxActivePerCustomer: number
+    multiStage: boolean
     requireAuth: boolean
     ttlMinutes: number
   }
@@ -473,13 +433,12 @@ export type ResolvedReservationPluginConfig = {
   staff: ResolvedStaffConfig | undefined
   staffProvisioning: ResolvedStaffProvisioningConfig | undefined
   statusMachine: StatusMachineConfig
+  telemetry?: ReservationTelemetry
   timezone: string
   userCollection: string | undefined
 }
 
 export type ReservationStatus = 'cancelled' | 'completed' | 'confirmed' | 'no-show' | 'pending'
-
-export type DayOfWeek = 'fri' | 'mon' | 'sat' | 'sun' | 'thu' | 'tue' | 'wed'
 
 export type ScheduleType = 'manual' | 'recurring'
 

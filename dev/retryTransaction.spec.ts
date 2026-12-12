@@ -66,6 +66,20 @@ function fakeAdapter(beginTransaction: () => Promise<null | string>) {
 }
 
 describe('retryOnWriteConflict — transaction hygiene across attempts', () => {
+  test('MongoDB retries longer lock races and still stops after eight attempts', async () => {
+    let calls = 0
+    await expect(
+      retryOnWriteConflict(
+        () => {
+          calls++
+          return Promise.reject(writeConflict())
+        },
+        { baseDelayMs: 0, db: { name: 'mongoose' } },
+      ),
+    ).rejects.toMatchObject({ code: 112 })
+    expect(calls).toBe(8)
+  })
+
   test('each attempt starts with no stale transactionID (normal abort path)', async () => {
     let n = 0
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -137,7 +151,7 @@ describe('retryOnWriteConflict — transaction hygiene across attempts', () => {
     expect(adapter.beginCalls).toBe(3)
   })
 
-  test('a transaction the CALLER already owns is never cleared', async () => {
+  test('an outer transaction is never cleared or retried in place', async () => {
     // The clearing is scoped to leftovers from a failed attempt. A req that
     // arrives already inside someone else's transaction must keep it, or the
     // retried write would silently detach from the enclosing unit of work.
@@ -158,7 +172,7 @@ describe('retryOnWriteConflict — transaction hygiene across attempts', () => {
       ),
     ).rejects.toThrow('WriteConflict')
 
-    expect(seenAtAttemptStart).toEqual(['outer-txn', 'outer-txn', 'outer-txn'])
+    expect(seenAtAttemptStart).toEqual(['outer-txn'])
     expect(adapter.beginCalls).toBe(0)
   })
 

@@ -1,16 +1,10 @@
 import { ValidationError } from 'payload'
 
+import type { ResolvedItem } from '../domain/model.js'
+
 import { doRangesOverlap } from './slotUtils.js'
 
-export type ResolvedItem = {
-  endTime: string
-  /** True when this item was synthesised from the top-level resource/startTime. */
-  fromParent?: boolean
-  guestCount: number
-  resource: number | string
-  service?: number | string
-  startTime: string
-}
+export type { ResolvedItem } from '../domain/model.js'
 
 /**
  * Normalize reservation data into a list of resource-level items.
@@ -27,8 +21,7 @@ export type ResolvedItem = {
  *   skipped instead (see the lenient-mode note below).
  * - If items[] is empty/absent -> return single item from top-level fields
  *
- * Every downstream function (conflict check, endTime calc, availability)
- * works with ResolvedItem[], never with raw reservation data.
+ * Conflict detection and availability read these normalized items.
  */
 export function resolveReservationItems(
   data: Record<string, unknown>,
@@ -90,28 +83,11 @@ export function resolveReservationItems(
       })
     }
 
-    // The stored row occupies its top-level `resource` for every OTHER booking's
-    // conflict check (buildCoarseOverlapQuery matches top level OR items[]), so
-    // it must occupy it for its own check too. Sharing a resource id with an
-    // items[] entry is NOT sufficient to skip synthesis — an items[] entry for
-    // the same resource at an unrelated time is a genuinely separate occupancy,
-    // and treating "same resource anywhere" as "already covered" reopens the
-    // exact double-booking class this function exists to close (a caller can
-    // list resource A at one time in items[] while the top-level fields book A
-    // at a completely different, uncovered time). Synthesis is skipped only
-    // when an items[] entry for the SAME resource can be shown to cover the
-    // SAME window:
-    //  (a) an exact startTime match — needs no endTime, so it still works when
-    //      this function runs before endTime is computed (validateActive and
-    //      calculateEndTime both call it before calculateEndTime has run); or
-    //  (b) both endTimes are known and the windows overlap — covers
-    //      calculateEndTime's multi-resource branch, which can overwrite the
-    //      top-level startTime/endTime to SPAN every item, so by the time this
-    //      function runs again (e.g. from validateConflicts) the parent's
-    //      window no longer starts at the same instant as any one item even
-    //      though that item's own window is fully contained in it.
-    // When neither can be shown, synthesize: a redundant-but-harmless extra
-    // check is far cheaper than a silently missed one.
+    // New reservations materialize the primary whenever they store items.
+    // Preserve the legacy read contract for holds, existing rows and callers
+    // of this exported helper. A matching start or an overlapping primary
+    // identifies an item inside the aggregate span. An unrelated occurrence
+    // of the same resource must not hide a missing primary.
     const parentResource = extractId(data.resource)
     const parentStart = data.startTime as string
     const parentEnd = data.endTime as string | undefined

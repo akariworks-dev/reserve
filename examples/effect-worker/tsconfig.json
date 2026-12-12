@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ES2022",
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": "../..",
+    "outDir": "build",
+    "types": ["node"]
+  },
+  "include": ["*.mts", "../../src/integrations/delivery.ts"]
+}

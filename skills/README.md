@@ -28,6 +28,6 @@ Expert guide for the `payload-reserve` Payload CMS 3.x reservation/booking plugi
 - Stripe payment integration
 - Notification hooks
 - Scheduled cleanup for stale reservations
-- Admin components (Calendar with lanes/pending + availability shading, availability-aware time picker, Dashboard Widget, Customer Picker, Availability Grid)
+- External UI adapters through `payload-reserve/api`
 - Internationalization (12 bundled admin-UI locales)
 - Troubleshooting common issues

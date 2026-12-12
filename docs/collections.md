@@ -12,6 +12,7 @@ Defines what can be booked (e.g., "Haircut", "Consultation", "Massage").
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
+| `bookingLock` | Text | No | Internal service lock. Keep this hidden field when overriding the schema. |
 | `name` | Text | Yes | Service name (max 200 chars) |
 | `image` | Upload | No | Service image. Only added when a media collection (`slugs.media`, default `'media'`) exists in the Payload config — installs without one simply omit this field (no init error) |
 | `description` | Textarea | No | Service description |
@@ -185,7 +186,7 @@ The core booking records. Each reservation links a service performed by a resour
 | `customer` | Relationship | No | Customer making the booking. Optional — bookings may instead capture an anonymous `guest`. Uses a custom CustomerField admin component with inline create/edit |
 | `guest` | Group | No | Anonymous guest details: `name` (text, max 200), `email` (email), `phone` (text, max 50). Used when no `customer` is set |
 | `cancellationToken` | Text | No | Hidden, indexed token for self-service (guest) cancellation. Server-generated only — create and update access are denied, so it can never be set via the API. Read access restricted to staff/admin (non-customer users); never returned by the public API |
-| `startTime` | Date | Yes | Appointment start (availability-aware slot picker) |
+| `startTime` | Date | Yes | Appointment start |
 | `endTime` | Date | No | Editable. Auto-calculated from service duration and overwritten on save for `fixed`/`full-day` services; for `flexible`-duration services the caller/admin supplies it (required, must be after `startTime`) |
 | `status` | Select | No | Workflow status (default: `'pending'`) |
 | `guestCount` | Number | No | Number of guests (default: 1, min: 1) |

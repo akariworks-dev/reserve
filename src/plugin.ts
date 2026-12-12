@@ -5,13 +5,16 @@ import { deepMergeSimple } from 'payload/shared'
 
 import type { ReservationPluginConfig } from './types.js'
 
+import { createBookingCommandsCollection } from './collections/BookingCommands.js'
 import { createCustomersCollection } from './collections/Customers.js'
 import { createHoldsCollection } from './collections/Holds.js'
+import { createOutboxCollection } from './collections/Outbox.js'
 import { createReservationsCollection } from './collections/Reservations.js'
 import { createResourcesCollection } from './collections/Resources.js'
 import { createSchedulesCollection } from './collections/Schedules.js'
 import { createServicesCollection } from './collections/Services.js'
 import { resolveConfig } from './defaults.js'
+import { createBookingCommandEndpoint } from './endpoints/bookingCommand.js'
 import { createCancelBookingEndpoint } from './endpoints/cancelBooking.js'
 import { createCheckAvailabilityEndpoint } from './endpoints/checkAvailability.js'
 import { createBookingEndpoint } from './endpoints/createBooking.js'
@@ -22,12 +25,13 @@ import { createHoldSlotEndpoint } from './endpoints/holdSlot.js'
 import { createReleaseSlotEndpoint } from './endpoints/releaseSlot.js'
 import { createResourceAvailabilityEndpoint } from './endpoints/resourceAvailability.js'
 import { provisionStaffResource } from './hooks/users/provisionStaffResource.js'
-import { type PluginT, translations } from './translations/index.js'
+import { CalendarUnavailable } from './integrations/externalBusy.js'
+import { measure } from './integrations/telemetry.js'
+import { translations } from './translations/index.js'
 import { applyCollectionOverride } from './utilities/collectionOverrides.js'
-import { resolveComponentSlot } from './utilities/componentSlots.js'
 import { makeDisabledWriteAccess } from './utilities/ownerAccess.js'
 import { collectionHasTenantField } from './utilities/tenantFilter.js'
-import { supportsTransactions } from './utilities/transactionSupport.js'
+import { ReservationTransactionRequired, supportsTransactions } from './utilities/transactionSupport.js'
 import { hasStaffRule } from './utilities/userRoles.js'
 
 /**
@@ -37,64 +41,6 @@ import { hasStaffRule } from './utilities/userRoles.js'
  * one of the blind spots the boot diagnostic's comment calls out.
  */
 const MT_TENANTS_ARRAY_FIELD = 'tenants'
-
-/** Slug of the "Today's Reservations" dashboard widget. */
-const DASHBOARD_WIDGET_SLUG = 'reservation-todays-reservations'
-
-/**
- * Width the widget occupies in the default layout. Must sit within the widget's
- * own `minWidth`/`maxWidth` (medium..large), below.
- */
-const DASHBOARD_WIDGET_WIDTH = 'large'
-
-/**
- * Place the widget in the dashboard's default layout.
- *
- * `admin.dashboard.widgets` only REGISTERS a widget — Payload renders whatever
- * `defaultLayout` lists, looking each entry up by slug
- * (`@payloadcms/next` ModularDashboard -> `getItemsFromConfig`). A widget that is
- * registered but never placed simply never appears, which is what this plugin's
- * widget did for its whole life.
- *
- * This has to run at INIT, not at plugin time. Payload sanitizes the config
- * AFTER plugins run (`payload/dist/config/build.js`), and sanitize both pushes
- * its own `collections` widget and sets `defaultLayout ??= [{ collections }]`.
- * Assigning `defaultLayout` at plugin time would therefore win over that `??=`
- * and drop the Collections cards off every consumer's dashboard. By init the
- * default is materialised and we can append to it. `ModularDashboard` reads
- * `payload.config` per request, so mutating it here is picked up.
- *
- * Note a user's SAVED dashboard preferences take precedence over `defaultLayout`
- * entirely, so anyone who already customised their dashboard keeps their layout
- * and has to add the widget themselves — that is Payload's behaviour, not ours.
- */
-function placeDashboardWidget(dashboard: {
-  defaultLayout?: unknown
-  widgets?: unknown
-}): void {
-  type Instance = { widgetSlug: string; width: string }
-  const entry: Instance = { widgetSlug: DASHBOARD_WIDGET_SLUG, width: DASHBOARD_WIDGET_WIDTH }
-  const alreadyPlaced = (layout: Instance[]) =>
-    layout.some((item) => item?.widgetSlug === DASHBOARD_WIDGET_SLUG)
-
-  const existing = dashboard.defaultLayout
-
-  // A consumer may supply `defaultLayout` as a function to vary the layout per
-  // request (e.g. by role). Wrap it rather than replace it.
-  if (typeof existing === 'function') {
-    const hostLayout = existing as (args: unknown) => Instance[] | Promise<Instance[]>
-    dashboard.defaultLayout = async (args: unknown) => {
-      const layout = (await hostLayout(args)) ?? []
-      return alreadyPlaced(layout) ? layout : [...layout, entry]
-    }
-    return
-  }
-
-  const layout = Array.isArray(existing) ? (existing as Instance[]) : []
-  if (!alreadyPlaced(layout)) {
-    dashboard.defaultLayout = [...layout, entry]
-  }
-}
 
 /** True if the collection has a top-level `array` field named `fieldName`. */
 function collectionHasArrayField(
@@ -229,6 +175,36 @@ export const payloadReserve =
       ...(resolved.userCollection ? [] : [resolved.slugs.customers]),
     ]
 
+    const outbox = resolved.outbox
+    if (
+      outbox &&
+      (!outbox.slug.trim() ||
+        [
+          'reservation-customer-search',
+          'reserve',
+          resolved.bookingCommands?.slug,
+          resolved.slugs.holds,
+          ...slugsToRegister,
+        ].includes(outbox.slug) ||
+        config.collections.some((col) => col.slug === outbox.slug))
+    ) {
+      throw new Error('outbox.slug must be a distinct collection slug')
+    }
+    const commands = resolved.bookingCommands
+    if (
+      commands &&
+      (!commands.slug ||
+        [
+          'reservation-customer-search',
+          'reserve',
+          resolved.slugs.holds,
+          ...slugsToRegister,
+        ].includes(commands.slug) ||
+        config.collections.some((collection) => collection.slug === commands.slug))
+    ) {
+      throw new Error('bookingCommands.slug must be a distinct collection slug')
+    }
+
     // C11: fail with a clear, actionable error on slug collision instead of
     // Payload's generic DuplicateCollection throw.
     for (const slug of slugsToRegister) {
@@ -288,7 +264,14 @@ export const payloadReserve =
       applyCollectionOverride(createServicesCollection(resolved), ov.services),
       resourcesCollection,
       applyCollectionOverride(createSchedulesCollection(resolved), ov.schedules),
-      applyCollectionOverride(createReservationsCollection(resolved), ov.reservations),
+      applyCollectionOverride(
+        createReservationsCollection(resolved),
+        ov.reservations && {
+          ...ov.reservations,
+          // The collection runs transformations before its final validation.
+          hooks: { ...ov.reservations.hooks, beforeChange: [] },
+        },
+      ),
       // The customers override applies only in standalone mode; in userCollection
       // mode the host owns that collection and can edit it directly.
       ...(resolved.userCollection
@@ -297,6 +280,8 @@ export const payloadReserve =
       // Only when slot holds are enabled — an install that never opts in gets no
       // extra collection and no schema change.
       ...(resolved.slotHolds.enabled ? [createHoldsCollection(resolved)] : []),
+      ...(commands ? [createBookingCommandsCollection(commands.slug)] : []),
+      ...(outbox ? [createOutboxCollection(outbox.slug)] : []),
     )
 
     // C3: collections are registered (above) even when disabled so the DB schema
@@ -326,18 +311,6 @@ export const payloadReserve =
     const hostOnInit = config.onInit
     config.onInit = async (payload) => {
       await hostOnInit?.(payload)
-      // Own try/catch: placing the widget must never break boot, and must not
-      // short-circuit the diagnostics below if it somehow throws.
-      try {
-        if (payload.config.admin?.dashboard) {
-          placeDashboardWidget(payload.config.admin.dashboard)
-        }
-      } catch (err) {
-        payload.logger.warn({
-          err,
-          msg: 'payload-reserve: could not add the reservations widget to the dashboard layout.',
-        })
-      }
       try {
         // The Services `resources` join is omitted when a collectionOverrides.resources
         // override removed, renamed, or nested `services` inside a NAMED group/tab.
@@ -460,13 +433,11 @@ export const payloadReserve =
           }
         }
 
-        // The booking lock only serializes anything inside a transaction. On a
-        // standalone mongod Payload skips transactions entirely, so the lock
-        // degrades to a no-op and concurrent bookings double-book again — with
-        // no error anywhere. Say so at boot; there is no runtime signal.
+        // Keep startup and reads available during migrations. Each write
+        // separately verifies the transaction on its own request.
         if (!resolved.disabled && !(await supportsTransactions(payload))) {
           payload.logger.warn(
-            'payload-reserve: this database does not support transactions, so concurrent bookings for the same slot can double-book. MongoDB needs a replica set (even single-node) for transaction support. Postgres supports transactions by default. SQLite requires transactionOptions to be set on the adapter, or it silently runs without them.',
+            'payload-reserve: this database does not support transactions or the transaction probe failed. Reservation, hold and schedule writes require a transaction. Use a MongoDB replica set, transactional PostgreSQL or SQLite with transactionOptions: {}.',
           )
         }
 
@@ -540,31 +511,6 @@ export const payloadReserve =
             )
           }
         }
-
-        // D5: a custom detail component whose calendar slot is set to ANYTHING —
-        // a replacement string, or `false`. CalendarViewServer is what renders the
-        // detail slot; a string calendarView means the replacement doesn't call it
-        // unless it chooses to, and `false` means no plugin calendar renders at all
-        // (resolveComponentSlot falls back to Payload's stock list view instead) —
-        // both leave reservationDetail silently inert, so both need the warning.
-        if (typeof resolved.components.reservationDetail === 'string') {
-          if (typeof resolved.components.calendarView === 'string') {
-            payload.logger.warn(
-              'payload-reserve: components.reservationDetail is set, but components.calendarView ' +
-                'replaces the calendar that renders it, so the detail component will not appear ' +
-                'unless your calendar renders it itself (import ReservationDetailProvider and ' +
-                'useReservationDetail from payload-reserve/client). Remove one of the two options ' +
-                'if that is not what you intended.',
-            )
-          } else if (resolved.components.calendarView === false) {
-            payload.logger.warn(
-              'payload-reserve: components.reservationDetail is set, but components.calendarView ' +
-                "is false, so Payload's own list view renders instead of the plugin calendar that " +
-                'would have rendered the detail component — it will not appear at all. Remove one ' +
-                'of the two options if that is not what you intended.',
-            )
-          }
-        }
       } catch {
         // A diagnostic must never break boot — that is the whole reason these
         // are warnings and not throws. The host onInit await stays OUTSIDE.
@@ -572,11 +518,14 @@ export const payloadReserve =
     }
 
     // Register custom endpoints
-    if (!config.endpoints) {config.endpoints = []}
-    config.endpoints.push(
+    if (!config.endpoints) {
+      config.endpoints = []
+    }
+    const reserveEndpoints = [
       createCancelBookingEndpoint(resolved),
       createCheckAvailabilityEndpoint(resolved),
       createBookingEndpoint(resolved),
+      ...(commands ? [createBookingCommandEndpoint(resolved)] : []),
       createCustomerSearchEndpoint(resolved),
       createEffectiveTimezoneEndpoint(resolved),
       createGetSlotsEndpoint(resolved),
@@ -586,7 +535,33 @@ export const payloadReserve =
       ...(resolved.slotHolds.enabled
         ? [createHoldSlotEndpoint(resolved), createReleaseSlotEndpoint(resolved)]
         : []),
-    )
+    ]
+    for (const endpoint of reserveEndpoints) {
+      config.endpoints.push({
+        ...endpoint,
+        handler: async (req) => {
+          const done = measure(resolved.telemetry, endpoint.path)
+          try {
+            const response = await endpoint.handler(req)
+            done(response.status)
+            return response
+          } catch (error) {
+            const status = (error as { status?: unknown } | null)?.status
+            done(typeof status === 'number' ? status : 500)
+            if (error instanceof ReservationTransactionRequired) {
+              return Response.json({ error: 'transaction_required', retryable: false }, { status: 503 })
+            }
+            if (error instanceof CalendarUnavailable) {
+              return Response.json(
+                { error: 'calendar_unavailable', retryable: true },
+                { status: 503 },
+              )
+            }
+            throw error
+          }
+        },
+      })
+    }
 
     // Wire staff auto-provisioning onto the staff user collection
     if (resolved.staffProvisioning) {
@@ -603,70 +578,6 @@ export const payloadReserve =
           ...(staffCollection.hooks?.afterChange ?? []),
           provisionStaffResource(resolved),
         ],
-      }
-    }
-
-    // Set up admin configuration
-    if (!config.admin) {config.admin = {}}
-    if (!config.admin.components) {config.admin.components = {}}
-
-    // Store slugs and status machine in admin custom for component access
-    if (!config.admin.custom) {config.admin.custom = {}}
-    config.admin.custom.reservationSlugs = {
-      ...resolved.slugs,
-    }
-    config.admin.custom.reservationStatusMachine = resolved.statusMachine
-    config.admin.custom.reservationTenant = resolved.multiTenant
-    config.admin.custom.reservationTimezone = resolved.timezone
-    config.admin.custom.reservationCalendar = resolved.calendar
-
-    // The detail component is resolved at render time by CalendarViewServer, so
-    // it lives in admin.custom rather than being written into Payload config as a
-    // component path. That makes it invisible to the import-map generator, which
-    // is why it also needs an explicit admin.dependencies entry — the documented
-    // mechanism for plugin authors registering imports the system cannot detect.
-    const reservationDetail = resolved.components.reservationDetail
-    config.admin.custom.reservationDetailComponent = reservationDetail ?? undefined
-    if (typeof reservationDetail === 'string') {
-      config.admin.dependencies = {
-        ...config.admin.dependencies,
-        reservationDetail: { type: 'component', path: reservationDetail },
-      }
-    }
-
-    // Add dashboard widget
-    const dashboardWidgetComponent = resolveComponentSlot(
-      resolved.components.dashboardWidget,
-      'payload-reserve/rsc#DashboardWidgetServer',
-    )
-    if (dashboardWidgetComponent) {
-      if (!config.admin.dashboard) {
-        config.admin.dashboard = { widgets: [] }
-      }
-      if (!config.admin.dashboard.widgets) {
-        config.admin.dashboard.widgets = []
-      }
-      config.admin.dashboard.widgets.push({
-        slug: DASHBOARD_WIDGET_SLUG,
-        Component: dashboardWidgetComponent,
-        label: ({ t }) => (t as PluginT)('reservation:dashboardTitle'),
-        maxWidth: 'large',
-        minWidth: 'medium',
-      })
-    }
-
-    // Add availability overview as custom admin view
-    const availabilityOverviewComponent = resolveComponentSlot(
-      resolved.components.availabilityOverview,
-      'payload-reserve/client#AvailabilityOverview',
-    )
-    if (availabilityOverviewComponent) {
-      if (!config.admin.components.views) {
-        config.admin.components.views = {}
-      }
-      ;(config.admin.components.views as Record<string, unknown>)['reservation-availability'] = {
-        Component: availabilityOverviewComponent,
-        path: '/reservation-availability',
       }
     }
 

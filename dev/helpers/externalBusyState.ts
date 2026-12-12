@@ -1,4 +1,4 @@
-import type { ExternalBusyInterval, GetExternalBusy } from '../../src/types.js'
+import type { ExternalBusyInterval, ExternalBusyPolicy, GetExternalBusy } from '../../src/types.js'
 
 /** Test-controlled state for the dev app's getExternalBusy resolver. */
 export const externalBusyState: { intervals: ExternalBusyInterval[]; throwError: boolean } = {
@@ -12,3 +12,5 @@ export const externalBusyResolver: GetExternalBusy = () => {
   }
   return Promise.resolve(externalBusyState.intervals)
 }
+
+export const externalBusyPolicy: ExternalBusyPolicy = {}

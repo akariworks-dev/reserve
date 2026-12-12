@@ -14,7 +14,7 @@ payloadReserve({
   // Disable the plugin's behavior while keeping the config type-safe.
   // A disabled plugin still REGISTERS its collections (so the DB schema stays
   // stable — toggling this no longer drops tables) but strips collection-level
-  // hooks and skips endpoints, admin components, and staff provisioning. A
+  // hooks and skips endpoints and staff provisioning. A
   // disabled plugin with an invalid sub-config no longer throws at boot.
   disabled: false,
 
@@ -52,6 +52,7 @@ payloadReserve({
   // to anonymous callers, and `maxActivePerCustomer` bounds a signed-in one.
   slotHolds: {
     enabled: false,
+    includeRequiredResources: false,
     maxActivePerCustomer: 5, // or false to disable the cap
     requireAuth: false,
     ttlMinutes: 10,
@@ -200,16 +201,6 @@ payloadReserve({
   // system, ops tooling, etc.) into availability — see [External Busy](./external-busy.md).
   // getExternalBusy: async ({ resourceId, start, end, req }) => [],
 
-  // Replace any of six admin components with your own, without forking the
-  // plugin. Each slot takes a Payload component path (string), `false` to opt
-  // out, or stays unset to use the plugin's own component — see
-  // docs/admin-ui.md § Customising the admin components for the full slot
-  // table, the `false`-is-asymmetric note for `reservationDetail`, and a
-  // worked example of a replacement `reservationDetail` component.
-  components: {
-    dashboardWidget: false,
-    reservationDetail: '/components/MyReservationDetail.tsx#MyReservationDetail',
-  },
 })
 ```
 
@@ -230,7 +221,12 @@ payloadReserve({
 | `maxFlexibleDuration` | `number` | `1440` | Ceiling in minutes on a `flexible` booking or hold window; the service `duration` is the floor (now enforced). Must be positive |
 | `enforceServiceMatch` | `boolean` | `true` | Public actors (same definition as `enforceSchedule`) and slot holds may only book a service the resource lists in `services`. A resource with an empty `services` list is unconstrained, and the pools a service names in `requiredResources` are exempt. Holds answer `409 service_not_offered` |
 | `maxPublicItems` | `number` | `10` | Most `items[]` entries a public actor may send in one booking. Staff and userless Local API calls are not limited. Must be a positive integer. Separately, a public booking whose `items[]` leave out the top-level resource may not span more than `maxFlexibleDuration` minutes |
+| `bookingCommands` | `BookingCommandsConfig` | `undefined` | [Authenticated scope and optional private collection slug](./booking-commands.md) for retry-safe checkout |
+| `reservationVersioning` | `ReservationVersioning` | `undefined` | [Check expected revisions](./reliability.md) on updates in optional or required mode |
+| `outbox` | `OutboxConfig` | `undefined` | Create the [private event collection](./reliability.md) for a host worker |
+| `slotHolds.multiStage` | `boolean` | `false` | Accept [multiple windows](./slot-holds.md#hold-an-itinerary) on an enabled hold endpoint and include required resources |
 | `slotHolds.enabled` | `boolean` | `false` | Create the `reservation-holds` collection and register `/reserve/hold` + `/reserve/hold/release`. See the [Slot Holds](./slot-holds.md) |
+| `slotHolds.includeRequiredResources` | `boolean` | `false` | [Claim required pools](./slot-holds.md#hold-required-resources-together) with one token. Requires a schema migration and database transactions. |
 | `slotHolds.ttlMinutes` | `number` | `10` | Minutes an unconverted hold occupies its slot |
 | `slotHolds.requireAuth` | `boolean` | `false` | Refuse `/reserve/hold` to anonymous callers (`401 authentication_required`). Off by default because holds exist so a customer can claim a slot before an account exists — **if you leave it off, rate-limit the endpoint at your proxy or middleware**: an anonymous script can otherwise hold every future slot of a resource and re-hold each as it lapses, and the plugin has no trustworthy client address to throttle on |
 | `slotHolds.maxActivePerCustomer` | `number \| false` | `5` | Ceiling on the unexpired holds one signed-in customer may have at once (`429 hold_limit_reached` past it). Counted for non-staff users of the customers collection only; staff are exempt and an anonymous caller has no identity to count against. Must be a positive integer; `false` disables the cap |
@@ -249,16 +245,10 @@ payloadReserve({
 | `slugs.holds` | `string` | `'reservation-holds'` | Slot-holds collection slug (only created when `slotHolds.enabled`) |
 | `statusMachine` | `Partial<StatusMachineConfig>` | Default 5-status machine | Custom status machine (validated at init) |
 | `hooks` | `ReservationPluginHooks` | `{}` | Plugin hook callbacks |
-| `collectionOverrides` | `Record<collection, CollectionOverride>` | `{}` | Per-collection overrides (`services`/`resources`/`schedules`/`reservations`/`customers`). `fields` is a function `({ defaultFields }) => Field[]`; `hooks` merge with the plugin's (plugin first); `access` composes per operation; `slug` ignored. `customers` applies only in standalone mode |
+| `collectionOverrides` | `Record<collection, CollectionOverride>` | `{}` | Per-collection overrides (`services`/`resources`/`schedules`/`reservations`/`customers`). `fields` is a function `({ defaultFields }) => Field[]`; `hooks` merge with the plugin's. Reservation `beforeChange` runs before the final policy checks. See [hook order](./status-machine.md#business-logic-hooks); `access` composes per operation; `slug` ignored. `customers` applies only in standalone mode |
 | `extraReservationFields` | `Field[]` | `[]` | **Deprecated** — use `collectionOverrides.reservations.fields`. Still appends extra Payload fields to the Reservations collection |
 | `allowGuestBooking` | `boolean` | `false` | Allow bookings without a customer account (per-service override available) |
-| `calendar` | `ReservationCalendarConfig` | `undefined` | Calendar presentation: default view, hidden view tabs, first day of the week and per-status colour overrides (see sub-options) |
-| `calendar.defaultView` | `ReservationCalendarViewMode` | `'month'` | View tab the calendar opens on. Validated at init; must not also be in `hiddenViews` |
-| `calendar.hiddenViews` | `ReservationCalendarViewMode[]` (`'day' \| 'lanes' \| 'month' \| 'pending' \| 'week'`) | `undefined` | View **tabs** to hide from the calendar toolbar. This hides navigation only — it never touches a status. Hiding the `pending` tab still leaves the `pending` *status* with its colour on events and its legend entry. The toolbar never goes empty: hiding every tab falls back to showing `month` |
-| `calendar.mobileDefaultView` | `ReservationCalendarViewMode` | `calendar.defaultView` | View tab the calendar opens on when the viewport is ≤768px (Payload's `s` breakpoint — the width its admin nav collapses at). Applied once on first render; rotating a tablet later never changes the view. Validated like `defaultView` |
-| `calendar.statusPresentation` | `Partial<Record<string, StatusPresentation>>` | `undefined` | Per-status colour overrides, keyed by status value. `background`/`foreground` are plain CSS colour strings applied inline (not classes), so `var(--token)` works and the consumer can keep light/dark theming in its own stylesheet |
-| `calendar.weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | `0` (Sunday) | First day of the week in the month and week grids and the availability overview — `1` for Monday. Day headers rotate to match. Validated at init: must be an integer 0–6 |
-| `multiTenant` | `object` | `undefined` | Opt-in tenant scoping for the custom admin views and the reservation customer-search endpoint; scopes/zones only when the collection actually has the tenant field (see sub-options) |
+| `multiTenant` | `object` | `undefined` | Opt-in tenant scoping for staff availability and customer search; scopes/zones only when the collection actually has the tenant field (see sub-options) |
 | `multiTenant.tenantField` | `string` | `'tenant'` | Tenant relationship field name on scoped collections |
 | `multiTenant.cookieName` | `string` | `'payload-tenant'` | Cookie the tenant selector writes the active tenant id to |
 | `multiTenant.timezoneField` | `string` | `'timezone'` | Field on the tenant document holding its IANA timezone. Admin day-boundaries resolve `tenant.<timezoneField> → global timezone → 'UTC'`; a missing/invalid value falls back to the global `timezone` |
@@ -277,8 +267,9 @@ payloadReserve({
 | `staffProvisioning.resourceType` | `string` | `'staff'` | resourceType stamped on the Resource (must be a valid `resourceType`) |
 | `staffProvisioning.nameFrom` | `string` | `'name'` | User field copied into `Resource.name` (falls back to email) |
 | `staffProvisioning.beforeCreate` | `function` | `undefined` | Stamp tenant/custom fields onto the Resource before create |
+| `telemetry` | `ReservationTelemetry` | disabled | [HTTP metrics and spans](./reliability.md#opentelemetry-and-worker-health) using host instruments |
+| `externalBusyPolicy` | `ExternalBusyPolicy` | ignore, 5000 ms | [Failure mode, timeout and optional freshness requirement](./external-busy.md) |
 | `getExternalBusy` | `GetExternalBusy` | `undefined` | Resolver folding external busy intervals (calendar sync etc.) into availability — see [External Busy](./external-busy.md) |
-| `components` | `ReservationComponentOverrides` | `{}` | Per-slot overrides for six admin components (`calendarView`, `customerField`, `availabilityTimeField`, `dashboardWidget`, `availabilityOverview`, `reservationDetail`). Each slot is a Payload component path string, `false` to opt out, or unset for the plugin's own component. `false` is asymmetric — it falls back to a genuine Payload default for five slots, but restores only the pre-feature *click* behaviour for `reservationDetail`, which has no Payload default. Setting any slot to a string requires running `payload generate:importmap` afterward. See [Admin UI → Customising the admin components](./admin-ui.md#customising-the-admin-components) |
 
 > **Vocabularies:** `resourceTypes` (default `['staff', 'equipment', 'room']`) and `leaveTypes` (default `['vacation', 'sick', 'personal', 'closure', 'other']`) customize the option lists for `Resource.resourceType` and `Schedule.exceptions[].type`. See [Staff Scheduling](./staff-scheduling.md).
 

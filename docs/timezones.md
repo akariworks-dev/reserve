@@ -16,13 +16,13 @@ Without this, day resolution mixes server-local and UTC semantics — on non-UTC
 
 **Date-only schedule fields are not re-keyed in this zone.** `exceptions[].date`/`endDate` and `manualSlots[].date` name a calendar day; the day is the UTC calendar date of the stored value, which is what both the admin day picker (noon UTC) and a bare `'2025-12-25'` written through the API encode. Before 4.1.1 they were re-keyed in the business zone, so `'2025-12-25'` closed December 24 and left the 25th bookable for any zone west of UTC — see [Booking Features → Exceptions and Time Off](./booking-features.md#exceptions-and-time-off).
 
-## The admin calendar uses the business timezone
+## External calendars
 
-The admin Calendar's grid instants, click targets, day-key sequences, and month/week header labels are now computed in the plugin's business timezone (`timezone`, or the selected tenant's zone under `multiTenant`) rather than the browser's local timezone. Previously, viewing the calendar from a timezone different than the business's could make clicking a displayed time slot book a different wall-clock hour than the one shown.
+Use the business timezone to construct day keys and render timestamps. Guest offers, holds and bookings use the global timezone. For authenticated customers and staff these operations resolve the selected tenant through an access-checked lookup. A supplied reservation tenant takes precedence over the cookie. Keep the same tenant throughout checkout. Authorized resource availability includes its resolved `timeZone`.
 
 ## Per-tenant timezones (`multiTenant`)
 
-When tenant scoping is active, the admin Calendar, Availability grid, and Dashboard widget resolve day-boundaries in the **selected tenant's** zone instead of one global zone — so a tenant in `America/New_York` and a tenant in `Europe/Paris` each see their own local days. Point `multiTenant.timezoneField` at the IANA timezone field on your tenant document:
+Set `multiTenant.timezoneField` to the IANA timezone field on your tenant document to resolve scheduling rules for the selected tenant.
 
 ```typescript
 payloadReserve({

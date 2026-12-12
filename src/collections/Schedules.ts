@@ -5,6 +5,7 @@ import { ValidationError } from 'payload'
 import type { PluginT } from '../translations/index.js'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
+import { scheduleLocks } from '../adapters/payload/catalogLock.js'
 import {
   composeAccess,
   isOwnerModeAdmin,
@@ -14,6 +15,7 @@ import {
 import { extractId } from '../utilities/resolveReservationItems.js'
 import { buildSelectOptions } from '../utilities/selectOptions.js'
 import { dateFieldToDayKey } from '../utilities/timezoneUtils.js'
+import { requireWriteTransaction } from '../utilities/transactionSupport.js'
 
 const TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
@@ -25,6 +27,7 @@ const validateTime = (value: null | string | undefined): string | true => {
 export function createSchedulesCollection(
   config: ResolvedReservationPluginConfig,
 ): CollectionConfig {
+  const locks = scheduleLocks(config.slugs.resources)
   const rom = config.resourceOwnerMode
   const access =
     composeAccess(
@@ -201,6 +204,7 @@ export function createSchedulesCollection(
       },
     ],
     hooks: {
+      afterDelete: [locks.afterDelete],
       beforeChange: [
         // Owner mode: `create` is any authenticated user (owners must be able to
         // add schedules), but nothing checked WHICH resource — any user could
@@ -232,7 +236,9 @@ export function createSchedulesCollection(
           }
           return data
         },
+        locks.beforeChange,
       ],
+      beforeDelete: [({ req }) => requireWriteTransaction(req)],
       beforeValidate: [
         ({ data }) => {
           // Only compare well-formed HH:mm values — otherwise a malformed time

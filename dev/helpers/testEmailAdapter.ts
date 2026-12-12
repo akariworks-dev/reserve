@@ -1,7 +1,7 @@
 import type { EmailAdapter, SendEmailOptions } from 'payload'
 
 /**
- * Logs all emails to stdout
+ * Do not log cancellation tokens or message bodies.
  */
 export const testEmailAdapter: EmailAdapter<void> = ({ payload }) => ({
   name: 'test-email-adapter',
@@ -10,7 +10,7 @@ export const testEmailAdapter: EmailAdapter<void> = ({ payload }) => ({
   sendEmail: async (message) => {
     const stringifiedTo = getStringifiedToAddress(message)
     const res = `Test email to: '${stringifiedTo}', Subject: '${message.subject}'`
-    payload.logger.info({ content: message, msg: res })
+    payload.logger.info(res)
     return Promise.resolve()
   },
 })

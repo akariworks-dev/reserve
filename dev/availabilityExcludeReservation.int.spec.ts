@@ -23,10 +23,10 @@ const col = (slug: string) => slug as 'users'
 
 const MONDAY = '2030-04-08'
 
-let serviceId: string
-let resourceId: string
-let ownId: string
-let otherId: string
+let serviceId: number | string
+let resourceId: number | string
+let ownId: number | string
+let otherId: number | string
 let base: Parameters<typeof getAvailableSlots>[0]
 
 const starts = (r: { slots: Array<{ start: Date }> }) =>

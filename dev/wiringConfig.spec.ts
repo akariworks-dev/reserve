@@ -97,9 +97,9 @@ describe('C1: Services owner relationship targets the resolved owner collection'
     })
     const services = createServicesCollection(resolved)
     const ownerField = services.fields.find(
-      (f): f is { name: string } & Record<string, unknown> => 'name' in f && f.name === 'owner',
+      (f) => 'name' in f && f.name === 'owner',
     )
-    expect(ownerField?.relationTo).toBe('staff')
+    expect(ownerField).toMatchObject({ relationTo: 'staff' })
   })
 })
 
@@ -341,7 +341,7 @@ describe('resources join gate warns at init', () => {
   // tenant-scoping diagnostics aren't polluted by the unrelated no-transactions
   // diagnostic (see transactionSupport.spec.ts for that check in isolation).
   // eslint-disable-next-line @typescript-eslint/require-await
-  const transactionalDb = { beginTransaction: async () => 'txn-1' }
+  const transactionalDb = { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() }
 
   it('warns when resources.services was overridden away', async () => {
     const config = dropServicesField()(minimalConfig())
@@ -430,72 +430,10 @@ describe('transaction support diagnostic warns at init', () => {
     await config.onInit!({
       config: { collections: config.collections },
       // eslint-disable-next-line @typescript-eslint/require-await
-      db: { beginTransaction: async () => 'txn-1' },
+      db: { beginTransaction: async () => 'txn-1', rollbackTransaction: () => Promise.resolve() },
       logger: { warn },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any)
     expect(warn).not.toHaveBeenCalled()
-  })
-})
-
-describe('calendar config validation', () => {
-  it('accepts a valid defaultView / mobileDefaultView / hiddenViews', () => {
-    const resolved = resolveConfig({
-      calendar: { defaultView: 'week', hiddenViews: ['lanes'], mobileDefaultView: 'day' },
-    })
-    expect(resolved.calendar).toEqual({
-      defaultView: 'week',
-      hiddenViews: ['lanes'],
-      mobileDefaultView: 'day',
-    })
-  })
-
-  it('rejects an unknown defaultView', () => {
-    expect(() => resolveConfig({ calendar: { defaultView: 'agenda' as never } })).toThrow(
-      /calendar\.defaultView must be one of/,
-    )
-  })
-
-  it('rejects an unknown mobileDefaultView', () => {
-    expect(() => resolveConfig({ calendar: { mobileDefaultView: 'nope' as never } })).toThrow(
-      /calendar\.mobileDefaultView must be one of/,
-    )
-  })
-
-  it('rejects an unknown hiddenViews entry', () => {
-    expect(() => resolveConfig({ calendar: { hiddenViews: ['nope' as never] } })).toThrow(
-      /calendar\.hiddenViews must only contain/,
-    )
-  })
-
-  it('rejects a defaultView that is also hidden', () => {
-    expect(() =>
-      resolveConfig({ calendar: { defaultView: 'week', hiddenViews: ['week'] } }),
-    ).toThrow(/calendar\.defaultView "week" is also listed in calendar\.hiddenViews/)
-  })
-
-  it('rejects a mobileDefaultView that is also hidden', () => {
-    expect(() =>
-      resolveConfig({ calendar: { hiddenViews: ['day'], mobileDefaultView: 'day' } }),
-    ).toThrow(/calendar\.mobileDefaultView "day" is also listed in calendar\.hiddenViews/)
-  })
-
-  it('accepts calendar.weekStartsOn 0–6', () => {
-    expect(resolveConfig({ calendar: { weekStartsOn: 1 } }).calendar.weekStartsOn).toBe(1)
-    expect(resolveConfig({ calendar: { weekStartsOn: 0 } }).calendar.weekStartsOn).toBe(0)
-  })
-
-  it('rejects a weekStartsOn outside 0–6 or not an integer', () => {
-    for (const bad of [7, -1, 1.5, 'mon']) {
-      expect(() => resolveConfig({ calendar: { weekStartsOn: bad as never } })).toThrow(
-        `payload-reserve: calendar.weekStartsOn must be an integer 0–6, got "${String(bad)}"`,
-      )
-    }
-  })
-
-  it('does not validate calendar config for a disabled plugin', () => {
-    expect(() =>
-      resolveConfig({ calendar: { defaultView: 'nope' as never }, disabled: true }),
-    ).not.toThrow()
   })
 })

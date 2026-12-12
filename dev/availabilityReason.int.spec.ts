@@ -14,15 +14,15 @@ const col = (slug: string) => slug as 'users'
 // `timezone` set → defaults to UTC).
 const MONDAY = '2030-04-08'
 
-let customerId: string
-let serviceId: string
-let inactiveServiceId: string
-let resourceId: string
-let inactiveResourceId: string
-let noScheduleResourceId: string
-let morningOnlyId: string
-let eveningOnlyId: string
-let fullyBookedResourceId: string
+let customerId: number | string
+let serviceId: number | string
+let inactiveServiceId: number | string
+let resourceId: number | string
+let inactiveResourceId: number | string
+let noScheduleResourceId: number | string
+let morningOnlyId: number | string
+let eveningOnlyId: number | string
+let fullyBookedResourceId: number | string
 
 let base: Parameters<typeof getAvailableSlots>[0]
 

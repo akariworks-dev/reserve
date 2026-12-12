@@ -1,9 +1,9 @@
-export type {
-  CalendarReservation,
-  ReservationItem,
-  ResourceOption,
-} from './components/shared/types.js'
+export { dispatchReservationEvents } from './adapters/payload/dispatch.js'
+export { inspectReservationQueue } from './adapters/payload/outbox.js'
+export type { DispatchOptions, ReservationEvent } from './application/dispatchReservationEvents.js'
 export { provisionStaffResource, roleMatches } from './hooks/users/provisionStaffResource.js'
+export type { DeliveryAttempt, DeliveryOutcome, DeliveryRunner } from './integrations/delivery.js'
+export { createReserveTelemetry, type ReservationTelemetry } from './integrations/telemetry.js'
 export { payloadReserve } from './plugin.js'
 export {
   buildOverlapQuery,
@@ -15,14 +15,17 @@ export {
 } from './services/index.js'
 export type { EmptyReason } from './services/index.js'
 export type {
+  BookingCommandsConfig,
+  BookingScope,
   CapacityMode,
   DurationType,
   ExternalBusyInterval,
+  ExternalBusyPolicy,
   GetExternalBusy,
-  ReservationComponentOverrides,
-  ReservationComponentSlot,
+  OutboxConfig,
   ReservationPluginConfig,
   ReservationPluginHooks,
+  ReservationVersioning,
   ResolvedReservationPluginConfig,
   StaffConfig,
   StaffProvisioningConfig,
@@ -34,10 +37,3 @@ export type { ResolvedItem } from './utilities/resolveReservationItems.js'
 export { resolveReservationItems } from './utilities/resolveReservationItems.js'
 export { buildSelectOptions } from './utilities/selectOptions.js'
 export { intersectIntervals } from './utilities/slotUtils.js'
-export {
-  buildStatusActionLabels,
-  buildStatusLabels,
-  buildStatusPresentation,
-  BUILTIN_STATUSES,
-} from './utilities/statusPresentation.js'
-export type { StatusPresentation } from './utilities/statusPresentation.js'

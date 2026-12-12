@@ -8,25 +8,24 @@ import type {
 import type { PluginT } from '../translations/index.js'
 import type { ReservationPluginHooks, ResolvedReservationPluginConfig } from '../types.js'
 
-import { acquireBookingLock } from '../hooks/reservations/acquireBookingLock.js'
-import { calculateEndTime } from '../hooks/reservations/calculateEndTime.js'
+import { enqueueReservationEvent } from '../adapters/payload/outbox.js'
+import { limitPublicItems } from '../hooks/reservations/bookingPolicy.js'
 import { checkIdempotency } from '../hooks/reservations/checkIdempotency.js'
 import { enforceCustomerOwnership } from '../hooks/reservations/enforceCustomerOwnership.js'
-import { expandRequiredResources } from '../hooks/reservations/expandRequiredResources.js'
 import { onStatusChange } from '../hooks/reservations/onStatusChange.js'
-import { validateActive } from '../hooks/reservations/validateActive.js'
-import { limitPublicItems, validateBookingWindow } from '../hooks/reservations/validateBookingWindow.js'
+import { prepareReservationPlan } from '../hooks/reservations/planReservation.js'
 import { validateCancellation } from '../hooks/reservations/validateCancellation.js'
 import { validateConflicts } from '../hooks/reservations/validateConflicts.js'
 import { validateGuestBooking } from '../hooks/reservations/validateGuestBooking.js'
 import { validateStatusTransition } from '../hooks/reservations/validateStatusTransition.js'
-import { resolveComponentSlot } from '../utilities/componentSlots.js'
+import { verifiedPlan } from '../hooks/reservations/verifiedPlan.js'
 import { statusToI18nKey } from '../utilities/i18nUtils.js'
 import {
   composeAccess,
   makeReservationOwnerAccess,
   makeStandaloneReservationAccess,
 } from '../utilities/ownerAccess.js'
+import { guardReservationWrite } from '../utilities/transactionSupport.js'
 import { isPrivilegedUser } from '../utilities/userRoles.js'
 
 /**
@@ -35,21 +34,25 @@ import { isPrivilegedUser } from '../utilities/userRoles.js'
  * are left to `required`/`defaultValue`.
  */
 const validateWholeGuestCount = (value: null | number | undefined): string | true => {
-  if (value === null || value === undefined) {return true}
+  if (value === null || value === undefined) {
+    return true
+  }
   return Number.isInteger(value) || 'guestCount must be a whole number'
 }
 
-function createPluginHooksBeforeCreate(
-  hooks: ReservationPluginHooks,
-): CollectionBeforeChangeHook {
+function createPluginHooksBeforeCreate(hooks: ReservationPluginHooks): CollectionBeforeChangeHook {
   return async ({ context, data, operation, req }) => {
-    if (context?.skipReservationHooks) {return data}
+    if (context?.skipReservationHooks) {
+      return data
+    }
 
     if (operation === 'create' && hooks.beforeBookingCreate) {
       let mutatedData = data
       for (const hook of hooks.beforeBookingCreate) {
         const result = await hook({ data: mutatedData, req })
-        if (result) {mutatedData = result}
+        if (result) {
+          mutatedData = result
+        }
       }
       return mutatedData
     }
@@ -58,11 +61,11 @@ function createPluginHooksBeforeCreate(
   }
 }
 
-function createPluginHooksAfterCreate(
-  hooks: ReservationPluginHooks,
-): CollectionAfterChangeHook {
+function createPluginHooksAfterCreate(hooks: ReservationPluginHooks): CollectionAfterChangeHook {
   return async ({ context, doc, operation, req }) => {
-    if (context?.skipReservationHooks) {return doc}
+    if (context?.skipReservationHooks) {
+      return doc
+    }
     if (operation === 'create' && hooks.afterBookingCreate) {
       const docRecord = doc as Record<string, unknown>
       for (const hook of hooks.afterBookingCreate) {
@@ -77,6 +80,10 @@ export function createReservationsCollection(
   config: ResolvedReservationPluginConfig,
 ): CollectionConfig {
   const { statusMachine } = config
+  const guard =
+    config.collectionOverrides.reservations?.fields || config.extraReservationFields.length
+      ? verifiedPlan()
+      : null
   const rom = config.resourceOwnerMode
   // Owner mode brings its own rules. Standalone mode (no userCollection) gets
   // customer-scoped defaults — see makeStandaloneReservationAccess for why
@@ -88,26 +95,10 @@ export function createReservationsCollection(
       : makeStandaloneReservationAccess(config)
   const access = composeAccess(baseAccess, config.access.reservations)
 
-  const listComponent = resolveComponentSlot(
-    config.components.calendarView,
-    'payload-reserve/rsc#CalendarViewServer',
-  )
-  const customerFieldComponent = resolveComponentSlot(
-    config.components.customerField,
-    'payload-reserve/client#CustomerField',
-  )
-  const timeFieldComponent = resolveComponentSlot(
-    config.components.availabilityTimeField,
-    'payload-reserve/client#AvailabilityTimeField',
-  )
-
   return {
     slug: config.slugs.reservations,
     access,
     admin: {
-      ...(listComponent
-        ? { components: { views: { list: { Component: listComponent } } } }
-        : {}),
       group: config.adminGroup,
       listSearchableFields: ['status'],
       useAsTitle: 'startTime',
@@ -123,6 +114,7 @@ export function createReservationsCollection(
       {
         name: 'resource',
         type: 'relationship',
+        index: true,
         label: ({ t }) => (t as PluginT)('reservation:fieldResource'),
         relationTo: config.slugs.resources as unknown as CollectionSlug,
         required: true,
@@ -133,9 +125,6 @@ export function createReservationsCollection(
         admin: {
           allowCreate: true,
           allowEdit: true,
-          ...(customerFieldComponent
-            ? { components: { Field: customerFieldComponent } }
-            : {}),
         },
         label: ({ t }) => (t as PluginT)('reservation:fieldCustomer'),
         relationTo: config.slugs.customers as unknown as CollectionSlug,
@@ -187,11 +176,11 @@ export function createReservationsCollection(
         name: 'startTime',
         type: 'date',
         admin: {
-          ...(timeFieldComponent ? { components: { Field: timeFieldComponent } } : {}),
           date: {
             pickerAppearance: 'dayAndTime',
           },
         },
+        index: true,
         label: ({ t }) => (t as PluginT)('reservation:fieldStartTime'),
         required: true,
       },
@@ -200,11 +189,12 @@ export function createReservationsCollection(
         type: 'date',
         admin: {
           // Editable: flexible-duration services require a user-supplied endTime
-          // (calculateEndTime overwrites it for fixed/full-day on save).
+          // (The planner overwrites it for fixed/full-day on save).
           date: {
             pickerAppearance: 'dayAndTime',
           },
         },
+        index: true,
         label: ({ t }) => (t as PluginT)('reservation:fieldEndTime'),
       },
       {
@@ -252,6 +242,7 @@ export function createReservationsCollection(
           {
             name: 'resource',
             type: 'relationship',
+            index: true,
             label: ({ t }) => (t as PluginT)('reservation:fieldResource'),
             relationTo: config.slugs.resources as unknown as CollectionSlug,
             required: true,
@@ -291,10 +282,23 @@ export function createReservationsCollection(
         index: true,
         unique: true,
       },
+      ...(config.reservationVersioning
+        ? [
+            {
+              name: 'revision',
+              type: 'number' as const,
+              admin: { readOnly: true },
+            },
+          ]
+        : []),
       ...config.extraReservationFields,
     ],
     hooks: {
       afterChange: [
+        ...(guard ? [guard.verify] : []),
+        ...(config.outbox
+          ? [enqueueReservationEvent(config.outbox.slug, Boolean(config.reservationVersioning))]
+          : []),
         createPluginHooksAfterCreate(config.hooks),
         onStatusChange(config),
       ],
@@ -302,28 +306,23 @@ export function createReservationsCollection(
         // Before everything, host hooks included: reject an oversized public
         // request before any per-item work is done for it.
         limitPublicItems(config),
+        guardReservationWrite,
         createPluginHooksBeforeCreate(config.hooks),
+        ...(config.collectionOverrides.reservations?.hooks?.beforeChange ?? []),
+        // Recheck the public size limit after host transformations.
+        limitPublicItems(config),
         enforceCustomerOwnership(config),
         checkIdempotency(config),
-        validateGuestBooking(config),
-        expandRequiredResources(config),
-        // After expandRequiredResources so auto-injected required pools are
-        // checked too; before validateConflicts so rejection is cheap.
-        validateActive(config),
-        calculateEndTime(config),
-        // After calculateEndTime (needs the bounded window), before the lock
-        // (a policy rejection should not take the lock): public actors may not
-        // book in the past or outside the resource's schedule.
-        validateBookingWindow(config),
-        // Must precede validateConflicts: it manufactures the write contention
-        // that makes the conflict check meaningful under concurrency.
-        acquireBookingLock(config),
+        validateGuestBooking,
+        // Materialize the complete plan before applying policy or acquiring locks.
+        prepareReservationPlan(config),
         validateConflicts(config),
         // validateCancellation runs BEFORE validateStatusTransition so a cancel
         // rejected by the notice period never fires the beforeBookingCancel
         // plugin hooks (e.g. refund initiation) for an update that won't land.
         validateCancellation(config),
         validateStatusTransition(config),
+        ...(guard ? [guard.capture] : []),
       ],
     },
     labels: {

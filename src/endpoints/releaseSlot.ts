@@ -3,6 +3,7 @@ import type { Endpoint } from 'payload'
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
 import { releaseHold } from '../services/HoldService.js'
+import { retryOnWriteConflict } from '../utilities/retryOnWriteConflict.js'
 
 /**
  * Release a hold early. Idempotent by design: a client that retries after a
@@ -25,7 +26,10 @@ export function createReleaseSlotEndpoint(config: ResolvedReservationPluginConfi
         return Response.json({ error: 'token is required' }, { status: 400 })
       }
 
-      const { released } = await releaseHold({ config, req, token })
+      const { released } = await retryOnWriteConflict(() => releaseHold({ config, req, token }), {
+        db: req.payload.db,
+        req,
+      })
       return Response.json({ released }, { status: 200 })
     },
     method: 'post',
