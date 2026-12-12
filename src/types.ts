@@ -1,7 +1,5 @@
 import type { CollectionConfig, Field, PayloadRequest } from 'payload'
 
-import type { StatusPresentation } from './utilities/statusPresentation.js'
-
 // --- Duration & Capacity models ---
 
 export type DurationType = 'fixed' | 'flexible' | 'full-day'
@@ -198,8 +196,8 @@ export type ExternalBusyInterval = { end: string; label?: string; start: string 
  * resource-availability endpoint (returned as `external` for distinct
  * rendering). The plugin calls it inside try/catch and treats an error as []
  * (fail-open): a calendar/sync failure must never block a real booking.
- * Called once per candidate window during slot computation (N calls per
- * request) — keep it cheap: read a local sync table or a per-request cache,
+ * Called once per resource for the offer window. Keep it cheap —
+ * read a local sync table or a per-request cache,
  * never a remote API directly.
  */
 export type GetExternalBusy = (args: {
@@ -208,67 +206,6 @@ export type GetExternalBusy = (args: {
   resourceId: number | string
   start: Date
 }) => Promise<ExternalBusyInterval[]>
-
-// --- Component slots (admin UI customization) ---
-
-/** A component slot: a Payload component path, or `false` to opt out. */
-export type ReservationComponentSlot = false | string
-
-/**
- * Per-slot overrides for the plugin's admin components.
- *
- * A **string** is your own Payload component path (e.g.
- * `'my-app/components#MyCalendar'`). **`false`** opts out. **Unset** uses the
- * plugin's own component.
- *
- * `false` is asymmetric: for five slots it falls back to Payload's default
- * (the default list view, a plain relationship field, a plain date field, or
- * simply not registering the widget/view). For `reservationDetail` there is no
- * Payload default, so `false` restores v3.1.1 behaviour — clicking a calendar
- * event opens the document drawer directly, with no detail step.
- */
-export type ReservationComponentOverrides = {
-  availabilityOverview?: ReservationComponentSlot
-  availabilityTimeField?: ReservationComponentSlot
-  calendarView?: ReservationComponentSlot
-  customerField?: ReservationComponentSlot
-  dashboardWidget?: ReservationComponentSlot
-  reservationDetail?: ReservationComponentSlot
-}
-
-/** Calendar view tabs a consumer may hide. `pending` is a VIEW here, not the status. */
-export type ReservationCalendarViewMode = 'day' | 'lanes' | 'month' | 'pending' | 'week'
-
-export type ReservationCalendarConfig = {
-  /**
-   * View tab the calendar opens on. Default `'month'`. Validated at init;
-   * must not also be listed in `hiddenViews`.
-   */
-  defaultView?: ReservationCalendarViewMode
-  /**
-   * View tabs to hide from the calendar toolbar. Hiding `pending` hides the TAB
-   * only — the `pending` status keeps its colour on events and its legend entry.
-   */
-  hiddenViews?: ReservationCalendarViewMode[]
-  /**
-   * View tab the calendar opens on when the viewport is ≤768px (Payload's `s`
-   * breakpoint). Falls back to `defaultView`. Applied once, on first render —
-   * rotating a tablet later never changes the view under the user.
-   */
-  mobileDefaultView?: ReservationCalendarViewMode
-  /**
-   * Per-status colour overrides. Values are plain CSS colour strings and are
-   * applied inline, so `var(--token)` works and the consumer can keep
-   * light/dark in its own stylesheet.
-   */
-  statusPresentation?: Partial<Record<string, StatusPresentation>>
-  /**
-   * First day of the week in the month/week grids and the availability
-   * overview. `0` = Sunday (default) … `6` = Saturday. Day headers rotate to
-   * match. Validated at init.
-   */
-  weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6
-}
 
 export type ReservationPluginConfig = {
   /** Override access control per collection */
@@ -283,8 +220,6 @@ export type ReservationPluginConfig = {
   adminGroup?: string
   /** Allow bookings without a customer account by default (per-service override available) */
   allowGuestBooking?: boolean
-  /** Calendar presentation: hidden view tabs and per-status colour overrides */
-  calendar?: ReservationCalendarConfig
   /** Hours of notice required before cancellation */
   cancellationNoticePeriod?: number
   /** Per-collection overrides applied to the generated collections (issue #4) */
@@ -295,8 +230,6 @@ export type ReservationPluginConfig = {
     schedules?: CollectionOverride
     services?: CollectionOverride
   }
-  /** Per-slot overrides for the plugin's admin components (opt-in customization) */
-  components?: ReservationComponentOverrides
   /** Emit info-level `reserve_debug` traces for slot generation and conflict detection (default false) */
   debug?: boolean
   /** Default buffer time in minutes between reservations */
@@ -343,7 +276,7 @@ export type ReservationPluginConfig = {
    * userless Local API calls are not limited). Default 10.
    */
   maxPublicItems?: number
-  /** Tenant scoping for the custom admin views (calendar, availability, dashboard). Applied only when the scoped collection has the tenant field AND the tenant cookie is set. */
+  /** Tenant scoping for staff availability and customer lookup. Applied only when the scoped collection has the tenant field AND the tenant cookie is set. */
   multiTenant?: {
     /** Cookie written by the tenant-selector (default 'payload-tenant'). */
     cookieName?: string
@@ -419,7 +352,6 @@ export type ResolvedReservationPluginConfig = {
   }
   adminGroup: string
   allowGuestBooking: boolean
-  calendar: ReservationCalendarConfig
   cancellationNoticePeriod: number
   collectionOverrides: {
     customers?: CollectionOverride
@@ -428,7 +360,6 @@ export type ResolvedReservationPluginConfig = {
     schedules?: CollectionOverride
     services?: CollectionOverride
   }
-  components: ReservationComponentOverrides
   debug: boolean
   defaultBufferTime: number
   disabled: boolean

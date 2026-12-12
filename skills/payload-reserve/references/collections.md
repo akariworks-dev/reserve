@@ -164,7 +164,7 @@ The core booking records. Each reservation links a service performed by a resour
 | `customer` | Relationship | No | Customer making the booking. Optional — bookings may instead capture an anonymous `guest`. Uses a custom CustomerField admin component with inline create/edit |
 | `guest` | Group | No | Anonymous guest details: `name` (text, max 200), `email` (email), `phone` (text, max 50). Used when no `customer` is set |
 | `cancellationToken` | Text | No | Hidden, indexed token for self-service (guest) cancellation. Read access restricted to non-customer users (admins/staff); never returned by the public API |
-| `startTime` | Date | Yes | Appointment start (availability-aware slot picker) |
+| `startTime` | Date | Yes | Appointment start |
 | `endTime` | Date | No | Auto-calculated from service duration (read-only) |
 | `status` | Select | No | Workflow status (default: `'pending'`) |
 | `guestCount` | Number | No | Number of guests (default: 1, min: 1) |

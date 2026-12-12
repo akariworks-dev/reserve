@@ -135,7 +135,7 @@ With `slotHolds` enabled, an unexpired hold counts as busy here.
 
 ## GET /api/reserve/resource-availability
 
-Returns a resource's availability over a date range — its shift windows and time-off per day, plus busy intervals (with capacity units) for the resource and any resource pools its services also require. Powers the admin availability calendar shading.
+Returns a resource's availability over a date range — its shift windows and time-off per day, plus busy intervals (with capacity units) for the resource and any resource pools its services also require.
 
 **Authentication:** Staff/admin only — same gate as customer search. Unauthenticated requests get `401`, non-privileged (customer) users get `403`. Privilege is role-aware (`isPrivilegedUser`), so it works whether staff and customers share one auth collection (`userCollection` set) or use separate collections. In single-collection mode you must configure `resourceOwnerMode.adminRoles` and/or `staffProvisioning.staffRoles` so admins resolve as privileged — otherwise every request is treated as a customer and gets `403`.
 
@@ -192,7 +192,7 @@ GET /api/reserve/resource-availability?resource=abc123&start=2025-06-15&end=2025
 }
 ```
 
-- `busy` — blocking reservations overlapping the range, with `units` (1 per reservation, or `guestCount` when `capacityMode` is `per-guest`). Matches reservations referencing the resource either directly (`resource`) or via `items.resource`.
+- `busy` includes blocking reservation items and live holds with service buffers. Units follow the resource capacity mode.
 - `capacityMode` / `quantity` — the resource's capacity configuration.
 - `days[]` — one entry per day: `shiftWindows` (resolved schedule ranges) and `timeOff` (full-day exception ranges with optional `reason` and `type`).
 - `requiredPools[]` — for each distinct resource that this resource's services also require (e.g. a shared chair pool): its `quantity` and `busy` intervals, so callers can detect when a slot is blocked by a shared pool even when the resource itself is free.
@@ -203,7 +203,7 @@ GET /api/reserve/resource-availability?resource=abc123&start=2025-06-15&end=2025
 
 ## GET /api/reserve/effective-timezone
 
-The business timezone for the current request's selected tenant. The custom admin calendar calls this so its day-boundary rendering follows the tenant selector; the tenant is read from the cookie (`multiTenant.cookieName`, default `payload-tenant`), so no query params are needed.
+The business timezone for the current request's selected tenant. The tenant is read from the cookie (`multiTenant.cookieName`, default `payload-tenant`), so no query params are needed.
 
 Resolution precedence: **selected tenant's `timezoneField` → global `timezone` → `'UTC'`**. Requires an authenticated user (401 otherwise). On plain single-tenant installs this always returns the global `timezone` with no extra DB read.
 
@@ -343,4 +343,4 @@ Each `docs` entry always includes `id` and `email`; `name`, `firstName`, `lastNa
 
 ---
 
-← [Hooks API](./hooks-api.md) | → [Admin UI](./admin-ui.md) | ↑ [Back to README](../README.md)
+← [Hooks API](./hooks-api.md) | → [External adapters](./adapters.md) | ↑ [Back to README](../README.md)

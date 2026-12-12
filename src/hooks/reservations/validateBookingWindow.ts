@@ -4,25 +4,15 @@ import { ValidationError } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
-import { mergeReservationData, schedulingFieldsChanged } from '../../utilities/reservationChanges.js'
-import { extractId, resolveReservationItems } from '../../utilities/resolveReservationItems.js'
-import { isWithinSchedule } from '../../utilities/scheduleWindow.js'
+import { readByIds, readSchedules } from '../../adapters/payload/catalog.js'
+import { resourceOffersService } from '../../domain/resource.js'
+import { permitsWindow } from '../../domain/schedule.js'
+import {
+  mergeReservationData,
+  schedulingFieldsChanged,
+} from '../../utilities/reservationChanges.js'
+import { resolveReservationItems } from '../../utilities/resolveReservationItems.js'
 import { isPrivilegedUser } from '../../utilities/userRoles.js'
-
-const idList = (value: unknown): string[] =>
-  (Array.isArray(value) ? value : [])
-    .map((v) => extractId(v))
-    .filter((v) => v !== undefined)
-    .map(String)
-
-/** True when the resource lists no services at all, or lists this one. */
-export function resourceOffersService(
-  resource: null | Record<string, unknown> | undefined,
-  serviceId: number | string,
-): boolean {
-  const offered = idList(resource?.services)
-  return offered.length === 0 || offered.includes(String(serviceId))
-}
 
 /**
  * Cap on `items[]` for public actors, first in the chain: every item costs
@@ -32,9 +22,13 @@ export function resourceOffersService(
 export const limitPublicItems =
   (config: ResolvedReservationPluginConfig): CollectionBeforeChangeHook =>
   ({ context, data, originalDoc, req }) => {
-    if (context?.skipReservationHooks) {return data}
+    if (context?.skipReservationHooks) {
+      return data
+    }
     const items = data?.items
-    if (!Array.isArray(items) || items.length <= config.maxPublicItems) {return data}
+    if (!Array.isArray(items) || items.length <= config.maxPublicItems) {
+      return data
+    }
     const publicActor =
       context?.publicBooking === true || (req.user != null && !isPrivilegedUser(req.user, config))
     // An unchanged items[] (a cancel on a larger staff-made booking) passes.
@@ -77,11 +71,15 @@ export const limitPublicItems =
 export const validateBookingWindow =
   (config: ResolvedReservationPluginConfig): CollectionBeforeChangeHook =>
   async ({ context, data, operation, originalDoc, req }) => {
-    if (context?.skipReservationHooks) {return data}
+    if (context?.skipReservationHooks) {
+      return data
+    }
 
     const publicActor =
       context?.publicBooking === true || (req.user != null && !isPrivilegedUser(req.user, config))
-    if (!publicActor) {return data}
+    if (!publicActor) {
+      return data
+    }
 
     const isUpdate = operation === 'update'
     if (
@@ -100,18 +98,33 @@ export const validateBookingWindow =
           originalDoc as Record<string, unknown> | undefined,
         )
       : (data as Record<string, unknown>)
-    if (!source.startTime) {return data}
+    if (!source.startTime) {
+      return data
+    }
 
     const items = resolveReservationItems(source)
     const now = Date.now()
-    const serviceCache = new Map<string, null | Record<string, unknown>>()
-    const resourceCache = new Map<string, null | Record<string, unknown>>()
+    const ids = items.map((i) => i.resource)
+    const services = await readByIds(
+      req.payload,
+      config.slugs.services,
+      items.flatMap((i) => (i.service === undefined ? [] : [i.service])),
+      req,
+    )
+    const resources = config.enforceServiceMatch
+      ? await readByIds(req.payload, config.slugs.resources, ids, req)
+      : undefined
+    const schedules = config.enforceSchedule
+      ? await readSchedules(req.payload, config.slugs.schedules, ids, req)
+      : undefined
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
       const path = item.fromParent || items.length === 1 ? 'startTime' : `items.${i}.startTime`
       const start = new Date(item.startTime)
-      if (Number.isNaN(start.getTime())) {continue}
+      if (Number.isNaN(start.getTime())) {
+        continue
+      }
 
       if (start.getTime() < now) {
         throw new ValidationError({
@@ -141,52 +154,20 @@ export const validateBookingWindow =
         })
       }
 
-      if (!config.enforceSchedule && !config.enforceServiceMatch) {continue}
-
-      let service: null | Record<string, unknown> | undefined
-      if (item.service !== undefined) {
-        const key = String(item.service)
-        if (!serviceCache.has(key)) {
-          serviceCache.set(
-            key,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            await (req.payload.findByID as any)({
-              id: item.service,
-              collection: config.slugs.services,
-              depth: 0,
-              disableErrors: true,
-              joins: false,
-              req,
-            }).catch(() => null),
-          )
-        }
-        service = serviceCache.get(key)
+      if (!config.enforceSchedule && !config.enforceServiceMatch) {
+        continue
       }
-      const fullDay = service?.durationType === 'full-day'
 
-      // The resource must offer the service. Nothing checked the pair, so a
-      // guest could book any guest-enabled (or shortest, or cheapest) service
-      // on any resource. An empty `services` list is unconstrained, and a pool
-      // the service itself requires is exempt (pools rarely list the service).
-      if (config.enforceServiceMatch && item.service !== undefined) {
-        const key = String(item.resource)
-        if (!resourceCache.has(key)) {
-          resourceCache.set(
-            key,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            await (req.payload.findByID as any)({
-              id: item.resource,
-              collection: config.slugs.resources,
-              depth: 0,
-              disableErrors: true,
-              joins: false,
-              req,
-            }).catch(() => null),
-          )
-        }
+      const service = services.get(String(item.service))
+      const key = String(item.resource)
+      if (resources && item.service !== undefined) {
         if (
-          !resourceOffersService(resourceCache.get(key), item.service) &&
-          !idList(service?.requiredResources).includes(key)
+          !resourceOffersService(
+            resources.get(key),
+            item.service,
+            service?.requiredResources,
+            item.resource,
+          )
         ) {
           throw new ValidationError({
             errors: [
@@ -199,16 +180,16 @@ export const validateBookingWindow =
         }
       }
 
-      if (!config.enforceSchedule) {continue}
-
-      const inside = await isWithinSchedule({
-        config,
-        end,
-        fullDay,
-        req,
-        resourceId: item.resource,
+      if (!schedules) {
+        continue
+      }
+      const inside = permitsWindow(
+        schedules.get(key) ?? [],
         start,
-      })
+        end,
+        service?.durationType === 'full-day',
+        config.timezone,
+      )
       if (!inside) {
         throw new ValidationError({
           errors: [{ message: "The requested time is outside the resource's schedule", path }],

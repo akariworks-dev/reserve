@@ -5,9 +5,9 @@
 [![license](https://img.shields.io/npm/l/payload-reserve.svg)](./LICENSE)
 [![Payload Directory](https://payloaddirectory.dev/badge/1157211530-root.svg)](https://payloaddirectory.dev/plugins/1157211530-root)
 
-A full-featured reservation and booking plugin for Payload CMS (this branch targets Payload 3; see Compatibility). Adds a scheduling system with conflict detection, a configurable status machine, multi-resource bookings, capacity and inventory tracking, a public REST API, and admin UI components.
+A headless reservation engine for Payload CMS 3. It manages schedules, holds, capacity, multi-resource bookings and status transitions. Connect an external UI with [`payload-reserve/api`](./docs/adapters.md).
 
-Designed for salons, clinics, hotels, restaurants, event venues, and any business that needs appointment scheduling managed through Payload's admin panel.
+Use it for staff appointments, shared equipment, flexible rentals and group bookings.
 
 📦 **npm:** https://www.npmjs.com/package/payload-reserve
 
@@ -19,7 +19,8 @@ Designed for salons, clinics, hotels, restaurants, event venues, and any busines
 
 | payload-reserve | Payload | Install |
 |---|---|---|
-| 4.x (this branch) | 3.x (`^3.86.0`) | `pnpm add payload-reserve` |
+| Headless branch (unreleased) | 3.x (`^3.86.0`) | Run `pnpm build` and `pnpm pack` and install the generated tarball in the host. |
+| 4.x (published) | 3.x (`^3.86.0`) | `pnpm add payload-reserve` |
 | 5.x (prerelease) | 4.x beta — Next.js or TanStack Start | `pnpm add payload-reserve@next` — see the [`next` branch](https://github.com/elghaied/payload-reserve/tree/next) |
 
 ## Quick Start
@@ -34,7 +35,7 @@ export default buildConfig({
 })
 ```
 
-Then run `payload generate:importmap` and restart. You get Services, Resources, Schedules, Reservations and Customers collections, a calendar in place of the reservations list, a dashboard widget, and the public booking API under `/api/reserve/*`.
+The plugin adds Services, Resources, Schedules, Reservations and Customers collections and exposes the booking API under `/api/reserve/*`. When upgrading, follow the [adapter migration guide](./docs/adapters.md).
 
 Two things to know before going live:
 
@@ -51,7 +52,7 @@ Two things to know before going live:
 - **Guest bookings** — no account needed; cancel by token
 - **Slot holds** — reserve a slot for a few minutes while the customer pays
 - **Lifecycle hooks** — seven hooks for email, payments and webhooks
-- **Admin UI** — month/week/day/lanes calendar, pending list, reservation detail drawer, availability grid, dashboard widget; every piece replaceable
+- **External UI adapters** — a typed Fetch client with request cancellation and structured HTTP errors
 - **Public REST API** — availability, slots, book, cancel, holds
 - **Multi-tenancy** — resource-owner mode, and support for `@payloadcms/plugin-multi-tenant` with per-tenant timezones
 - **External calendars** — fold busy time from Google/Outlook sync or a legacy system into availability
@@ -97,7 +98,7 @@ Also published at **[docs.payloadreserve.com](https://docs.payloadreserve.com)**
 |---|---|
 | [REST API](./docs/rest-api.md) | Endpoints, parameters, responses |
 | [Hooks API](./docs/hooks-api.md) | The seven lifecycle hooks and when they fire |
-| [Admin UI](./docs/admin-ui.md) | Calendar, detail drawer, replacing components, styling |
+| [External UI adapters](./docs/adapters.md) | Upgrading from the built-in UI and integrating a calendar |
 | [External Busy](./docs/external-busy.md) | Calendar sync and other busy-time sources |
 | [Internationalization](./docs/i18n.md) | Bundled languages, overriding strings |
 

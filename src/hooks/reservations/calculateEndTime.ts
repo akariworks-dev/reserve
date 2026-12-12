@@ -4,7 +4,8 @@ import { ValidationError } from 'payload'
 
 import type { DurationType, ResolvedReservationPluginConfig } from '../../types.js'
 
-import { computeEndTime } from '../../services/AvailabilityService.js'
+import { readByIds } from '../../adapters/payload/catalog.js'
+import { computeEndTime } from '../../domain/time.js'
 import { flexibleWindowProblem } from '../../utilities/flexibleWindow.js'
 import {
   mergeReservationData,
@@ -191,6 +192,12 @@ export const calculateEndTime =
       let earliestStart: Date | undefined
       let latestEnd: Date | undefined
       const dataItems = data.items as Array<Record<string, unknown>>
+      const services = await readByIds(
+        req.payload,
+        config.slugs.services,
+        items.flatMap((item) => (item.service === undefined ? [] : [item.service])),
+        req,
+      )
       for (let i = 0; i < dataItems.length; i++) {
         const item = dataItems[i]
         if (!item.startTime) {
@@ -203,17 +210,7 @@ export const calculateEndTime =
           continue
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const service = await (req.payload.findByID as any)({
-          id: itemServiceId,
-          collection: config.slugs.services,
-          depth: 0,
-          // Skip the resources join — internal logic never reads it, and without this
-          // every service read becomes an aggregation with a $lookup.
-          joins: false,
-          req,
-        })
-
+        const service = services.get(String(itemServiceId))
         if (!service?.duration && service?.durationType !== 'full-day') {
           continue
         }

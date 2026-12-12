@@ -137,7 +137,7 @@ describe('retryOnWriteConflict — transaction hygiene across attempts', () => {
     expect(adapter.beginCalls).toBe(3)
   })
 
-  test('a transaction the CALLER already owns is never cleared', async () => {
+  test('an outer transaction is never cleared or retried in place', async () => {
     // The clearing is scoped to leftovers from a failed attempt. A req that
     // arrives already inside someone else's transaction must keep it, or the
     // retried write would silently detach from the enclosing unit of work.
@@ -158,7 +158,7 @@ describe('retryOnWriteConflict — transaction hygiene across attempts', () => {
       ),
     ).rejects.toThrow('WriteConflict')
 
-    expect(seenAtAttemptStart).toEqual(['outer-txn', 'outer-txn', 'outer-txn'])
+    expect(seenAtAttemptStart).toEqual(['outer-txn'])
     expect(adapter.beginCalls).toBe(0)
   })
 

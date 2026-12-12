@@ -28,28 +28,6 @@ if (!process.env.ROOT_DIR) {
 
 const MT = Boolean(process.env.MT)
 
-// Opt-in fixture harness for `components.reservationDetail`, following the
-// `MT=1` precedent above: `RESERVE_DETAIL_SLOT=1 pnpm dev:generate-importmap &&
-// RESERVE_DETAIL_SLOT=1 pnpm dev` boots the dev app with the detail slot
-// pointed at dev/components/ReservationDetailFixture.tsx, so e2e can assert a
-// consumer-supplied component really renders inside the drawer. Unset, this
-// changes which component the plugin's `reservationDetail` slot resolves to —
-// it does NOT change what's in the import map (see below).
-//
-// Formerly a footgun, now fixed: the fixture's import-map entry used to come
-// ONLY from `payloadReserve()`'s own `components.reservationDetail` option
-// below, so it existed only when generated with RESERVE_DETAIL_SLOT=1 set —
-// an ungated `pnpm dev:generate-importmap` silently stripped it, breaking the
-// gated e2e test with no obvious cause. Fixed by registering the fixture's
-// import in `admin.dependencies` (below) UNCONDITIONALLY, independent of the
-// gate — the same mechanism `payloadReserve()` itself uses for this component
-// (see `src/plugin.ts`'s own `admin.dependencies` write). Verified: regenerating
-// with the gate either set or unset now produces a byte-identical
-// dev/app/(payload)/admin/importMap.js. The gate below still controls whether
-// the admin UI actually USES the fixture (via `components.reservationDetail`);
-// it no longer controls whether the import map KNOWS about it.
-const RESERVE_DETAIL_SLOT = Boolean(process.env.RESERVE_DETAIL_SLOT)
-
 const buildConfigWithMemoryDB = async () => {
   // Opt-in Postgres harness: `PG_URL=... pnpm test:int` runs the same suite
   // against a real Postgres instead of the in-memory Mongo replica set. It
@@ -180,26 +158,14 @@ const buildConfigWithMemoryDB = async () => {
       widgets: false,
     }),
     payloadReserve({
-      // Dev: let the public /book page read services/resources without auth.
+      // Dev: let external booking clients read services/resources without auth.
       access: {
         resources: { read: () => true },
         schedules: { read: () => true },
         services: { read: () => true },
       },
       allowGuestBooking: true,
-      // Phone-viewport e2e asserts the week view (day strip) is the landing view
-      // on a phone; desktop e2e keeps asserting month.
-      calendar: { mobileDefaultView: 'week' },
       cancellationNoticePeriod: 24,
-      // Only present under RESERVE_DETAIL_SLOT=1 — see the constant above.
-      // `components: undefined` (the unset case) is equivalent to omitting the
-      // key entirely; `defaults.ts` resolves it as `pluginOptions.components ?? {}`.
-      components: RESERVE_DETAIL_SLOT
-        ? {
-            reservationDetail:
-              '/components/ReservationDetailFixture.tsx#ReservationDetailFixture',
-          }
-        : undefined,
       defaultBufferTime: 10,
       getExternalBusy: externalBusyResolver,
       hooks: {
@@ -208,33 +174,15 @@ const buildConfigWithMemoryDB = async () => {
             // eslint-disable-next-line no-console
             console.log(`[reservation-plugin] Booking created: ${String(doc.id)}`)
           },
-          // Email cancellation: when a guest books with an email, send a
-          // clickable cancel link. The test email adapter logs the email, and
-          // we also log the bare URL on its own line for easy copy/paste.
+          // A real host delivers the token privately or builds its own cancellation URL.
           async ({ doc, req }) => {
-            try {
-              const guest = doc.guest as { email?: string; name?: string } | undefined
-              const token = doc.cancellationToken as string | undefined
-              if (guest?.email && token) {
-                const host = req.headers?.get?.('host') ?? 'localhost:3000'
-                const proto = req.headers?.get?.('x-forwarded-proto') ?? 'http'
-                const cancelUrl = `${proto}://${host}/cancel?reservationId=${String(doc.id)}&token=${token}`
-                await req.payload.sendEmail({
-                  html: [
-                    `<div style="font-family:system-ui,sans-serif;font-size:15px;color:#111">`,
-                    `<h2 style="margin:0 0 8px">Your booking is confirmed</h2>`,
-                    `<p>Hi ${guest.name ?? 'there'}, thanks for booking.</p>`,
-                    `<p>Changed your mind? <a href="${cancelUrl}">Cancel your booking</a>.</p>`,
-                    `</div>`,
-                  ].join(''),
-                  subject: 'Your booking — cancel any time',
-                  to: guest.email,
-                })
-                // eslint-disable-next-line no-console
-                console.log(`[guest cancel link] ${cancelUrl}`)
-              }
-            } catch (err) {
-              req.payload.logger.warn({ err, msg: '[dev] guest cancel email failed' })
+            const guest = doc.guest as { email?: string } | undefined
+            if (guest?.email && typeof doc.cancellationToken === 'string') {
+              await req.payload.sendEmail({
+                subject: 'Your booking',
+                text: 'Cancellation token: ' + doc.cancellationToken,
+                to: guest.email,
+              })
             }
           },
         ],
@@ -283,25 +231,6 @@ const buildConfigWithMemoryDB = async () => {
 
   return buildConfig({
     admin: {
-      // Registered UNCONDITIONALLY — not gated on RESERVE_DETAIL_SLOT — so the
-      // generated import map always carries this entry, whichever way the gate
-      // is set when `pnpm dev:generate-importmap` runs. This is the fix for the
-      // footgun documented on RESERVE_DETAIL_SLOT above: the map used to be a
-      // GATED superset (only complete when regenerated with the env var set),
-      // so an ungated regeneration silently stripped the fixture's entry and
-      // broke the gated e2e test with no obvious cause. Registering the import
-      // here, rather than through `payloadReserve()`'s own `components.
-      // reservationDetail` option (which stays gated — see RESERVE_DETAIL_SLOT
-      // above, that's what controls whether the plugin actually POINTS the
-      // slot at this fixture), makes the map stable under either regeneration:
-      // the entry exists either way, and only whether the admin UI actually
-      // uses it varies with the gate.
-      dependencies: {
-        reservationDetailFixture: {
-          type: 'component',
-          path: '/components/ReservationDetailFixture.tsx#ReservationDetailFixture',
-        },
-      },
       importMap: {
         baseDir: path.resolve(dirname),
       },

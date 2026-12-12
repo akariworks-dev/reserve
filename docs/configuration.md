@@ -14,7 +14,7 @@ payloadReserve({
   // Disable the plugin's behavior while keeping the config type-safe.
   // A disabled plugin still REGISTERS its collections (so the DB schema stays
   // stable — toggling this no longer drops tables) but strips collection-level
-  // hooks and skips endpoints, admin components, and staff provisioning. A
+  // hooks and skips endpoints and staff provisioning. A
   // disabled plugin with an invalid sub-config no longer throws at boot.
   disabled: false,
 
@@ -200,16 +200,6 @@ payloadReserve({
   // system, ops tooling, etc.) into availability — see [External Busy](./external-busy.md).
   // getExternalBusy: async ({ resourceId, start, end, req }) => [],
 
-  // Replace any of six admin components with your own, without forking the
-  // plugin. Each slot takes a Payload component path (string), `false` to opt
-  // out, or stays unset to use the plugin's own component — see
-  // docs/admin-ui.md § Customising the admin components for the full slot
-  // table, the `false`-is-asymmetric note for `reservationDetail`, and a
-  // worked example of a replacement `reservationDetail` component.
-  components: {
-    dashboardWidget: false,
-    reservationDetail: '/components/MyReservationDetail.tsx#MyReservationDetail',
-  },
 })
 ```
 
@@ -252,13 +242,7 @@ payloadReserve({
 | `collectionOverrides` | `Record<collection, CollectionOverride>` | `{}` | Per-collection overrides (`services`/`resources`/`schedules`/`reservations`/`customers`). `fields` is a function `({ defaultFields }) => Field[]`; `hooks` merge with the plugin's (plugin first); `access` composes per operation; `slug` ignored. `customers` applies only in standalone mode |
 | `extraReservationFields` | `Field[]` | `[]` | **Deprecated** — use `collectionOverrides.reservations.fields`. Still appends extra Payload fields to the Reservations collection |
 | `allowGuestBooking` | `boolean` | `false` | Allow bookings without a customer account (per-service override available) |
-| `calendar` | `ReservationCalendarConfig` | `undefined` | Calendar presentation: default view, hidden view tabs, first day of the week and per-status colour overrides (see sub-options) |
-| `calendar.defaultView` | `ReservationCalendarViewMode` | `'month'` | View tab the calendar opens on. Validated at init; must not also be in `hiddenViews` |
-| `calendar.hiddenViews` | `ReservationCalendarViewMode[]` (`'day' \| 'lanes' \| 'month' \| 'pending' \| 'week'`) | `undefined` | View **tabs** to hide from the calendar toolbar. This hides navigation only — it never touches a status. Hiding the `pending` tab still leaves the `pending` *status* with its colour on events and its legend entry. The toolbar never goes empty: hiding every tab falls back to showing `month` |
-| `calendar.mobileDefaultView` | `ReservationCalendarViewMode` | `calendar.defaultView` | View tab the calendar opens on when the viewport is ≤768px (Payload's `s` breakpoint — the width its admin nav collapses at). Applied once on first render; rotating a tablet later never changes the view. Validated like `defaultView` |
-| `calendar.statusPresentation` | `Partial<Record<string, StatusPresentation>>` | `undefined` | Per-status colour overrides, keyed by status value. `background`/`foreground` are plain CSS colour strings applied inline (not classes), so `var(--token)` works and the consumer can keep light/dark theming in its own stylesheet |
-| `calendar.weekStartsOn` | `0 \| 1 \| 2 \| 3 \| 4 \| 5 \| 6` | `0` (Sunday) | First day of the week in the month and week grids and the availability overview — `1` for Monday. Day headers rotate to match. Validated at init: must be an integer 0–6 |
-| `multiTenant` | `object` | `undefined` | Opt-in tenant scoping for the custom admin views and the reservation customer-search endpoint; scopes/zones only when the collection actually has the tenant field (see sub-options) |
+| `multiTenant` | `object` | `undefined` | Opt-in tenant scoping for staff availability and customer search; scopes/zones only when the collection actually has the tenant field (see sub-options) |
 | `multiTenant.tenantField` | `string` | `'tenant'` | Tenant relationship field name on scoped collections |
 | `multiTenant.cookieName` | `string` | `'payload-tenant'` | Cookie the tenant selector writes the active tenant id to |
 | `multiTenant.timezoneField` | `string` | `'timezone'` | Field on the tenant document holding its IANA timezone. Admin day-boundaries resolve `tenant.<timezoneField> → global timezone → 'UTC'`; a missing/invalid value falls back to the global `timezone` |
@@ -278,7 +262,6 @@ payloadReserve({
 | `staffProvisioning.nameFrom` | `string` | `'name'` | User field copied into `Resource.name` (falls back to email) |
 | `staffProvisioning.beforeCreate` | `function` | `undefined` | Stamp tenant/custom fields onto the Resource before create |
 | `getExternalBusy` | `GetExternalBusy` | `undefined` | Resolver folding external busy intervals (calendar sync etc.) into availability — see [External Busy](./external-busy.md) |
-| `components` | `ReservationComponentOverrides` | `{}` | Per-slot overrides for six admin components (`calendarView`, `customerField`, `availabilityTimeField`, `dashboardWidget`, `availabilityOverview`, `reservationDetail`). Each slot is a Payload component path string, `false` to opt out, or unset for the plugin's own component. `false` is asymmetric — it falls back to a genuine Payload default for five slots, but restores only the pre-feature *click* behaviour for `reservationDetail`, which has no Payload default. Setting any slot to a string requires running `payload generate:importmap` afterward. See [Admin UI → Customising the admin components](./admin-ui.md#customising-the-admin-components) |
 
 > **Vocabularies:** `resourceTypes` (default `['staff', 'equipment', 'room']`) and `leaveTypes` (default `['vacation', 'sick', 'personal', 'closure', 'other']`) customize the option lists for `Resource.resourceType` and `Schedule.exceptions[].type`. See [Staff Scheduling](./staff-scheduling.md).
 

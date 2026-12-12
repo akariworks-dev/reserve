@@ -1,0 +1,29 @@
+export type DayAvailability = {
+  date: string
+  shiftWindows: Array<{ end: string; start: string }>
+  timeOff: Array<{ end: string; reason?: string; start: string; type?: string }>
+}
+
+export type Busy = Array<{ end: string; start: string; units: number }>
+
+export type ResourceAvailability = {
+  busy: Busy
+  capacityMode: 'per-guest' | 'per-reservation'
+  days: DayAvailability[]
+  /** External busy intervals (calendar sync etc.) from getExternalBusy — display-only here; enforcement lives in checkAvailability. */
+  external: Array<{ end: string; label?: string; start: string }>
+  quantity: number
+  /** Capacity of resources this resource's services also require (e.g. a chair pool). */
+  requiredPools: Array<{ busy: Busy; quantity: number }>
+  /** IANA zone the day windows were resolved in (selected tenant's zone, else global). */
+  timeZone: string
+}
+
+export type EmptyReason =
+  | 'all_slots_taken'
+  | 'empty_intersection'
+  | 'no_resource_ids'
+  | 'no_windows'
+  | 'resource_inactive'
+  | 'service_inactive'
+  | 'window_too_short'

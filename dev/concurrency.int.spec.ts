@@ -196,6 +196,7 @@ describe('Booking write path under concurrency', () => {
               status: 'pending',
             },
           }),
+          { db: payload.db },
         ),
       ),
     )

@@ -84,14 +84,3 @@ describe('build output: JSON import attributes', () => {
     expect(bare).toEqual([])
   })
 })
-
-describe('build output: server -> client component imports', () => {
-  test('CalendarViewServer imports CalendarView from the exports bundle, not a relative path', async () => {
-    // A server component importing a client component by relative path works in dev
-    // and breaks in production. Nothing else in the suite exercises the prod module
-    // graph, so this asserts the BUILD OUTPUT — asserting src would prove nothing.
-    const output = await compileWithSwc('src/components/CalendarView/CalendarViewServer.tsx')
-    expect(output).toContain('exports/client.js')
-    expect(output).not.toMatch(/from ["']\.\/index\.js["']/)
-  })
-})

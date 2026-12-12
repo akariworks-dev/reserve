@@ -68,7 +68,7 @@ export const seed = async (payload: Payload) => {
         scheduleType: 'recurring',
       },
     })
-    payload.logger.info('Seeded guest-booking demo: "Studio Tour" @ "Main Studio" → visit /book')
+    payload.logger.info('Seeded guest-booking demo: "Studio Tour" @ "Main Studio"')
   }
 
   // Skip the rest if reservation data already seeded
@@ -425,7 +425,7 @@ export const seed = async (payload: Payload) => {
   const guestSlot = (hour: number) =>
     new Date(nextWeek.getFullYear(), nextWeek.getMonth(), nextWeek.getDate(), hour, 0).toISOString()
 
-  // Guest with EMAIL → afterBookingCreate emails a cancel link (see dev console).
+  // Guest with EMAIL → afterBookingCreate sends the cancellation token (see dev console).
   await create('reservations', {
     guest: { name: 'Guest Emailer', email: 'guest.email@example.com' },
     resource: bob.id,

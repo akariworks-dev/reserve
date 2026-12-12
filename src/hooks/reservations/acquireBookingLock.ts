@@ -2,6 +2,7 @@ import type { CollectionBeforeChangeHook } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { lockResources } from '../../adapters/payload/lockResources.js'
 import {
   mergeReservationData,
   schedulingFieldsChanged,
@@ -58,35 +59,23 @@ export const acquireBookingLock =
       return data
     }
 
-    const source =
-      isUpdate
-        ? mergeReservationData(
-            data as Record<string, unknown>,
-            originalDoc as Record<string, unknown> | undefined,
-          )
-        : (data as Record<string, unknown>)
+    const source = isUpdate
+      ? mergeReservationData(
+          data as Record<string, unknown>,
+          originalDoc as Record<string, unknown> | undefined,
+        )
+      : (data as Record<string, unknown>)
 
     const items = resolveReservationItems(source)
     if (items.length === 0) {
       return data
     }
 
-    // Sorted so two bookings claiming the same pair of resources always take
-    // them in the same order — otherwise A(r1,r2) and B(r2,r1) could deadlock
-    // on a blocking database.
-    const resourceIds = [...new Set(items.map((item) => String(item.resource)))].sort()
-
-    const token = `${Date.now()}:${resourceIds.length}`
-
-    for (const id of resourceIds) {
-      await req.payload.db.updateOne({
-        id,
-        collection: config.slugs.resources,
-        data: { bookingLock: token },
-        req,
-        returning: false,
-      })
-    }
+    await lockResources(
+      req,
+      config.slugs.resources,
+      items.map((item) => item.resource),
+    )
 
     return data
   }

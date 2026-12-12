@@ -96,7 +96,7 @@ GET /api/reserve/slots?resource=abc123&service=def456&date=2025-06-15&guestCount
 
 ## GET /api/reserve/resource-availability
 
-Returns a resource's availability over a date range — its shift windows and time-off per day, plus busy intervals (with capacity units) for the resource and any resource pools its services also require. Powers the admin availability calendar shading.
+Returns a resource's availability over a date range — its shift windows and time-off per day, plus busy intervals (with capacity units) for the resource and any resource pools its services also require.
 
 **Query parameters:**
 

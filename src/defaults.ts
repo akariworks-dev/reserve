@@ -1,6 +1,4 @@
 import type {
-  ReservationCalendarConfig,
-  ReservationCalendarViewMode,
   ReservationPluginConfig,
   ResolvedReservationPluginConfig,
   ResolvedStaffConfig,
@@ -9,7 +7,6 @@ import type {
 } from './types.js'
 
 import { DEFAULT_STATUS_MACHINE } from './types.js'
-import { CALENDAR_VIEW_MODES } from './utilities/calendarViews.js'
 import { validateTimezone } from './utilities/timezoneUtils.js'
 
 function validateStatusMachine(sm: StatusMachineConfig): void {
@@ -18,12 +15,16 @@ function validateStatusMachine(sm: StatusMachineConfig): void {
   }
   for (const s of sm.blockingStatuses) {
     if (!sm.statuses.includes(s)) {
-      throw new Error(`statusMachine.blockingStatuses contains "${s}" which is not in statuses array`)
+      throw new Error(
+        `statusMachine.blockingStatuses contains "${s}" which is not in statuses array`,
+      )
     }
   }
   for (const s of sm.terminalStatuses) {
     if (!sm.statuses.includes(s)) {
-      throw new Error(`statusMachine.terminalStatuses contains "${s}" which is not in statuses array`)
+      throw new Error(
+        `statusMachine.terminalStatuses contains "${s}" which is not in statuses array`,
+      )
     }
   }
   for (const [from, targets] of Object.entries(sm.transitions)) {
@@ -32,7 +33,9 @@ function validateStatusMachine(sm: StatusMachineConfig): void {
     }
     for (const to of targets) {
       if (!sm.statuses.includes(to)) {
-        throw new Error(`statusMachine.transitions["${from}"] targets "${to}" which is not in statuses array`)
+        throw new Error(
+          `statusMachine.transitions["${from}"] targets "${to}" which is not in statuses array`,
+        )
       }
     }
   }
@@ -69,7 +72,9 @@ function resolveStaff(staff: ReservationPluginConfig['staff']): ResolvedStaffCon
     throw new Error('payload-reserve: staff.roles must be an array of strings')
   }
   if (roles.length === 0 && typeof staff.isStaff !== 'function') {
-    throw new Error('payload-reserve: staff needs a non-empty "roles" array or an "isStaff" function')
+    throw new Error(
+      'payload-reserve: staff needs a non-empty "roles" array or an "isStaff" function',
+    )
   }
   return { isStaff: staff.isStaff, roleField: staff.roleField ?? 'role', roles }
 }
@@ -130,51 +135,6 @@ export const DEFAULT_BUFFER_TIME = 0
 export const DEFAULT_CANCELLATION_NOTICE_PERIOD = 24
 export const DEFAULT_MAX_FLEXIBLE_DURATION = 1440
 
-/**
- * Calendar view names are free strings at the type boundary once a host
- * spreads config from JSON, so check them at boot: a misspelled view used to
- * be silently ignored (`hiddenViews`) or would silently land on `month`.
- */
-export function validateCalendarConfig(calendar: ReservationCalendarConfig): void {
-  const known = CALENDAR_VIEW_MODES.join(', ')
-  const isView = (v: unknown): v is ReservationCalendarViewMode =>
-    CALENDAR_VIEW_MODES.includes(v as ReservationCalendarViewMode)
-
-  for (const entry of calendar.hiddenViews ?? []) {
-    if (!isView(entry)) {
-      throw new Error(
-        `payload-reserve: calendar.hiddenViews must only contain ${known}, got "${String(entry)}"`,
-      )
-    }
-  }
-  const hidden = new Set(calendar.hiddenViews ?? [])
-  for (const key of ['defaultView', 'mobileDefaultView'] as const) {
-    const value = calendar[key]
-    if (value === undefined) {
-      continue
-    }
-    if (!isView(value)) {
-      throw new Error(
-        `payload-reserve: calendar.${key} must be one of ${known}, got "${String(value)}"`,
-      )
-    }
-    if (hidden.has(value)) {
-      throw new Error(
-        `payload-reserve: calendar.${key} "${value}" is also listed in calendar.hiddenViews`,
-      )
-    }
-  }
-  const { weekStartsOn } = calendar
-  if (
-    weekStartsOn !== undefined &&
-    !(Number.isInteger(weekStartsOn) && weekStartsOn >= 0 && weekStartsOn <= 6)
-  ) {
-    throw new Error(
-      `payload-reserve: calendar.weekStartsOn must be an integer 0–6, got "${String(weekStartsOn)}"`,
-    )
-  }
-}
-
 export function resolveConfig(
   pluginOptions: ReservationPluginConfig,
 ): ResolvedReservationPluginConfig {
@@ -199,11 +159,9 @@ export function resolveConfig(
     access: pluginOptions.access ?? {},
     adminGroup: pluginOptions.adminGroup ?? DEFAULT_ADMIN_GROUP,
     allowGuestBooking: pluginOptions.allowGuestBooking ?? DEFAULT_ALLOW_GUEST_BOOKING,
-    calendar: pluginOptions.calendar ?? {},
     cancellationNoticePeriod:
       pluginOptions.cancellationNoticePeriod ?? DEFAULT_CANCELLATION_NOTICE_PERIOD,
     collectionOverrides: pluginOptions.collectionOverrides ?? {},
-    components: pluginOptions.components ?? {},
     debug: pluginOptions.debug ?? false,
     defaultBufferTime: pluginOptions.defaultBufferTime ?? DEFAULT_BUFFER_TIME,
     disabled: pluginOptions.disabled ?? false,
@@ -280,7 +238,6 @@ export function resolveConfig(
   if (!disabled) {
     validateStatusMachine(resolved.statusMachine)
     validateTimezone(resolved.timezone)
-    validateCalendarConfig(resolved.calendar)
     if (!(resolved.maxFlexibleDuration > 0)) {
       throw new Error('maxFlexibleDuration must be a positive number of minutes')
     }

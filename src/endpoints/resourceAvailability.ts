@@ -1,4 +1,6 @@
-import type { Endpoint, Payload, PayloadRequest, Where } from 'payload'
+import type { Busy, DayAvailability, ResourceAvailability } from '../contracts.js'
+export type { ResourceAvailability } from '../contracts.js'
+import type { Endpoint, Payload, PayloadRequest } from 'payload'
 
 import type {
   ExternalBusyInterval,
@@ -6,129 +8,29 @@ import type {
   ResolvedReservationPluginConfig,
 } from '../types.js'
 
+import { readByIds, readSchedules } from '../adapters/payload/catalog.js'
+import { readOccupancies } from '../adapters/payload/occupancy.js'
+import { resolveResourceDay } from '../domain/schedule.js'
 import {
   createReserveDebug,
   NOOP_RESERVE_DEBUG,
   type ReserveDebug,
 } from '../utilities/reserveDebug.js'
-import { resolveScheduleForDate } from '../utilities/scheduleUtils.js'
 import { readCookie } from '../utilities/tenantFilter.js'
 import { getEffectiveTenantTimezone } from '../utilities/tenantTimezone.js'
 import {
   addDaysToDayKey,
   combineDayKeyAndTime,
-  dateFieldToDayKey,
   getDayKeyInTimezone,
 } from '../utilities/timezoneUtils.js'
 import { isPrivilegedUser } from '../utilities/userRoles.js'
 
 const MAX_RANGE_MS = 90 * 86_400_000
 
-type DayAvailability = {
-  date: string
-  shiftWindows: Array<{ end: string; start: string }>
-  timeOff: Array<{ end: string; reason?: string; start: string; type?: string }>
-}
-
-type Busy = Array<{ end: string; start: string; units: number }>
-
-export type ResourceAvailability = {
-  busy: Busy
-  capacityMode: 'per-guest' | 'per-reservation'
-  days: DayAvailability[]
-  /** External busy intervals (calendar sync etc.) from getExternalBusy — display-only here; enforcement lives in checkAvailability. */
-  external: ExternalBusyInterval[]
-  quantity: number
-  /** Capacity of resources this resource's services also require (e.g. a chair pool). */
-  requiredPools: Array<{ busy: Busy; quantity: number }>
-  /** IANA zone the day windows were resolved in (selected tenant's zone, else global). */
-  timeZone: string
-}
-
-/** Busy intervals (with capacity units) for one resource over [start, end). */
-async function busyFor(args: {
-  blockingStatuses: string[]
-  capacityMode: 'per-guest' | 'per-reservation'
-  end: Date
-  /** Slot-holds slug; omit to ignore holds (i.e. when `slotHolds` is off). */
-  holdsSlug?: string
-  payload: Payload
-  reservationSlug: string
-  resourceId: number | string
-  start: Date
-}): Promise<Busy> {
-  const {
-    blockingStatuses,
-    capacityMode,
-    end,
-    holdsSlug,
-    payload,
-    reservationSlug,
-    resourceId,
-    start,
-  } = args
-  const where: Where = {
-    and: [
-      { status: { in: blockingStatuses } },
-      { startTime: { less_than: end.toISOString() } },
-      { endTime: { greater_than: start.toISOString() } },
-      { or: [{ resource: { equals: resourceId } }, { 'items.resource': { equals: resourceId } }] },
-    ],
-  }
-  // limit:0 = all matching — bounded by the endpoint's 90-day range cap, so this
-  // can't run away, and the grid no longer silently drops busy intervals (D9).
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { docs } = await (payload.find as any)({
-    collection: reservationSlug,
-    depth: 0,
-    limit: 0,
-    where,
-  })
-  const busy: Busy = (docs as Array<Record<string, unknown>>)
-    .filter((r) => r.startTime && r.endTime)
-    .map((r) => ({
-      end: new Date(r.endTime as string).toISOString(),
-      start: new Date(r.startTime as string).toISOString(),
-      units: capacityMode === 'per-guest' ? ((r.guestCount as number) ?? 1) : 1,
-    }))
-
-  // An unexpired hold occupies the resource exactly as a blocking reservation
-  // does — the write path counts it — so the grid must show it busy. Expiry is a
-  // read-time predicate here for the same reason it is in `checkAvailability`:
-  // TTL indexes are MongoDB-only.
-  if (holdsSlug) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { docs: holdDocs } = await (payload.find as any)({
-      collection: holdsSlug,
-      depth: 0,
-      limit: 0,
-      where: {
-        and: [
-          { resource: { equals: resourceId } },
-          { expiresAt: { greater_than: new Date().toISOString() } },
-          { startTime: { less_than: end.toISOString() } },
-          { endTime: { greater_than: start.toISOString() } },
-        ],
-      } as Where,
-    })
-    for (const hold of holdDocs as Array<Record<string, unknown>>) {
-      if (!hold.startTime || !hold.endTime) {
-        continue
-      }
-      busy.push({
-        end: new Date(hold.endTime as string).toISOString(),
-        start: new Date(hold.startTime as string).toISOString(),
-        units: capacityMode === 'per-guest' ? ((hold.guestCount as number) ?? 1) : 1,
-      })
-    }
-  }
-
-  return busy
-}
-
 export async function buildResourceAvailability(params: {
   blockingStatuses: string[]
   debug?: ReserveDebug
+  defaultBufferTime?: number
   end: Date
   getExternalBusy?: GetExternalBusy
   /** Slot-holds slug; omit to ignore holds (i.e. when `slotHolds` is off). */
@@ -139,6 +41,7 @@ export async function buildResourceAvailability(params: {
   resourceId: number | string
   resourceSlug: string
   scheduleSlug: string
+  serviceSlug?: string
   start: Date
   timeZone: string
 }): Promise<null | ResourceAvailability> {
@@ -165,6 +68,7 @@ export async function buildResourceAvailability(params: {
     id: resourceId,
     collection: resourceSlug,
     depth: 1,
+    req,
   }).catch(() => null)
   if (!resource) {
     return null
@@ -173,20 +77,8 @@ export async function buildResourceAvailability(params: {
   const capacityMode =
     (resource?.capacityMode as 'per-guest' | 'per-reservation') ?? 'per-reservation'
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { docs: schedules } = await (payload.find as any)({
-    collection: scheduleSlug,
-    depth: 0,
-    limit: 100,
-    where: { and: [{ active: { equals: true } }, { resource: { equals: resourceId } }] },
-  })
-
-  type RawException = {
-    date: string
-    endDate?: string
-    reason?: string
-    type?: string
-  }
+  const schedules =
+    (await readSchedules(payload, scheduleSlug, [resourceId], req)).get(String(resourceId)) ?? []
 
   const days: DayAvailability[] = []
   const startKey = getDayKeyInTimezone(start, timeZone)
@@ -195,25 +87,7 @@ export async function buildResourceAvailability(params: {
     const shiftWindows: DayAvailability['shiftWindows'] = []
     const timeOff: DayAvailability['timeOff'] = []
 
-    // A11: an exception on ANY of the resource's schedules makes the whole
-    // resource unavailable that day. Find the first matching exception (if any)
-    // — it suppresses all shift windows and marks the full day as time-off.
-    let dayException: RawException | undefined
-    for (const sched of schedules as Array<Record<string, unknown>>) {
-      const exceptions = (sched.exceptions as RawException[] | undefined) ?? []
-      for (const exc of exceptions) {
-        const excStart = dateFieldToDayKey(exc.date)
-        const excEnd = exc.endDate ? dateFieldToDayKey(exc.endDate) : excStart
-        if (excStart !== '' && date >= excStart && date <= excEnd) {
-          dayException = exc
-          break
-        }
-      }
-      if (dayException) {
-        break
-      }
-    }
-
+    const { exception: dayException, windows } = resolveResourceDay(schedules, date, timeZone)
     if (dayException) {
       const dayStart = combineDayKeyAndTime(date, '00:00', timeZone)
       const dayEnd = new Date(combineDayKeyAndTime(date, '23:59', timeZone).getTime() + 59_999)
@@ -224,32 +98,13 @@ export async function buildResourceAvailability(params: {
         start: dayStart.toISOString(),
       })
     } else {
-      for (const sched of schedules as Array<Record<string, unknown>>) {
-        // resolveScheduleForDate accepts a Schedule-shaped object; cast through unknown
-        const ranges = resolveScheduleForDate(
-          sched as unknown as Parameters<typeof resolveScheduleForDate>[0],
-          date,
-          timeZone,
-        )
-        for (const r of ranges) {
-          shiftWindows.push({ end: r.end.toISOString(), start: r.start.toISOString() })
-        }
+      for (const range of windows) {
+        shiftWindows.push({ end: range.end.toISOString(), start: range.start.toISOString() })
       }
     }
 
     days.push({ date, shiftWindows, timeOff })
   }
-
-  const busy = await busyFor({
-    blockingStatuses,
-    capacityMode,
-    end,
-    holdsSlug,
-    payload,
-    reservationSlug,
-    resourceId,
-    start,
-  })
 
   // Resources this resource's services ALSO require (e.g. a shared chair pool).
   // A slot isn't truly bookable if any of these is at capacity, even when the
@@ -268,33 +123,37 @@ export async function buildResourceAvailability(params: {
     }
   }
 
-  const requiredPools: ResourceAvailability['requiredPools'] = []
-  for (const poolId of poolIds) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const pool = await (payload.findByID as any)({
-      id: poolId,
-      collection: resourceSlug,
-      depth: 0,
-    }).catch(() => null)
-    if (!pool) {
-      continue
-    }
-    const poolCapacityMode =
-      (pool.capacityMode as 'per-guest' | 'per-reservation') ?? 'per-reservation'
-    requiredPools.push({
-      busy: await busyFor({
-        blockingStatuses,
-        capacityMode: poolCapacityMode,
-        end,
-        holdsSlug,
-        payload,
-        reservationSlug,
-        resourceId: poolId,
-        start,
-      }),
-      quantity: (pool.quantity as number) ?? 1,
-    })
-  }
+  const resources = await readByIds(payload, resourceSlug, [...poolIds], req)
+  resources.set(String(resourceId), resource)
+  const snapshots = await readOccupancies(
+    {
+      blockingStatuses,
+      defaultBufferTime: params.defaultBufferTime,
+      holdsSlug,
+      payload,
+      req,
+      reservationSlug,
+      resourceSlug,
+      servicesSlug: params.serviceSlug ?? 'services',
+      windowEnd: end,
+      windowStart: start,
+    },
+    [...resources.keys()],
+    resources,
+  )
+  const busyFor = (id: string): Busy =>
+    snapshots.get(id)!.occupancies.map((o) => ({
+      end: o.blockedEnd.toISOString(),
+      start: o.blockedStart.toISOString(),
+      units: o.units,
+    }))
+  const busy = busyFor(String(resourceId))
+  const requiredPools = [...poolIds]
+    .filter((id) => snapshots.has(id))
+    .map((id) => ({
+      busy: busyFor(id),
+      quantity: snapshots.get(id)!.quantity,
+    }))
 
   // External busy — display only (enforcement lives in checkAvailability).
   // Fail-open: a resolver error must never break the grid.
@@ -395,6 +254,7 @@ export function createResourceAvailabilityEndpoint(
       const result = await buildResourceAvailability({
         blockingStatuses: config.statusMachine.blockingStatuses,
         debug: dbg,
+        defaultBufferTime: config.defaultBufferTime,
         end: endDate,
         getExternalBusy: config.getExternalBusy,
         holdsSlug: config.slotHolds.enabled ? config.slugs.holds : undefined,
@@ -404,6 +264,7 @@ export function createResourceAvailabilityEndpoint(
         resourceId: resource,
         resourceSlug: config.slugs.resources,
         scheduleSlug: config.slugs.schedules,
+        serviceSlug: config.slugs.services,
         start: startDate,
         timeZone,
       })

@@ -108,7 +108,7 @@ export function isValidTimezone(timeZone: null | string | undefined): timeZone i
 export function validateTimezone(timeZone: string): void {
   if (!isValidTimezone(timeZone)) {
     throw new Error(
-      `Invalid timezone "${timeZone}" — use an IANA name like 'Europe/Paris' or 'UTC'`,
+      `Invalid timezone "${String(timeZone)}" — use an IANA name like 'Europe/Paris' or 'UTC'`,
     )
   }
 }

@@ -3579,68 +3579,6 @@ describe('isPrivilegedUser (role-aware staff detection)', () => {
   })
 })
 
-describe('computeSlotStates', () => {
-  const base = {
-    capacityMode: 'per-reservation' as const,
-    dayEnd: new Date('2026-06-08T17:00:00.000Z'),
-    dayStart: new Date('2026-06-08T09:00:00.000Z'),
-    quantity: 1,
-    shiftWindows: [{ end: '2026-06-08T12:00:00.000Z', start: '2026-06-08T09:00:00.000Z' }],
-    step: 60,
-    timeOff: [],
-  }
-
-  it('marks slots outside shift windows as off-shift', async () => {
-    const { computeSlotStates } = await import('../src/utilities/computeSlotStates.js')
-    const slots = computeSlotStates({ ...base, busy: [] })
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T09:00:00.000Z')!.state).toBe('free')
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T13:00:00.000Z')!.state).toBe('off-shift')
-  })
-
-  it('marks a slot full when occupancy reaches quantity', async () => {
-    const { computeSlotStates } = await import('../src/utilities/computeSlotStates.js')
-    const slots = computeSlotStates({
-      ...base,
-      busy: [{ end: '2026-06-08T11:00:00.000Z', start: '2026-06-08T10:00:00.000Z', units: 1 }],
-    })
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T10:00:00.000Z')!.state).toBe('full')
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T09:00:00.000Z')!.state).toBe('free')
-  })
-
-  it('stays free when occupancy is below quantity (capacity 2)', async () => {
-    const { computeSlotStates } = await import('../src/utilities/computeSlotStates.js')
-    const slots = computeSlotStates({
-      ...base,
-      busy: [{ end: '2026-06-08T11:00:00.000Z', start: '2026-06-08T10:00:00.000Z', units: 1 }],
-      quantity: 2,
-    })
-    const ten = slots.find((s) => s.start.toISOString() === '2026-06-08T10:00:00.000Z')!
-    expect(ten.state).toBe('free')
-    expect(ten.occupancy).toBe(1)
-  })
-
-  it('marks time-off slots', async () => {
-    const { computeSlotStates } = await import('../src/utilities/computeSlotStates.js')
-    const slots = computeSlotStates({
-      ...base,
-      busy: [],
-      timeOff: [{ end: '2026-06-08T12:00:00.000Z', start: '2026-06-08T09:00:00.000Z' }],
-    })
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T10:00:00.000Z')!.state).toBe('time-off')
-  })
-
-  it('sums guestCount units in per-guest mode', async () => {
-    const { computeSlotStates } = await import('../src/utilities/computeSlotStates.js')
-    const slots = computeSlotStates({
-      ...base,
-      busy: [{ end: '2026-06-08T11:00:00.000Z', start: '2026-06-08T10:00:00.000Z', units: 3 }],
-      capacityMode: 'per-guest',
-      quantity: 3,
-    })
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T10:00:00.000Z')!.state).toBe('full')
-  })
-})
-
 describe('resource-availability endpoint logic', () => {
   it('returns shift windows, time-off, and busy for a resource', async () => {
     const { buildResourceAvailability } = await import('../src/endpoints/resourceAvailability.js')
@@ -3745,14 +3683,14 @@ describe('resource-availability endpoint logic', () => {
   })
 })
 
-describe('AvailabilityTimeField wiring', () => {
-  it('startTime field has a custom Field component configured', () => {
+describe('Headless reservation fields', () => {
+  it('uses the native startTime field without registering a client component', () => {
     const reservations = payload.config.collections.find((c) => c.slug === 'reservations')!
     const startTime = reservations.fields.find(
       (f): f is { admin?: { components?: { Field?: unknown } }; name: string } & Field =>
         'name' in f && f.name === 'startTime',
     )!
-    expect(startTime.admin?.components?.Field).toBeTruthy()
+    expect(startTime.admin?.components?.Field).toBeUndefined()
   })
 })
 
@@ -3764,33 +3702,6 @@ describe('localDayKey', () => {
     expect(localDayKey(d)).toBe('2026-06-09')
     const evening = new Date(2026, 5, 9, 23, 30, 0, 0)
     expect(localDayKey(evening)).toBe('2026-06-09')
-  })
-})
-
-describe('computeSlotStates required pools (chair-aware)', () => {
-  it('marks a slot full when a required pool is at capacity even if the resource itself is free', async () => {
-    const { computeSlotStates } = await import('../src/utilities/computeSlotStates.js')
-    const slots = computeSlotStates({
-      busy: [], // the stylist is free
-      capacityMode: 'per-reservation',
-      dayEnd: new Date('2026-06-08T12:00:00.000Z'),
-      dayStart: new Date('2026-06-08T09:00:00.000Z'),
-      quantity: 1,
-      requiredPools: [
-        {
-          busy: [
-            { end: '2026-06-08T11:00:00.000Z', start: '2026-06-08T10:00:00.000Z', units: 1 },
-            { end: '2026-06-08T11:00:00.000Z', start: '2026-06-08T10:00:00.000Z', units: 1 },
-          ],
-          quantity: 2,
-        },
-      ],
-      shiftWindows: [{ end: '2026-06-08T12:00:00.000Z', start: '2026-06-08T09:00:00.000Z' }],
-      step: 60,
-      timeOff: [],
-    })
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T10:00:00.000Z')!.state).toBe('full')
-    expect(slots.find((s) => s.start.toISOString() === '2026-06-08T09:00:00.000Z')!.state).toBe('free')
   })
 })
 
@@ -3927,13 +3838,6 @@ describe('Reservation plugin - multi-tenant config', () => {
     })
   })
 
-  test('plugin publishes reservationTenant to admin.custom', () => {
-    expect(payload.config.admin.custom?.reservationTenant).toEqual({
-      cookieName: 'payload-tenant',
-      tenantField: 'tenant',
-      timezoneField: 'timezone',
-    })
-  })
 })
 
 describe('Reservation plugin - partial updates (review A1)', () => {

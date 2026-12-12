@@ -4,6 +4,7 @@ import { ValidationError } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 
+import { lockResources } from '../../adapters/payload/lockResources.js'
 import { checkAvailability } from '../../services/AvailabilityService.js'
 import { extractId } from '../../utilities/resolveReservationItems.js'
 
@@ -35,13 +36,7 @@ export const validateHoldSlot =
     // Claim the resource first. Two simultaneous holds — or a hold racing a
     // booking — now collide on this one document and the database serializes
     // them. See acquireBookingLock for the full rationale.
-    await req.payload.db.updateOne({
-      id: resourceId,
-      collection: config.slugs.resources,
-      data: { bookingLock: `hold:${String(data.startTime)}` },
-      req,
-      returning: false,
-    })
+    await lockResources(req, config.slugs.resources, [resourceId])
 
     let bufferBefore = config.defaultBufferTime
     let bufferAfter = config.defaultBufferTime
@@ -71,6 +66,7 @@ export const validateHoldSlot =
       blockingStatuses: config.statusMachine.blockingStatuses,
       bufferAfter,
       bufferBefore,
+      defaultBufferTime: config.defaultBufferTime,
       endTime: new Date(data.endTime as string),
       getExternalBusy: config.getExternalBusy,
       guestCount: (data.guestCount as number) ?? 1,
@@ -86,9 +82,7 @@ export const validateHoldSlot =
 
     if (!availability.available) {
       throw new ValidationError({
-        errors: [
-          { message: availability.reason ?? 'Slot is not available', path: 'startTime' },
-        ],
+        errors: [{ message: availability.reason ?? 'Slot is not available', path: 'startTime' }],
       })
     }
 

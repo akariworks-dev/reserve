@@ -2,6 +2,7 @@ import type { Endpoint } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
+import { HoldUnavailable } from '../adapters/payload/consumeHold.js'
 import { flattenRelations } from '../utilities/flattenRelations.js'
 import {
   isTransientWriteConflict,
@@ -30,6 +31,12 @@ export function createBookingEndpoint(config: ResolvedReservationPluginConfig): 
       // A hold token is a bearer secret, not booking data: it must reach the
       // conflict check via context (so the hold does not block the booking it
       // was taken to protect) and must never be persisted on the reservation.
+      if (
+        data.holdToken !== undefined &&
+        (!config.slotHolds.enabled || typeof data.holdToken !== 'string' || !data.holdToken)
+      ) {
+        return Response.json({ error: 'Invalid hold token' }, { status: 400 })
+      }
       const holdToken = typeof data.holdToken === 'string' ? data.holdToken : undefined
       delete data.holdToken
 
@@ -103,9 +110,12 @@ export function createBookingEndpoint(config: ResolvedReservationPluginConfig): 
               overrideAccess: true,
               req,
             }) as Promise<Record<string, unknown>>,
-          { req },
+          { db: req.payload.db, req },
         )
       } catch (err) {
+        if (err instanceof HoldUnavailable) {
+          return Response.json({ error: err.message }, { status: 409 })
+        }
         // A conflict that survived every attempt is contention, not a bad request:
         // the caller should try again rather than change anything.
         if (isTransientWriteConflict(err)) {
@@ -123,24 +133,6 @@ export function createBookingEndpoint(config: ResolvedReservationPluginConfig): 
           return Response.json({ error: 'Not permitted to create this booking' }, { status: 403 })
         }
         throw err
-      }
-
-      // Consume the hold now that the booking exists. Failure here must not fail
-      // the booking — the hold expires on its own, and a stale hold only ever
-      // blocks the slot for its remaining TTL.
-      if (holdToken) {
-        try {
-          await req.payload.delete({
-            collection: config.slugs.holds,
-            req,
-            where: { token: { equals: holdToken } },
-          })
-        } catch (err) {
-          req.payload.logger.warn({
-            err,
-            msg: 'payload-reserve: booking created but its hold could not be released',
-          })
-        }
       }
 
       // Never expose the cancellation token in the HTTP response — it is delivered

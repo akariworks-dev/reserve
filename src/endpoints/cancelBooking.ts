@@ -110,7 +110,7 @@ export function createCancelBookingEndpoint(config: ResolvedReservationPluginCon
               overrideAccess: !delegateAccess,
               req,
             }) as Promise<Record<string, unknown>>,
-          { req },
+          { db: req.payload.db, req },
         )
       } catch (err) {
         if (isTransientWriteConflict(err)) {

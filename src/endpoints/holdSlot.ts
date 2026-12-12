@@ -20,6 +20,7 @@ const REFUSAL_STATUS: Record<HoldRefusalReason, number> = {
   hold_limit_reached: 429,
   invalid_window: 400,
   outside_schedule: 409,
+  resource_inactive: 409,
   resource_not_found: 404,
   service_inactive: 409,
   service_not_found: 404,
@@ -111,7 +112,7 @@ export function createHoldSlotEndpoint(config: ResolvedReservationPluginConfig):
               serviceId: service,
               startTime: parsedStart,
             }),
-          { req },
+          { db: req.payload.db, req },
         )
       } catch (err) {
         // A conflict that survived every attempt is contention, not a verdict on

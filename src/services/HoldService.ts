@@ -4,7 +4,7 @@ import { ValidationError } from 'payload'
 
 import type { ResolvedReservationPluginConfig } from '../types.js'
 
-import { resourceOffersService } from '../hooks/reservations/validateBookingWindow.js'
+import { resourceOffersService } from '../domain/resource.js'
 import { flexibleWindowProblem } from '../utilities/flexibleWindow.js'
 import { isTransientWriteConflict } from '../utilities/retryOnWriteConflict.js'
 import { isWithinSchedule } from '../utilities/scheduleWindow.js'
@@ -28,6 +28,7 @@ export type HoldRefusalReason =
   | 'hold_limit_reached'
   | 'invalid_window'
   | 'outside_schedule'
+  | 'resource_inactive'
   | 'resource_not_found'
   | 'service_inactive'
   | 'service_not_found'
@@ -147,11 +148,15 @@ export async function takeHold(params: {
     return { ok: false, reason: 'resource_not_found' }
   }
 
+  if (config.enforceActive && resource.active === false) {
+    return { ok: false, reason: 'resource_inactive' }
+  }
+
   // Same pairing rule a public booking gets (validateBookingWindow).
   if (
     config.enforceServiceMatch &&
     !isPrivilegedUser(req.user, config) &&
-    !resourceOffersService(resource, serviceId)
+    !resourceOffersService(resource, serviceId, service.requiredResources, resourceId)
   ) {
     return { ok: false, reason: 'service_not_offered' }
   }

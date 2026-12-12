@@ -1,3 +1,5 @@
+import { serializeSqliteWrite } from '../adapters/payload/sqliteWriter.js'
+
 /**
  * Retry a write that lost a transaction-level lock race.
  *
@@ -30,24 +32,8 @@ const POSTGRES_SERIALIZATION_FAILURES = new Set(['40P01', '40001'])
  * `_SNAPSHOT`, ...) — the prefix is still the driver's own structured
  * signal, never message text.
  *
- * KNOWN GAP, confirmed by direct inspection, not assumption: for a loser
- * that aborts at `beginTransaction` itself (SQLite's actual failure mode —
- * a second write transaction cannot even open while one is held, rather
- * than queuing for it), this check can never fire in practice. The real
- * driver error — a `LibsqlError` with `code: 'SQLITE_LOCKED_SHAREDCACHE'` —
- * is caught *inside* `@payloadcms/drizzle`'s own `beginTransaction.js` (a
- * Payload-core dependency, not this plugin) and re-thrown as a bare
- * `new Error('Error: cannot begin transaction: ...')`: no `code`, no
- * `cause`, generic `name`. By the time it reaches this function the
- * structured signal is already gone, so retry never engages for that path
- * — measured: burst of 8 against a `quantity: 3` resource with retry
- * recovers only 1 of 3, identical to no retry at all, and raising the
- * retry budget from 5 to 30 attempts makes no difference. This match is
- * kept because it is still correct for any SQLite/libsql error shape that
- * *does* preserve `code` (a mid-transaction conflict would be a different
- * code path), and matching on the wrapped error's message text to plug this
- * specific gap is exactly what this project's structured-signal-only
- * constraint forbids.
+ * Drizzle can discard the driver's code at BEGIN. Participating SQLite
+ * callers pass their adapter to queue commands before opening a transaction.
  */
 const SQLITE_BUSY_OR_LOCKED_PREFIXES = ['SQLITE_BUSY', 'SQLITE_LOCKED']
 
@@ -109,33 +95,35 @@ export function isTransientWriteConflict(error: unknown): boolean {
  * `instanceof Promise` and re-throws the first error without touching the
  * database. Clearing a leftover here closes it. See dev/retryTransaction.spec.ts.
  *
- * Do NOT attribute SQLite's "raising the retry budget changes nothing"
- * measurement to this. That has a different, independent cause: `@payloadcms/
- * drizzle` rethrows the driver's error as a bare `Error`, so
- * `isTransientWriteConflict` returns FALSE and this loop throws on attempt 1 —
- * attempts 2..N never happen, and poisoning never gets a chance to matter. See
- * docs/concurrency.md. The shape this
- * clearing actually protects is any caller that swallows a
- * begin-transaction failure and then keeps using the same req (see the expiry
- * sweep in HoldService.takeHold).
+ * An active outer transaction must be retried as a whole by its owner.
  */
 export async function retryOnWriteConflict<T>(
   operation: () => Promise<T>,
   {
     attempts = 5,
     baseDelayMs = 10,
+    db,
     req,
-  }: { attempts?: number; baseDelayMs?: number; req?: { transactionID?: unknown } } = {},
+  }: {
+    attempts?: number
+    baseDelayMs?: number
+    db?: { name?: string }
+    req?: { transactionID?: unknown }
+  } = {},
 ): Promise<T> {
   let lastError: unknown
 
-  // Only leftovers from a failed attempt are ours to clear. A req that arrives
-  // already inside a transaction belongs to an enclosing caller: dropping that
-  // id would silently detach the retried write from their unit of work.
-  const callerOwnsTransaction = req ? req.transactionID !== undefined : false
+  if (req?.transactionID != null) {
+    return operation()
+  }
+  if (db?.name === 'sqlite') {
+    return serializeSqliteWrite(db, () =>
+      retryOnWriteConflict(operation, { attempts, baseDelayMs, req }),
+    )
+  }
 
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt > 0 && req && !callerOwnsTransaction && req.transactionID !== undefined) {
+    if (attempt > 0 && req && req.transactionID !== undefined) {
       delete req.transactionID
     }
 

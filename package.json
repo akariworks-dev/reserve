@@ -1,7 +1,7 @@
 {
   "name": "payload-reserve",
   "version": "4.5.0",
-  "description": "A Payload CMS 3.x plugin for reservation and booking management with conflict detection, status workflows, and calendar UI",
+  "description": "Headless reservation engine for Payload CMS with scheduling, capacity, holds and booking APIs",
   "keywords": [
     "payload",
     "payloadcms",
@@ -29,15 +29,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./client": {
-      "import": "./src/exports/client.ts",
-      "types": "./src/exports/client.ts",
-      "default": "./src/exports/client.ts"
-    },
-    "./rsc": {
-      "import": "./src/exports/rsc.ts",
-      "types": "./src/exports/rsc.ts",
-      "default": "./src/exports/rsc.ts"
+    "./api": {
+      "import": "./src/api.ts",
+      "types": "./src/api.ts",
+      "default": "./src/api.ts"
     }
   },
   "main": "./src/index.ts",
@@ -46,11 +41,11 @@
     "dist"
   ],
   "scripts": {
-    "build": "pnpm copyfiles && pnpm build:types && pnpm build:swc",
+    "build": "pnpm clean && pnpm copyfiles && pnpm build:types && pnpm build:swc",
     "build:swc": "swc ./src -d ./dist --config-file .swcrc --strip-leading-paths",
     "build:types": "tsc --outDir dist --rootDir ./src",
     "clean": "rimraf {dist,*.tsbuildinfo}",
-    "copyfiles": "copyfiles -u 1 \"src/**/*.{html,css,scss,ttf,woff,woff2,eot,svg,jpg,png,json}\" dist/",
+    "copyfiles": "copyfiles -u 1 \"src/**/*.json\" dist/",
     "dev": "next dev dev --turbo",
     "dev:generate-importmap": "pnpm dev:payload generate:importmap",
     "dev:generate-types": "pnpm dev:payload generate:types",
@@ -82,8 +77,6 @@
     "@playwright/test": "1.56.1",
     "@swc-node/register": "1.10.9",
     "@swc/cli": "0.6.0",
-    "@testing-library/jest-dom": "^7.0.1",
-    "@testing-library/react": "^16.3.2",
     "@types/node": "22.19.9",
     "@types/react": "19.2.9",
     "@types/react-dom": "19.2.3",
@@ -92,13 +85,11 @@
     "eslint": "^9.23.0",
     "eslint-config-next": "15.4.11",
     "graphql": "^16.8.1",
-    "jsdom": "^30.0.1",
     "mongodb-memory-server": "10.1.4",
     "next": "15.4.11",
     "open": "^10.1.0",
     "payload": "3.86.0",
     "prettier": "^3.4.2",
-    "qs-esm": "7.0.2",
     "react": "19.2.1",
     "react-dom": "19.2.1",
     "rimraf": "3.0.2",
@@ -109,8 +100,6 @@
     "vitest": "4.0.18"
   },
   "peerDependencies": {
-    "@payloadcms/translations": "^3.86.0",
-    "@payloadcms/ui": "^3.86.0",
     "payload": "^3.86.0"
   },
   "engines": {
@@ -124,15 +113,10 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       },
-      "./client": {
-        "import": "./dist/exports/client.js",
-        "types": "./dist/exports/client.d.ts",
-        "default": "./dist/exports/client.js"
-      },
-      "./rsc": {
-        "import": "./dist/exports/rsc.js",
-        "types": "./dist/exports/rsc.d.ts",
-        "default": "./dist/exports/rsc.js"
+      "./api": {
+        "import": "./dist/api.js",
+        "types": "./dist/api.d.ts",
+        "default": "./dist/api.js"
       }
     },
     "main": "./dist/index.js",

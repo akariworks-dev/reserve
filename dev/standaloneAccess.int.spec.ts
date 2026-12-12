@@ -255,7 +255,7 @@ describe('standalone Customers access', () => {
       overrideAccess: false,
       user: asCustomer(customerA),
     })
-    const bookings = (me as { bookings?: { docs?: Array<{ id: unknown } | unknown> } }).bookings?.docs ?? []
+    const bookings = (me as { bookings?: { docs?: unknown[] } }).bookings?.docs ?? []
     const ids = bookings.map((b) => String(typeof b === 'object' && b !== null && 'id' in b ? b.id : b))
     expect(ids).toContain(String(reservationA.id))
     expect(ids).not.toContain(String(guestReservation.id))

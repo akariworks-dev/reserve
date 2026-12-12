@@ -6,6 +6,7 @@ import type { PluginT } from '../../translations/index.js'
 import type { ResolvedReservationPluginConfig } from '../../types.js'
 import type { ResolvedItem } from '../../utilities/resolveReservationItems.js'
 
+import { readByIds } from '../../adapters/payload/catalog.js'
 import {
   mergeReservationData,
   schedulingFieldsChanged,
@@ -77,44 +78,40 @@ export const validateActive =
     // (wrong) top-level `resource`/`service` path.
     const hasItemsArray = Array.isArray(merged.items) && (merged.items as unknown[]).length > 0
 
-    for (const [index, item] of items.entries()) {
-      const serviceId = extractId(item.service)
-      const resourceId = extractId(item.resource)
-
-      if (
-        operation === 'update' &&
-        !schedulingChanged &&
-        previousKeys.has(`${String(serviceId)}|${String(resourceId)}`)
-      ) {
-        continue
-      }
-
+    const candidates = items
+      .map((item, index) => ({ index, item }))
+      .filter(
+        ({ item }) =>
+          operation !== 'update' ||
+          schedulingChanged ||
+          !previousKeys.has(`${String(item.service)}|${String(item.resource)}`),
+      )
+    const services = await readByIds(
+      req.payload,
+      config.slugs.services,
+      candidates.flatMap(({ item }) => (item.service === undefined ? [] : [item.service])),
+      req,
+    )
+    const resources = await readByIds(
+      req.payload,
+      config.slugs.resources,
+      candidates.map(({ item }) => item.resource),
+      req,
+    )
+    for (const { index, item } of candidates) {
       // A synthesised parent item (B1) has no items[] index — report it against
       // the top-level field instead of a path that does not exist.
       const prefix = hasItemsArray && !item.fromParent ? `items.${index}.` : ''
 
-      for (const [kind, id, slug, key] of [
-        ['service', serviceId, config.slugs.services, 'errorServiceInactive'],
-        ['resource', resourceId, config.slugs.resources, 'errorResourceInactive'],
+      for (const [kind, id, catalog, key] of [
+        ['service', item.service, services, 'errorServiceInactive'],
+        ['resource', item.resource, resources, 'errorResourceInactive'],
       ] as const) {
         if (id === undefined) {
           continue
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const doc = await (req.payload.findByID as any)({
-          id,
-          collection: slug,
-          depth: 0,
-          // Missing is null (not this hook's job); a FAILED read throws rather
-          // than being treated as "active".
-          disableErrors: true,
-          // Skip joins — internal logic never reads them, and without this
-          // every read becomes an aggregation with a $lookup.
-          joins: false,
-          req,
-        })
-
+        const doc = catalog.get(String(id))
         if (doc && doc.active === false) {
           throw new ValidationError({
             errors: [

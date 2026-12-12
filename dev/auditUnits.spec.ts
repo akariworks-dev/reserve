@@ -3,11 +3,11 @@ import type { Config } from 'payload'
 import { describe, expect, it } from 'vitest'
 
 import { resolveConfig } from '../src/defaults.js'
+import { mergeRanges } from '../src/domain/schedule.js'
 import { payloadReserve } from '../src/index.js'
 import { flattenRelations } from '../src/utilities/flattenRelations.js'
 import { flexibleWindowProblem } from '../src/utilities/flexibleWindow.js'
 import { composeAccess } from '../src/utilities/ownerAccess.js'
-import { mergeRanges } from '../src/utilities/scheduleWindow.js'
 
 describe('flexibleWindowProblem', () => {
   const config = { maxFlexibleDuration: 1440 }

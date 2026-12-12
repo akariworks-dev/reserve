@@ -1,46 +1,23 @@
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig } from '@playwright/test'
 
-/**
- * Read environment variables from file.
- * https://github.com/motdotla/dotenv
- */
-// import dotenv from 'dotenv';
-// import path from 'path';
-// dotenv.config({ path: path.resolve(__dirname, '.env') });
-
-/**
- * See https://playwright.dev/docs/test-configuration.
- */
+// Use a private, disposable database and server. Never book into an existing dev app.
 export default defineConfig({
   testDir: './dev',
-  testMatch: '**/e2e.spec.{ts,js}',
-  /* Run tests in files in parallel */
-  fullyParallel: true,
-  /* Fail the build on CI if you accidentally left test.only in the source code. */
-  forbidOnly: !!process.env.CI,
-  /* Retry on CI only */
-  retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
-  /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: 'html',
-  /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
-  use: {
-    /* Base URL to use in actions like `await page.goto('/')`. */
-    baseURL: 'http://localhost:3000',
-
-    /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-    trace: 'on-first-retry',
-  },
+  testMatch: '**/e2e.spec.ts',
+  forbidOnly: Boolean(process.env.CI),
+  timeout: 90000,
+  use: { baseURL: 'http://127.0.0.1:3107' },
   webServer: {
-    command: 'pnpm dev',
-    reuseExistingServer: true,
-    url: 'http://localhost:3000/admin',
+    command: 'pnpm dev --hostname 127.0.0.1 --port 3107',
+    env: {
+      DATABASE_URL: '',
+      MT: '',
+      NEXT_TELEMETRY_DISABLED: '1',
+      PG_URL: '',
+      SQLITE: '1',
+      SQLITE_URL: 'file::memory:?cache=shared',
+    },
+    url: 'http://127.0.0.1:3107/api/services?limit=1',
+    timeout: 120000,
   },
 })
