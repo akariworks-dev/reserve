@@ -70,7 +70,7 @@ export function schedulingFieldsChanged({
 }: {
   /**
    * Omit to compare scheduling VALUES only, skipping the status clause below.
-   * `validateActive` needs that: a confirm or cancel must stay possible on a
+   * The active check needs that: a confirm or cancel must stay possible on a
    * booking whose service or resource was deactivated after it was made.
    */
   blockingStatuses?: string[]

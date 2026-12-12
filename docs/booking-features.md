@@ -61,7 +61,7 @@ Used for day-rate resources: hotel rooms, venue hire, equipment daily rental.
 
 A single reservation can include multiple resources simultaneously using the `items` array. This is used for bookings that require a combination of resources — a couple's massage (two therapists), a wedding (venue + catering team), a film shoot (studio + equipment set).
 
-The top-level `service`, `resource`, and `startTime` fields represent the primary booking. Additional resources go in the `items` array:
+On create, the top-level `service`, `resource` and `startTime` describe the primary booking. List additional resources in `items`.
 
 ```typescript
 await payload.create({
@@ -91,11 +91,12 @@ await payload.create({
 
 Each item in the `items` array has its own `resource`, optional `service`, optional `startTime`/`endTime` (for staggered scheduling), and optional `guestCount`.
 
-**Inheritance rules:** Items missing `startTime`, `service`, or `guestCount` inherit the parent reservation's values. An item's `endTime` is computed from its own service's duration (for a `flexible` service it inherits the parent's `endTime`), and the reservation's top-level `endTime` is widened to cover every item.
+Each item requires a resource. Missing `startTime`, `service` and `guestCount` inherit the primary values. The planner computes the end from the item's service. A flexible item may inherit the primary end when one is available. The planner resolves these defaults before computing the overall span.
 
-**Validation:**
-- Every item must have a `resource` and `startTime` (either its own or inherited from the parent). Items missing required fields throw a `ValidationError` identifying which item is incomplete (e.g., `items.1.resource`).
-- Duplicate `(resource, startTime)` pairs within the same booking are rejected.
+**Reading a saved package.** For composite bookings, `items` contains the primary allocation, additional stages and required pools. Use the individual item windows to display a timeline. The top-level start and end span the earliest start through the latest end. A simple reservation can still have an empty array.
+
+- The planner rejects duplicate resource and start pairs, including equivalent instants with different UTC offsets.
+- A matching primary row must agree with the primary service, end and guest count.
 - Conflict errors include the item index (e.g., `items.2.startTime`) so you know which item failed.
 
 **Conflict detection** runs independently for each resource in the `items` array. Each resource is blocked only for **its own item's** time window — not the whole span of the booking. A `[room 9:00–10:00, sauna 14:00–15:00]` package leaves the room free between 10:00 and 15:00, since the room item only occupies 9:00–10:00.
@@ -106,7 +107,9 @@ Two items in the **same** booking that target the same resource are also checked
 
 ### Auto-expanded required resources
 
-A service can declare `requiredResources` (a `hasMany` relationship to additional resource pools it always needs — e.g. a treatment that also consumes a shared room or a salon haircut that occupies a chair). On create (and on update when `service` changes), the `expandRequiredResources` hook automatically appends those resources to the reservation's `items[]` before conflict detection and `endTime` calculation run, so the caller doesn't have to list them manually.
+A service can declare `requiredResources`, such as the shared room required for a massage. On create and on scheduling edits, the planner expands the requirements of **each service stage** before it checks availability. A stage is identified by its service, start, end and guest count. Multiple resources in that stage share one claim on each required pool. A second stage at another time gets a separate claim.
+
+A caller can omit the pool. An explicit row for the same pool at the same start must match the service, full interval and guest count. A shorter interval or smaller party fails validation. An entry at another start cannot replace the required claim and is checked for conflicts like any other item.
 
 ```typescript
 // Service with a required shared room pool
@@ -199,6 +202,12 @@ See [Collections → Schedules](./collections.md#schedules) for the exception fi
 ---
 
 ## Updating Reservations
+
+For a single service with synchronized required pools, change the primary fields. A fixed booking can move with just `{ startTime }`. For a flexible service supply both times when moving the window. Changing the service replaces its required pools. The update rechecks capacity, including the new guest count, and a conflict leaves the previous reservation intact.
+
+For a package with independent stages, send the complete updated `items` array with explicit times for the primary and each other stage. A primary-only move with unchanged custom rows is ambiguous and returns a validation error on `items`. An explicit `items: []` removes optional stages. Required pools for the retained service are always restored. This changes the earlier create-only expansion behavior.
+
+The planner uses the current catalog. After removing a pool from the catalog, an existing allocation may be indistinguishable from a custom stage. Submit the desired replacement items explicitly in that case. Existing rows are left in place until edited.
 
 Editing an existing reservation re-validates conflicts and recomputes `endTime` only when a **scheduling-relevant** field actually changed: `startTime`, `endTime`, `resource`, `service`, `items`, `guestCount`, or a status transition that enters a blocking status. Benign edits — changing `notes`, or moving status **out** of a blocking status — skip conflict and `endTime` validation entirely.
 

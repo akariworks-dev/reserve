@@ -30,7 +30,7 @@ export type EmptyReason =
 
 export type ResourceID = number | string
 
-export type HoldRequest = {
+export type ReservationStage = {
   endTime?: string
   guestCount?: number
   resource: ResourceID
@@ -38,14 +38,16 @@ export type HoldRequest = {
   startTime: string
 }
 
+export type HoldRequest = ReservationStage
+
 /** Explicit fields supported by the versioned booking command. */
 export type BookingCommand = {
   customer?: ResourceID
   guest?: { email?: string; name: string; phone?: string }
   holdToken?: string
-  items?: Array<{ resource: ResourceID } & Partial<HoldRequest>>
+  items?: Array<{ resource: ResourceID } & Partial<ReservationStage>>
   notes?: string
-} & HoldRequest
+} & ReservationStage
 
 /** Immutable result at creation time. No guest data, credentials or relations. */
 export type BookingReceipt = {

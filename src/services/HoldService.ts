@@ -152,7 +152,7 @@ export async function takeHold(params: {
     return { ok: false, reason: 'resource_inactive' }
   }
 
-  // Same pairing rule a public booking gets (validateBookingWindow).
+  // Same pairing rule a public booking gets (assertBookingPolicy).
   if (
     config.enforceServiceMatch &&
     !isPrivilegedUser(req.user, config) &&
@@ -170,7 +170,7 @@ export async function takeHold(params: {
   })
 
   // This endpoint needs no authentication, so the window is policed here the
-  // way validateBookingWindow/calculateEndTime police a booking: not in the
+  // same way the planner validates a booking: not in the
   // past, bounded (a decades-long flexible `endTime` used to block the
   // resource for the TTL, renewable forever), inside the schedule.
   if (startTime.getTime() < Date.now()) {

@@ -6,21 +6,25 @@
 
 Wydzielono [reguły domenowe](../../src/domain), [operacje aplikacji](../../src/application) i [adapter Payload](../../src/adapters/payload). Lista terminów i zapisy uwzględniają te same wyjątki, bufory i koniec usługi całodniowej. [Testy regresji](../../dev/offerParity.int.spec.ts) sprawdzają też koszt odczytu i wycofanie konwersji holdu. Wspólna blokada zasobów poprzedza obliczenie pojemności. Kolejka SQLite porządkuje komendy w ramach jednej instancji adaptera.
 
-| Liczba zasobów | Odczyty Local API przy wyszukiwaniu, wcześniej → teraz | Odczyty przy zapisie, wcześniej → teraz |
+[Przegląd jakości po refaktoryzacji](./quality.md) opisuje pięć odtworzonych błędów, wyniki testów i ryzyka przed wdrożeniem. [Planer](../../src/domain/reservationPlan.ts) oblicza teraz godziny każdego etapu i jego wymaganych zasobów. Aktualizacja pojedynczej usługi przenosi cały zestaw. Zmiana godzin niezależnych etapów wymaga podania zmienionych pozycji.
+
+| Liczba zasobów | Odczyty Local API przy wyszukiwaniu, `f762316` → teraz | Odczyty przy zapisie, `f762316` → `b2bc77c` → teraz |
 | --- | --- | --- |
-| 1 | 8 → 5 | 15 → 15 |
-| 5 | 28 → 5 | 52 → 16 |
-| 10 | 53 → 5 | 97 → 16 |
+| 1 | 8 → 5 | 15 → 13 → 8 |
+| 5 | 28 → 5 | 52 → 13 → 8 |
+| 10 | 53 → 5 | 97 → 13 → 8 |
 
-Pomiary obejmują `find`, `findByID` i `count`. Liczba zapytań bazodanowych i czas odpowiedzi wymagają osobnego pomiaru. W bieżącej iteracji na MongoDB przeszło 657 testów, na PostgreSQL i SQLite po 656, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
+Pomiary obejmują `find`, `findByID` i `count`. Pierwsza kolumna wyników pochodzi z [pomiaru początkowego](./baseline.md) i testu oferty. W tej iteracji powtórzono test zapisu z `dev/offerParity.int.spec.ts` na `b2bc77c` na MongoDB i SQLite. Na obu bazach odnotowano 13 odczytów, a po zmianach na wszystkich trzech bazach po 8. Liczba zapytań bazodanowych i czas odpowiedzi wymagają osobnego pomiaru.
 
-Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Kolejna iteracja obejmuje trzy zmiany.
+Na MongoDB przeszło 669 testów, na PostgreSQL i SQLite po 668, przy jednym pominiętym scenariuszu dotyczącym wyłącznie MongoDB. Zestaw po usunięciu UI ma inny zakres niż historyczna próba.
+
+Usunięto wbudowane UI oraz eksporty `/client` i `/rsc`. [Zewnętrzne adaptery](../adapters.md) używają `payload-reserve/api`. Zmiany w obsłudze transakcji obejmują trzy obszary.
 
 - [Komenda utworzenia rezerwacji](../booking-commands.md) zachowuje minimalne potwierdzenie w prywatnej kolekcji. Próba ponowiona z tym samym kluczem przechodzi autoryzację przed odczytem wyniku. Zapis rezerwacji i potwierdzenia korzysta z jednej transakcji.
 - [Blokada wymaganych zasobów](../slot-holds.md) obejmuje wszystkie pule jednej usługi w tym samym przedziale. Zajętość, zwolnienie, wygaśnięcie i konwersja dotyczą całej grupy.
 - Przy przenoszeniu rezerwacji silnik blokuje stare i nowe zasoby. Po uzyskaniu blokady ponownie sprawdza właściciela, termin i status. Konflikt w trakcie zapisu kończy się odpowiedzią 409.
 
-Obie funkcje zmieniające schemat są opcjonalne. Pełne wersjonowanie dokumentów po stronie klienta, trwały indeks alokacji, pakiety z różnymi terminami, dostarczanie zdarzeń i pilotaż Effect pozostają w planie.
+Obie funkcje zmieniające schemat są opcjonalne. Pełne wersjonowanie dokumentów po stronie klienta, trwały indeks alokacji, holdy z różnymi terminami, dostarczanie zdarzeń i pilotaż Effect pozostają w planie.
 
 ## Założenia pierwotnego projektu
 
@@ -50,7 +54,7 @@ Domyślny zestaw Vitest przeszedł w całości (843 testy). Poniższe przypadki 
 | --- | --- | --- |
 | Konfiguracja i dystrybucja | [plugin.ts](../../src/plugin.ts), [defaults.ts](../../src/defaults.ts), [types.ts](../../src/types.ts) łączą konfigurację, generowanie kolekcji, podpinanie tras, diagnostykę, tłumaczenia i panel. Publiczne wejścia to `.`, `/client`, `/rsc`. | Zachować fabrykę `payloadReserve()`, własne slugi, pola i komponenty. Podzielić rejestrację na funkcje i walidować wynik po złożeniu wtyczek. Testować również zainstalowaną paczkę z `dist`. |
 | Katalog i grafiki | Usługi opisują czas i wymagane zasoby, zasoby mają ilość, sposób liczenia i właściciela, grafiki mają reguły tygodniowe, konkretne daty i wyjątki. [Automatyczne tworzenie zasobów personelu](../../src/hooks/users/provisionStaffResource.ts) modyfikuje katalog. | Rozdzielić opis sprzedawanej usługi od fizycznej pojemności. Wersjonować reguły, archiwizować użyte zasoby, zachować kontrolę referencji oraz idempotentne przypisanie pracownika. |
-| Zapis | [Reservations.ts](../../src/collections/Reservations.ts) uruchamia 13 kroków `beforeChange`. Kilka razy scala łatkę z dokumentem i rozpoznaje pozycje. Zapis trafia tu z endpointów, Local API, formularzy i REST kolekcji. | Zachować wspólny punkt kontroli w Payload. Obliczać jeden plan po normalizacji. Zabezpieczyć go przed późniejszą zmianą przez rozszerzenia hosta. |
+| Zapis | [Reservations.ts w 4.5.0](https://github.com/wojtowicz-artur/payload-reserve/blob/f76231630ceef8e3a4343dc6250c11ad3eb645b8/src/collections/Reservations.ts) uruchamia 13 kroków `beforeChange`. Kilka razy scala łatkę z dokumentem i rozpoznaje pozycje. Zapis trafia tu z endpointów, Local API, formularzy i REST kolekcji. | Zachować wspólny punkt kontroli w Payload. Obliczać jeden plan po normalizacji. Zabezpieczyć go przed późniejszą zmianą przez rozszerzenia hosta. |
 | Dostępność | [AvailabilityService.ts](../../src/services/AvailabilityService.ts) łączy zapytania do bazy, obliczenia czasu, statusy, zajętość i generowanie terminów. [Dwa](../../src/endpoints/checkAvailability.ts) [endpointy](../../src/endpoints/getSlots.ts) powielają parsowanie i odczyty. | Zachować przedziały półotwarte, liczenie szczytu zajętości i wczytywanie danych raz na zakres. Oddzielić pobieranie danych od obliczeń i formatowania odpowiedzi. |
 | Hold i płatność | [HoldService.ts](../../src/services/HoldService.ts) tworzy blokadę jednego zasobu. [Walidacja](../../src/hooks/holds/validateHoldSlot.ts) blokuje zasób w transakcji. [Rezerwacja](../../src/endpoints/createBooking.ts) pomija podany token i próbuje usunąć hold po utworzeniu dokumentu. | Dzisiejszy hold nie gwarantuje całego pakietu. Zamieniać pełny zestaw zajętych zasobów atomowo. Płatność pozostaje integracją hosta. |
 | Tożsamość i dostęp | [Role](../../src/utilities/userRoles.ts), [własność](../../src/utilities/ownerAccess.ts), [tenant](../../src/utilities/tenantTimezone.ts) oraz reguły gościa, klienta i personelu działają w różnych miejscach. `/book` używa `overrideAccess: true` i osobnej kontroli tenanta. | Zachować rozróżnienie kolekcji użytkownika i ID. Utworzyć jawny kontekst uprawnień obowiązujący także w zapytaniach o zasoby wymagane przez usługę. |
@@ -62,7 +66,7 @@ Domyślny zestaw Vitest przeszedł w całości (843 testy). Poniższe przypadki 
 Poniższe punkty opisują granice obecnych gwarancji. Nie wszystkie są odtworzonymi awariami.
 
 - [Idempotencja](../../src/hooks/reservations/checkIdempotency.ts) opiera się na odczycie `count` oraz unikalnym polu kolekcji. Indeks chroni przed duplikatem, ale ponowienie po utracie odpowiedzi zwraca błąd zamiast poprzedniego wyniku. Klucz nie jest rozdzielony według klienta, operacji i tenanta.
-- [Rozwinięcie zasobów](../../src/hooks/reservations/expandRequiredResources.ts) przy aktualizacji z tą samą usługą kończy się wcześnie. Częściowe pokrycie czasowe może oznaczać „już dodano”. [Rozpoznawanie pozycji](../../src/utilities/resolveReservationItems.ts) czasem odtwarza zasób nadrzędny. Trzeba przetestować przesunięcie samego początku, usunięcie puli przez PATCH i pakiety z krótszym etapem.
+- [Rozwinięcie zasobów w 4.5.0](https://github.com/wojtowicz-artur/payload-reserve/blob/f76231630ceef8e3a4343dc6250c11ad3eb645b8/src/hooks/reservations/expandRequiredResources.ts) przy aktualizacji z tą samą usługą kończy się wcześnie. Częściowe pokrycie czasowe może oznaczać „już dodano”. [Rozpoznawanie pozycji](../../src/utilities/resolveReservationItems.ts) czasem odtwarza zasób nadrzędny. Trzeba przetestować przesunięcie samego początku, usunięcie puli przez PATCH i pakiety z krótszym etapem.
 - [Sprawdzenie transakcji](../../src/utilities/transactionSupport.ts) kończy się ostrzeżeniem wtyczki. Bez transakcji zapis pola `bookingLock` nie zapewnia wzajemnego wykluczania. [Ponowienia](../../src/utilities/retryOnWriteConflict.ts) zależą od sygnałów sterownika. [Ograniczenia SQLite](../concurrency.md) potwierdzają testy.
 - W Payload 3.86.0 `collections/operations/create.js` wywołuje `afterChange` **przed** `commitTransaction`. [Hook utworzenia](../../src/collections/Reservations.ts) przekazuje błąd wyżej, [hooki statusu](../../src/hooks/reservations/onStatusChange.ts) go logują. Wysłanie wiadomości albo zwrot środków może przetrwać wycofanie zapisu. Ponowienie może ponownie uruchomić kod hosta.
 - [Uprawnienia](../access-control.md) zależą od konfiguracji kolekcji użytkowników. W trybie samodzielnym samo odczytanie tenanta nie zawsze potwierdza członkostwo. Strefa wybranego tenanta wpływa na [widoki administracyjne](../timezones.md), podczas gdy ścieżki publiczne i obliczanie końca używają `config.timezone`.

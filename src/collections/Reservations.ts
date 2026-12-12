@@ -9,16 +9,11 @@ import type { PluginT } from '../translations/index.js'
 import type { ReservationPluginHooks, ResolvedReservationPluginConfig } from '../types.js'
 
 import { acquireBookingLock } from '../hooks/reservations/acquireBookingLock.js'
-import { calculateEndTime } from '../hooks/reservations/calculateEndTime.js'
+import { limitPublicItems } from '../hooks/reservations/bookingPolicy.js'
 import { checkIdempotency } from '../hooks/reservations/checkIdempotency.js'
 import { enforceCustomerOwnership } from '../hooks/reservations/enforceCustomerOwnership.js'
-import { expandRequiredResources } from '../hooks/reservations/expandRequiredResources.js'
 import { onStatusChange } from '../hooks/reservations/onStatusChange.js'
-import { validateActive } from '../hooks/reservations/validateActive.js'
-import {
-  limitPublicItems,
-  validateBookingWindow,
-} from '../hooks/reservations/validateBookingWindow.js'
+import { prepareReservationPlan } from '../hooks/reservations/planReservation.js'
 import { validateCancellation } from '../hooks/reservations/validateCancellation.js'
 import { validateConflicts } from '../hooks/reservations/validateConflicts.js'
 import { validateGuestBooking } from '../hooks/reservations/validateGuestBooking.js'
@@ -186,7 +181,7 @@ export function createReservationsCollection(
         type: 'date',
         admin: {
           // Editable: flexible-duration services require a user-supplied endTime
-          // (calculateEndTime overwrites it for fixed/full-day on save).
+          // (The planner overwrites it for fixed/full-day on save).
           date: {
             pickerAppearance: 'dayAndTime',
           },
@@ -288,16 +283,9 @@ export function createReservationsCollection(
         createPluginHooksBeforeCreate(config.hooks),
         enforceCustomerOwnership(config),
         checkIdempotency(config),
-        validateGuestBooking(config),
-        expandRequiredResources(config),
-        // After expandRequiredResources so auto-injected required pools are
-        // checked too; before validateConflicts so rejection is cheap.
-        validateActive(config),
-        calculateEndTime(config),
-        // After calculateEndTime (needs the bounded window), before the lock
-        // (a policy rejection should not take the lock): public actors may not
-        // book in the past or outside the resource's schedule.
-        validateBookingWindow(config),
+        validateGuestBooking,
+        // Materialize the complete plan before applying policy or acquiring locks.
+        prepareReservationPlan(config),
         // Must precede validateConflicts: it manufactures the write contention
         // that makes the conflict check meaningful under concurrency.
         acquireBookingLock(config),

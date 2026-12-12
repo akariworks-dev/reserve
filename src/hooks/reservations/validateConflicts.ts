@@ -56,13 +56,8 @@ export const validateConflicts =
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
 
-      // An item with no endTime has no window, which makes every check below a
-      // no-op: the coarse overlap query filters on endTime and itemsToOccupancies
-      // skips it. This used to `continue`, so a booking that could not be bounded
-      // was checked against nothing at all. calculateEndTime's chokepoint makes
-      // the state unreachable through the collection's own hook chain; a host
-      // that reorders or replaces hooks via `collectionOverrides.reservations`
-      // can still reach it, and refusing is the only safe answer.
+      // A host can replace the planner via collectionOverrides. Refuse an
+      // unbounded item even then, since it is invisible to overlap queries.
       if (!item.endTime) {
         throw new ValidationError({
           errors: [

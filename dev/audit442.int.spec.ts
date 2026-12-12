@@ -11,7 +11,7 @@ import { createCancelBookingEndpoint } from '../src/endpoints/cancelBooking.js'
 import { createBookingEndpoint } from '../src/endpoints/createBooking.js'
 import { createHoldSlotEndpoint } from '../src/endpoints/holdSlot.js'
 import { createReleaseSlotEndpoint } from '../src/endpoints/releaseSlot.js'
-import { expandRequiredResources } from '../src/hooks/reservations/expandRequiredResources.js'
+import { prepareReservationPlan } from '../src/hooks/reservations/planReservation.js'
 import { getAvailableSlots, peakUnits } from '../src/services/AvailabilityService.js'
 import { makeOwnerModeCreate, makeStandaloneCustomerAccess } from '../src/utilities/ownerAccess.js'
 
@@ -332,9 +332,9 @@ describe('slots load occupancy once per resource (#11)', () => {
 })
 
 describe('fail closed (#10)', () => {
-  test('expandRequiredResources rethrows a failed service read', async () => {
+  test('prepareReservationPlan rethrows a failed service read', async () => {
     const boom = new Error('db down')
-    const hook = expandRequiredResources(resolved)
+    const hook = prepareReservationPlan(resolved)
     await expect(
       hook({
         context: {},

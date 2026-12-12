@@ -6,6 +6,8 @@ Zobacz [stan wdrożenia i pomiary](./README.md). Poniższe szacunki pochodzą z 
 
 Wprowadzono część etapów 3 i 4. Powtórzenia utworzenia rezerwacji obsługuje `POST /reserve/v2/book`. Włączenie `bookingCommands` wymaga migracji prywatnej kolekcji i jej unikalnego indeksu. Włączenie `slotHolds.includeRequiredResources` wymaga migracji pozycji holdu. Przed przełączeniem wszystkich procesów należy wstrzymać nowe blokady i poczekać na wygaśnięcie starych.
 
+[Planer rezerwacji](./quality.md) obejmuje teraz wiele etapów i wymagane pule każdej usługi. Do wdrożenia wystarcza dotychczasowe pole `items`. Przed przełączeniem trzeba sprawdzić, czy adaptery odczytują godziny pozycji i przesyłają [właściwy zestaw danych przy edycji](../booking-features.md#updating-reservations). Przed uruchomieniem sprzedaży pakietów wymagających gwarancji na czas płatności pozostaje rozszerzenie holdów na kilka okien.
+
 ## Pierwotne kryteria odbioru
 
 | PR | Zakres | Warunek odbioru |

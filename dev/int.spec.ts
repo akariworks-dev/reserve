@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from 'vitest'
 import { resolveConfig } from '../src/defaults.js'
 import { createCancelBookingEndpoint } from '../src/endpoints/cancelBooking.js'
 import { createBookingEndpoint } from '../src/endpoints/createBooking.js'
-import { validateGuestBooking } from '../src/hooks/reservations/validateGuestBooking.js'
 import { resolveGuestBookingAllowed } from '../src/utilities/guestBooking.js'
 
 let payload: Payload
@@ -2325,21 +2324,18 @@ describe('Guest bookings - validation hook', () => {
 
   it('admin bypasses the per-service gate for guest bookings', async () => {
     const { resource, service } = await makeServiceAndResource('disabled')
-    const hook = validateGuestBooking(resolveConfig({}))
     const data: Record<string, unknown> = {
       guest: { name: 'Walk In', email: 'admin-guest@example.com' },
       resource: resource.id,
       service: service.id,
       startTime: future(72),
     }
-    const result = await hook({
-      context: {},
+    const result = await payload.create({
+      collection: col('reservations'),
       data,
-      operation: 'create',
-      req: { payload, t: (k: string) => k, user: { id: 1, collection: 'users' } },
-    } as unknown as Parameters<ReturnType<typeof validateGuestBooking>>[0])
-    expect(result).toBe(data)
-    expect(typeof data.cancellationToken).toBe('string')
+      user: { id: 1, collection: 'users' },
+    })
+    expect(typeof result.cancellationToken).toBe('string')
   })
 
   it('a customer booking does not receive a cancellation token', async () => {
@@ -2668,22 +2664,21 @@ describe('Reservation plugin - requiredResources auto-expansion', () => {
     ).rejects.toThrow()
   })
 
-  it('does not re-expand items on update (create-only)', async () => {
+  it('restores all required allocations when an update clears items', async () => {
     const created = await payload.create({
       collection: col('reservations'),
       data: { customer: custId, resource: stylistId, service: svcId, startTime: '2032-05-04T13:00:00.000Z', status: 'pending' },
     })
     const createdItemCount = ((created as { items?: unknown[] }).items ?? []).length
 
-    // Clear items and update; the hook must NOT re-add them on update.
+    // A PATCH cannot release a required pool while keeping the service.
     const updated = await payload.update({
       id: created.id,
       collection: col('reservations'),
       data: { items: [] },
     })
-    expect(((updated as { items?: unknown[] }).items ?? []).length).toBe(0)
-    // Sanity: create DID expand (so the test is meaningful)
-    expect(createdItemCount).toBeGreaterThan(0)
+    expect(createdItemCount).toBe(2)
+    expect((updated as { items?: unknown[] }).items).toHaveLength(createdItemCount)
   })
 })
 

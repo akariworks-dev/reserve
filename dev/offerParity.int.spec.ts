@@ -169,8 +169,9 @@ test.each([1, 5, 10])('bounded Local API reads for %i resources', async (size) =
     const lookup = reads()
     spies.forEach((spy) => spy.mockClear())
     expect((await book('10:00', id)).status).toBe(201)
-    expect(lookup).toBeLessThanOrEqual(26)
-    expect(reads()).toBeLessThanOrEqual(48)
+    // Identical service windows share the catalog and occupancy reads.
+    expect(lookup).toBeLessThanOrEqual(5)
+    expect(reads()).toBeLessThanOrEqual(8)
   } finally {
     spies.forEach((spy) => spy.mockRestore())
   }
