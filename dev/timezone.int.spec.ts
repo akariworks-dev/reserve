@@ -176,6 +176,7 @@ describe('Business timezone (Europe/Paris) — schedule resolution', () => {
       timeZone: 'Europe/Paris',
     })
 
+    if (!result) {throw new Error('Expected resource availability')}
     const keys = result.days.map((d) => d.date)
     expect(keys).toContain('2026-07-01')
 

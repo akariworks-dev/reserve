@@ -1,6 +1,6 @@
 # REST API
 
-The plugin mounts seven endpoints, plus two more when `slotHolds` is enabled. All but one are under `/api/reserve/`; the customer-search endpoint is mounted at `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
+The plugin mounts seven endpoints by default. `slotHolds` adds two and `bookingCommands` adds one. All but one are under `/api/reserve/`; the customer-search endpoint is mounted at `/api/reservation-customer-search`. Each endpoint authorizes the request itself — some then write with access overridden, so a collection `access` rule is not always what decides. See [Access Control](./access-control.md#endpoints-enforce-collection-access-control).
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -9,6 +9,7 @@ The plugin mounts seven endpoints, plus two more when `slotHolds` is enabled. Al
 | GET | `/api/reserve/resource-availability` | Shift windows, time-off, and busy intervals for a resource over a date range; staff/admin only |
 | GET | `/api/reserve/effective-timezone` | The business timezone for the current request's selected tenant (`tenant → global → UTC`); authenticated only |
 | POST | `/api/reserve/book` | Create a booking (supports `guest` and `items`); fires `beforeBookingCreate` hooks |
+| POST | `/api/reserve/v2/book` | Opt-in [retry-safe booking command](./booking-commands.md) with an `Idempotency-Key` header |
 | POST | `/api/reserve/cancel` | Cancel a booking (authenticated owner/admin, or guest via `token`) |
 | GET | `/api/reservation-customer-search` | Search customers by name/email/phone; privileged staff/admin only |
 | POST | `/api/reserve/hold` | Only with `slotHolds.enabled`: hold a slot during checkout — see [Slot Holds](./slot-holds.md) |

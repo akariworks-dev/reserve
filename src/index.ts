@@ -10,6 +10,8 @@ export {
 } from './services/index.js'
 export type { EmptyReason } from './services/index.js'
 export type {
+  BookingCommandsConfig,
+  BookingScope,
   CapacityMode,
   DurationType,
   ExternalBusyInterval,

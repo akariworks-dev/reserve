@@ -5,6 +5,7 @@ import { deepMergeSimple } from 'payload/shared'
 
 import type { ReservationPluginConfig } from './types.js'
 
+import { createBookingCommandsCollection } from './collections/BookingCommands.js'
 import { createCustomersCollection } from './collections/Customers.js'
 import { createHoldsCollection } from './collections/Holds.js'
 import { createReservationsCollection } from './collections/Reservations.js'
@@ -12,6 +13,7 @@ import { createResourcesCollection } from './collections/Resources.js'
 import { createSchedulesCollection } from './collections/Schedules.js'
 import { createServicesCollection } from './collections/Services.js'
 import { resolveConfig } from './defaults.js'
+import { createBookingCommandEndpoint } from './endpoints/bookingCommand.js'
 import { createCancelBookingEndpoint } from './endpoints/cancelBooking.js'
 import { createCheckAvailabilityEndpoint } from './endpoints/checkAvailability.js'
 import { createBookingEndpoint } from './endpoints/createBooking.js'
@@ -170,6 +172,21 @@ export const payloadReserve =
       ...(resolved.userCollection ? [] : [resolved.slugs.customers]),
     ]
 
+    const commands = resolved.bookingCommands
+    if (
+      commands &&
+      (!commands.slug ||
+        [
+          'reservation-customer-search',
+          'reserve',
+          resolved.slugs.holds,
+          ...slugsToRegister,
+        ].includes(commands.slug) ||
+        config.collections.some((collection) => collection.slug === commands.slug))
+    ) {
+      throw new Error('bookingCommands.slug must be a distinct collection slug')
+    }
+
     // C11: fail with a clear, actionable error on slug collision instead of
     // Payload's generic DuplicateCollection throw.
     for (const slug of slugsToRegister) {
@@ -238,6 +255,7 @@ export const payloadReserve =
       // Only when slot holds are enabled — an install that never opts in gets no
       // extra collection and no schema change.
       ...(resolved.slotHolds.enabled ? [createHoldsCollection(resolved)] : []),
+      ...(commands ? [createBookingCommandsCollection(commands.slug)] : []),
     )
 
     // C3: collections are registered (above) even when disabled so the DB schema
@@ -483,6 +501,7 @@ export const payloadReserve =
       createCancelBookingEndpoint(resolved),
       createCheckAvailabilityEndpoint(resolved),
       createBookingEndpoint(resolved),
+      ...(commands ? [createBookingCommandEndpoint(resolved)] : []),
       createCustomerSearchEndpoint(resolved),
       createEffectiveTimezoneEndpoint(resolved),
       createGetSlotsEndpoint(resolved),

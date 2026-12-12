@@ -27,3 +27,30 @@ export type EmptyReason =
   | 'resource_inactive'
   | 'service_inactive'
   | 'window_too_short'
+
+export type ResourceID = number | string
+
+export type HoldRequest = {
+  endTime?: string
+  guestCount?: number
+  resource: ResourceID
+  service: ResourceID
+  startTime: string
+}
+
+/** Explicit fields supported by the versioned booking command. */
+export type BookingCommand = {
+  customer?: ResourceID
+  guest?: { email?: string; name: string; phone?: string }
+  holdToken?: string
+  items?: Array<{ resource: ResourceID } & Partial<HoldRequest>>
+  notes?: string
+} & HoldRequest
+
+/** Immutable result at creation time. No guest data, credentials or relations. */
+export type BookingReceipt = {
+  endTime: string
+  id: ResourceID
+  startTime: string
+  status: string
+}

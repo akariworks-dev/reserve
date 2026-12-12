@@ -97,9 +97,9 @@ describe('C1: Services owner relationship targets the resolved owner collection'
     })
     const services = createServicesCollection(resolved)
     const ownerField = services.fields.find(
-      (f): f is { name: string } & Record<string, unknown> => 'name' in f && f.name === 'owner',
+      (f) => 'name' in f && f.name === 'owner',
     )
-    expect(ownerField?.relationTo).toBe('staff')
+    expect(ownerField).toMatchObject({ relationTo: 'staff' })
   })
 })
 

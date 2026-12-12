@@ -7,7 +7,9 @@ pnpm pack --pack-destination "$work" > "$work/pack.log"
 package="$work/node_modules/payload-reserve"
 mkdir -p "$package"
 tar -xzf "$work"/*.tgz -C "$package" --strip-components=1
+cp dev/payload-types.ts "$work/payload-types.ts"
 cd "$work"
+echo '{"name":"reserve-consumer","private":true,"type":"module"}' >package.json
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
@@ -29,3 +31,27 @@ for (const path of ['client', 'rsc']) {
   await assert.rejects(import('payload-reserve/' + path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
 }
 JS
+# The dev harness uses multiple collection configurations. This consumer
+# binds one concrete schema to catch incompatible published declarations.
+cat >consumer.mts <<'TS'
+import type { Config } from './payload-types.js'
+import { payloadReserve } from 'payload-reserve'
+import { createReserveApi, type BookingReceipt } from 'payload-reserve/api'
+
+declare module 'payload' {
+  interface GeneratedTypes extends Config {}
+}
+
+payloadReserve({
+  bookingCommands: {
+    authorize: ({req}) => req.user ? {scope: 'store'} : null,
+  },
+})
+
+const receipt: Promise<BookingReceipt> = createReserveApi().bookOnce('checkout-test', {
+  resource: 'room',
+  service: 'service',
+  startTime: '2035-02-05T10:00:00Z',
+})
+TS
+../.bin/tsc --noEmit --strict --skipLibCheck --target ES2022 --module NodeNext consumer.mts

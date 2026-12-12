@@ -1,11 +1,24 @@
 /** Browser and server transport for third-party adapters. No CMS or UI runtime. */
-import type { EmptyReason, ResourceAvailability } from './contracts.js'
+import type {
+  BookingCommand,
+  BookingReceipt,
+  EmptyReason,
+  HoldRequest,
+  ResourceAvailability,
+  ResourceID,
+} from './contracts.js'
 
 import { extractErrorMessage } from './utilities/extractErrorMessage.js'
 
-export type { EmptyReason, ResourceAvailability } from './contracts.js'
+export type {
+  BookingCommand,
+  BookingReceipt,
+  EmptyReason,
+  HoldRequest,
+  ResourceAvailability,
+  ResourceID,
+} from './contracts.js'
 
-export type ResourceID = number | string
 export type OfferRequest = {
   date: string
   guestCount?: number
@@ -17,22 +30,10 @@ export type OfferResponse = {
   reason?: EmptyReason
   slots: Array<{ end: string; start: string }>
 }
-export type HoldRequest = {
-  endTime?: string
-  guestCount?: number
-  resource: ResourceID
-  service: ResourceID
-  startTime: string
-}
 export type BookingRequest = {
   [field: string]: unknown
-  customer?: ResourceID
-  guest?: { email?: string; name: string; phone?: string }
-  holdToken?: string
   idempotencyKey?: string
-  items?: Array<{ resource: ResourceID } & Partial<HoldRequest>>
-  notes?: string
-} & HoldRequest
+} & BookingCommand
 export type Reservation = {
   [field: string]: unknown
   endTime: string
@@ -82,7 +83,12 @@ export function createReserveApi({
   fetch?: typeof globalThis.fetch
 } = {}) {
   const base = baseURL.replace(/\/+$/, '')
-  async function request<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
+  async function request<T>(
+    path: string,
+    signal?: AbortSignal,
+    body?: unknown,
+    key?: string,
+  ): Promise<T> {
     const response = await send(base + path, {
       cache: 'no-store',
       signal,
@@ -90,7 +96,10 @@ export function createReserveApi({
         ? {}
         : {
             body: JSON.stringify(body),
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(key !== undefined ? { 'Idempotency-Key': key } : {}),
+            },
             method: 'POST',
           }),
     })
@@ -113,6 +122,8 @@ export function createReserveApi({
       request<OfferResponse>('/reserve/availability' + query(options), signal),
     book: (input: BookingRequest, signal?: AbortSignal) =>
       request<Reservation>('/reserve/book', signal, input),
+    bookOnce: (key: string, input: BookingCommand, signal?: AbortSignal) =>
+      request<BookingReceipt>('/reserve/v2/book', signal, input, key),
     cancel: (
       input: { reason?: string; reservationId: ResourceID; token?: string },
       signal?: AbortSignal,

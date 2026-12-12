@@ -78,6 +78,8 @@ export interface Config {
     schedules: Schedule;
     reservations: Reservation;
     customers: Customer;
+    'reservation-holds': ReservationHold;
+    'reservation-commands': ReservationCommand;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -102,6 +104,8 @@ export interface Config {
     schedules: SchedulesSelect<false> | SchedulesSelect<true>;
     reservations: ReservationsSelect<false> | ReservationsSelect<true>;
     customers: CustomersSelect<false> | CustomersSelect<true>;
+    'reservation-holds': ReservationHoldsSelect<false> | ReservationHoldsSelect<true>;
+    'reservation-commands': ReservationCommandsSelect<false> | ReservationCommandsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -115,7 +119,6 @@ export interface Config {
   globalsSelect: {};
   locale: null;
   widgets: {
-    'reservation-todays-reservations': ReservationTodaysReservationsWidget;
     collections: CollectionsWidget;
   };
   user: User | Customer;
@@ -291,6 +294,7 @@ export interface Resource {
    */
   timezone?: string | null;
   resourceType?: ('staff' | 'equipment' | 'room') | null;
+  bookingLock?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -402,6 +406,45 @@ export interface Customer {
   collection: 'customers';
 }
 /**
+ * Short-lived slot claims taken during checkout. Rows past their expiry are ignored and swept automatically.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "reservation-holds".
+ */
+export interface ReservationHold {
+  id: string;
+  resource: string | Resource;
+  service: string | Service;
+  startTime: string;
+  endTime: string;
+  guestCount?: number | null;
+  expiresAt: string;
+  token: string;
+  customer?: (string | null) | Customer;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "reservation-commands".
+ */
+export interface ReservationCommand {
+  id: string;
+  keyDigest: string;
+  intentDigest: string;
+  receipt?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
@@ -464,6 +507,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'customers';
         value: string | Customer;
+      } | null)
+    | ({
+        relationTo: 'reservation-holds';
+        value: string | ReservationHold;
+      } | null)
+    | ({
+        relationTo: 'reservation-commands';
+        value: string | ReservationCommand;
       } | null);
   globalSlug?: string | null;
   user:
@@ -634,6 +685,7 @@ export interface ResourcesSelect<T extends boolean = true> {
   capacityMode?: T;
   timezone?: T;
   resourceType?: T;
+  bookingLock?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -739,6 +791,33 @@ export interface CustomersSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "reservation-holds_select".
+ */
+export interface ReservationHoldsSelect<T extends boolean = true> {
+  resource?: T;
+  service?: T;
+  startTime?: T;
+  endTime?: T;
+  guestCount?: T;
+  expiresAt?: T;
+  token?: T;
+  customer?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "reservation-commands_select".
+ */
+export interface ReservationCommandsSelect<T extends boolean = true> {
+  keyDigest?: T;
+  intentDigest?: T;
+  receipt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv_select".
  */
 export interface PayloadKvSelect<T extends boolean = true> {
@@ -779,16 +858,6 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "reservation-todays-reservations_widget".
- */
-export interface ReservationTodaysReservationsWidget {
-  data?: {
-    [k: string]: unknown;
-  };
-  width: 'medium' | 'large';
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "collections_widget".
  */
 export interface CollectionsWidget {
@@ -803,9 +872,4 @@ export interface CollectionsWidget {
  */
 export interface Auth {
   [k: string]: unknown;
-}
-
-
-declare module 'payload' {
-  export interface GeneratedTypes extends Config {}
 }

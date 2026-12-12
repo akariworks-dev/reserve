@@ -272,9 +272,9 @@ describe('Reservation plugin - validateConflicts hook', () => {
 })
 
 describe('Reservation plugin - validateStatusTransition hook', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({
@@ -487,9 +487,9 @@ describe('Reservation plugin - validateCancellation hook', () => {
 // next booking must be rejected.
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - inventory mode (per-reservation quantity)', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   // Use a unique time window far in the future so these tests do not conflict
   // with other suites that share the same in-memory DB.
@@ -610,9 +610,9 @@ describe('Reservation plugin - inventory mode (per-reservation quantity)', () =>
 // Reservations consume guestCount units of the resource's total quantity.
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - capacity mode (per-guest)', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   const BASE_TIME = '2030-02-10T09:00:00.000Z'
 
@@ -721,9 +721,9 @@ describe('Reservation plugin - capacity mode (per-guest)', () => {
 // Idempotency keys
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - idempotency key', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({
@@ -825,9 +825,9 @@ describe('Reservation plugin - idempotency key', () => {
 // guestCount field
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - guestCount field', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({
@@ -888,7 +888,7 @@ describe('Reservation plugin - guestCount field', () => {
 // durationType field on Services
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - durationType on Services', () => {
-  let customerId: string
+  let customerId: number | string
 
   beforeAll(async () => {
     const customer = await payload.create({
@@ -1036,9 +1036,9 @@ describe('Reservation plugin - durationType on Services', () => {
 // constructors to avoid timezone mismatches in CI environments.
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - available slots (getAvailableSlots service)', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   // April 8 2030 is a confirmed Monday. Pass a day-key string so resolution is
   // TZ-independent (avoids server-local new Date(y,m,d) midnight ambiguity).
@@ -1192,10 +1192,10 @@ describe('Reservation plugin - available slots (getAvailableSlots service)', () 
 // Multi-resource bookings (items array)
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - multi-resource bookings (items array)', () => {
-  let serviceId: string
-  let resourceAId: string
-  let resourceBId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceAId: number | string
+  let resourceBId: number | string
+  let customerId: number | string
 
   const MULTI_START_1 = '2030-06-10T09:00:00.000Z'
   const MULTI_START_2 = '2030-06-10T11:00:00.000Z'
@@ -1304,10 +1304,10 @@ describe('Reservation plugin - multi-resource bookings (items array)', () => {
 })
 
 describe('Reservation plugin - occupancy counting for items-held resources', () => {
-  let svcId: string
-  let primaryId: string
-  let poolId: string
-  let custId: string
+  let svcId: number | string
+  let primaryId: number | string
+  let poolId: number | string
+  let custId: number | string
   const T = '2031-03-04T09:00:00.000Z'
 
   beforeAll(async () => {
@@ -1365,9 +1365,9 @@ describe('Reservation plugin - occupancy counting for items-held resources', () 
 // skipReservationHooks escape hatch
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - skipReservationHooks context flag', () => {
-  let serviceId: string
-  let resourceId: string
-  let customerId: string
+  let serviceId: number | string
+  let resourceId: number | string
+  let customerId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({
@@ -1793,7 +1793,7 @@ describe('Reservation plugin - slot generation with buffers', () => {
 // Schedule time validation (H2+M3)
 // ---------------------------------------------------------------------------
 describe('Reservation plugin - schedule time validation', () => {
-  let resourceId: string
+  let resourceId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({
@@ -2606,10 +2606,10 @@ describe('mergeResourceIds', () => {
 })
 
 describe('Reservation plugin - requiredResources auto-expansion', () => {
-  let svcId: string
-  let stylistId: string
-  let chairId: string
-  let custId: string
+  let svcId: number | string
+  let stylistId: number | string
+  let chairId: number | string
+  let custId: number | string
   const T1 = '2032-05-04T09:00:00.000Z'
   const T2 = '2032-05-04T11:00:00.000Z'
 
@@ -2688,10 +2688,10 @@ describe('Reservation plugin - requiredResources auto-expansion', () => {
 })
 
 describe('Reservation plugin - multi-resource slot discovery', () => {
-  let svcId: string
-  let stylistId: string
-  let chairId: string
-  let custId: string
+  let svcId: number | string
+  let stylistId: number | string
+  let chairId: number | string
+  let custId: number | string
   const DAY = new Date(2033, 3, 4) // local midnight, arbitrary weekday
 
   // Seed all weekdays so the resolved window is the same regardless of which
@@ -2963,10 +2963,10 @@ describe('Reservation plugin - enforceActive threads through to endpoints', () =
 })
 
 describe('Reservation plugin - multi-resource startTime span', () => {
-  let svcId: string
-  let primaryId: string
-  let earlyId: string
-  let custId: string
+  let svcId: number | string
+  let primaryId: number | string
+  let earlyId: number | string
+  let custId: number | string
   // Booking 1: top-level startTime 10:00, but an item holds `early` resource at 08:00-09:00.
   const PRIMARY_START = '2034-02-06T10:00:00.000Z'
   const EARLY_START = '2034-02-06T08:00:00.000Z'
@@ -3636,6 +3636,7 @@ describe('resource-availability endpoint logic', () => {
       timeZone: 'UTC',
     })
 
+    if (!result) {throw new Error('Expected resource availability')}
     expect(result.quantity).toBe(1)
     const monday = result.days.find((d) => d.date === '2026-06-08') // Monday → has a shift
     expect(monday?.shiftWindows.length).toBeGreaterThan(0)
@@ -3677,6 +3678,7 @@ describe('resource-availability endpoint logic', () => {
       start: new Date('2026-07-06T00:00:00.000Z'),
       timeZone: 'UTC',
     })
+    if (!result) {throw new Error('Expected resource availability')}
     const day = result.days.find((d) => d.date === '2026-07-06')
     expect(day?.shiftWindows.length ?? 0).toBe(0)
     expect(day?.timeOff.length ?? 0).toBe(0)
@@ -3757,6 +3759,7 @@ describe('resource-availability requiredPools', () => {
       timeZone: 'UTC',
     })
 
+    if (!result) {throw new Error('Expected resource availability')}
     expect(result.requiredPools.length).toBe(1)
     expect(result.requiredPools[0].quantity).toBe(2)
     expect(result.requiredPools[0].busy.some((b) => new Date(b.start).toISOString() === '2026-06-08T10:00:00.000Z')).toBe(true)
@@ -4691,7 +4694,7 @@ describe('Reservation plugin - debug config option', () => {
 })
 
 describe('Reservation plugin - checkAvailability debug traces', () => {
-  let resId: string
+  let resId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({
@@ -4789,7 +4792,7 @@ describe('Reservation plugin - checkAvailability debug traces', () => {
 describe.skipIf(Boolean(process.env.PG_URL || process.env.SQLITE))(
   'Reservation plugin - checkAvailability bufferFor error trace',
   () => {
-    let bufResId: string
+    let bufResId: number | string
 
     beforeAll(async () => {
       const service = await payload.create({
@@ -4878,8 +4881,8 @@ describe.skipIf(Boolean(process.env.PG_URL || process.env.SQLITE))(
 )
 
 describe('Reservation plugin - getAvailableSlots debug traces', () => {
-  let svcId: string
-  let schedResId: string
+  let svcId: number | string
+  let schedResId: number | string
   const MON = '2030-04-08' // a Monday
 
   beforeAll(async () => {
@@ -4923,7 +4926,7 @@ describe('Reservation plugin - getAvailableSlots debug traces', () => {
     return slots
   }
 
-  const linesFor = (info: ReturnType<typeof vi.spyOn>, tid: string) =>
+  const linesFor = (info: { mock: { calls: unknown[][] } }, tid: string) =>
     info.mock.calls
       .map(([o]) => o as Record<string, unknown>)
       .filter((o) => o?.event === 'reserve_debug' && o.traceId === tid)
@@ -4980,8 +4983,8 @@ describe('Reservation plugin - getAvailableSlots debug traces', () => {
 })
 
 describe('Reservation plugin - slots endpoint debug traces', () => {
-  let svcId: string
-  let resId: string
+  let svcId: number | string
+  let resId: number | string
   const MON = '2030-04-08'
 
   beforeAll(async () => {
@@ -5033,9 +5036,9 @@ describe('Reservation plugin - slots endpoint debug traces', () => {
 })
 
 describe('Reservation plugin - validateConflicts debug traces', () => {
-  let svcId: string
-  let resId: string
-  let custId: string
+  let svcId: number | string
+  let resId: number | string
+  let custId: number | string
   const START = '2030-07-15T09:00:00.000Z'
   const END = '2030-07-15T10:00:00.000Z'
 
@@ -5112,7 +5115,7 @@ describe('Reservation plugin - validateConflicts debug traces', () => {
 })
 
 describe('Reservation plugin - resourceAvailability debug traces', () => {
-  let resId: string
+  let resId: number | string
 
   beforeAll(async () => {
     const service = await payload.create({

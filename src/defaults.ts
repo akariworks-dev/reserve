@@ -159,6 +159,10 @@ export function resolveConfig(
     access: pluginOptions.access ?? {},
     adminGroup: pluginOptions.adminGroup ?? DEFAULT_ADMIN_GROUP,
     allowGuestBooking: pluginOptions.allowGuestBooking ?? DEFAULT_ALLOW_GUEST_BOOKING,
+    bookingCommands: pluginOptions.bookingCommands && {
+      slug: pluginOptions.bookingCommands.slug ?? 'reservation-commands',
+      authorize: pluginOptions.bookingCommands.authorize,
+    },
     cancellationNoticePeriod:
       pluginOptions.cancellationNoticePeriod ?? DEFAULT_CANCELLATION_NOTICE_PERIOD,
     collectionOverrides: pluginOptions.collectionOverrides ?? {},
@@ -240,6 +244,9 @@ export function resolveConfig(
     validateTimezone(resolved.timezone)
     if (!(resolved.maxFlexibleDuration > 0)) {
       throw new Error('maxFlexibleDuration must be a positive number of minutes')
+    }
+    if (resolved.bookingCommands && typeof resolved.bookingCommands.authorize !== 'function') {
+      throw new Error('bookingCommands.authorize is required')
     }
     if (!Number.isInteger(resolved.maxPublicItems) || resolved.maxPublicItems < 1) {
       throw new Error('maxPublicItems must be a positive integer')

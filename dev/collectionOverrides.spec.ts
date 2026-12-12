@@ -52,7 +52,8 @@ describe('applyCollectionOverride', () => {
 
   it('shallow-merges other keys (admin/labels) and ignores slug', () => {
     const result = applyCollectionOverride(baseCollection(), {
-      slug: 'hijacked' as never,
+      // @ts-expect-error The public type rejects slug overrides. Check JS callers too.
+      slug: 'hijacked',
       admin: { group: 'Bookings' },
     })
     expect(result.slug).toBe('services')

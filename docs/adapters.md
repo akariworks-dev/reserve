@@ -40,6 +40,7 @@ Pass a business day such as `2035-01-08`. Render the returned instants in the ap
 | Public offers, with optional additional resources and guest count | `availability` or `slots` |
 | Claim one resource during checkout and release early | `hold`, `release` |
 | Write or cancel a reservation | `book`, `cancel` |
+| Retry-safe checkout (requires [booking commands](./booking-commands.md)) | `bookOnce` |
 | Authorized staff availability and customer lookup | `resourceAvailability`, `customers` |
 | Selected tenant timezone for a signed-in user | `effectiveTimezone` |
 

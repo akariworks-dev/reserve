@@ -1,5 +1,26 @@
 import type { CollectionConfig, Field, PayloadRequest } from 'payload'
 
+import type { BookingCommand, ResourceID } from './contracts.js'
+
+export type BookingScope = {
+  /** Stable, server-verified session identity required for guests. */
+  guestSession?: string
+  /** Stable host namespace, for example a store identifier. */
+  scope: string
+  /** Supplied by trusted host code when the reservation collection is tenant scoped. */
+  tenant?: ResourceID | ResourceID[]
+}
+
+export type BookingCommandsConfig = {
+  /** Called on every request, including replay. Return null to deny access. */
+  authorize: (args: {
+    booking: Readonly<BookingCommand>
+    req: PayloadRequest
+  }) => BookingScope | null | Promise<BookingScope | null>
+  /** Private collection with a unique command index. */
+  slug?: string
+}
+
 // --- Duration & Capacity models ---
 
 export type DurationType = 'fixed' | 'flexible' | 'full-day'
@@ -220,6 +241,8 @@ export type ReservationPluginConfig = {
   adminGroup?: string
   /** Allow bookings without a customer account by default (per-service override available) */
   allowGuestBooking?: boolean
+  /** Opt in to POST /reserve/v2/book and its transactional command ledger. */
+  bookingCommands?: BookingCommandsConfig
   /** Hours of notice required before cancellation */
   cancellationNoticePeriod?: number
   /** Per-collection overrides applied to the generated collections (issue #4) */
@@ -352,6 +375,7 @@ export type ResolvedReservationPluginConfig = {
   }
   adminGroup: string
   allowGuestBooking: boolean
+  bookingCommands?: Required<BookingCommandsConfig>
   cancellationNoticePeriod: number
   collectionOverrides: {
     customers?: CollectionOverride

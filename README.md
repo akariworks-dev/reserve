@@ -90,6 +90,7 @@ Also published at **[docs.payloadreserve.com](https://docs.payloadreserve.com)**
 | [Collections](./docs/collections.md) | Fields of each collection, the delete guard |
 | [Booking Features](./docs/booking-features.md) | Duration types, multi-resource, capacity, guest bookings |
 | [Status Machine](./docs/status-machine.md) | Statuses, transitions, the hook chain |
+| [Booking commands](./docs/booking-commands.md) | Safe checkout retries and durable receipts |
 | [Slot Holds](./docs/slot-holds.md) | Holding a slot during checkout |
 | [Staff Scheduling](./docs/staff-scheduling.md) | Auto-provisioned staff resources, time off |
 | [Timezones](./docs/timezones.md) | Business and per-tenant timezones |

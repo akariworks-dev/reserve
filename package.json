@@ -59,6 +59,7 @@
     "test": "pnpm test:int && pnpm test:e2e",
     "test:e2e": "playwright test",
     "test:int": "vitest",
+    "typecheck": "tsc --project dev/tsconfig.json --noEmit",
     "prepublishOnly": "pnpm build"
   },
   "devDependencies": {

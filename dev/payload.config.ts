@@ -1,4 +1,4 @@
-import type { CollectionSlug, Field, Plugin } from 'payload'
+import type { CollectionConfig, CollectionSlug, Field, Plugin } from 'payload'
 
 import { smsPlugin } from '@elghaied/payload-plugin-sms'
 import { mockAdapter } from '@elghaied/payload-plugin-sms/mock'
@@ -80,7 +80,7 @@ const buildConfigWithMemoryDB = async () => {
   }
 
   // Build the collections array; conditionally extend it when MT is enabled.
-  const collections = [
+  const collections: CollectionConfig[] = [
     {
       slug: 'users',
       auth: true,
@@ -126,7 +126,7 @@ const buildConfigWithMemoryDB = async () => {
       slug: 'tenants',
       admin: { useAsTitle: 'name' },
       fields: [{ name: 'name', type: 'text' as const, required: true }],
-    } as (typeof collections)[number])
+    })
 
     // Add superAdmin + tenants fields to the users collection
     const usersCollection = collections.find((c) => c.slug === 'users')
@@ -165,6 +165,10 @@ const buildConfigWithMemoryDB = async () => {
         services: { read: () => true },
       },
       allowGuestBooking: true,
+      // Exercise the versioned endpoint with authenticated callers only.
+      bookingCommands: {
+        authorize: ({ req }) => req.user && !MT ? { scope: 'dev' } : null,
+      },
       cancellationNoticePeriod: 24,
       defaultBufferTime: 10,
       getExternalBusy: externalBusyResolver,
@@ -273,6 +277,9 @@ const buildConfigWithMemoryDB = async () => {
       // parent and pin the CPU (117 orphans observed after one test session).
       // Regenerate types explicitly via `pnpm dev:generate-types`.
       autoGenerate: false,
+      // Tests instantiate different schemas (including numeric SQL IDs and
+      // host-defined slugs). Only the packaged consumer test binds this schema.
+      declare: false,
       outputFile: path.resolve(dirname, 'payload-types.ts'),
     },
   })
