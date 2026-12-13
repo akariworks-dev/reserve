@@ -16,14 +16,14 @@ const github = "https://github.com/wojtowicz-artur/payload-reserve";
     <section class="intro">
       <CalendarStack />
       <h1 id="_top" data-page-title tabindex="-1">
-        You want 10:30. <span>So do I.</span>
+        Two drivers. <span>One bloody seat.</span>
       </h1>
       <p>
-        There’s one studio. Hold the slot and I’ll try to grab it too.
-        See how Reservation Engine handles double bookings in Payload CMS.
+        We both want to book the racing&nbsp;car for 10:30. Beat me to it.
+        <span>You get the keys. <span>I get a <code>409</code> from Payload CMS.</span></span>
       </p>
       <div class="actions">
-        <a class="primary" href="#demo">Try it here <Icon name="down-arrow" size="1.15rem" /></a>
+        <a class="primary" href="#demo">Have a go <Icon name="down-arrow" size="1.15rem" /></a>
         <a href="/getting-started/">Install the plugin</a>
       </div>
       <a class="release" href="/changelog/">
@@ -82,6 +82,8 @@ const github = "https://github.com/wojtowicz-artur/payload-reserve";
     line-height: 1.1;
   }
   h1 span { color: var(--ink); }
+  p > span { display: block; }
+  p span span { display: inline-block; }
   p code { color: var(--command); font-size: .92em; }
   p {
     max-width: 39em;

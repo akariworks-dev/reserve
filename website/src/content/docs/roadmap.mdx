@@ -3,13 +3,13 @@ title: Road to 5.0
 description: What to try in the release candidate and how to tell the Payload 3 plugin from the standalone Payload 4 workspace.
 ---
 
-The [release candidate](/changelog/) is for Payload 3. Here’s what to try before you put real customers on it.
+The [Payload 3 release candidate](/changelog/) is ready for a shakedown. Here are three things to try before you hand the keys to a customer.
 
-## Put two people in the queue
+## Put two drivers in one car
 
-Open the same time in two sessions of your **own app**. Give the studio a capacity of one. Hold the slot in one session and try it in the other. The second request should get `409 slot_taken`. Release the hold and try again. [How holds work](/slot-holds/)
+Open the same time in two sessions of your **own app**. Set the car’s capacity to one. Hold the slot in one session and try it in the other. The second request should get `409 slot_taken`. Release the hold and try again. [How holds work](/slot-holds/)
 
-## Lose a response
+## Find a tunnel with terrible reception
 
 Turn on [booking commands](/booking-commands/). Send the same booking twice with the same key. Both responses should give you the same reservation ID. Change the time, reuse the key and check that the server refuses it.
 

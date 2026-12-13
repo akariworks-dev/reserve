@@ -1,14 +1,14 @@
 # Timezones
 
-Whose 10:30 is it? The studio’s. If the studio is in New York and you’re booking from Warsaw, label the time with its zone so you both show up at the right hour.
+At 10:30 in Silverstone it’s already evening at Suzuka. Tell people which circuit’s clock you’re using or somebody’s going to miss a very expensive afternoon.
 
 ## Business timezone
 
-Set `timezone` to the studio’s IANA timezone. It decides when a shift starts, which day `date=YYYY-MM-DD` refers to and where full-day bookings begin and end.
+Set `timezone` to the circuit’s IANA timezone. It decides when a shift starts, which day `date=YYYY-MM-DD` refers to and where full-day bookings begin and end.
 
 ```typescript
 payloadReserve({
-  timezone: 'America/New_York',
+  timezone: 'Europe/London',
 })
 ```
 

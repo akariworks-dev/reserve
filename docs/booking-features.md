@@ -59,7 +59,7 @@ Used for day-rate resources: hotel rooms, venue hire, equipment daily rental.
 
 ## Multi-Resource Bookings
 
-Booked the studio? You’ll probably want the lights and a camera too. Put the studio in `resource`, set its `service` and `startTime`, then list the gear in `items`. You get one reservation for the whole shoot.
+A racing car is a great deal more useful if you can also get a helmet. Put the car in `resource`, set its `service` and `startTime`, then list the helmet and racing suit in `items`. You get one reservation for the lot.
 
 ```typescript
 await payload.create({

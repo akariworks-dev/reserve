@@ -28,7 +28,7 @@ The request checks version 1 of the adapter contract and rejects incomplete or i
 
 ## Connect a third-party calendar
 
-Keep your calendar. Give `createOfferSource` a function that turns each available slot into an event your calendar understands. When the customer picks a day, call `load` with that date.
+You’ve finally got the calendar looking exactly right. Keep it. Give `createOfferSource` a function that turns each available slot into an event your calendar understands. When the customer picks a day, call `load` with that date.
 
 ```ts
 import { createOfferSource, createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
@@ -46,7 +46,7 @@ const unsubscribe = source.subscribe(() => {
   if (snapshot.status === 'ready') calendar.replaceEvents(snapshot.events)
   if (snapshot.status === 'error') reportError(snapshot.error)
 })
-await source.load({ date: '2037-01-05', service: 'lesson', resource: 'studio' })
+await source.load({ date: '2037-01-05', service: 'track-session', resource: 'racing-car' })
 
 // On teardown
 unsubscribe()

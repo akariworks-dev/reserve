@@ -3,11 +3,11 @@ import CopyCommand from "./CopyCommand.astro";
 import { Icon } from "@astrojs/starlight/components";
 ---
 
-<booking-demo id="demo" tabindex="-1" aria-label="Studio booking demo" role="region" data-pagefind-ignore>
+<booking-demo id="demo" tabindex="-1" aria-label="Track day booking demo" role="region" data-pagefind-ignore>
   <div class="window">
     <div class="bar">
       <span class="dots" aria-hidden="true"></span>
-      Just a demo. No real bookings.
+      Demo only. Zero horsepower.
       <button class="reset" title="Reset demo" aria-label="Reset demo">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -42,7 +42,7 @@ import { Icon } from "@astrojs/starlight/components";
           </svg>
           <h2 tabindex="-1"></h2>
           <p class="when"></p>
-          <p class="rival">My turn? <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
+          <p class="rival">My lap time? <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
           <p class="timer" role="timer"></p>
           <div class="request">
             <CopyCommand label="Copy hold request"><span class="snippet"></span></CopyCommand>
@@ -67,7 +67,7 @@ import { Icon } from "@astrojs/starlight/components";
   const label = (date: Date, options: Intl.DateTimeFormatOptions) =>
     date.toLocaleDateString("en-US", { timeZone: "UTC", ...options });
 
-  // One fictional studio, with all claims confined to this component.
+  // One fictional racing car, with all claims confined to this component.
   class BookingDemo extends HTMLElement {
     private interval?: number;
 
@@ -106,9 +106,9 @@ import { Icon } from "@astrojs/starlight/components";
           .filter(({ start }) => start.getUTCMinutes() % 30 === 0);
       }
 
-      // Both visitors check the same single-capacity room. Keep 10:30 free
+      // Both drivers check the same single-seater. Keep 10:30 free
       // in the sample schedule so the first visit matches the invitation.
-      const studio = () => {
+      const carAvailability = () => {
         const date = new Date(first + day * dayMs);
         const choices = slots(date);
         const busy = date.getUTCDate() % 3;
@@ -133,7 +133,7 @@ import { Icon } from "@astrojs/starlight/components";
           item.querySelector("span")!.textContent = label(value, { weekday: "short" });
           item.querySelector("b")!.textContent = String(value.getUTCDate());
         });
-        const choices = studio();
+        const choices = carAvailability();
         choices.forEach(({ start, available }, i) => {
           times[i].value = String(+start);
           times[i].textContent = time(start);
@@ -168,9 +168,9 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("summary").hidden = false;
         button("release").hidden = button("confirm").hidden = false;
         button("again").hidden = true;
-        heading.textContent = "You got " + time(new Date(start)) + ".";
-        // A second visitor asks for the very same start after the hold.
-        const second = studio().find((slot) => +slot.start === start);
+        heading.textContent = time(new Date(start)) + " is on hold.";
+        // A second driver asks for the very same start after the hold.
+        const second = carAvailability().find((slot) => +slot.start === start);
         byClass("rival").hidden = second?.available !== false;
         byClass("request").hidden = false;
         byClass("snippet").textContent =
@@ -188,8 +188,8 @@ import { Icon } from "@astrojs/starlight/components";
         window.clearInterval(this.interval);
         booked.add(start);
         byClass("request").hidden = byClass("rival").hidden = true;
-        heading.textContent = "You’re booked.";
-        byClass("timer").textContent = "I’ll find another studio.";
+        heading.textContent = "Booked. Here are the keys.";
+        byClass("timer").textContent = "I’ll get the bus.";
         button("release").hidden = button("confirm").hidden = true;
         button("again").hidden = false;
         heading.focus({ preventScroll: true });

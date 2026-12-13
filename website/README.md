@@ -25,7 +25,7 @@ Set `CHROMIUM_PATH` to use an existing local Chromium installation. The build ch
 
 ## Booking demo
 
-The booking demo runs entirely in the browser. The engine generates candidate times and checks capacity against a sample studio schedule in UTC. The 30-second hold and confirmed slots live in memory until reset or reload. A second capacity check simulates someone else trying the same time. The conflict message and SDK snippet illustrate what a real server would do. The demo sends no booking requests.
+The booking demo runs entirely in the browser. The engine generates candidate times and checks capacity against a sample track day schedule in UTC. The 30-second hold and confirmed slots live in memory until reset or reload. A second capacity check simulates someone else trying the same time. The conflict message and SDK snippet illustrate what a real server would do. The demo sends no booking requests.
 
 ## Release downloads
 

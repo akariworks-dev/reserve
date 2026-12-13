@@ -1,6 +1,6 @@
 # Getting started
 
-Want to see what happens when two people go for the same slot? [Try the studio demo](../website/README.md#booking-demo). It stays in your browser.
+Take the [racing car for a spin](../website/README.md#booking-demo). It’s a browser demo, so the tyres are free. Here’s how to wire up the same 30-second hold in your own app.
 
 ## Installation
 
@@ -15,7 +15,7 @@ Look for `@wojtowicz-artur/reservation-engine@5.0.0-rc.1`. Building from source?
 
 ## Quick start
 
-Add the plugin to `payload.config.ts`. This example lets signed-in customers hold a slot for 30 seconds.
+Add the plugin to `payload.config.ts` and turn on holds for signed-in customers.
 
 ```ts
 import { buildConfig } from 'payload'
@@ -35,7 +35,7 @@ export default buildConfig({
 
 ## Check what’s free
 
-In the Payload admin, create a 30-minute service and a studio with a capacity of one. Link the service to the studio and [give it some hours](./collections.md#schedules). In your frontend, pass their IDs and an open date to the client.
+In the Payload admin, create a 30-minute track session as a service. Add the car as a resource with a capacity of one. Link the service to the car and [give it some hours](./collections.md#schedules). In your frontend, pass their IDs and an open date to the client.
 
 ```ts
 import { createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
@@ -44,7 +44,7 @@ const api = createReserveApi()
 const { slots } = await api.availability({ resource, service, date })
 ```
 
-Use a date like `2030-06-10` in the studio’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability leaves every slot up for grabs.
+Use a date like `2030-06-10` in the circuit’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability leaves every slot up for grabs.
 
 ## Hold it, then book it
 
