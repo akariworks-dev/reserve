@@ -49,7 +49,7 @@ jobs:
       - run: pnpm test:int
 
   release:
-    if: github.repository == 'wojtowicz-artur/payload-reserve'
+    if: github.repository == 'wojtowicz-artur/reservation-engine'
     needs: [lint, build, test]
     runs-on: ubuntu-latest
     permissions:

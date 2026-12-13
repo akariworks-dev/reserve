@@ -3,7 +3,7 @@
 ## Installation
 
 ```bash
-npx skills add wojtowicz-artur/payload-reserve
+npx skills add wojtowicz-artur/reservation-engine
 ```
 
 ## Included Skills

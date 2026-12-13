@@ -7,9 +7,9 @@ The plugin owns collections, rules and HTTP endpoints. The host owns the interfa
 1. Remove the `calendar` and `components` plugin options and imports from `payload-reserve/client` and `payload-reserve/rsc`. Remove component paths and UI-only types from your configuration.
 2. Run `payload generate:importmap` in the host, restart it and check the default collection list and edit routes. The plugin registers no widgets, custom fields, calendar pages or detail drawers.
 3. Import `payloadReserve` from `@wojtowicz-artur/reservation-engine` on the server. In a UI adapter import `createReserveApi` from `@wojtowicz-artur/reservation-engine/api`. This entry point needs Fetch and has no React, Next or Payload runtime imports.
-4. Use a transactional database for booking, hold and schedule writes. An expired, consumed or mismatched token now fails with HTTP 409. See [slot holds](https://github.com/wojtowicz-artur/payload-reserve/blob/main/docs/slot-holds.md).
+4. Use a transactional database for booking, hold and schedule writes. An expired, consumed or mismatched token now fails with HTTP 409. See [slot holds](https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/slot-holds.md).
 
-The default slugs stay the same. Review the [optional schema changes](https://github.com/wojtowicz-artur/payload-reserve/blob/main/docs/reliability.md#rollout) before enabling revisions, the outbox or multi-stage holds. The plugin's sole peer dependency is `payload ^3.86.0`. Keep the dependencies your own Payload installation requires.
+The default slugs stay the same. Review the [optional schema changes](https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/reliability.md#rollout) before enabling revisions, the outbox or multi-stage holds. The plugin's sole peer dependency is `payload ^3.86.0`. Keep the dependencies your own Payload installation requires.
 
 ## Discover server features
 
@@ -82,18 +82,18 @@ Pass a business day such as `2035-01-08`. Render the returned instants in the ap
 | Adapter operation | Method |
 | --- | --- |
 | Public offers, with optional additional resources and guest count | `availability` or `slots` |
-| [Save an edit with the revision from the form](https://github.com/wojtowicz-artur/payload-reserve/blob/main/docs/reliability.md#editing-from-an-external-adapter) | `update` |
+| [Save an edit with the revision from the form](https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/reliability.md#editing-from-an-external-adapter) | `update` |
 | Claim one or more service windows and their required pools, or release early | `hold`, `release` |
 | Write or cancel a reservation | `book`, `cancel` |
-| Retry-safe checkout (requires [booking commands](https://github.com/wojtowicz-artur/payload-reserve/blob/main/docs/booking-commands.md)) | `bookOnce` |
+| Retry-safe checkout (requires [booking commands](https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/booking-commands.md)) | `bookOnce` |
 | Authorized staff availability and customer lookup | `resourceAvailability`, `customers` |
 | Selected tenant timezone for a signed-in user | `effectiveTimezone` |
 
 Each method accepts an optional final `AbortSignal`. Supply an absolute `baseURL` on the server. Pass a custom `fetch` to set credentials or authentication headers for a trusted origin. Never forward another user's cookies.
 
-`ReserveApiError` exposes `status`, `body`, `retryable`, optional machine-readable `code` and the `policy` code for [booking rule](https://github.com/wojtowicz-artur/payload-reserve/blob/main/docs/policies.md) denials. Network failures and aborts propagate from Fetch. Writes are sent once. After a lost response, reconcile the booking before retrying. Keep hold and cancellation tokens out of URLs and logs.
+`ReserveApiError` exposes `status`, `body`, `retryable`, optional machine-readable `code` and the `policy` code for [booking rule](https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/policies.md) denials. Network failures and aborts propagate from Fetch. Writes are sent once. After a lost response, reconcile the booking before retrying. Keep hold and cancellation tokens out of URLs and logs.
 
-See the [REST contract](./rest-api.md) and [HTTP checkout test](https://github.com/wojtowicz-artur/payload-reserve/blob/main/dev/e2e.spec.ts).
+See the [REST contract](./rest-api.md) and [HTTP checkout test](https://github.com/wojtowicz-artur/reservation-engine/blob/main/dev/e2e.spec.ts).
 
 ## Stay, rental and group series
 

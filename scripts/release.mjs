@@ -6,7 +6,7 @@ const { name, repository, version } = json('package.json')
 const tag = process.argv[2]
 if (
   name !== '@wojtowicz-artur/reservation-engine' ||
-  repository?.url !== 'git+https://github.com/wojtowicz-artur/payload-reserve.git'
+  repository?.url !== 'git+https://github.com/wojtowicz-artur/reservation-engine.git'
 ) {
   throw new Error('Review the package identity before publishing')
 }

@@ -19,11 +19,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wojtowicz-artur/payload-reserve.git"
+    "url": "git+https://github.com/wojtowicz-artur/reservation-engine.git"
   },
-  "homepage": "https://github.com/wojtowicz-artur/payload-reserve#readme",
+  "homepage": "https://github.com/wojtowicz-artur/reservation-engine#readme",
   "bugs": {
-    "url": "https://github.com/wojtowicz-artur/payload-reserve/issues"
+    "url": "https://github.com/wojtowicz-artur/reservation-engine/issues"
   },
   "type": "module",
   "exports": {

@@ -17,7 +17,7 @@ export default defineConfig({
       },
       customCss: ["./src/styles/custom.css"],
       social: [
-        { icon: "github", label: "GitHub", href: "https://github.com/wojtowicz-artur/payload-reserve" },
+        { icon: "github", label: "GitHub", href: "https://github.com/wojtowicz-artur/reservation-engine" },
       ],
       sidebar: [
         { label: "Start here", items: ["getting-started", "adapters", "examples"] },

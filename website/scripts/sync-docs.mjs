@@ -2,7 +2,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 
 const source = new URL("../../docs/", import.meta.url);
 const target = new URL("../src/content/docs/", import.meta.url);
-const repo = "https://github.com/wojtowicz-artur/payload-reserve/blob/main/";
+const repo = "https://github.com/wojtowicz-artur/reservation-engine/blob/main/";
 
 // Keep Markdown readable on GitHub and give Starlight the same content with site routes.
 export async function syncDocs() {
