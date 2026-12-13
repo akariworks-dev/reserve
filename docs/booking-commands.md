@@ -1,6 +1,6 @@
 # Retry-safe booking commands
 
-You hit **Book** twice. You’d quite like to race somebody else. Give both clicks the same checkout key so a retry can return the original reservation ID.
+You hit **Book**. Nothing happens. So you do what any reasonable person would do and hit it six more times. Give every attempt the same checkout key so a retry can return the original reservation ID.
 
 Enable `POST /api/reserve/v2/book` and generate one key per checkout. Reuse the same booking and `Idempotency-Key` on every retry. The server checks authorization again before returning the original receipt.
 

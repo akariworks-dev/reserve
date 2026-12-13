@@ -61,7 +61,7 @@ Customize the option lists for resource types and leave types:
 
 ```typescript
 payloadReserve({
-  resourceTypes: ['staff', 'room', 'equipment', 'vehicle'],  // default: ['staff','equipment','room']
+  resourceTypes: ['staff', 'room', 'equipment', 'desk'],  // default: ['staff','equipment','room']
   leaveTypes: ['vacation', 'sick', 'training', 'closure'],   // default: ['vacation','sick','personal','closure','other']
 })
 ```

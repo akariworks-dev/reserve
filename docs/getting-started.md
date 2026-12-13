@@ -1,6 +1,6 @@
 # Getting started
 
-Take the [racing car for a spin](../website/README.md#booking-demo). It’s a browser demo, so the tyres are free. Here’s how to wire up the same 30-second hold in your own app.
+A calendar invite tells people where to turn up. Somebody still has to book the room. [Try the demo](../website/README.md#booking-demo), then add the same 30-second hold to your app.
 
 ## Installation
 
@@ -35,7 +35,7 @@ export default buildConfig({
 
 ## Check what’s free
 
-In the Payload admin, create a 30-minute track session as a service. Add the car as a resource with a capacity of one. Link the service to the car and [give it some hours](./collections.md#schedules). In your frontend, pass their IDs and an open date to the client.
+In the Payload admin, create a 30-minute meeting as a service. Add the room as a resource with a capacity of one booking at a time. Link the service to the room and [give it some hours](./collections.md#schedules). In your frontend, pass their IDs and an open date to the client.
 
 ```ts
 import { createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
@@ -44,7 +44,7 @@ const api = createReserveApi()
 const { slots } = await api.availability({ resource, service, date })
 ```
 
-Use a date like `2030-06-10` in the circuit’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability leaves every slot up for grabs.
+Use a date like `2030-06-10` in the room’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability leaves every slot up for grabs.
 
 ## Hold it, then book it
 
