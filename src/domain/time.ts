@@ -28,14 +28,19 @@ export function computeEndTime(params: {
   return { durationMinutes: serviceDuration, endTime }
 }
 
+export function slotStep(duration: number, stepMinutes?: number) {
+  return stepMinutes ?? Math.min(duration, 15)
+}
+
 /** A full-day service has one candidate per shift. Flexible offers advertise the minimum. */
 export function* candidates(
   ranges: Array<{ end: Date; start: Date }>,
   durationType: DurationType,
   duration: number,
   timeZone: string,
+  stepMinutes?: number,
 ) {
-  const step = Math.min(duration, 15)
+  const step = slotStep(duration, stepMinutes)
   if (durationType !== 'full-day' && (!Number.isFinite(step) || step * 60_000 < 1)) {
     throw new RangeError('Service duration must be positive')
   }

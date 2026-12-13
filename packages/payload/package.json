@@ -1,6 +1,6 @@
 {
   "name": "@reserve/payload",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,13 +10,20 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "0.1.0"
+    "@reserve/engine": "0.2.0"
   },
   "peerDependencies": {
     "payload": "^4.0.0-beta.14",
     "@payloadcms/db-postgres": "^4.0.0-beta.14"
   },
   "peerDependenciesMeta": {
-    "@payloadcms/db-postgres": { "optional": true }
-  }
+    "@payloadcms/db-postgres": {
+      "optional": true
+    }
+  },
+  "license": "MIT",
+  "files": [
+    "*.js",
+    "*.d.ts"
+  ]
 }

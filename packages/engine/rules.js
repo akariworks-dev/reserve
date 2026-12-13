@@ -1,3 +1,4 @@
+import { slotStep } from './dist/domain/time.js'
 import { capacityProfile, unitsFor } from './dist/domain/capacity.js'
 import { deniedBy } from './dist/domain/bookingPolicies.js'
 import { planReservation, InvalidPlan } from './dist/domain/reservationPlan.js'
@@ -68,11 +69,20 @@ export function required(service, resources) {
 
 export function validateService(service) {
   requireThat(service?.active !== false && service, 'service_unavailable', 409)
+  validateServiceShape(service)
+}
+
+export function validateServiceShape(service) {
   requireThat(['fixed', 'flexible', 'full-day'].includes(service.durationType) &&
     Number.isSafeInteger(service.duration) && service.duration > 0 &&
     service.duration <= 1440 && Array.isArray(service.requiredResources) &&
     service.requiredResources.length <= 32, 'invalid_service')
   service.requiredResources.forEach(id)
+  if (service.durationOverride !== undefined) {
+    const { min, max } = service.durationOverride ?? {}
+    requireThat(service.durationType === 'fixed' && Number.isSafeInteger(min) &&
+      Number.isSafeInteger(max) && min > 0 && min <= max && max <= 1440, 'invalid_duration')
+  }
   for (const n of [service.bufferTimeBefore ?? 0, service.bufferTimeAfter ?? 0]) {
     requireThat(Number.isSafeInteger(n) && n >= 0 && n <= 1440, 'invalid_buffer')
   }
@@ -170,11 +180,16 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
       if (start.getTime() < now || (options.pendingUntil === 'start' && start.getTime() === now)) return 'past'
       const hours = day(line.resource, getDayKeyInTimezone(start, options.timezone))
       const stage = JSON.stringify([line.service, line.startTime, line.endTime, line.guestCount])
-      scheduled.set(stage, hours.constrained || scheduled.get(stage) || false)
-      if (hours.constrained && !hours.windows.some(w => w.start <= start && start < w.end &&
-        (service.durationType === 'full-day' || Date.parse(line.endTime) <= w.end.getTime()))) {
-        return 'outside_schedule'
+      // The first instant of the intersection is the latest shift start.
+      // Capacity-only pools contribute no anchor, even when they are listed first.
+      const window = scheduled.get(stage) ?? { anchor: -Infinity, start, line, service }
+      if (hours.constrained) {
+        const shift = hours.windows.find(w => w.start <= start && start < w.end &&
+          (service.durationType === 'full-day' || Date.parse(line.endTime) <= w.end.getTime()))
+        if (!shift) return 'outside_schedule'
+        window.anchor = Math.max(window.anchor, shift.start.getTime())
       }
+      scheduled.set(stage, window)
       const list = demands.get(line.resource) ?? []
       list.push({
         blockedStart: new Date(line.blockedStart), blockedEnd: new Date(line.blockedEnd),
@@ -182,7 +197,15 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
       })
       demands.set(line.resource, list)
     }
-    if ([...scheduled.values()].includes(false)) return 'outside_schedule'
+    for (const { anchor, start, line, service } of scheduled.values()) {
+      if (!Number.isFinite(anchor)) return 'outside_schedule'
+      if (options.allowOffGrid) continue
+      const offset = start.getTime() - anchor
+      const duration = service.durationType === 'fixed'
+        ? (Date.parse(line.endTime) - start.getTime()) / 60000 : service.duration
+      const step = slotStep(duration, options.slotStepMinutes) * 60000
+      if (service.durationType === 'full-day' ? offset !== 0 : offset % step !== 0) return 'off_grid'
+    }
     for (const [key, entries] of demands) {
       const quantity = resources.get(key).quantity
       if (entries.length === 1) {

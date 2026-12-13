@@ -4,6 +4,7 @@ export { bookingWindow, type BookingPolicy } from './dist/domain/bookingPolicies
 export type { Schedule } from './dist/utilities/scheduleUtils.js'
 
 export interface Service {
+  catalogRevision?: number
   id: string
   duration: number
   durationOverride?: { min: number; max: number }
@@ -14,6 +15,7 @@ export interface Service {
   bufferTimeAfter?: number
 }
 export interface Resource {
+  catalogRevision?: number
   id: string
   quantity: number
   capacityMode: 'per-guest' | 'per-reservation'
@@ -45,6 +47,16 @@ export type Receipt = {
   expiresAt: number | null
 }
 export type Claim = Receipt & { actor: string; lines: Allocation[] }
+export type HistoricalClaim = Pick<Claim, 'id' | 'actor' | 'lines'> & {
+  status: 'pending' | 'confirmed' | 'cancelled'
+}
+export declare function validateCatalog(input: Catalog): void
+export declare function importClaims(storage: Storage, input: {
+  claims: HistoricalClaim[]
+  pendingUntil: 'start' | 'end'
+  dryRun?: boolean
+  clock?: () => number
+}): Promise<{ dryRun: boolean; planned: number; inserted: number; unchanged: number }>
 export type CommandRecord = { intent: string; receipt: Receipt }
 export type ReservationEvent = Receipt & { eventId: string; action: string; occurredAt: number }
 export interface Reader {
@@ -75,6 +87,7 @@ export type CheckResult = { available: true; startTime: string; endTime: string 
 type Selection = { anyOf: string[]; allOf?: never } | { allOf: string[]; anyOf?: never }
 export type Search = RequestOptions & {
   range: { from: string; to: string }
+  notBefore?: string
   projection?: 'days' | 'first' | 'slots' | 'resources' | 'summary'
 } & ({ resources: Selection; alternatives?: never } |
      { alternatives: Array<{ id: string; resources: string[] }>; resources?: never })
@@ -101,7 +114,16 @@ export interface Engine {
     release(input: Change): Promise<Receipt>
   }
 }
+export type TransitionPolicy = (input: {
+  action: 'confirm' | 'cancel' | 'release' | 'reschedule' | 'convert'
+  nowMs: number
+  claim: Readonly<Claim>
+}) => boolean
 export type EngineOptions = {
+  transitionPolicies?: readonly TransitionPolicy[]
+  slotStepMinutes?: number
+  allowOffGrid?: boolean
+  allowExpiredReschedule?: boolean
   storage: Storage
   actor: string
   timezone?: string

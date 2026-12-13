@@ -1,6 +1,6 @@
 # Standalone reservation engine
 
-This workspace is the breaking-change implementation for Payload 4. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private, with local names pending release decisions.
+This workspace is the breaking-change implementation for Payload 4. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private. Build local archives with `npm run pack:local` and install the matching engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
 
 ## Running the workspace
 
@@ -77,8 +77,15 @@ if (result.available) console.log(result.startTime, result.endTime)
 else console.log(result.reason)
 ```
 
-This checks whether the proposed interval can be booked, including off-grid
-starts allowed by the planner. Enforce an advertised grid in host policy if needed.
+By default the exact check, holds, conversions, bookings and moves use the
+same start grid as search. The grid begins at the start of each common shift
+and advances by the smaller of 15 minutes and the effective duration (the
+minimum duration for flexible services). Set `slotStepMinutes` for a fixed
+step. A full-day service has one start per common shift. Only a trusted
+principal or server configuration can opt into `allowOffGrid: true` for
+a manual appointment. Search always advertises the grid. An optional
+absolute `notBefore` on search limits returned starts before aggregation.
+Use a booking policy to enforce a minimum lead time on writes.
 Both availability methods accept `excludeReservationId` for previewing a move
 of the actor's own pending or confirmed booking. A successful preview confers no lock.
 
@@ -161,7 +168,9 @@ confirmation. With `pendingUntil: 'start'`, a pending claim's `expiresAt`
 is the first actual stage start in epoch milliseconds, independent of buffers.
 All allocations then stop blocking and late confirmation fails. Confirmation
 before expiry clears the cutoff. With `rescheduleStatus: 'pending'`, a move
-requires fresh confirmation. Switching options does not rewrite existing
+requires fresh confirmation. Moving an expired pending claim fails unless
+a trusted server explicitly grants `allowExpiredReschedule`. Expired
+confirmation always fails. Switching options does not rewrite existing
 claims. Backfill pending cutoffs and indexed allocation expiries together
 before enabling this rule on existing data.
 
@@ -188,7 +197,7 @@ excludes the public application RPC, CRM and email.
 | Booking | 17.84 / 21.58 | 10.01 / 13.07 | 11.06 / 14.25 | 12.93 / 16.50 |
 | Bookable days in a month | — | — | 11.72 / 13.32 | 14.97 / 16.43 |
 
-Use embedded as the initial configuration because it keeps a single copy of each allocation and performed well for bookings and the month query on this small fixture. For a large deployment measure dense and sparse intervals, concurrent writers and cross-resource selectivity on the actual database before choosing a layout.
+Embedded keeps a single copy of each allocation and performed well for bookings and the month query on this small fixture. For busy organizations, run `npm run benchmark:layouts` against a fresh disposable PostgreSQL database using the same RESERVE_TEST_PG guard. It compares two-worker HTTP searches over 192 overlapping-day appointments across 48 workers and an empty day. It warms each case and measures 160 calls per layout and case at concurrency four. When a query needs only a small fraction of a busy calendar, indexed can avoid loading most claims.
 
 The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
 

@@ -2,19 +2,66 @@ import { commitTransaction, createPayloadRequest, initTransaction, killTransacti
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReservationEngine } from '@reserve/engine'
-import { createPayloadStorage } from '@reserve/payload'
+import { importClaims } from '@reserve/engine'
+import { historical } from './fixtures.js'
+import { createPayloadStorage, reservationCollections } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
 import { pg, start } from './payload.js'
 
 test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
-  const payload = await start()
+  const collectionPrefix = 'calendar-v2'
+  assert.throws(() => reservationCollections({ collectionPrefix: '../bad' }), TypeError)
+  const payload = await start(reservationCollections({ collectionPrefix }))
   t.after(() => payload.destroy())
   for (const [scope, layout] of [['alpha', 'indexed'], ['beta', 'embedded']]) {
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' independent collection names, catalog sync and historical import', async () => {
+      const modern = createPayloadStorage(payload, { scope, layout, collectionPrefix, serialize: !pg })
+      const patch = catalog()
+      assert.deepEqual(await modern.syncCatalog(patch), { created: 5, updated: 0, unchanged: 0 })
+      assert.equal((await modern.syncCatalog(patch)).unchanged, 5)
+      const hours = patch.resources[0].schedules
+      const changed = [{ ...hours[0], exceptions: [{ date: '2032-01-06' }] }]
+      await modern.setSchedules('staff0', changed, 0)
+      patch.services[0].duration = 45
+      patch.resources[0].quantity = 2
+      assert.equal((await modern.syncCatalog(patch)).updated, 2)
+      const resource = (await modern.resources(['staff0'])).get('staff0')
+      assert.equal(resource.quantity, 2)
+      assert.deepEqual(resource.schedules, changed)
+      assert.equal(resource.scheduleRevision, 1)
+      assert.equal((await storage.services(['visit'])).get('visit').duration, 60)
+      const api = createReservationEngine({ storage: modern, clock, actor: 'owner' })
+      assert.equal((await api.availability.search(query))[0].endTime, '2032-01-05T09:45:00.000Z')
+      const stale = structuredClone(patch)
+      stale.resources[0].quantity = 4
+      stale.services[0].catalogRevision = 1
+      await assert.rejects(modern.syncCatalog(stale), { code: 'stale_catalog' })
+      assert.equal((await modern.resources(['staff0'])).get('staff0').quantity, 2)
+      const batch = { claims: [historical()], clock, pendingUntil: 'start' }
+      assert.equal((await importClaims(modern, batch)).planned, 1)
+      assert.equal(await modern.claim('old'), undefined)
+      const apply = { ...batch, dryRun: false }
+      assert.equal((await importClaims(modern, apply)).inserted, 1)
+      assert.equal((await importClaims(modern, apply)).unchanged, 1)
+      assert.equal((await modern.claim('old')).lines[0].endTime, '2032-01-05T09:30:00.000Z')
+      assert.equal((await payload.count({ collection: collectionPrefix + '-events', overrideAccess: true,
+        where: { scope: { equals: scope } } })).totalDocs, 0)
+      await assert.rejects(api.bookings.create({ key: 'conflict', stages: [stage] }), { code: 'slot_taken' })
+      const cancelled = await api.bookings.cancel({ id: 'old', revision: 1, key: 'cancel-old' })
+      assert.equal(cancelled.status, 'cancelled')
+      await assert.rejects(importClaims(modern, apply), { code: 'import_mismatch' })
+      const receipt = await api.bookings.create({ key: 'after', stages: [stage] })
+      assert.equal(receipt.status, 'pending')
+      patch.services[0].active = false
+      await modern.syncCatalog(patch)
+      await assert.rejects(api.availability.search(query), { code: 'service_unavailable' })
+      assert.equal((await modern.claim(receipt.id)).status, 'pending')
+    })
     await t.test(layout + ' joins the host transaction', async () => {
       const req = await createPayloadRequest({ payload })
       const bind = () => createPayloadStorage(payload, { scope, layout, req })

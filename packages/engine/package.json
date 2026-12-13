@@ -1,6 +1,6 @@
 {
   "name": "@reserve/engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -8,5 +8,11 @@
       "types": "./index.d.ts",
       "default": "./index.js"
     }
-  }
+  },
+  "license": "MIT",
+  "files": [
+    "*.js",
+    "*.d.ts",
+    "dist"
+  ]
 }

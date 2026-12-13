@@ -1,6 +1,6 @@
 {
   "name": "@reserve/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,6 +10,11 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "0.1.0"
-  }
+    "@reserve/engine": "0.2.0"
+  },
+  "license": "MIT",
+  "files": [
+    "*.js",
+    "*.d.ts"
+  ]
 }

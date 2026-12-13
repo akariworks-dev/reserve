@@ -1,16 +1,20 @@
 import type { BookingPolicy, Catalog, EngineOptions, Schedule, Storage } from '@reserve/engine'
 import type { CollectionConfig, Config, Payload, PayloadRequest } from 'payload'
-export type Options = { layout?: 'indexed' | 'embedded'; serialize?: boolean }
-export type Principal = { scope: string; actor: string; allowDurationOverride?: boolean; timezone?: string; externalBusy?: EngineOptions['externalBusy'] }
+export type Options = { collectionPrefix?: string; layout?: 'indexed' | 'embedded'; serialize?: boolean }
+export type Principal = Pick<EngineOptions, 'actor' | 'timezone' | 'allowDurationOverride' |
+  'allowOffGrid' | 'allowExpiredReschedule' | 'externalBusy' | 'policies' | 'transitionPolicies'> & { scope: string }
 export type Operation = 'availability.search' | 'availability.check' | 'bookings.create' | 'bookings.confirm' |
   'bookings.reschedule' | 'bookings.cancel' | 'holds.create' | 'holds.release' | 'holds.convert'
-export declare function reservationCollections(): CollectionConfig[]
+export declare function reservationCollections(options?: Pick<Options, 'collectionPrefix'>): CollectionConfig[]
 export declare function createPayloadStorage(payload: Payload, options: Options & { scope: string; req?: PayloadRequest }):
   Storage & {
+    syncCatalog(input: Catalog): Promise<{ created: number; updated: number; unchanged: number }>
     seed(catalog: Catalog): Promise<void>
     setSchedules(resourceId: string, schedules: Schedule[], revision: number): Promise<number>
   }
 export declare function reservationPlugin(options: Options & {
+  slotStepMinutes?: number
+  transitionPolicies?: EngineOptions['transitionPolicies']
   calendarTimeoutMs?: number
   cancellationNoticeMinutes?: number
   holdMs?: number
