@@ -1,5 +1,8 @@
 name: Standalone reservation contracts
 on:
+  push:
+    branches: [main]
+    paths: ['packages/**', 'LICENSE', '.github/workflows/standalone.yml']
   pull_request:
     paths: ['packages/**', 'LICENSE', '.github/workflows/standalone.yml']
 permissions:
