@@ -72,10 +72,6 @@ Update `website/src/data/release.ts`, the [getting started guide](../docs/gettin
 
 Serve `website/dist/` at the root of a static origin. Set `SITE_URL` to the public origin at build time for canonical URLs, the install command and a sitemap. Without it, install commands use the current origin. Configure the build to include files above the website directory. The website has a separate lockfile and is excluded from the engine's published package.
 
-## Cloudflare Workers Builds
+## Deployment
 
-Connect main with root directory `website` and Node 24. Set `SKIP_DEPENDENCY_INSTALL=1` to avoid selecting pnpm from the parent repository. Build with
-`npm ci && npm run check && npm run build:worker` and deploy with
-`npx wrangler@4.173.1 deploy`. The Worker serves only /reserve/docs
-and its descendants. The product page is maintained separately.
-Use the regular build for local root-based previews.
+The shared site serves https://akariworks.dev/reserve/. The compatibility Worker has no public routes. Use the regular build for local previews.

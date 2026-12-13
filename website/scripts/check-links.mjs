@@ -5,7 +5,7 @@ import path from "node:path";
 import { parse } from "parse5";
 
 const dist = new URL("../dist/", import.meta.url);
-const base = process.env.AKARI_DOCS ? "/reserve/docs/" : "/";
+const base = process.env.AKARI_DOCS ? "/reserve/" : "/";
 const origin = process.env.AKARI_DOCS ? "https://akariworks.dev" : new URL(process.env.SITE_URL || "https://site.test").origin;
 const files = new Set(
   (await readdir(dist, { recursive: true })).map((file) => file.split(path.sep).join("/")),
@@ -36,7 +36,7 @@ for (const [file, { links }] of pages) {
     const url = new URL(href, new URL(base + file, origin));
     if (url.origin !== origin) continue;
     // These routes are served by the catalog and the other docs Worker.
-    if (process.env.AKARI_DOCS && href.startsWith(origin + "/") && ["/", "/core/", "/regpick/docs/"].includes(url.pathname)) continue;
+    if (process.env.AKARI_DOCS && href.startsWith(origin + "/") && ["/", "/core/", "/regpick/"].includes(url.pathname)) continue;
     checked++;
     if (!url.pathname.startsWith(base)) {
       broken.push(`${file} → ${href}`);
