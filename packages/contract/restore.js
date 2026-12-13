@@ -1,0 +1,133 @@
+// Logical backup rehearsal for the native adapter. Use a disposable local cluster.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { Pool } from 'pg'
+import { createReserve } from '@reserve/engine'
+import { createPostgresStorage, installPostgres } from '@reserve/postgres'
+import { catalog, clock, stage, visits } from './fixtures.js'
+
+const url = new URL(process.env.RESERVE_TEST_PG || 'about:blank')
+assert.ok(
+  ['postgres:', 'postgresql:'].includes(url.protocol) &&
+    url.hostname === '127.0.0.1' &&
+    url.pathname === '/reserve_contract' &&
+    !url.search,
+  'Set RESERVE_TEST_PG to a disposable local reserve_contract database',
+)
+const settings = {
+  host: url.hostname,
+  port: Number(url.port || 5432),
+  user: decodeURIComponent(url.username),
+  password: decodeURIComponent(url.password),
+}
+assert.ok(settings.user, 'Include the PostgreSQL user in RESERVE_TEST_PG')
+const source = new Pool({ ...settings, database: 'reserve_contract' })
+const database = 'reserve_restore_' + randomUUID().replaceAll('-', '')
+const scope = randomUUID()
+const request = { scope, principal: 'customer' }
+const deliveries = []
+function bind(pool) {
+  return createReserve({
+    storage: (scope) => createPostgresStorage(pool, { scope }),
+    clock,
+    outbox: ['mail'],
+    plugins: [
+      {
+        name: 'notifications',
+        consumers: [
+          {
+            name: 'mail',
+            deliver(event) {
+              deliveries.push(event.revision)
+            },
+          },
+        ],
+      },
+    ],
+  })
+}
+
+// In Actions use the PostgreSQL service's matching client tools.
+function run(tool, args, input) {
+  const container = process.env.RESERVE_PG_CONTAINER
+  const flags = [
+    '-h',
+    settings.host,
+    '-p',
+    String(settings.port),
+    '-U',
+    settings.user,
+    '-w',
+    ...args,
+  ]
+  const options = {
+    env: { PATH: process.env.PATH, PGPASSWORD: settings.password },
+    input,
+    maxBuffer: 32 * 1024 * 1024,
+  }
+  return container
+    ? execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD', container, tool, ...flags], options)
+    : execFileSync(tool, flags, options)
+}
+
+async function snapshot(pool) {
+  const state = {}
+  for (const table of ['catalog', 'claims', 'commands', 'events', 'allocations', 'deliveries']) {
+    state[table] = (
+      await pool.query(
+        'SELECT * FROM reserve_core.' + table + ' AS r WHERE scope=$1 ORDER BY to_jsonb(r)',
+        [scope],
+      )
+    ).rows
+    assert.ok(state[table].length, table)
+  }
+  return state
+}
+async function rehearse() {
+  await installPostgres(source)
+  const reserve = bind(source)
+  await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+  const { bookings } = reserve.forRequest(request)
+  const input = { key: 'order', plan: visits([stage]) }
+  const first = await bookings.create(input)
+  const confirmation = { key: 'paid', id: first.id, revision: first.revision }
+  const confirmed = await bookings.confirm(confirmation)
+  const original = await snapshot(source)
+  const backup = run('pg_dump', ['-Fc', '--schema=reserve_core', 'reserve_contract'])
+  await source.query('CREATE DATABASE ' + database)
+  const destination = new Pool({ ...settings, database })
+  try {
+    run('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '-d', database], backup)
+    assert.deepEqual(await snapshot(destination), original)
+    const restored = bind(destination)
+    const api = restored.forRequest(request)
+    assert.deepEqual(await api.bookings.create(input), first)
+    assert.deepEqual(await api.bookings.confirm(confirmation), confirmed)
+    assert.equal((await api.bookings.get({ id: first.id })).status, 'confirmed')
+    await assert.rejects(api.bookings.create({ ...input, key: 'competing' }), {
+      code: 'slot_taken',
+    })
+    assert.deepEqual(await snapshot(destination), original)
+    for (const expected of [1, 1, 0]) {
+      const report = await restored.drainOutbox({ scope })
+      assert.deepEqual(report.failures, [])
+      assert.equal(report.delivered, expected)
+    }
+    assert.deepEqual(deliveries, [1, 2])
+    assert.equal((await restored.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+    assert.deepEqual(await snapshot(source), original)
+    console.log(
+      'Restored six tables, replayed two receipts, protected capacity and delivered both revisions in order.',
+    )
+  } finally {
+    await destination.end()
+    // Drop only the database created above with this run's generated name.
+    await source.query('DROP DATABASE ' + database)
+  }
+}
+try {
+  await rehearse()
+} finally {
+  await source.end()
+}

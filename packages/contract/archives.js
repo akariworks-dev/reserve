@@ -24,6 +24,37 @@ try {
     '--no-fund',
   ]
   run([...install, ...(await archives(['contracts', 'sdk']))])
+  // Check a browser build before installing the engine or any server-side types.
+  await writeFile(
+    join(cwd, 'browser.ts'),
+    `
+    import { createReserveClient, ReserveApiError } from '@reserve/sdk'
+    import type { BookingPlan, Receipt } from '@reserve/contracts'
+    const client = createReserveClient({ baseURL: '/api' })
+    export async function hold(plan: BookingPlan, key: string, signal: AbortSignal): Promise<Receipt> {
+      try {
+        return await client.holds.create({ key, plan }, signal)
+      } catch (error) {
+        if (error instanceof ReserveApiError) console.warn(error.status, error.code.toUpperCase())
+        throw error
+      }
+    }
+  `,
+  )
+  run([
+    resolve('node_modules/typescript/bin/tsc'),
+    '--strict',
+    '--noEmit',
+    '--module',
+    'ESNext',
+    '--moduleResolution',
+    'bundler',
+    '--lib',
+    'DOM,ES2022',
+    '--target',
+    'ES2022',
+    'browser.ts',
+  ])
   run([
     '--input-type=module',
     '-e',

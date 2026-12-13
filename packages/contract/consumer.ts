@@ -1,5 +1,5 @@
 import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
-import { ownerQuota, requireCalendar, createReservationEngine, createReserveMetrics, importClaims, type ReserveObserver } from '@reserve/engine'
+import { createReservationEngine, createReserveMetrics, type ReserveObserver } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
 const storage = memoryStorage({ resources: [], services: [] })
 const observe: ReserveObserver = createReserveMetrics({
@@ -13,24 +13,7 @@ const slots = await engine.availability.search({
 })
 slots[0]?.startTime.toUpperCase()
 
-import { reservationPlugin, reservationCollections, createPayloadStorage } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
-reservationPlugin({
-  plugins: [ownerQuota({ maxActive: 3 }), requireCalendar({ code: 'crm', maxAgeMs: 1000 }),
-    { name: 'clinic', transitionPolicies: [
-      { code: 'move', actions: ['reschedule'], allows: ({ proposed }) => proposed.lines.length > 0 },
-    ] }],
-  observe, collectionPrefix: 'calendar-v2', outbox: ['crm'], slotStepMinutes: 15, pendingUntil: 'start', rescheduleStatus: 'pending',
-  authorize: () => ({ scope: 'org', principal: 'customer', transitionPolicies: [
-    ({ claim, action, nowMs }) => action !== 'reschedule' || claim.lines.every(l => Date.parse(l.startTime) > nowMs),
-  ] }),
-})
-reservationCollections({ collectionPrefix: 'calendar-v2' })
-async function migrate(store: ReturnType<typeof createPayloadStorage>) {
-  await store.syncCatalog({ services: [], resources: [] })
-  return importClaims(store, { claims: [], pendingUntil: 'start', dryRun: true })
-}
-void migrate
 const [day] = await createReserveClient().availability.search({
   serviceId: 'a', range: { from: '2032-01-01', to: '2032-01-02' },
   alternatives: [{ id: 'group', resources: ['b', 'c'] }], projection: 'summary',

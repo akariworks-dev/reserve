@@ -1,10 +1,16 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.19.0
+## Stan wdrożenia w 1.0.0-rc.1
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
 Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarzeń. Aplikacja synchronizuje kalendarze oraz uruchamia proces odczytujący outbox. [Instrukcja integracji i migracji](../../packages/integration.md) opisuje rzeczywiste API. Wtyczka Payload 3 pozostaje oddzielną implementacją. Rdzeń ma własny kod TypeScript w `packages/engine/src`. [Test granic pakietów](../../packages/contract/boundaries.test.js) pilnuje niezależności od CMS i głównego projektu.
+
+### Zakres kandydata do wydania
+
+Wersja 1.0.0-rc.1 obejmuje rdzeń, kontrakty, SDK i natywny adapter PostgreSQL. [Zasady aktualizacji](../../packages/integration.md#moving-to-100-rc1) opisują publiczne ścieżki importu i wynik `Transaction.lock`. Wszystkie pakiety prywatne mają wspólny numer wersji. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+
+Po [audycie](./audit-1.0.md) wprowadzono instalację przez `npm ci` z wersjonowanym plikiem blokady. Pełna kontrola deklaracji TypeScript obejmuje aplikację korzystającą z natywnego PostgreSQL i SDK. Tylko osobny przykład integracji z Payload pomija sprawdzanie typów bibliotek. [Test odtworzenia](../../packages/contract/restore.js) sprawdza kopię logiczną schematu `reserve_core` w oddzielnej bazie, w tym zajętość, potwierdzenia i kolejność dostaw. Przed wdrożeniem nadal trzeba przećwiczyć przywrócenie całej aplikacji wraz z uprawnieniami.
 
 ### Odzyskiwanie po awarii
 

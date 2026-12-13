@@ -1,6 +1,6 @@
 {
   "name": "@reserve/testing",
-  "version": "0.19.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,8 +10,8 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "0.19.0",
-    "@reserve/contracts": "0.19.0"
+    "@reserve/engine": "1.0.0-rc.1",
+    "@reserve/contracts": "1.0.0-rc.1"
   },
   "license": "MIT",
   "files": [

@@ -1,17 +1,17 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, Payload 4 or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
 
 ## Package boundaries
 
-Version 0.19.0 discards failed PostgreSQL connections and preserves the original error if rollback fails. See the [recovery guide](./integration.md#moving-to-0190) and [sustained HTTP benchmark](./benchmarks.md#sustained-http-writes). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
+The 1.0.0-rc.1 candidate covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-100-rc1) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
 | `@reserve/contracts` | Browser-safe protocol, plan validation and operation registry |
 | `@reserve/engine` | Decisions, transactions, lifecycle and administrative operations |
 | `@reserve/sdk` | Fetch client using only contracts |
-| `@reserve/payload` | Payload 4 storage and HTTP |
+| `@reserve/payload` | Experimental Payload 4 storage and HTTP |
 | `@reserve/postgres` | Direct PostgreSQL storage and transaction integration |
 | `@reserve/testing` | Memory adapter and shared storage contract |
 | `@reserve/plugin-booking-window` | Minimum notice and rolling booking horizon |
@@ -22,7 +22,7 @@ Version 0.19.0 discards failed PostgreSQL connections and preserves the original
 Use Node 24.22.3 or a later 24.x release and npm. From this directory run
 
 ```sh
-npm install
+npm ci
 npm test
 npm run benchmark
 ```
@@ -46,6 +46,23 @@ This checks runtime export names and kinds, route paths and success codes,
 receipt replay, planner results, delivery of existing jobs and a return to
 the older code after a new write. The data checks exercise native PostgreSQL.
 Test host migrations and backup restoration separately.
+
+## Rehearse a PostgreSQL restore
+
+Use a fresh disposable local PostgreSQL 17 cluster. Provide a role that can
+create databases and matching `pg_dump` and `pg_restore` binaries on `PATH`.
+Build once, then run [the restore test](./contract/restore.js) from `packages/`.
+
+```sh
+RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract node contract/restore.js
+```
+
+This seeds the native schema, takes a logical backup and restores it into
+a temporary database on the same cluster. It compares all six tables for the
+test scope, replays both receipts, verifies occupied capacity and drains
+pending events in revision order. It drops the temporary database it created.
+The source retains the fixture data. Rehearse recovery of the complete host
+database, roles and permissions separately before deployment.
 
 ## Clinic demo
 
@@ -186,6 +203,10 @@ For a custom adapter implement the interfaces from `@reserve/engine/storage` and
 `verifyStorage(emptyDisposableStore)` from `@reserve/testing` against a fresh scope.
 
 ## Payload 4 integration
+
+**Experimental.** The adapter uses the request session in Payload 4.0.0-beta.14.
+Test CMS upgrades with the matching SQL adapter before moving live traffic.
+Only the Payload consumer fixture skips third-party declaration checks.
 
 ```ts
 import { reservationPlugin, createPayloadStorage } from '@reserve/payload'

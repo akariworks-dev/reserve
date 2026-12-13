@@ -63,7 +63,7 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
 })
 
 test('all public entry points type-check their own declarations, including transitive types', () => {
-  // The consumer builds with skipLibCheck for Payload's optional admin dependencies.
+  // Only the experimental Payload consumer builds with skipLibCheck for Payload's optional admin dependencies.
   // Check our published declarations independently, without skipping any of them.
   const entries = workspaces.flatMap((name) =>
     Object.values(manifest(name).exports).map(({ types }) => resolve(root, name, types)),

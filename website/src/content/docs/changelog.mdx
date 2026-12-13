@@ -7,6 +7,12 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The first release candidate covers the engine, contracts, SDK and native PostgreSQL. The Payload 4 adapter remains experimental. The SDK preserves the HTTP status and returns a string error code for malformed responses.
+
+[Upgrade from 0.19.0](/engine-migrations/#moving-to-100-rc1) without a schema migration. Use `npm ci` in the standalone workspace and [test backup recovery](/engine/#rehearse-a-postgresql-restore) with a disposable PostgreSQL cluster.
+
+### Standalone engine 0.19.0
+
 The native PostgreSQL adapter discards broken connections and reports the original error when rollback fails. [Review recovery after a disconnect or deadlock](/engine-migrations/#moving-to-0190). The database schema is unchanged.
 
 Run `npm run benchmark:soak` from the standalone workspace against a disposable PostgreSQL database to measure booking, rescheduling and cancellation latency over time.

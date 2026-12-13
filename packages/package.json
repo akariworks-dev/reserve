@@ -19,7 +19,7 @@
     "demo:clinic": "npm run build && node examples/clinic/server.js",
     "prebuild": "node -e \"for (const name of require('./package.json').workspaces) require('node:fs').rmSync(name+'/dist',{recursive:true,force:true})\"",
     "build": "tsc -p contracts && tsc -p engine/tsconfig.json && tsc -p plugin-booking-window && tsc -p plugin-webhooks",
-    "check": "npm run build && tsc -p contract/tsconfig.json",
+    "check": "npm run build && tsc -p contract/tsconfig.json && tsc -p contract/tsconfig.payload.json",
     "test": "npm run check && node --test contract/*.test.js",
     "pack:local": "npm run check && node pack-local.js && node contract/archives.js",
     "benchmark:planning": "npm run build && node contract/planning-benchmark.js",
