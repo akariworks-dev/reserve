@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createReservationEngine } from '@reserve/engine'
+import { memoryStorage } from '@reserve/testing'
+import { resolveScheduleForDate } from '../engine/dist/utilities/scheduleUtils.js'
+import { combineDayKeyAndTime } from '../engine/dist/utilities/timezoneUtils.js'
+import { catalog } from './fixtures.js'
+
+const date = '2027-10-31'
+const zone = 'Europe/Warsaw'
+const shift = { startTime: '02:15', endTime: '02:45' }
+const schedules = [
+  { scheduleType: 'manual', manualSlots: [{ date, ...shift }] },
+  { scheduleType: 'recurring', recurringSlots: [{ day: 'sun', ...shift }] },
+]
+
+for (const schedule of schedules) {
+  test(schedule.scheduleType + ' uses both ends of the repeated hour in Warsaw', () => {
+    const [window] = resolveScheduleForDate(schedule, date, zone)
+    assert.equal(window.start.toISOString(), '2027-10-31T00:15:00.000Z')
+    assert.equal(window.end.toISOString(), '2027-10-31T01:45:00.000Z')
+    assert.equal((window.end - window.start) / 60000, 90)
+  })
+}
+
+test('turning clocks back never opens an empty or reversed shift', () => {
+  for (const endTime of ['02:10', '02:15']) {
+    const schedule = { scheduleType: 'manual', manualSlots: [{ date, startTime: '02:15', endTime }] }
+    assert.deepEqual(resolveScheduleForDate(schedule, date, zone), [])
+  }
+})
+
+test('wall clock resolution handles western zones and half-hour transitions', () => {
+  for (const [day, local, tz, early, late] of [
+    ['2027-11-07', '01:15', 'America/New_York', '2027-11-07T05:15Z', '2027-11-07T06:15Z'],
+    ['2027-04-04', '01:45', 'Australia/Lord_Howe', '2027-04-03T14:45Z', '2027-04-03T15:15Z'],
+    [date, '01:45', zone, '2027-10-30T23:45Z', '2027-10-30T23:45Z'],
+    [date, '03:15', zone, '2027-10-31T02:15Z', '2027-10-31T02:15Z'],
+  ]) {
+    assert.equal(combineDayKeyAndTime(day, local, tz, 'earlier').getTime(), Date.parse(early))
+    assert.equal(combineDayKeyAndTime(day, local, tz, 'later').getTime(), Date.parse(late))
+  }
+})
+
+test('spring shift still spans one real hour and gap times keep the original resolution', () => {
+  const day = '2027-03-28'
+  const [window] = resolveScheduleForDate({
+    scheduleType: 'manual', manualSlots: [{ date: day, startTime: '01:30', endTime: '03:30' }],
+  }, day, zone)
+  assert.equal((window.end - window.start) / 60000, 60)
+  for (const occurrence of ['earlier', 'later']) {
+    assert.equal(combineDayKeyAndTime(day, '02:15', zone, occurrence).toISOString(), '2027-03-28T01:15:00.000Z')
+  }
+})
+
+test('search, summary and writes distinguish both 02:15 starts', async () => {
+  const seed = catalog(1)
+  seed.resources[0].schedules = [schedules[0]]
+  seed.services[0].duration = 15
+  const api = createReservationEngine({
+    storage: memoryStorage(seed), timezone: zone, actor: 'customer', clock: () => Date.parse('2027-10-01T00:00Z'),
+  })
+  const input = {
+    range: { from: date, to: '2027-11-01' }, resources: { anyOf: ['staff0'] }, serviceId: 'visit',
+  }
+  const slots = await api.availability.search(input)
+  assert.equal(slots.length, 6)
+  assert.equal(slots[0].startTime, '2027-10-31T00:15:00.000Z')
+  assert.equal(slots[4].startTime, '2027-10-31T01:15:00.000Z')
+  assert.equal(slots.at(-1).endTime, '2027-10-31T01:45:00.000Z')
+  const [summary] = await api.availability.search({ ...input, projection: 'summary' })
+  assert.equal(summary.slotCount, slots.length)
+  await api.bookings.create({ key: 'first', stages: [
+    { service: 'visit', resource: 'staff0', startTime: date + 'T02:15:00+02:00' },
+  ] })
+  const check = offset => api.availability.check({
+    serviceId: 'visit', resourceIds: ['staff0'], startTime: date + 'T02:15:00' + offset,
+  })
+  assert.equal((await check('+02:00')).available, false)
+  assert.equal((await check('+01:00')).available, true)
+})

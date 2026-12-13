@@ -152,12 +152,15 @@ function offsetMs(timeZone: string, utcDate: Date): number {
 
 /**
  * The UTC instant of wall-clock `HH:mm` on calendar day `dayKey` in `timeZone`.
- * Two-pass offset algorithm; DST-safe. Spring-forward gap times resolve to a
- * nearby valid instant (for midnight-gap zones like America/Santiago this can be
- * late on the prior calendar day); fall-back ambiguous times resolve to one
- * consistent occurrence.
+ * When clocks turn back, the same local time can name two instants.
+ * Pick the requested occurrence only when both offsets actually apply.
  */
-export function combineDayKeyAndTime(dayKey: string, time: string, timeZone: string): Date {
+export function combineDayKeyAndTime(
+  dayKey: string,
+  time: string,
+  timeZone: string,
+  occurrence: 'earlier' | 'later' = 'earlier',
+): Date {
   if (!DAY_KEY_RE.test(dayKey)) {
     throw new Error(`Invalid day key "${dayKey}" — expected YYYY-MM-DD`)
   }
@@ -167,6 +170,25 @@ export function combineDayKeyAndTime(dayKey: string, time: string, timeZone: str
   const [y, mo, d] = dayKey.split('-').map(Number)
   const [h, mi] = time.split(':').map(Number)
   const guess = Date.UTC(y, mo - 1, d, h, mi)
+  // Sample both sides of the local day. The offset change need not be an hour.
+  const before = offsetMs(timeZone, new Date(guess - 86_400_000))
+  const after = offsetMs(timeZone, new Date(guess + 86_400_000))
+  if (before === after) {
+    return new Date(guess - before)
+  }
+  if (before > after) {
+    const earlier = new Date(guess - before)
+    const later = new Date(guess - after)
+    if (offsetMs(timeZone, earlier) !== before) {
+      return later
+    }
+    if (occurrence === 'later' && offsetMs(timeZone, later) === after) {
+      return later
+    }
+    return earlier
+  }
+
+  // Keep the existing two-pass resolution for spring-forward gaps.
   const candidate = guess - offsetMs(timeZone, new Date(guess))
   return new Date(guess - offsetMs(timeZone, new Date(candidate)))
 }
@@ -176,7 +198,7 @@ export function combineDayKeyAndTime(dayKey: string, time: string, timeZone: str
  */
 export function endOfDayInTimezone(date: Date, timeZone: string): Date {
   const dayKey = getDayKeyInTimezone(date, timeZone)
-  const lastMinute = combineDayKeyAndTime(dayKey, '23:59', timeZone)
+  const lastMinute = combineDayKeyAndTime(dayKey, '23:59', timeZone, 'later')
   return new Date(lastMinute.getTime() + 59_999)
 }
 

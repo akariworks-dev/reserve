@@ -124,15 +124,21 @@ export function resolveScheduleForDate(
 
   const ranges: TimeRange[] = []
 
+  function addShift({ endTime, startTime }: ManualSlot | RecurringSlot) {
+    const start = combineDayKeyAndTime(dayKey, startTime, timeZone, 'earlier')
+    const end = combineDayKeyAndTime(dayKey, endTime, timeZone, 'later')
+    // A repeated hour must not turn a zero-length or reversed shift into an opening.
+    if (startTime < endTime && start < end) {
+      ranges.push({ end, start })
+    }
+  }
+
   if (schedule.scheduleType === 'recurring') {
     const slots = schedule.recurringSlots ?? []
     const dayOfWeek = getDayOfWeekFromDayKey(dayKey)
     for (const slot of slots) {
       if (slot.day === dayOfWeek) {
-        ranges.push({
-          end: combineDayKeyAndTime(dayKey, slot.endTime, timeZone),
-          start: combineDayKeyAndTime(dayKey, slot.startTime, timeZone),
-        })
+        addShift(slot)
       }
     }
   } else if (schedule.scheduleType === 'manual') {
@@ -140,10 +146,7 @@ export function resolveScheduleForDate(
     for (const slot of slots) {
       const slotDayKey = dateFieldToDayKey(slot.date)
       if (slotDayKey === dayKey) {
-        ranges.push({
-          end: combineDayKeyAndTime(dayKey, slot.endTime, timeZone),
-          start: combineDayKeyAndTime(dayKey, slot.startTime, timeZone),
-        })
+        addShift(slot)
       }
     }
   }
