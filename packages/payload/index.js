@@ -1,5 +1,5 @@
 import { operations, ReservationError } from '@reserve/contracts'
-import { createReserve } from '@reserve/engine'
+import { createReserveFactory } from '@reserve/engine'
 import { reservationCollections } from './collections.js'
 import { createPayloadStorage } from './storage.js'
 
@@ -7,9 +7,10 @@ export { CatalogCapacityError } from '@reserve/engine/admin'
 export { createPayloadStorage, reservationCollections }
 
 export function reservationPlugin({
-  authorize, serialize, layout, plugins, policies, transitionPolicies, collectionPrefix, ...rules
+  authorize, serialize, layout, definitions, plugins, policies, transitionPolicies, collectionPrefix, ...rules
 }) {
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
+  const bind = createReserveFactory({ rules, definitions, plugins, policies, transitionPolicies })
   return config => ({
     ...config,
     collections: [...(config.collections ?? []), ...reservationCollections({ collectionPrefix })],
@@ -28,12 +29,9 @@ export function reservationPlugin({
             validate(input)
             const context = await authorize(req, operation, input)
             if (!context) throw new ReservationError('forbidden', 403)
-            const reserve = createReserve({
-              rules, plugins, policies, transitionPolicies,
-              storage: scope => createPayloadStorage(req.payload, {
-                scope, serialize, layout, collectionPrefix, req: joined ? req : undefined,
-              }),
-            })
+            const reserve = bind(scope => createPayloadStorage(req.payload, {
+              scope, serialize, layout, collectionPrefix, req: joined ? req : undefined,
+            }))
             const engine = reserve.forRequest(context)
             return respond(await engine[group][name](input), success)
           } catch (error) {

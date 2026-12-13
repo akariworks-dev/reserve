@@ -1,4 +1,5 @@
 import type { HistoricalClaim, Busy, Resource, Storage, Transaction } from './types.js'
+import { activeVisits } from './quota.js'
 import type { Claim } from './lifecycle.js'
 import { capacityProfile } from './domain/capacity.js'
 import { fields, id, instant, requireThat, unique } from './rules.js'
@@ -12,6 +13,7 @@ function positive(n: number) {
 // buffers or mandatory resources. Reject incomplete records instead of guessing.
 function allocation(line: HistoricalClaim['lines'][number]) {
   fields(line, [
+    'stepId',
     'resource',
     'service',
     'guestCount',
@@ -35,6 +37,7 @@ function allocation(line: HistoricalClaim['lines'][number]) {
     'invalid_import_window',
   )
   return {
+    ...(line.stepId === undefined ? {} : { stepId: id(line.stepId) }),
     service: id(line.service),
     resource: id(line.resource),
     guestCount: positive(line.guestCount),
@@ -57,7 +60,9 @@ function normalizeClaim(input: HistoricalClaim, pendingUntil: string): Claim {
   )
   const lines = input.lines.map(allocation)
   requireThat(
-    new Set(lines.map((l) => JSON.stringify([l.resource, l.startTime]))).size === lines.length,
+    lines.every((l) => (l.stepId === undefined) === (lines[0].stepId === undefined)) &&
+      new Set(lines.map((l) => JSON.stringify([l.resource, l.stepId ?? l.startTime]))).size ===
+        lines.length,
     'duplicate_allocation',
   )
   const expiresAt =
@@ -81,8 +86,10 @@ function sameClaim(old: Claim, next: Claim) {
     old.status === next.status &&
     old.expiresAt === next.expiresAt &&
     old.lines.length === next.lines.length &&
-    old.lines.every((line, i) =>
-      Object.entries(next.lines[i]).every(([k, v]) => line[k as keyof typeof line] === v),
+    old.lines.every(
+      (line, i) =>
+        line.stepId === next.lines[i].stepId &&
+        Object.entries(next.lines[i]).every(([k, v]) => line[k as keyof typeof line] === v),
     )
   )
 }
@@ -139,11 +146,17 @@ export async function importClaims(
   input: {
     claims: HistoricalClaim[]
     pendingUntil: 'start' | 'end'
+    maxActivePerOwner?: number
     dryRun?: boolean
     clock?: () => number
   },
 ) {
-  fields(input, ['claims', 'pendingUntil', 'dryRun', 'clock'])
+  fields(input, ['claims', 'pendingUntil', 'dryRun', 'clock', 'maxActivePerOwner'])
+  const limit = input.maxActivePerOwner
+  requireThat(
+    limit === undefined || (Number.isSafeInteger(limit) && limit > 0),
+    'invalid_owner_limit',
+  )
   const { claims, pendingUntil, dryRun = true, clock = Date.now } = input
   requireThat(
     Array.isArray(claims) &&
@@ -160,7 +173,11 @@ export async function importClaims(
     const resources = unique(lines.map((line) => line.resource))
     const services = unique(lines.map((line) => line.service))
     if (batch.length) {
-      if (!dryRun) await tx.lock(resources, services)
+      const owners = unique(batch.map((c) => c.actor))
+      if (!dryRun) {
+        if (limit) for (const owner of owners) await tx.lockKey('owner', owner)
+        await tx.lock(resources, services)
+      }
       const catalog = await tx.resources(resources)
       const offerings = await tx.services(services)
       requireThat(
@@ -175,6 +192,19 @@ export async function importClaims(
       }
       const now = clock()
       requireThat(Number.isSafeInteger(now), 'invalid_clock')
+      if (limit)
+        for (const owner of owners) {
+          const incoming = activeVisits(
+            additions.filter((c) => c.actor === owner),
+            now,
+          )
+          if (incoming)
+            requireThat(
+              incoming + activeVisits(await tx.ownerClaims(owner, now), now) <= limit,
+              'owner_limit',
+              409,
+            )
+        }
       await checkCapacity(tx, catalog, additions, now)
       if (!dryRun) {
         for (const row of additions) await tx.save(row)

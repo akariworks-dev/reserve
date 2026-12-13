@@ -15,6 +15,7 @@ export function decision(
   rows: Busy[],
   now: number,
   options: Options,
+  ownerLimitReached: boolean,
 ) {
   const grouped = new Map([...resources.keys()].map((key) => [key, [] as Occupancy[]]))
   for (const row of rows) {
@@ -111,6 +112,12 @@ export function decision(
   // The planner has already expanded mandatory pools and deduplicated the
   // simultaneous allocations. Only occupied capacity and policies vary by time.
   function prepareFixed(lines: PlannedLine[], service: Service, step: NormalizedStep) {
+    // A one-step fixed template has constant selection and duration.
+    if (
+      ownerLimitReached ||
+      (options.definition && !options.definition.matches({ steps: [step] }, lines))
+    )
+      return () => false
     const occupied: { peak: ReturnType<typeof capacityProfile>; spare: number }[] = []
     for (const line of lines) {
       const resource = resources.get(line.resource)
@@ -157,6 +164,7 @@ export function decision(
 
   // Check each stage at its own boundaries, including simultaneous sibling claims.
   function conflict(lines: PlannedLine[], services: Map<string, Service>) {
+    if (ownerLimitReached) return 'owner_limit'
     const demands = new Map<string, Occupancy[]>()
     const scheduled = new Map<
       string,
@@ -222,13 +230,19 @@ export function decision(
   }
 
   function evaluate(lines: PlannedLine[], services: Map<string, Service>, plan: NormalizedPlan) {
+    if (options.definition && !options.definition.matches(plan, lines))
+      return { reason: 'definition_mismatch' }
     const reason = conflict(lines, services)
-    if (reason) return reason
-    if (
-      options.policies.length &&
-      deniedBy(options.policies, lines.map(allocate), plan.steps, options.timezone, now)
-    ) {
-      return 'policy_denied'
+    if (reason) return { reason }
+    if (options.policies.length) {
+      const policy = deniedBy(
+        options.policies,
+        lines.map(allocate),
+        plan.steps,
+        options.timezone,
+        now,
+      )
+      if (policy) return { reason: 'policy_denied', policy }
     }
     return null
   }

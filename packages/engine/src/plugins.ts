@@ -1,6 +1,5 @@
 import { fields, id, requireThat } from '@reserve/contracts'
 import { preparePolicies } from './domain/bookingPolicies.js'
-import { createEventDispatcher } from './events.js'
 import type { ReserveOptions } from './types.js'
 
 // Resolve the extension set once. Plugins never receive a storage connection.
@@ -8,7 +7,7 @@ export function configure({
   plugins = [],
   policies = [],
   transitionPolicies = [],
-}: ReserveOptions) {
+}: Omit<ReserveOptions, 'storage'>) {
   requireThat(Array.isArray(plugins), 'invalid_plugins')
   const names = new Set<string>()
   for (const plugin of plugins) {
@@ -25,10 +24,12 @@ export function configure({
     transitions.every((p) => typeof p === 'function'),
     'invalid_transition_policy',
   )
-  const consumers = plugins.flatMap((p) => p.consumers ?? [])
+  const consumers = plugins
+    .flatMap((p) => p.consumers ?? [])
+    .map(({ name, deliver }) => ({ name, deliver }))
   return {
     policies: preparePolicies([...policies, ...plugins.flatMap((p) => p.policies ?? [])]),
     transitions,
-    dispatch: consumers.length ? createEventDispatcher(consumers) : undefined,
+    consumers,
   }
 }

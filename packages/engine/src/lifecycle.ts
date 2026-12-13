@@ -1,9 +1,15 @@
 import { requireThat } from './input.js'
 import type { NormalizedPlan } from './input.js'
+import type { BookingPolicy } from './policies.js'
 import type { Allocation } from './plan.js'
 import type { Receipt } from '@reserve/contracts'
 
-export type Claim = Receipt & { actor: string; lines: Allocation[]; plan?: NormalizedPlan }
+export type Claim = Receipt & {
+  actor: string
+  lines: Allocation[]
+  plan?: NormalizedPlan
+  bindings?: { key: string; stepId: string }[]
+}
 export type ProposedState = Pick<Claim, 'status' | 'expiresAt' | 'lines'>
 export type Transition = 'confirm' | 'cancel' | 'release' | 'reschedule' | 'convert'
 type Action = Transition | 'create' | 'hold'
@@ -21,6 +27,7 @@ type Settings = {
   rescheduleStatus: 'preserve' | 'pending'
   pendingUntil: 'start' | 'end'
   holdMs: number
+  policies: readonly BookingPolicy[]
 }
 
 export function effectiveStatus(claim: Receipt, nowMs: number) {
@@ -67,6 +74,18 @@ export function requireTransition(
   }
 }
 
+function holdExpiry(lines: Allocation[], now: number, options: Settings) {
+  const first = Math.min(...lines.map((line) => Date.parse(line.startTime)))
+  let expiry = Math.min(now + options.holdMs, first + (options.pendingUntil === 'start' ? 0 : 1))
+  for (const policy of options.policies) {
+    if (!policy.holdUntil) continue
+    const until = policy.holdUntil(first)
+    requireThat(Number.isSafeInteger(until) && until > now, 'invalid_hold_cutoff', 503)
+    expiry = Math.min(expiry, until)
+  }
+  return expiry
+}
+
 export function nextState(
   action: Action,
   old: Claim | undefined,
@@ -88,7 +107,7 @@ export function nextState(
               : 'pending'
   const expiresAt =
     status === 'held'
-      ? now + options.holdMs
+      ? holdExpiry(lines, now, options)
       : status === 'pending' && options.pendingUntil === 'start'
         ? Math.min(...lines.map((line) => Date.parse(line.startTime)))
         : null

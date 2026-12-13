@@ -1,3 +1,4 @@
+import { forPlan, bindPlan } from './definitions.js'
 import type { Reader, Options } from './types.js'
 import type {
   Check,
@@ -52,6 +53,7 @@ async function load(reader: Reader, options: Options, input: Search, choices: st
 async function exact(reader: Reader, options: Options, input: Evaluate) {
   const plan = normalizePlan(input.plan)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
+  options = forPlan(options,exclude,plan)
   const prepared = await prepare(reader, plan, options)
   return assess(reader, options, plan, prepared, exclude)
 }
@@ -96,6 +98,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
     input,
     choices,
   )
+  options = forPlan(options,exclude)
   const midnight = (day: string) => combineDayKeyAndTime(day, '00:00', options.timezone).getTime()
   const data = await snapshot(
     reader,
@@ -109,7 +112,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
   // Build its template lazily, so groups without candidates do no planning.
   const selectionsByGroup = groups.map((selection) => {
     function planSlot({ start, end }: Slot) {
-      return {
+      return bindPlan(options,{
         steps: [
           {
             id: 'visit',
@@ -121,7 +124,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
             ...(durationMinutes === undefined ? {} : { durationMinutes }),
           },
         ],
-      }
+      })
     }
     let accepts: ((slot: Slot) => boolean) | undefined
     function available(slot: Slot, sameDay: boolean) {

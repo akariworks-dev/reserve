@@ -4,8 +4,8 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.7.0 adds multi-step search and optional plugins. Read the
-[migration notes](./integration.md#moving-to-070) before switching writers.
+Version 0.8.0 adds [server definitions](./integration.md#define-an-offering-on-the-server), owner limits, hold cutoffs and per-consumer delivery records. Read the
+[migration notes](./integration.md#moving-to-080) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |
@@ -51,7 +51,7 @@ Availability is a range query. The engine owns its internal snapshot and discard
 
 Search, booking, rescheduling and holds call the same planner and decision code. The planner expands every service stage into allocations, including mandatory pools. Each allocation records its actual service interval and the interval expanded by buffers. Existing reservations keep their original buffers. Adjacent half-open intervals can touch. Each step needs at least one active schedule. A resource with `scheduleMode: 'required'` must contribute its own open hours. The [integration guide](./integration.md) covers resource modes, catalog conflicts and upgrade behavior.
 
-Queries are advisory. A write starts or joins a storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
+Queries are advisory. A write starts or joins a storage transaction and takes the optional owner lock, then locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
 
 Use one server-generated principal per authenticated actor or guest session. The claim belongs to the designated owner, defaulting to the principal. Keep scope, principal and owner stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. PostgreSQL uses a transaction-scoped advisory lock on the command namespace, scope, principal and key before the first receipt read. Use READ COMMITTED and the same protocol on every writer. For a multi-command checkout, use one plan when possible or acquire locks across the checkout in a consistent order. After a deadlock or serialization failure, the host must roll back and retry the whole transaction. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
 
@@ -188,9 +188,9 @@ await store.seed(catalog)
 await store.setSchedules('anna', validatedSchedules, 0)
 ```
 
-The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, principal, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, quotas and guest session identity in the host. To act for another owner, staff need an explicit verified `owner` and `grants.actForOwner` from the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. See the [integration guide](./integration.md) for delegated ownership, immutable calendar snapshots and the event dispatcher.
+The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, principal, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, custom quotas and guest session identity in the host. To act for another owner, staff need an explicit verified `owner` and `grants.actForOwner` from the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. See the [integration guide](./integration.md) for delegated ownership, immutable calendar snapshots and the event dispatcher.
 
-The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@reserve/sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host still needs to consume events, deduplicate by eventId and implement its retention policy.
+The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@reserve/sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host runs the worker and manages retention. The [dispatcher](./integration.md#consume-committed-events) tracks each consumer separately. Receivers deduplicate by delivery ID.
 
 ### Checkout in a host transaction
 

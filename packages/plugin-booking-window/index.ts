@@ -26,6 +26,8 @@ export function bookingWindowPolicy({
           (maximumAdvanceMinutes === undefined || minutes <= maximumAdvanceMinutes)
         )
       }),
+    // The notice comparison allows equality. Expiry is exclusive.
+    holdUntil: (firstStartMs) => firstStartMs - minimumNoticeMinutes * 60000 + 1,
     code: 'booking_window',
   }
 }

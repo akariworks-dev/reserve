@@ -42,3 +42,22 @@ test('standalone imports respect package boundaries, declared dependencies and p
     }
   }
 })
+
+test('decision, definition and lifecycle runtime dependencies stay independent of I/O', () => {
+  const rootDir = resolve(root, 'engine/dist')
+  const visited = new Set()
+  function check(file) {
+    if (visited.has(file)) return
+    visited.add(file)
+    const source = readFileSync(file, 'utf8')
+    for (const {fileName} of ts.preProcessFile(source, true, true).importedFiles) {
+      if (fileName === '@reserve/contracts') continue
+      assert.ok(fileName.startsWith('.'), file + ' imports ' + fileName)
+      const dep = resolve(file, '..', fileName)
+      assert.match(dep.slice(rootDir.length + 1),
+        /^(?:(?:domain|utilities)\/[^/]+|input|plan|policies|rules|requirements)\.js$/, file)
+      check(dep)
+    }
+  }
+  for (const name of ['decision','definitions','quota','lifecycle']) check(resolve(rootDir,name+'.js'))
+})

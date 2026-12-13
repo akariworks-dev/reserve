@@ -65,6 +65,23 @@ function clinic(clock) {
     storage: () => storage,
     clock,
     rules: { slotStepMinutes: 30 },
+    definitions: [
+      {
+        id: 'diagnostics',
+        version: 1,
+        maxTotalDurationMinutes: 60,
+        steps: [
+          { key: 'visit', serviceId: 'consultation', resources: { anyOf: Object.keys(doctors) } },
+          {
+            key: 'exam',
+            serviceId: 'scan',
+            resources: { allOf: ['technician'] },
+            after: 'visit',
+            maxGapMinutes: 0,
+          },
+        ],
+      },
+    ],
     plugins: [bookingWindow({ minimumNoticeMinutes: 60 })],
   })
 }
@@ -121,7 +138,12 @@ export function clinicServer(clock = Date.now) {
         )
       }
       const { offers } = sessions.get(principal)
-      const api = reserve.forRequest({ scope: 'clinic', principal, timezone })
+      const api = reserve.forRequest({
+        scope: 'clinic',
+        principal,
+        timezone,
+        offering: 'diagnostics',
+      })
       const url = new URL(req.url, 'http://localhost')
       const [, action, token] = url.pathname.split('/')
       if (req.method === 'GET' && url.pathname === '/') {
@@ -130,17 +152,6 @@ export function clinicServer(clock = Date.now) {
         const choices = await api.availability.findPlans({
           range: { from: day.from, to: day.to },
           limit: 32,
-          constraints: { maxTotalDurationMinutes: 60 },
-          steps: [
-            { id: 'visit', serviceId: 'consultation', resources: { anyOf: Object.keys(doctors) } },
-            {
-              id: 'exam',
-              serviceId: 'scan',
-              resources: { allOf: ['technician'] },
-              after: 'visit',
-              maxGapMinutes: 0,
-            },
-          ],
         })
         const nav = dates
           .map(

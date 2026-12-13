@@ -98,3 +98,24 @@ const plans = await sdk.availability.findPlans({
   ],
 })
 await session.holds.create({ plan: plans[0].plan, key: 'combo' })
+
+import type { BookingDefinition } from '@reserve/engine'
+const definition: BookingDefinition = {
+  id: 'checkup', version: 1,
+  steps: [
+    {key:'consultation',serviceId:'a',resources:{anyOf:['staff1']}},
+    {key:'scan',serviceId:'b',resources:{allOf:['staff2']},after:'consultation',maxGapMinutes:15},
+  ],
+  requiredCalendars: [{code:'rooms',maxAgeMs:30000}],
+}
+const configured = createReserve({
+  storage: () => storage, definitions:[definition], rules:{maxActivePerOwner:3},
+  delivery:{leaseMs:15000,retryMs:1000},
+})
+const checkup = configured.forRequest({
+  scope:'clinic', principal:'patient', offering:'checkup',
+  providers:[{code:'rooms',version:'2',maxAgeMs:10000,asOf:Date.now(),coverage:'complete',intervals:[]}],
+})
+const [{plan: chosen}] = await checkup.availability.findPlans({range:{from:'2032-01-05',to:'2032-01-06'}})
+chosen.definition?.version.toFixed()
+await sdk.holds.create({plan:chosen,key:'checkup'})

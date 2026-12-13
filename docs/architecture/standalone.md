@@ -1,10 +1,22 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.7.0
+## Stan wdrożenia w 0.8.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
 Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarzeń. Aplikacja synchronizuje kalendarze oraz uruchamia proces odczytujący outbox. [Instrukcja integracji i migracji](../../packages/integration.md) opisuje rzeczywiste API. Wtyczka Payload 3 pozostaje oddzielną implementacją. Rdzeń ma własny kod TypeScript w `packages/engine/src`. [Test granic pakietów](../../packages/contract/boundaries.test.js) pilnuje niezależności od CMS i głównego projektu.
+
+### Definicja oferty
+
+[BookingDefinition](../../packages/engine/src/definitions.ts) określa obowiązkowe usługi, dozwolone zestawy zasobów, kolejność i odstępy, maksymalny czas oraz wymagane kalendarze. Aplikacja rejestruje wersje w `createReserve({ storage, definitions })` i wybiera dozwolone `offering` w zweryfikowanym kontekście żądania. Gdy włączono definicje, pominięcie oferty kończy się odmową. [Przykład kliniki](../../packages/examples/clinic/server.js) definiuje konsultację z USG w jednym miejscu.
+
+- `findPlans({ range })` korzysta z definicji. Dodatkowe preferencje klienta mogą ograniczyć wyniki. [Wspólne reguły](../../packages/engine/src/requirements.ts) ustalają granice czasowe dla planera i walidacji. Pełny plan jest sprawdzany również przy zapisie bez wcześniejszego wyszukiwania.
+- Dla nowej sprzedaży obowiązuje najwyższa zarejestrowana wersja. `plan.definition` zawiera ID i wersję. Przesłanie starej oferty zwraca `definition_changed`. Przy ponowieniu sprawdzamy pierwotną intencję przed wybraniem bieżącej wersji.
+- Powiązanie pozycji z ID etapów klienta trafia do `Claim.bindings`. Konwersja i przeniesienie odtwarzają wersję z zapisanego planu. Brak wersji historycznej blokuje te operacje. Anulowanie i zwolnienie blokady wymagają właściwego ID oferty, działają bez jej starej wersji i bez kalendarzy.
+- [Dane decyzji](../../packages/engine/src/facts.ts) obejmują jeden czas po odczytach, kontrolę zakresu i świeżości wymaganych kalendarzy oraz opcjonalny [limit właściciela](../../packages/engine/src/quota.ts). Kontrola wyprzedzenia przeniesienia używa tego czasu również przy wyszukiwaniu z wykluczeniem.
+- Blokada wygasa w pierwszej niedozwolonej milisekundzie według TTL, początku wizyty i dostępnych terminów granicznych polityk. Dla usługi o 09:00 i minimalnego wyprzedzenia 60 minut zakup można zakończyć jeszcze o 08:00:00.000, a blokada wygasa najpóźniej o 08:00:00.001. Nadal możliwa jest odmowa po zmianie katalogu, uprawnień lub danych zewnętrznych.
+
+[Przykłady konfiguracji](../../packages/integration.md#define-an-offering-on-the-server) i [migracja 0.8.0](../../packages/integration.md#moving-to-080) obejmują również zmianę schematu oraz kontraktu adapterów.
 
 ## Decyzja
 
@@ -131,7 +143,7 @@ Każda fizyczna pula musi mieć jedną tożsamość dla blokad i liczenia pojemn
 [Kontrakt magazynu](../../packages/engine/src/storage.ts) wymaga zbiorczych odczytów i serializacji operacji z tym samym kluczem przez `lockCommand`. W SQLite kolejka jednego procesu wystarcza tylko wtedy, gdy obejmuje wszystkie zapisy. W PostgreSQL blokada transakcyjna działa także między procesami.
 
 1. Po autoryzacji zapewnij, że tylko jedna próba dla danego zakresu, wykonawcy i klucza przetwarza komendę w danej chwili. Porównaj znormalizowane wejście, w tym operację, właściciela i oczekiwaną rewizję. Dla identycznego ponowienia zwróć potwierdzenie.
-2. Wyznacz sumę starych i nowych zasobów. Zablokuj je w ustalonej kolejności, potem usługi. Odczytaj ponownie zajęcie i katalog. Jeśli zmiana katalogu rozszerzyła zbiór blokad, przerwij próbę.
+2. Przy włączonym limicie zablokuj klucz właściciela w danym zakresie. Wyznacz sumę starych i nowych zasobów. Zablokuj je w ustalonej kolejności, potem usługi. Odczytaj ponownie zajęcie i katalog. Jeśli zmiana katalogu rozszerzyła zbiór blokad, przerwij próbę.
 3. Pobierz lokalne dane o zajętości. Ustal jeden czas decyzji i sprawdź świeżość danych, harmonogram, pojemność, reguły i przejście stanu. Przy przeniesieniu pomiń wyłącznie poprzednią wersję bieżącej rezerwacji.
 4. Zapisz zajęcie, alokacje, wynik komendy i zdarzenie w jednej transakcji. Przy błędzie wycofaj całość. Jeśli transakcją zarządza host, przekaż mu błąd i pozostaw zatwierdzenie po jego stronie.
 
@@ -142,11 +154,11 @@ Każda fizyczna pula musi mieć jedną tożsamość dla blokad i liczenia pojemn
 | Minimalne wyprzedzenie, zasady placówki | `BookingPolicy` | Synchroniczna odmowa na podstawie niezmiennych faktów. Działa w wyszukiwaniu, ocenie i zapisie |
 | Zakaz przesunięcia po odprawie | `TransitionPolicy` | Widzi poprzedni i proponowany stan. Nie zmienia alokacji |
 | Zewnętrzny kalendarz | Synchronizator i lokalny odczyt zajętości | Dane mają wersję i czas aktualizacji. Wymagane, zbyt stare dane blokują zapis |
-| E-mail, SMS, CRM | Odbiorca zdarzeń z outboxa | Po zatwierdzeniu, z deduplikacją według `eventId` i kontrolą kolejności rewizji |
+| E-mail, SMS, CRM | Odbiorca zdarzeń z outboxa | Po zatwierdzeniu, z deduplikacją według `deliveryId` i kontrolą kolejności rewizji |
 | Płatność | Proces zakupu w aplikacji | Hold przed płatnością, konwersja po autoryzacji, jawne postępowanie po wygaśnięciu |
-| Limit trzech aktywnych wizyt pacjenta | Dodatkowe ograniczenie transakcyjne | Dwie równoległe komendy na różne sale muszą współdzielić blokadę limitu pacjenta |
+| Limit trzech aktywnych wizyt pacjenta |  `rules.maxActivePerOwner: 3` | Dwie równoległe komendy na różne sale współdzielą blokadę limitu pacjenta |
 
-Ostatni przykład pokazuje granicę systemu wtyczek. Funkcja odczytująca licznik przed zapisem może dwa razy zobaczyć dwie wizyty i dopuścić czwartą. Jeśli potrzebujemy takiego limitu, trzeba jawnie rozszerzyć protokół blokad i przetestować go współbieżnie. Ogólny hook `beforeSave` tego nie zapewni.
+Ostatni przykład pokazuje granicę systemu wtyczek. Funkcja odczytująca licznik przed zapisem może dwa razy zobaczyć dwie wizyty i dopuścić czwartą. Silnik pobiera zajęcia właściciela pod blokadą. Blokada czasowa, wizyta oczekująca i potwierdzona liczą się raz do chwili wygaśnięcia lub zakończenia ostatniego etapu. Przeniesienie i konwersja zastępują wcześniejszy wkład. Taką samą wartość limitu należy przekazać do importu.
 
 Aplikacja rejestruje reguły bezpośrednio lub przez `createReserve({ storage, plugins })`. Wszystkie muszą wyrazić zgodę. Powtarzające się kody odrzucamy przy starcie, awaria reguły przerywa operację, a kolejność nie może zmienić odmowy w zgodę. Rozszerzenie nie dostaje transakcji, prywatnych danych innych klientów ani możliwości pominięcia kontroli pojemności. To kontrakt dla zaufanego kodu hosta. TypeScript nie izoluje obcego kodu.
 
@@ -163,10 +175,11 @@ const groupSize: BookingPolicy = {
 
 Reguła dostaje znormalizowane etapy z uzupełnionymi wartościami domyślnymi i wyliczone alokacje. [Test spójności](../../packages/contract/architecture.test.js) porównuje dane przekazane regule podczas wyszukiwania, obliczania podsumowania, oceny i zapisu tej samej oferty.
 
-[Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS po wywołaniu `reserve.dispatch` w procesie obsługującym outbox. Aplikacja odpowiada za ponowienia i trwałe potwierdzenia odbioru.
+[Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS po wywołaniu `reserve.dispatch` w procesie obsługującym outbox. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja zleca ponowienia, porządkuje rewizje i odpowiada za retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
 
 ## Weryfikacja i wdrożenie
 
+- [Testy definicji](../../packages/contract/definitions.test.js) pokrywają ręcznie zmienione plany, wersjonowanie, granice czasu, limity i dane zewnętrzne. [Testy doręczeń](../../packages/contract/delivery.test.js) sprawdzają przejęcie wygasłej dzierżawy i odrzucenie spóźnionego potwierdzenia.
 - [Testy architektury](../../packages/contract/architecture.test.js) obejmują m.in. delegowanie uprawnień, ponowienia i decyzję na granicy minimalnego wyprzedzenia. Jeśli zegar przesunie się z 08:00:00 na 08:00:01 podczas odczytu zajętości, reguła 60 minut odrzuci wizytę na 09:00.
-- [Testy PostgreSQL](../../packages/contract/postgres.test.js) sprawdzają tysiąc konkurujących prób zajęcia ostatniej sali w puli ośmiu połączeń, sto ponowień zwycięskiej komendy oraz wycofanie całego zakupu. [Testy Payload](../../packages/contract/payload.test.js) obejmują także zakup przez HTTP z ponowieniem komendy i odczytem stanu przez SDK.
+- [Testy PostgreSQL](../../packages/contract/postgres.test.js) sprawdzają blokowanie ostatniej wizyty pacjenta w dwóch sesjach SQL, tysiąc konkurujących prób zajęcia ostatniej sali w puli ośmiu połączeń, sto ponowień zwycięskiej komendy oraz wycofanie całego zakupu. [Testy Payload](../../packages/contract/payload.test.js) obejmują także zakup przez HTTP z ponowieniem komendy i odczytem stanu przez SDK.
 - [Migracja ze starej wtyczki](../../packages/integration.md#moving-to-070) wymaga osobnego importu z zachowaniem zajętych przedziałów oraz rozliczenia aktywnych blokad i kluczy ponowień przed przełączeniem zapisów. [Wtyczka Payload 3](../../src/plugin.ts) nadal korzysta z własnego modelu. Nie wolno uruchamiać dwóch niezależnych pul sprzedaży tej samej sali.

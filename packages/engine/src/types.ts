@@ -3,6 +3,7 @@ import type { Service } from './plan.js'
 import type { Engine, Receipt } from '@reserve/contracts'
 import type { Claim, TransitionPolicy } from './lifecycle.js'
 import type { Schedule } from './utilities/scheduleUtils.js'
+import type { BookingDefinition, CompiledDefinition, Offering } from './definitions.js'
 import type { Admin } from './admin.js'
 export interface Resource {
   catalogRevision?: number
@@ -30,6 +31,7 @@ export interface Busy {
 }
 export type HistoricalClaim = Pick<Claim, 'id' | 'actor'> & {
   lines: ({
+    stepId?: string
     service: string
     resource: string
     startTime: string
@@ -45,14 +47,25 @@ export type ReservationEvent = Receipt & {
   action: string
   occurredAt: number
 }
+export type DeliveryState =
+  | { status: 'delivered'; deliveredAt: number }
+  | { status: 'leased'; token: string; until: number }
+  | { status: 'retry'; after: number }
 export interface Reader {
+  /** All potentially active visits, rechecked against the final decision time. */
+  ownerClaims(actor: string, now: number): Promise<Claim[]>
   claim(id: string): Promise<Claim | undefined>
   services(ids: string[]): Promise<Map<string, Service>>
   resources(ids: string[]): Promise<Map<string, Resource>>
   busy(ids: string[], from: number, to: number, now: number, exclude?: string): Promise<Busy[]>
 }
 export interface Transaction extends Reader {
-  /** Serialize the first use even before a receipt exists. A serial transaction queue may use a no-op. */
+  /** Serialize first use within a scope and namespace, until transaction end. */
+  lockKey(kind: 'owner' | 'delivery', key: string): Promise<void>
+  event(eventId: string): Promise<ReservationEvent | undefined>
+  delivery(key: string): Promise<DeliveryState | undefined>
+  setDelivery(key: string, state: DeliveryState): Promise<void>
+  /** Serialize even before a receipt exists. A serial transaction queue may use a no-op. */
   lockCommand(principal: string, key: string): Promise<void>
   command(principal: string, key: string): Promise<CommandRecord | undefined>
   lock(resources: string[], services: string[], editing?: boolean): Promise<void>
@@ -64,10 +77,12 @@ export interface Transaction extends Reader {
   enqueue(event: ReservationEvent): Promise<void>
 }
 export interface Storage extends Reader {
+  readonly joined?: boolean
   transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T>
 }
 export type EngineOptions = {
   transitionPolicies?: readonly TransitionPolicy[]
+  maxActivePerOwner?: number
   slotStepMinutes?: number
   allowOffGrid?: boolean
   allowExpiredReschedule?: boolean
@@ -93,10 +108,12 @@ export type CalendarSnapshot = {
   version: string
   asOf: number
   maxAgeMs: number
+  coverage?: 'complete' | { from: number; to: number }
   intervals: readonly Pick<Busy, 'resource' | 'blockedStart' | 'blockedEnd'>[]
 }
 export type Rules = Pick<
   EngineOptions,
+  | 'maxActivePerOwner'
   | 'slotStepMinutes'
   | 'holdMs'
   | 'maxFlexibleDuration'
@@ -113,6 +130,7 @@ export type RequestContext = Pick<
   principal: string
   externalBusy?: never
   owner?: string
+  offering?: string
   grants?: Pick<
     EngineOptions,
     'allowDurationOverride' | 'allowExpiredReschedule' | 'allowOffGrid'
@@ -131,9 +149,12 @@ export type EventConsumer = {
 }
 
 export type Options = Required<
-  Omit<EngineOptions, 'externalBusy' | 'storage' | 'slotStepMinutes'>
+  Omit<EngineOptions, 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'>
 > &
-  Pick<EngineOptions, 'slotStepMinutes'>
+  Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+    offering?: Offering
+    definition?: CompiledDefinition
+  }
 export interface ReservePlugin {
   name: string
   policies?: readonly BookingPolicy[]
@@ -144,6 +165,8 @@ export type ReserveOptions = Pick<
   EngineOptions,
   'clock' | 'newId' | 'policies' | 'transitionPolicies'
 > & {
+  definitions?: readonly BookingDefinition[]
+  delivery?: { leaseMs?: number; retryMs?: number }
   plugins?: readonly ReservePlugin[]
   rules?: Rules
   storage(scope: string): Storage

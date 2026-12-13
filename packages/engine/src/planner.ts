@@ -1,14 +1,15 @@
-import type { FindPlans, NormalizedStep, PlanOffer, PlanRequirement } from '@reserve/contracts'
+import { forPlan, bindPlan } from './definitions.js'
+import type { FindPlans, NormalizedStep, PlanOffer } from '@reserve/contracts'
 import type { Options, Reader } from './types.js'
 import type { PlannedLine } from './plan.js'
+import { minutes, requirements, startBounds } from './requirements.js'
 import { candidates } from './domain/time.js'
 import { snapshot } from './facts.js'
 import { planIntent } from './plan.js'
-import { commonHours, exclusion, selections, validateRange } from './ranges.js'
+import { commonHours, exclusion, validateRange } from './ranges.js'
 import {
   durationFor,
   fields,
-  id,
   instant,
   required,
   requireThat,
@@ -18,77 +19,6 @@ import {
 import { addDaysToDayKey, combineDayKeyAndTime } from './utilities/timezoneUtils.js'
 
 type Candidate = { step: NormalizedStep; start: number; end: number; lines: PlannedLine[] }
-
-function minutes(value: number, min = 0) {
-  requireThat(
-    Number.isSafeInteger(value) && value >= min && value <= 90 * 1440,
-    'invalid_constraint',
-  )
-  return value * 60000
-}
-
-// Only backward references are allowed. A missing dependency means the previous step.
-function requirements(steps: PlanRequirement[]) {
-  requireThat(Array.isArray(steps) && steps.length >= 1 && steps.length <= 16)
-  const indices = new Map<string, number>()
-  let count = 0
-  return Array.from(steps, (step, index) => {
-    fields(step, [
-      'id',
-      'serviceId',
-      'resources',
-      'durationMinutes',
-      'guestCount',
-      'after',
-      'parallelWith',
-      'minGapMinutes',
-      'maxGapMinutes',
-    ])
-    const {
-      guestCount = 1,
-      durationMinutes,
-      after,
-      parallelWith,
-      minGapMinutes,
-      maxGapMinutes,
-    } = step
-    const key = id(step.id)
-    requireThat(!indices.has(key), 'duplicate_step')
-    requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
-    requireThat(
-      parallelWith === undefined ||
-        (after === undefined && minGapMinutes === undefined && maxGapMinutes === undefined),
-      'invalid_dependency',
-    )
-    requireThat(
-      index > 0 || (minGapMinutes === undefined && maxGapMinutes === undefined),
-      'invalid_dependency',
-    )
-    const ref = parallelWith !== undefined ? parallelWith : after
-    const parent = ref === undefined ? index - 1 : indices.get(id(ref))
-    requireThat(parent !== undefined, 'invalid_dependency')
-    indices.set(key, index)
-    const min = minGapMinutes === undefined ? 0 : minutes(minGapMinutes)
-    const max = maxGapMinutes === undefined ? Infinity : minutes(maxGapMinutes)
-    requireThat(min <= max, 'invalid_constraint')
-    const groups = selections({ resources: step.resources })
-    count += groups[0].resources.length
-    requireThat(count <= 16, 'too_many_resources')
-    return {
-      parent,
-      min,
-      max,
-      parallel: parallelWith !== undefined,
-      groups,
-      base: {
-        id: key,
-        serviceId: id(step.serviceId),
-        guestCount,
-        ...(durationMinutes === undefined ? {} : { durationMinutes }),
-      },
-    }
-  })
-}
 
 function lowerBound(rows: Candidate[], start: number) {
   let lo = 0
@@ -112,11 +42,17 @@ export async function findPlans(
   const maximum = constraints.maxTotalDurationMinutes
   const span = maximum === undefined ? Infinity : minutes(maximum, 1)
   requireThat(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_limit')
-  const steps = requirements(input.steps)
+
   const earliest = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
   const exclude = await exclusion(reader, options, input.excludeReservationId)
+  options = forPlan(options, exclude)
+  const { definition } = options
+  const requested = input.steps === undefined ? definition?.template : input.steps
+  requireThat(requested)
+  const steps = requirements(requested)
+  if (definition && steps.length !== definition.template.length) return []
   const services = await reader.services(unique(steps.map((s) => s.base.serviceId)))
-  const specs = steps.map(({ base, groups, ...dependency }) => {
+  const specs = steps.map(({ base, groups, ...dependency }, index) => {
     const service = services.get(base.serviceId)
     validateService(service)
     const duration = durationFor(service, base.durationMinutes, options)
@@ -125,12 +61,15 @@ export async function findPlans(
       base,
       service,
       duration,
-      groups: groups.map(({ resources }) => ({
-        resources,
-        keys: required(service, resources),
-      })),
+      groups: groups
+        .filter((g) => !definition || definition.accepts(index, base.serviceId, g.resources))
+        .map(({ resources }) => ({
+          resources,
+          keys: required(service, resources),
+        })),
     }
   })
+  if (specs.some((s) => !s.groups.length)) return []
   const ids = unique(specs.flatMap((s) => s.groups.flatMap((g) => g.keys)))
   requireThat(ids.length <= 132, 'too_many_resources')
   const resources = await reader.resources(ids)
@@ -192,10 +131,7 @@ export async function findPlans(
   const results: PlanOffer[] = []
   const path: Candidate[] = []
   function join(index: number, latestEnd: number) {
-    const { parent, parallel, min, max } = specs[index]
-    const prev = path[parent]
-    const first = !prev ? earliest : parallel ? prev.start : prev.end + min
-    const last = !prev ? Infinity : parallel ? prev.start : prev.end + max
+    const { first, last } = startBounds(specs[index], path)
     const rows = lists[index]
     for (let i = lowerBound(rows, first); i < rows.length && rows[i].start <= last; i++) {
       const row = rows[i]
@@ -203,7 +139,8 @@ export async function findPlans(
       if (row.start >= start + span) break
       const end = Math.max(latestEnd, row.end)
       spend(1)
-      if (end > start + span) continue
+      if (end > start + span || (definition && !definition.fits(index, row.start, row.end, path)))
+        continue
       path.push(row)
       const lines = path.flatMap((c) => c.lines)
       spend(lines.length)
@@ -211,7 +148,7 @@ export async function findPlans(
         const plan = { steps: path.map((c) => c.step) }
         if (!data.evaluate(lines, services, plan)) {
           results.push({
-            plan: structuredClone(plan),
+            plan: bindPlan(options, structuredClone(plan)),
             startTime: new Date(start).toISOString(),
             endTime: new Date(end).toISOString(),
           })

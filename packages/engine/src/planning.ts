@@ -1,3 +1,4 @@
+import type { Claim } from './lifecycle.js'
 import type { Reader, Options } from './types.js'
 import type { NormalizedPlan } from './input.js'
 import { requireThat } from '@reserve/contracts'
@@ -21,11 +22,16 @@ export async function assess(
   options: Options,
   plan: NormalizedPlan,
   prepared: Awaited<ReturnType<typeof prepare>>,
-  exclude?: string,
+  exclude?: string | Claim,
 ) {
   const { catalog, lines, from, to } = prepared
   const resources = await reader.resources(unique(lines.map((line) => line.resource)))
   const data = await snapshot(reader, resources, from, to, options, exclude)
-  const reason = data.evaluate(lines, catalog, plan)
-  return { reason, now: data.now, lines: reason ? [] : lines.map(data.allocate) }
+  const issue = data.evaluate(lines, catalog, plan)
+  return {
+    reason: issue?.reason,
+    policy: issue?.policy,
+    now: data.now,
+    lines: issue ? [] : lines.map(data.allocate),
+  }
 }

@@ -4,6 +4,8 @@ import type { NormalizedStep } from './input.js'
 
 export type BookingPolicy = Readonly<{
   code: string
+  /** Exclusive conversion cutoff for a newly held plan. */
+  holdUntil?: (firstStartMs: number) => number
   allows: (
     context: Readonly<{
       steps: readonly Readonly<

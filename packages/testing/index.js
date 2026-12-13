@@ -3,12 +3,13 @@ import { ReservationError } from '@reserve/contracts'
 // A serialized, copy-on-write store. Instances are isolated per scope.
 export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
   const copy = value => structuredClone(value)
-  let state = { claims: new Map(), commands: new Map(), events: [] }
+  let state = { claims: new Map(), commands: new Map(), events: [], deliveries: new Map() }
   let catalog = { services, resources }
   let tail = Promise.resolve()
   const select = (rows, ids) => new Map(copy(rows.filter(row => ids.includes(row.id))).map(r => [r.id, r]))
   function reader(get, data) {
     return {
+      ownerClaims: async actor => copy([...get().claims.values()].filter(c => c.actor === actor)),
       claim: async key => copy(get().claims.get(key)),
       services: async ids => { onRead?.('services'); return select(data().services, ids) },
       resources: async ids => { onRead?.('resources'); return select(data().resources, ids) },
@@ -41,6 +42,10 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
           // The transaction queue already serializes all keys and catalog edits.
           lock: async () => {},
           lockCommand: async () => {},
+          lockKey: async () => {},
+          event: async id => copy(draft.events.find(e => e.eventId === id)),
+          delivery: async key => copy(draft.deliveries.get(key)),
+          setDelivery: async (key, state) => { draft.deliveries.set(key, copy(state)) },
           command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
           save: async claim => { draft.claims.set(claim.id, copy(claim)) },
           record: async (actor, key, row) => { draft.commands.set(JSON.stringify([actor, key]), copy(row)) },

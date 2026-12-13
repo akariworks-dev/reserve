@@ -39,7 +39,8 @@ export type BookingStep = {
   durationMinutes?: number
   guestCount?: number
 }
-export type BookingPlan = { steps: BookingStep[] }
+export type DefinitionRef = { id: string; version: number }
+export type BookingPlan = { steps: BookingStep[]; definition?: DefinitionRef }
 export function instant(value: unknown): string {
   requireThat(
     typeof value === 'string' &&
@@ -54,15 +55,23 @@ export function instant(value: unknown): string {
 }
 
 export type NormalizedStep = BookingStep & { guestCount: number }
-export type NormalizedPlan = { steps: NormalizedStep[] }
+export type NormalizedPlan = { steps: NormalizedStep[]; definition?: DefinitionRef }
 
 export function normalizePlan(input: BookingPlan): NormalizedPlan {
-  fields(input, ['steps'])
+  fields(input, ['steps', 'definition'])
+  let definition: DefinitionRef | undefined
+  if (input.definition !== undefined) {
+    fields(input.definition, ['id', 'version'])
+    const { version } = input.definition
+    requireThat(Number.isSafeInteger(version) && version > 0, 'invalid_definition')
+    definition = { id: id(input.definition.id), version }
+  }
   const { steps } = input
   requireThat(Array.isArray(steps) && steps.length > 0 && steps.length <= 16)
   const ids = new Set<string>()
   let count = 0
   return {
+    ...(definition ? { definition } : {}),
     steps: Array.from(steps, (step) => {
       fields(step, [
         'id',
@@ -131,18 +140,18 @@ export type Search = RequestOptions & {
     | { resources: Selection; alternatives?: never }
     | { alternatives: Array<{ id: string; resources: string[] }>; resources?: never }
   )
+export type StepDependency =
+  | { after?: string; minGapMinutes?: number; maxGapMinutes?: number; parallelWith?: never }
+  | { parallelWith: string; after?: never; minGapMinutes?: never; maxGapMinutes?: never }
 export type PlanRequirement = {
   id: string
   serviceId: string
   resources: Selection
   guestCount?: number
   durationMinutes?: number
-} & (
-  | { after?: string; minGapMinutes?: number; maxGapMinutes?: number; parallelWith?: never }
-  | { parallelWith: string; after?: never; minGapMinutes?: never; maxGapMinutes?: never }
-)
+} & StepDependency
 export type FindPlans = {
-  steps: PlanRequirement[]
+  steps?: PlanRequirement[]
   range: Search['range']
   notBefore?: string
   constraints?: { maxTotalDurationMinutes?: number }

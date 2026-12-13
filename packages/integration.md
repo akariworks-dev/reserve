@@ -7,7 +7,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.7.0.tgz ./vendor/reserve-engine-0.7.0.tgz ./vendor/reserve-payload-0.7.0.tgz
+npm install ./vendor/reserve-contracts-0.8.0.tgz ./vendor/reserve-engine-0.8.0.tgz ./vendor/reserve-payload-0.8.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -126,9 +126,9 @@ buffers and mandatory pools. Count people by step. Count occupied units by alloc
 A synchronous veto applies to all offer projections, exact checks and plan writes.
 Transition policies see a copy of the previous claim and proposed state under lock and also run
 on advisory reschedule previews. Only an explicit true allows a transition. Keep both types pure.
-For a cross-booking quota, the host must lock the corresponding counter inside the transaction.
+Use the owner limit below for a cap on active visits. Additional cross-booking quotas require their own transactional locks.
 
-Load calendar data before checkout. Each entry in `providers` is a complete scoped snapshot
+Load calendar data before checkout. Each entry in `providers` is a scoped snapshot
 with a unique code, source version, epoch-millisecond observation time and maximum age.
 
 ```ts
@@ -142,7 +142,7 @@ const calendarSnapshot = {
 
 Times are UTC epoch milliseconds. Each interval blocks the full capacity of its resource.
 A stale or future snapshot fails the availability decision with `calendar_unavailable` (503).
-If a mandatory source is missing, reject the request before binding the context. The engine
+Use requiredCalendars on an offering or enforce required sources in the host. The engine
 cannot enforce exclusivity in a third-party calendar. Synchronize its data separately.
 Do not perform provider calls under database locks.
 
@@ -223,8 +223,93 @@ if (offers.length) {
 - Limits are 90 days, 16 steps, 16 selected resources across the plan, 100 alternatives per
   step and 132 distinct resources including required pools. A bounded search that exceeds
   its work budget returns `narrow_range` (HTTP 413). Reduce the range or choices and retry.
-- These dependencies guide search only. For mandatory business constraints validate the
-  submitted plan in a booking policy or keep choices server-side like the clinic demo.
+- Dependencies supplied by clients guide search only. Put mandatory constraints in a
+  server definition as shown in the clinic demo.
+
+## Define an offering on the server
+
+Use a versioned `BookingDefinition` for mandatory product rules. The clinic demo and
+[contract tests](./contract/definitions.test.js) exercise the entire lifecycle.
+
+```ts
+import { createReserve, type BookingDefinition } from '@reserve/engine'
+import { bookingWindow } from '@reserve/plugin-booking-window'
+
+const diagnostics: BookingDefinition = {
+  id: 'diagnostics',
+  version: 1,
+  steps: [
+    { key: 'exam', serviceId: 'consultation', resources: { anyOf: ['anna', 'jan'] } },
+    {
+      key: 'scan', serviceId: 'scan', resources: { allOf: ['technician'] },
+      after: 'exam', maxGapMinutes: 15,
+    },
+  ],
+  maxTotalDurationMinutes: 75,
+  requiredCalendars: [{ code: 'rooms', maxAgeMs: 60_000 }],
+}
+const reserve = createReserve({
+  storage, definitions: [diagnostics], rules: { maxActivePerOwner: 3 },
+  plugins: [bookingWindow({ minimumNoticeMinutes: 60 })],
+})
+const api = reserve.forRequest({
+  scope, principal, offering: 'diagnostics', timezone: 'Europe/Warsaw',
+  providers: [roomsSnapshot],
+})
+const [offer] = await api.availability.findPlans({ range, limit: 1 })
+if (offer) await api.holds.create({ plan: offer.plan, key: checkoutKey })
+```
+
+For request-bound transactions, `createReserveFactory({ definitions, rules, plugins })`
+returns a function accepting a storage factory. This compiles the definitions once, as in the
+Payload adapter, while keeping each request's SQL session isolated.
+
+With definitions installed, every request must bind an authorized `offering`. For Payload
+pass `definitions` to `reservationPlugin` and choose the offering in `authorize`.
+Derive it from trusted context and verified permissions. Keep the same offering for subsequent
+operations. Never expose an unrestricted writer to the same customers. Without definitions,
+the existing free-form mode still requires `steps` for `findPlans`.
+
+The highest registered version of each ID applies to new sales. Keep prior versions immutable
+and available for holds, moves and searches excluding an existing booking. Roll out the same
+registry to all writers. An offer carries `plan.definition = { id, version }`. Sending an older
+reference on a new purchase returns `definition_changed`. Omitting it selects the current version.
+Commands bind the authorized offering and supplied reference to the idempotency key.
+An identical replay after publishing a new version returns the saved receipt. Existing claims
+resolve the version from their saved plan. A missing historical version blocks moves and
+conversions with `definition_unavailable`. Keep the offering ID registered to permit cancellation
+and release. Changes to live catalog data and current policies are still checked on plan writes.
+
+Stages match by position, service and normalized resource selection. The engine records
+the mapping of definition keys to client step IDs. The dependency defaults to the preceding
+step. Use `after`, minimum or maximum gaps and `parallelWith` as in the planner. Times use
+actual service ends, excluding resource buffers. Omit `steps` to generate candidates directly
+from the definition or pass a complete set of additional search filters. All plan writes,
+including direct creates, must satisfy the server definition. A mismatch returns
+`definition_mismatch`. Single-service search and check can only match single-step products.
+
+### Time, external data and visit limits
+
+For each required calendar supply `coverage: 'complete'` for a complete scoped copy or
+`coverage: { from, to }` in epoch milliseconds, covering the whole requested interval with
+buffers. Absence, partial coverage, future observations and stale data give
+`calendar_unavailable` (503). Both the source and definition age limits apply. An empty
+`intervals` array with valid coverage represents known availability. Release and cancellation
+can run with no providers. Final time checks use the clock after reading occupancy and quota data.
+
+The hold's exclusive `expiresAt` uses the earliest of its TTL, first ineligible service start
+and known policy cutoffs. With 60 minutes' notice for 09:00 the last eligible instant is
+08:00:00.000 and the cutoff is 08:00:00.001. A custom synchronous policy can provide
+`holdUntil(firstStartMs)` returning an exclusive epoch millisecond. Use the receipt deadline
+in checkout. Live changes and arbitrary vetoes can still prevent conversion.
+
+`rules.maxActivePerOwner` counts one visit per held, pending or confirmed claim until expiry
+or the last service end. Buffers only affect resource occupancy. Cancellation and release free
+the quota. Conversion and moves replace the old contribution. The limit applies across all
+offerings in a scope and follows the owner in a delegated request. A full quota gives no offers
+and a direct write fails with `owner_limit` (409). The additional owner read and lock are opt-in.
+All writers must use the same limit, including
+`importClaims(storage, { claims, pendingUntil, maxActivePerOwner, dryRun })`.
 
 ## Register plugins
 
@@ -255,24 +340,49 @@ against `sha256=` followed by the lowercase hex HMAC-SHA256 of the raw body, usi
 shared secret and a constant-time comparison. Deduplicate the signed `deliveryId`.
 It matches the `Idempotency-Key` header and stays stable across retries for a given
 scope, event and consumer. Redirects, timeouts (default five seconds) and non-2xx
-responses fail delivery. The host schedules retries and records acknowledgments.
+responses fail delivery. The host schedules retries. The dispatcher records acknowledgments.
 
 ## Consume committed events
 
-```ts
-import { createEventDispatcher } from '@reserve/engine'
+A host worker polls committed outbox rows in revision order per booking and acknowledges
+the row only after `reserve.dispatch({ scope, event, signal })` succeeds. Use independent
+storage in the worker. Dispatch rejects a joined checkout. It loads the committed event
+by ID from the selected scope and uses a separate durable record for each
+`(scope, eventId, consumerName)`. A completed consumer is skipped on retry, even after
+the worker restarts. A failure still lets other consumers run. Multiple failures produce
+an `AggregateError`.
 
-const dispatch = createEventDispatcher([
-  { name: 'crm', deliver: (event, { deliveryId, signal }) =>
-    crm.send(event, { idempotencyKey: deliveryId, signal }) },
-])
-await dispatch({ scope, event: committedEvent, signal })
-```
+Configure `delivery: { leaseMs: 30_000, retryMs: 0 }` on `createReserve` to change the defaults.
+Set a lease longer than the consumer timeout. A concurrent worker gets `delivery_in_progress`
+during an active lease. After a failed attempt, `retry_later` blocks early retries. A stale
+worker cannot overwrite a newer lease. No external calls run inside the delivery transaction.
+The host schedules retries, orders events, and manages retention for outbox and delivery rows.
+Keep acknowledgments for at least as long as events can replay. Keep consumer names stable.
+A crash after sending and before acknowledging can still cause duplicates. Receivers must
+deduplicate `deliveryId`.
 
-A host worker claims committed outbox rows in revision order per booking and acknowledges
-only after successful dispatch. Implement durable leases, retries and retention in the worker.
-A retry can run successful handlers again. Each receiver must deduplicate its stable delivery ID.
-A provider failure cannot roll back a booking already committed.
+The low-level `createEventDispatcher(consumers)` remains stateless for hosts with their own
+journal. Supply `{ storage, clock, delivery }` as a second argument to enable durable delivery.
+
+## Moving to 0.8.0
+
+Upgrade the eight private workspaces together. Rehearse on an isolated database first.
+
+- Run `installPostgres(pool)` before switching native writers. It adds the deliveries table
+  and owner index. Generate and apply a Payload migration with the new deliveries collection
+  and nullable indexed `ownerRef` on claims for every collection prefix. Existing claims with
+  no owner index are read from their stored body. No old events are marked delivered
+  automatically. Reconcile already processed rows before enabling the worker.
+- Custom adapters need `ownerClaims`, `lockKey`, `event`, `delivery` and `setDelivery`.
+  Mark transaction-bound storage with `joined: true`. Test with `verifyStorage` on a fresh scope.
+  Lock order is command key, owner key if enabled, resources, then services. Imports lock owner
+  keys in sorted order before the catalog rows. Never mix writers using different lock protocols.
+- Definitions are opt-in. Existing unbound claims and receipts remain unbound. Retain a restricted
+  path for their lifecycle and retries or finish them before enabling product-bound access.
+  Changing to a new offering does not automatically migrate existing claims. Keep current
+  definitions and their historical versions synchronized across the deployment.
+- A new hold may be shorter than the configured TTL. Finish or reconcile outstanding holds
+  and check the new owner limit against existing visits before enabling it.
 
 ## Moving to 0.7.0
 
@@ -292,9 +402,9 @@ Use `principal` in HTTP authorization, move staff permissions under `grants` and
 Before switching writers, finish or expire outstanding holds, reconcile ambiguous checkout attempts
 with their original receipt store, and retain the old namespace for audit. Use a fresh storage
 namespace for the new engine. Preserve original allocation windows and capacity consumed when importing
-bookings. Never infer step grouping from coincident start times. The import path below only
-accepts one allocation per resource and start per booking. Reconcile simultaneous repeated
-allocations separately before a cutover. The importer does not migrate old receipt keys or holds.
+bookings. Never infer step grouping from coincident start times. When step IDs are known, supply `stepId` on all lines of a claim.
+Each resource can occur once per step. Without step IDs the importer accepts only one
+allocation per resource and start per booking. Imported claims retain no editable plan or definition. The importer does not migrate old receipt keys or holds.
 
 ## Import historical claims
 
@@ -344,7 +454,7 @@ the same physical resources.
 
 All writers for a scope must use the same command locking protocol. On
 PostgreSQL use READ COMMITTED. In a shared checkout, acquire command locks
-before resource locks and keep a consistent order across host operations.
+before owner and resource locks and keep a consistent order across host operations.
 The lock is released at commit or rollback. SQLite still requires a single
 serialized writer, including the host transaction. A receipt replay covers
 one command. Keep a separate key for the host checkout and provider events.

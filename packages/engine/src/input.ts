@@ -13,6 +13,7 @@ export function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPl
   const delta = Date.parse(startTime) - Math.min(...plan.steps.map((s) => Date.parse(s.startTime)))
   const shift = (at: string) => instant(new Date(Date.parse(at) + delta).toISOString())
   return {
+    ...plan,
     steps: plan.steps.map((step) => ({
       ...step,
       startTime: shift(step.startTime),

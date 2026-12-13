@@ -1,5 +1,8 @@
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
 import { requireThat } from '@reserve/contracts'
+import type { Claim } from './lifecycle.js'
+import { requireTransition } from './lifecycle.js'
+import { activeVisits } from './quota.js'
 import { decision } from './decision.js'
 
 // The host synchronizes calendars outside checkout. Capture plain data only,
@@ -25,6 +28,17 @@ export function calendarFacts(providers: readonly CalendarSnapshot[]): CalendarS
       'calendar_unavailable',
       503,
     )
+    const coverage = source.coverage
+    if (coverage !== undefined && coverage !== 'complete') {
+      requireThat(
+        coverage &&
+          Number.isSafeInteger(coverage.from) &&
+          Number.isSafeInteger(coverage.to) &&
+          coverage.from < coverage.to,
+        'calendar_unavailable',
+        503,
+      )
+    }
     for (const row of intervals) {
       requireThat(
         row &&
@@ -43,6 +57,23 @@ export function calendarFacts(providers: readonly CalendarSnapshot[]): CalendarS
   })
 }
 
+export async function current(
+  reader: Reader,
+  command: { claimId?: string; revision?: number },
+  options: Options,
+) {
+  if (!command.claimId) return
+  const claim = await reader.claim(command.claimId)
+  requireThat(
+    claim && claim.actor === options.actor && claim.plan?.definition?.id === options.offering?.id,
+    'not_found',
+    404,
+  )
+  if (command.revision !== undefined)
+    requireThat(claim.revision === command.revision, 'stale_revision', 409)
+  return claim
+}
+
 export function decisionTime(options: Options) {
   const now = options.clock()
   requireThat(Number.isSafeInteger(now), 'invalid_clock')
@@ -56,13 +87,30 @@ export async function snapshot(
   from: number,
   to: number,
   options: Options,
-  exclude?: string,
+  exclude?: string | Claim,
 ) {
   const ids = [...resources.keys()]
-  const busy = await reader.busy(ids, from, to, decisionTime(options), exclude)
+  const excludedId = typeof exclude === 'string' ? exclude : exclude?.id
+  const readAt = decisionTime(options)
+  const busy = await reader.busy(ids, from, to, readAt, excludedId)
+  const limit = options.maxActivePerOwner
+  const claims = limit ? await reader.ownerClaims(options.actor, readAt) : []
   const now = decisionTime(options)
+  if (typeof exclude === 'object') requireTransition(exclude, 'reschedule', now, options)
+  const ownerLimitReached = limit !== undefined && activeVisits(claims, now, excludedId) >= limit
+  for (const requirement of options.definition?.requiredCalendars ?? []) {
+    const source = options.providers.find((p) => p.code === requirement.code)
+    requireThat(
+      source && now - source.asOf <= requirement.maxAgeMs && source.coverage !== undefined,
+      'calendar_unavailable',
+      503,
+    )
+  }
   const rows = busy.filter((row) => row.expiresAt == null || row.expiresAt > now)
-  for (const { asOf, maxAgeMs, intervals } of options.providers) {
+  for (const { asOf, maxAgeMs, intervals, coverage } of options.providers) {
+    if (coverage && coverage !== 'complete') {
+      requireThat(coverage.from <= from && coverage.to >= to, 'calendar_unavailable', 503)
+    }
     requireThat(asOf <= now && now - asOf <= maxAgeMs, 'calendar_unavailable', 503)
     for (const { resource, blockedStart, blockedEnd } of intervals) {
       if (resources.has(resource) && blockedStart < to && blockedEnd > from) {
@@ -70,5 +118,5 @@ export async function snapshot(
       }
     }
   }
-  return { now, ...decision(resources, rows, now, options) }
+  return { now, ...decision(resources, rows, now, options, ownerLimitReached) }
 }

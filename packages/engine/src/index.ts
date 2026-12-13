@@ -1,3 +1,5 @@
+import { definitions, type Offering } from './definitions.js'
+export type { BookingDefinition } from './definitions.js'
 import { findPlans } from './planner.js'
 import type { EngineOptions, ReserveOptions, Reserve, Options } from './types.js'
 import type { Engine } from '@reserve/contracts'
@@ -13,6 +15,7 @@ import { createAdmin } from './admin.js'
 import { configure } from './plugins.js'
 
 export type {
+  DeliveryState,
   Resource,
   Catalog,
   Busy,
@@ -37,35 +40,48 @@ export type { CapacityConflict } from './impact.js'
 export type { Claim, TransitionPolicy } from './lifecycle.js'
 export type { Schedule } from './utilities/scheduleUtils.js'
 
-export { createEventDispatcher } from './events.js'
+import { createEventDispatcher } from './events.js'
+export { createEventDispatcher }
 export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { capacityConflicts } from './impact.js'
 export { effectiveStatus } from './lifecycle.js'
 export * from '@reserve/contracts'
 
-export function createReservationEngine({
-  storage,
-  actor,
-  timezone = 'UTC',
-  policies = [],
-  clock = Date.now,
-  allowDurationOverride = false,
-  pendingUntil = 'end',
-  rescheduleStatus = 'preserve',
-  slotStepMinutes,
-  allowOffGrid = false,
-  allowExpiredReschedule = false,
-  transitionPolicies = [],
-  principal = actor,
-  providers = [],
-  externalBusy,
-  cancellationNoticeMinutes = 0,
-  rescheduleNoticeMinutes = 0,
-  newId = () => globalThis.crypto.randomUUID(),
-  holdMs = 300000,
-  maxFlexibleDuration = 1440,
-}: EngineOptions): Engine {
+export function createReservationEngine(input: EngineOptions): Engine {
+  return engine(input)
+}
+function engine(
+  {
+    storage,
+    actor,
+    timezone = 'UTC',
+    policies = [],
+    clock = Date.now,
+    allowDurationOverride = false,
+    pendingUntil = 'end',
+    rescheduleStatus = 'preserve',
+    slotStepMinutes,
+    allowOffGrid = false,
+    allowExpiredReschedule = false,
+    transitionPolicies = [],
+    principal = actor,
+    providers = [],
+    externalBusy,
+    cancellationNoticeMinutes = 0,
+    rescheduleNoticeMinutes = 0,
+    newId = () => globalThis.crypto.randomUUID(),
+    holdMs = 300000,
+    maxFlexibleDuration = 1440,
+    maxActivePerOwner,
+  }: EngineOptions,
+  offering?: Offering,
+): Engine {
+  requireThat(
+    maxActivePerOwner === undefined ||
+      (Number.isSafeInteger(maxActivePerOwner) && maxActivePerOwner > 0),
+    'invalid_owner_limit',
+  )
   validateTimezone(timezone)
   requireThat(
     slotStepMinutes === undefined ||
@@ -90,6 +106,8 @@ export function createReservationEngine({
       maxFlexibleDuration <= 1440,
   )
   const options: Options = {
+    offering,
+    maxActivePerOwner,
     allowDurationOverride,
     pendingUntil,
     rescheduleStatus,
@@ -142,48 +160,62 @@ export function createReservationEngine({
   return handlers
 }
 
-// Bind trusted identity only after the host has verified access to this scope.
 export function createReserve(config: ReserveOptions): Reserve {
-  const { storage, clock, newId, rules = {} } = config
-  requireThat(typeof storage === 'function', 'invalid_storage_factory')
-  const { policies: defaults, transitions, dispatch } = configure(config)
+  return createReserveFactory(config)(config.storage)
+}
+
+// Request-bound adapters compile the registry once and inject a fresh transaction per request.
+export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
+  const { clock, newId, rules = {} } = config
+  const { policies: defaults, transitions, consumers } = configure(config)
   const settings = { ...rules }
-  return {
-    dispatch,
-    forRequest({
-      scope,
-      principal,
-      owner = principal,
-      grants = {},
-      timezone,
-      providers,
-      externalBusy,
-      policies = [],
-      transitionPolicies = [],
-    }) {
-      requireThat(externalBusy === undefined, 'use_calendar_snapshots')
-      id(principal)
-      id(owner)
-      requireThat(principal === owner || grants.actForOwner === true, 'forbidden', 403)
-      return createReservationEngine({
-        ...settings,
-        storage: storage(id(scope)),
-        actor: owner,
+  const delivery = { ...config.delivery }
+  const select = definitions(config.definitions)
+  return (storage: ReserveOptions['storage']): Reserve => {
+    requireThat(typeof storage === 'function', 'invalid_storage_factory')
+    return {
+      dispatch: consumers.length
+        ? createEventDispatcher(consumers, { storage, clock, delivery })
+        : undefined,
+      forRequest({
+        scope,
         principal,
-        clock,
-        newId,
+        owner = principal,
+        offering,
+        grants = {},
         timezone,
         providers,
-        policies: [...defaults, ...policies],
-        transitionPolicies: [...transitions, ...transitionPolicies],
-        allowDurationOverride: grants.allowDurationOverride === true,
-        allowOffGrid: grants.allowOffGrid === true,
-        allowExpiredReschedule: grants.allowExpiredReschedule === true,
-      })
-    },
-    forAdmin({ scope, grants }) {
-      requireThat(grants?.manageCatalog === true, 'forbidden', 403)
-      return createAdmin(storage(id(scope)), { clock })
-    },
+        externalBusy,
+        policies = [],
+        transitionPolicies = [],
+      }) {
+        requireThat(externalBusy === undefined, 'use_calendar_snapshots')
+        id(principal)
+        id(owner)
+        requireThat(principal === owner || grants.actForOwner === true, 'forbidden', 403)
+        return engine(
+          {
+            ...settings,
+            storage: storage(id(scope)),
+            actor: owner,
+            principal,
+            clock,
+            newId,
+            timezone,
+            providers,
+            policies: [...defaults, ...policies],
+            transitionPolicies: [...transitions, ...transitionPolicies],
+            allowDurationOverride: grants.allowDurationOverride === true,
+            allowOffGrid: grants.allowOffGrid === true,
+            allowExpiredReschedule: grants.allowExpiredReschedule === true,
+          },
+          select(offering),
+        )
+      },
+      forAdmin({ scope, grants }) {
+        requireThat(grants?.manageCatalog === true, 'forbidden', 403)
+        return createAdmin(storage(id(scope)), { clock })
+      },
+    }
   }
 }

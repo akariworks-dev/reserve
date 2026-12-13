@@ -69,6 +69,36 @@ function context(payload, scope, req, layout, names) {
       return rows.filter(r => r.claimRef !== exclude && (r.expires == null || r.expires > now))
         .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
     },
+    async ownerClaims(actor, now) {
+      // Read older claims too, until the optional owner index has been backfilled.
+      const rows = await find(names.claims, {
+        high: { greater_than: now },
+        or: [{ ownerRef: equals(identity(actor)) }, { ownerRef: { exists: false } }],
+      })
+      return rows.map(row => row.body).filter(body => body.actor === actor)
+    },
+    async lockKey(kind, key) {
+      if (payload.db.name !== 'postgres') {
+        if (payload.db.name !== 'sqlite') throw new ReservationError('lock_unavailable', 503)
+        return
+      }
+      const { sql } = await import('@payloadcms/db-postgres/drizzle')
+      const tx = await session(payload, req, req.transactionID)
+      const lockKey = JSON.stringify([names.claims, scope, kind, key])
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`)
+    },
+    async event(id) {
+      return (await one(names.events, identity(scope, id)))?.body
+    },
+    async delivery(key) {
+      return (await one(names.deliveries, identity(scope, key)))?.body
+    },
+    async setDelivery(key, body) {
+      const hash = identity(scope, key)
+      const row = await one(names.deliveries, hash)
+      if (row) await payload.update({ ...local, collection: names.deliveries, id: row.id, data: { body } })
+      else await create(names.deliveries, { identity: hash, body })
+    },
     async lockCommand(actor, key) {
       // Serialize even the first use of a key, before a command row exists.
       // Under READ COMMITTED the subsequent receipt query gets a fresh snapshot.
@@ -105,7 +135,7 @@ function context(payload, scope, req, layout, names) {
     async save(body) {
       const ref = body.id
       const data = {
-        ref, body, identity: identity(scope, ref),
+        ref, body, identity: identity(scope, ref), ownerRef: identity(body.actor),
         low: Math.min(...body.lines.map(l => l.blockedStart)),
         high: Math.max(...body.lines.map(l => l.blockedEnd)),
       }
@@ -175,7 +205,7 @@ export function createPayloadStorage(payload, {
       return fn(...args)
     }]),
   )
-  const { services, resources, busy, claim } = reader
+  const { services, resources, busy, claim, ownerClaims } = reader
   async function joined(work) {
     await session(payload, host, expected)
     const result = await work(reader)
@@ -197,7 +227,7 @@ export function createPayloadStorage(payload, {
   }
   function transaction(work) {
     if (host !== undefined) return joined(work)
-    if (!serialize) return attempt(work)
+    if (!serialize && payload.db.name !== 'sqlite') return attempt(work)
     // Share SQLite's single-writer queue across all requests to this adapter.
     const job = (serial.get(payload.db) ?? Promise.resolve()).then(() => attempt(work))
     serial.set(payload.db, job.then(() => {}, () => {}))
@@ -205,7 +235,7 @@ export function createPayloadStorage(payload, {
   }
   const admin = createAdmin({ transaction })
   return {
-    services, resources, busy, claim, transaction,
+    joined: host !== undefined, services, resources, busy, claim, ownerClaims, transaction,
     setSchedules: (resourceId, schedules, revision) => admin.schedules.replace({ resourceId, schedules, revision }),
     syncCatalog: admin.catalog.apply,
     async seed(catalog) {

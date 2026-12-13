@@ -12,6 +12,11 @@ export async function installPostgres(pool) {
       scope text NOT NULL, ref text NOT NULL, revision bigint NOT NULL, body jsonb NOT NULL,
       PRIMARY KEY (scope, ref)
     );
+    CREATE INDEX IF NOT EXISTS claims_owner ON reserve_core.claims (scope, (body->>'actor'));
+    CREATE TABLE IF NOT EXISTS reserve_core.deliveries (
+      scope text NOT NULL, key text NOT NULL, body jsonb NOT NULL,
+      PRIMARY KEY (scope, key)
+    );
     CREATE TABLE IF NOT EXISTS reserve_core.allocations (
       scope text NOT NULL, claim text NOT NULL, resource text NOT NULL, low bigint NOT NULL,
       high bigint NOT NULL, units bigint NOT NULL, expires bigint,
@@ -40,6 +45,16 @@ function reader(query) {
   return {
     resources: ids => catalog('resources', ids),
     services: ids => catalog('services', ids),
+    async ownerClaims(actor, now) {
+      // Filter past allocations before transferring a patient's history.
+      // The engine rechecks expiry and the unbuffered end at decision time.
+      const result = await query(`SELECT c.body FROM reserve_core.claims c
+        WHERE c.scope=$1 AND c.body->>'actor'=$2 AND EXISTS (
+          SELECT 1 FROM reserve_core.allocations a
+          WHERE a.scope=c.scope AND a.claim=c.ref AND a.high>$3 AND (a.expires IS NULL OR a.expires>$3)
+        )`, actor, now)
+      return result.rows.map(row => row.body)
+    },
     async claim(id) {
       return (await query('SELECT body FROM reserve_core.claims WHERE scope=$1 AND ref=$2', id)).rows[0]?.body
     },
@@ -58,6 +73,20 @@ function reader(query) {
 function writer(query) {
   return {
     ...reader(query),
+    async lockKey(kind, key) {
+      await query(`SELECT pg_advisory_xact_lock(hashtextextended(
+        json_build_array('reserve_core.keys', $1::text, $2::text, $3::text)::text, 0))`, kind, key)
+    },
+    async event(id) {
+      return (await query('SELECT body FROM reserve_core.events WHERE scope=$1 AND event_id=$2', id)).rows[0]?.body
+    },
+    async delivery(key) {
+      return (await query('SELECT body FROM reserve_core.deliveries WHERE scope=$1 AND key=$2', key)).rows[0]?.body
+    },
+    async setDelivery(key, state) {
+      await query(`INSERT INTO reserve_core.deliveries VALUES ($1,$2,$3)
+        ON CONFLICT (scope,key) DO UPDATE SET body=EXCLUDED.body`, key, state)
+    },
     async lockCommand(principal, key) {
       await query(`SELECT pg_advisory_xact_lock(hashtextextended(
         json_build_array('reserve_core.commands', $1::text, $2::text, $3::text)::text, 0))`, principal, key)
@@ -142,6 +171,7 @@ export async function withPostgresTransaction(pool, work) {
       storage(scope) {
         const query = scoped(client, scope, () => active && !failure)
         return {
+          joined: true,
           ...reader(query),
           async transaction(run) {
             if (!active || failure) throw new ReservationError('transaction_lost', 503)

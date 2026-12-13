@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { createReservationEngine } from '@reserve/engine'
 import { importClaims } from '@reserve/engine'
 import { historical } from './fixtures.js'
-import { createPayloadStorage, reservationCollections } from '@reserve/payload'
+import { createPayloadStorage, reservationCollections, reservationPlugin } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
 import { pg, start } from './payload.js'
@@ -185,6 +185,31 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       assert.deepEqual(current.plan, offer.plan)
       assert.equal(current.revision, receipt.revision + 1)
     })
+  })
+  await t.test('server offering is enforced through the SDK even without a prior search', async () => {
+    const scope = 'definitions-http'
+    const storage = createPayloadStorage(payload, { scope, serialize: !pg })
+    await storage.syncCatalog(catalog())
+    const definition = {
+      id: 'checkup', version: 3, steps: [
+        {key: 'visit', serviceId: 'visit', resources: {anyOf: ['staff0']}},
+        {key: 'scan', serviceId: 'other', resources: {allOf: ['staff1']}, maxGapMinutes: 15},
+      ],
+    }
+    const configure = options => reservationPlugin({
+      ...options, definitions: [definition],
+      authorize: () => ({scope, principal:'customer',offering:definition.id}),
+    })
+    await loopback(payload, scope, 'embedded', !pg, async api => {
+      const bad = visits([stage, {...stage, resource:'staff1',service:'other', startTime:'2032-01-05T13:00Z'}])
+      await assert.rejects(api.holds.create({key:'bad',plan:bad}),{code:'definition_mismatch',status:409})
+      await assert.rejects(api.bookings.create({key:'bad',plan:visits([stage])}),{code:'definition_mismatch'})
+      const [offer] = await api.availability.findPlans({range:query.range})
+      assert.deepEqual(offer.plan.definition,{id:'checkup',version:3})
+      const {id,revision} = await api.bookings.create({key:'good',plan:offer.plan})
+      await assert.rejects(api.bookings.reschedule({id,revision,key:'move',plan:bad}),{code:'definition_mismatch'})
+      assert.deepEqual((await api.bookings.get({id})).plan,offer.plan)
+    },configure)
   })
   const client = user => createReserveClient({
     fetch: async (url, init) => {
