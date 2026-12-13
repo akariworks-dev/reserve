@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.13.0 speeds up [multi-step planning](./integration.md#find-a-complete-plan) and availability searches. Read the [migration notes](./integration.md#moving-to-0130) before switching writers.
+Version 0.14.0 adds [query diagnostics](./integration.md#measure-query-work) and skips unrelated choices when a planning step has no available time. Read the [migration notes](./integration.md#moving-to-0140) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |

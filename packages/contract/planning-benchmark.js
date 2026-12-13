@@ -27,11 +27,36 @@ const plan = () =>
       { id: 'two', serviceId: 'other', resources: resources(20), maxGapMinutes: 30 },
     ],
   })
+// The final step depends on the first, independently of the parallel team.
+const sparseSeed = catalog(100)
+for (const shift of sparseSeed.resources[99].schedules[0].recurringSlots) shift.startTime = '16:00'
+const sparseStore = memoryStorage(sparseSeed)
+const sparse = createReserve({ storage: () => sparseStore, clock }).forRequest({
+  scope: 'clinic',
+  principal: 'customer',
+})
+const branch = () =>
+  sparse.availability.findPlans({
+    range: query.range,
+    limit: 1,
+    steps: [
+      { id: 'one', serviceId: 'visit', resources: resources(20) },
+      { id: 'parallel', serviceId: 'other', resources: resources(20), parallelWith: 'one' },
+      {
+        id: 'late',
+        serviceId: 'other',
+        resources: { allOf: ['staff99'] },
+        after: 'one',
+        maxGapMinutes: 0,
+      },
+    ],
+  })
 for (const [name, run, count, first] of [
   ['first', () => search('first'), 1, stage.startTime],
   ['late-first', () => search('first', '2032-02-03T15:00:00.000Z'), 1, '2032-02-03T15:00:00.000Z'],
   ['summary', () => search('summary'), 30, stage.startTime],
   ['two-step', plan, 5, stage.startTime],
+  ['sparse-branch', branch, 1, '2032-01-05T15:00:00.000Z'],
 ]) {
   const times = []
   for (let i = 0; i < 13; i++) {

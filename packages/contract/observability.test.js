@@ -67,7 +67,14 @@ test('one observation per operation, including concurrent replays and exact nega
       Object.keys(event)
         .filter((k) => k !== 'reason')
         .sort(),
-      ['durationMs', 'joined', 'kind', 'operation', 'outcome'],
+      [
+        'durationMs',
+        'joined',
+        'kind',
+        'operation',
+        'outcome',
+        ...(event.operation === 'availability.search' ? ['query'] : []),
+      ],
     )
   }
   assert.doesNotMatch(JSON.stringify(events), /private-|secret-|staff0|2032-/)
@@ -150,14 +157,14 @@ test('OpenTelemetry instruments use bounded labels and count conflicts separatel
   const observe = createReserveMetrics({
     createCounter: (name) => ({ add: capture(name) }),
     createHistogram(name, { unit }) {
-      assert.equal(unit, 'ms')
+      assert.equal(unit, /query|planner/.test(name) ? '1' : 'ms')
       return { record: capture(name) }
     },
   })
   let offline = true
   const { api, reserve, store } = setup({
     observe,
-    delivery: {retryMs:0},
+    delivery: { retryMs: 0 },
     outbox: ['private-receiver'],
     plugins: [
       {
@@ -194,6 +201,21 @@ test('OpenTelemetry instruments use bounded labels and count conflicts separatel
   ])
   assert.deepEqual(labels('reserve.duration'), labels('reserve.operations'))
   assert.deepEqual(labels('reserve.outbox.duration'), labels('reserve.outbox.attempts'))
+  await api.availability.search({ ...query, projection: 'first' })
+  await api.availability.findPlans({
+    range: query.range,
+    steps: [{ id: 'one', serviceId: 'visit', resources: query.resources }],
+    limit: 1,
+  })
+  for (const name of ['reserve.query.candidates', 'reserve.query.evaluations']) {
+    assert.deepEqual(labels(name), [
+      { operation: 'availability.search', stop: 'limit' },
+      { operation: 'availability.findPlans', stop: 'limit' },
+    ])
+  }
+  assert.deepEqual(labels('reserve.planner.units'), [
+    { operation: 'availability.findPlans', stop: 'limit' },
+  ])
   assert.doesNotMatch(JSON.stringify(points), /private-|secret-/)
 })
 
@@ -227,7 +249,16 @@ test('health reads isolate consumers and scopes, include expired leases and neve
   await api.bookings.confirm({ id, revision: 1, key: 'confirm' })
   const read = (tenant = scope, consumer = 'crm') =>
     reserve.inspectOutbox({ scope: tenant, consumer })
-  const idle = { dead:0, oldestFailureMs:0, pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
+  const idle = {
+    dead: 0,
+    oldestFailureMs: 0,
+    pending: 0,
+    blocked: 0,
+    due: 0,
+    leased: 0,
+    retrying: 0,
+    oldestDueMs: 0,
+  }
   assert.deepEqual(await read('other'), idle)
   assert.deepEqual(await read(scope, 'mail'), idle)
   await assert.rejects(read(scope, ''), { code: 'invalid_input' })
@@ -251,4 +282,68 @@ test('health reads isolate consumers and scopes, include expired leases and neve
     events.map((e) => e.kind),
     ['operation', 'operation', 'delivery'],
   )
+})
+
+test('range diagnostics isolate concurrent calls and never enter offers', async () => {
+  const { api, events } = setup()
+  const [offers, empty] = await Promise.all([
+    api.availability.search({ ...query, projection: 'first' }),
+    api.availability.search({ ...query, notBefore: '2032-01-06T00:00:00Z' }),
+  ])
+  assert.equal(offers.length, 1)
+  assert.equal('query' in offers[0], false)
+  assert.deepEqual(empty, [])
+  assert.equal(events.length, 2)
+  assert.deepEqual(events.find((e) => e.query.stop === 'limit').query, {
+    kind: 'search',
+    candidates: 1,
+    evaluations: 1,
+    stop: 'limit',
+  })
+  assert.deepEqual(events.find((e) => e.query.stop === 'complete').query, {
+    kind: 'search',
+    candidates: 0,
+    evaluations: 0,
+    stop: 'complete',
+  })
+  assert(events.every((e) => Object.isFrozen(e.query)))
+  assert.doesNotMatch(JSON.stringify(events), /private-|secret-|staff0|2032-/)
+})
+
+test('planner reports budget exhaustion separately from errors and never returns partial offers', async () => {
+  const { api, events } = setup({
+    rules: { slotStepMinutes: 1 },
+    policies: [
+      { code: 'first_only', allows: ({ steps }) => steps[0].startTime === stage.startTime },
+    ],
+  })
+  const steps = [{ id: 'one', serviceId: 'visit', resources: { allOf: ['staff0'] } }]
+  await assert.rejects(
+    api.availability.findPlans({
+      steps,
+      limit: 2,
+      range: { from: query.range.from, to: '2032-04-01' },
+    }),
+    { code: 'narrow_range', status: 413 },
+  )
+  assert.equal(events.length, 1)
+  const work = events[0].query
+  assert.equal(work.stop, 'budget')
+  assert.equal(work.budget, 100000)
+  assert(work.units <= work.budget && work.units > 99990)
+  assert(work.evaluations > 1)
+  const failed = setup({
+    policies: [
+      {
+        code: 'offline',
+        allows: () => {
+          throw Error('private-detail')
+        },
+      },
+    ],
+  })
+  await assert.rejects(failed.api.availability.findPlans({ steps, range: query.range }))
+  assert.equal(failed.events[0].query.stop, 'error')
+  assert.equal(failed.events[0].reason, 'policy_failure')
+  assert.doesNotMatch(JSON.stringify(failed.events), /private-detail/)
 })

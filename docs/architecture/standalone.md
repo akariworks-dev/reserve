@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.13.0
+## Stan wdrożenia w 0.14.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -11,6 +11,8 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 [BookingDefinition](../../packages/engine/src/definitions.ts) określa obowiązkowe usługi, dozwolone zestawy zasobów, kolejność i odstępy, maksymalny czas oraz wymagane kalendarze. Aplikacja rejestruje wersje w `createReserve({ storage, definitions })` i wybiera dozwolone `offering` w zweryfikowanym kontekście żądania. Gdy włączono definicje, pominięcie oferty kończy się odmową. [Przykład kliniki](../../packages/examples/clinic/server.js) definiuje konsultację z USG w jednym miejscu.
 
 - [Planer](../../packages/engine/src/planner.ts) pobiera dane raz dla całego zakresu, a terminy generuje partiami dla kolejnych dni. Każdy etap zachowuje sprawdzone terminy na czas zapytania. Po zmianie wcześniejszego wyboru wyszukiwanie binarne wskazuje początek kolejnego okna. Po osiągnięciu limitu ofert planer kończy pracę. Wyczerpanie budżetu przed zakończeniem wyszukiwania nadal zwraca `narrow_range`.
+- Gdy dla danego etapu nie ma ani jednego kandydata w dozwolonym przedziale, planer wraca do etapu wyznaczającego ten przedział. Przykładowo, jeśli badanie musi zacząć się tuż po konsultacji, brak wolnego laboratorium wymaga zmiany godziny konsultacji. Zmiana pracownika równoległego etapu nie pomoże. Konflikt pojemności po połączeniu etapów lub odmowa reguły wymaga dalszego sprawdzania alternatyw.
+- [Liczniki zapytania](../../packages/engine/src/queryWork.ts) są lokalne dla wywołania. Obserwator dostaje zamrożone podsumowanie, także po przekroczeniu budżetu. [Opis metryk](../../packages/integration.md#measure-query-work) wyjaśnia, jak odróżnić koszt generowania terminów od kosztu łączenia etapów.
 - `findPlans({ range })` korzysta z definicji. Dodatkowe preferencje klienta mogą ograniczyć wyniki. [Wspólne reguły](../../packages/engine/src/requirements.ts) ustalają granice czasowe dla planera i walidacji. Pełny plan jest sprawdzany również przy zapisie bez wcześniejszego wyszukiwania.
 - Dla nowej sprzedaży obowiązuje najwyższa zarejestrowana wersja. `plan.definition` zawiera ID i wersję. Przesłanie starej oferty zwraca `definition_changed`. Przy ponowieniu sprawdzamy pierwotną intencję przed wybraniem bieżącej wersji.
 - Powiązanie pozycji z ID etapów klienta trafia do `Claim.bindings`. Konwersja i przeniesienie odtwarzają wersję z zapisanego planu. Brak wersji historycznej blokuje te operacje. Anulowanie i zwolnienie blokady wymagają właściwego ID oferty, działają bez jej starej wersji i bez kalendarzy.

@@ -21,6 +21,19 @@ baseline, copy `contract/planning-benchmark.js` into a built 0.12.0 workspace.
 This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
 Sparse calendars and restrictive policies may require scanning the entire range.
 
+### Sparse dependencies
+
+The `sparse-branch` case in `npm run benchmark:planning` requests one three-step
+plan for a single day. The first two steps start together, each with a choice
+of 20 staff. The last must immediately follow the first and opens only at 16:00.
+The earliest plan starts at 15:00. Changing the parallel team cannot open the
+last step earlier.
+
+Using the same script and Node 24.22.3 in one cloud workspace, the median fell
+from 82.82 ms in 0.13.0 to 16.94 ms in 0.14.0. This in-memory result applies to
+empty dependency windows. A policy veto or a conflict between steps still
+requires checking other teams.
+
 ## Comparing availability between releases
 
 Fixed-duration searches reuse the planner's simultaneous allocations once per

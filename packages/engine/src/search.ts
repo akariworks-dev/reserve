@@ -1,3 +1,4 @@
+import { searchWork } from './queryWork.js'
 import type { OperationDetails } from './observability.js'
 import { forPlan, bindPlan } from './definitions.js'
 import type { Reader, Options } from './types.js'
@@ -104,8 +105,15 @@ export async function search<T extends Search>(
   reader: Reader,
   options: Options,
   input: T,
+  details?: OperationDetails,
 ): Promise<SearchResult<T>>
-export async function search(reader: Reader, options: Options, input: Search) {
+export async function search(
+  reader: Reader,
+  options: Options,
+  input: Search,
+  details?: OperationDetails,
+) {
+  const work = searchWork(details)
   const { serviceId, range, projection = 'slots', guestCount = 1, durationMinutes } = input
   const { from, to } = validateRange(range)
   requireThat(['slots', 'days', 'first', 'resources', 'summary'].includes(projection))
@@ -197,6 +205,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
         options.slotStepMinutes,
         earliest,
       )) {
+        work.candidates++
         const time = slot.start.getTime()
         if (projection === 'first' && time >= first) break
         if (starts.has(time)) continue
@@ -205,6 +214,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
         if (service.durationType === 'fixed' && !localDates.has(time)) {
           localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
         }
+        work.evaluations++
         if (!available(slot, localDates.get(time) === date)) {
           complete = false
           continue
@@ -228,7 +238,10 @@ export async function search(reader: Reader, options: Options, input: Search) {
         })
         found.add(selection)
         if (projection !== 'slots') break
-        requireThat(result.length + offers.length <= 50000, 'narrow_range', 413)
+        if (result.length + offers.length > 50000) {
+          work.stop = 'output_limit'
+          requireThat(false, 'narrow_range', 413)
+        }
       }
       if (shift && complete) covered.add(shift)
       if (projection === 'days' && result.at(-1)?.date === date) break
@@ -242,7 +255,10 @@ export async function search(reader: Reader, options: Options, input: Search) {
       continue
     }
     if (projection !== 'days') offers.sort((a, b) => a.startTime.localeCompare(b.startTime))
-    if (projection === 'first' && offers.length) return [offers[0]]
+    if (projection === 'first' && offers.length) {
+      work.stop = 'limit'
+      return [offers[0]]
+    }
     for (const offer of offers) result.push(offer)
     if (projection === 'resources' && found.size === groups.length) break
   }

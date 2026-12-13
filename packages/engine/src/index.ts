@@ -1,4 +1,5 @@
 import { observeOperation, type OperationDetails } from './observability.js'
+export type { QueryWork } from './queryWork.js'
 export type { ReserveObservation, ReserveObserver } from './observability.js'
 export { createReserveMetrics } from './metrics.js'
 import { createDeliveryWorker } from './events.js'
@@ -145,8 +146,8 @@ function engine(
     execute(storage, options, name, input, details)
   const handlers: Engine = {
     availability: {
-      findPlans: (input) => findPlans(storage, options, input),
-      search: (input) => search(storage, options, input),
+      findPlans: (input, details?: OperationDetails) => findPlans(storage, options, input, details),
+      search: (input, details?: OperationDetails) => search(storage, options, input, details),
       check: (input, details?: OperationDetails) => check(storage, options, input, details),
       evaluate: (input, details?: OperationDetails) => evaluate(storage, options, input, details),
     },

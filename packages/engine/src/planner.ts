@@ -1,3 +1,5 @@
+import type { OperationDetails } from './observability.js'
+import { plannerWork } from './queryWork.js'
 import { forPlan, bindPlan } from './definitions.js'
 import type { FindPlans, NormalizedStep, PlanOffer } from '@reserve/contracts'
 import type { Options, Reader } from './types.js'
@@ -61,7 +63,9 @@ export async function findPlans(
   reader: Reader,
   options: Options,
   input: FindPlans,
+  details?: OperationDetails,
 ): Promise<PlanOffer[]> {
+  const { work, spend } = plannerWork(details)
   const { from, to } = validateRange(input.range)
   const { limit = 10, constraints = {} } = input
   fields(constraints, ['maxTotalDurationMinutes'])
@@ -114,13 +118,6 @@ export async function findPlans(
     exclude,
   )
 
-  // Bound both allocation expansion and unsuccessful combinations. Returning an
-  // empty list on exhaustion would misrepresent an incomplete search as sold out.
-  let budget = 100_000
-  function spend(cost: number) {
-    budget -= cost
-    requireThat(budget >= 0, 'narrow_range', 413)
-  }
   const lists = specs.map(({ base, service, duration, groups }) => {
     function* orderedSlots() {
       let pending: Slot[] = []
@@ -140,6 +137,7 @@ export async function findPlans(
             options.slotStepMinutes,
             earliest,
           )) {
+            work.candidates++
             spend(keys.length)
             if (end.getTime() - start.getTime() <= span) pending.push({ resources, start, end })
           }
@@ -171,10 +169,14 @@ export async function findPlans(
 
   const results: PlanOffer[] = []
   const path: Candidate[] = []
-  function join(index: number, latestEnd: number) {
+  // Return the deepest choice that can still change this result.
+  function join(index: number, latestEnd: number): number {
+    let hasCandidate = false
     const { first, last } = startBounds(specs[index], path)
     const until = index ? Math.min(last, path[0].start + span - 1) : last
     for (const row of lists[index](first, until)) {
+      hasCandidate = true
+      work.combinations++
       const start = index ? path[0].start : row.start
       const end = Math.max(latestEnd, row.end)
       spend(1)
@@ -185,6 +187,7 @@ export async function findPlans(
       spend(lines.length)
       if (index + 1 === specs.length) {
         const plan = { steps: path.map((c) => c.step) }
+        work.evaluations++
         if (!data.evaluate(lines, services, plan)) {
           results.push({
             plan: bindPlan(options, structuredClone(plan)),
@@ -193,12 +196,22 @@ export async function findPlans(
           })
         }
       } else if (!data.conflict(lines, services)) {
-        join(index + 1, end)
+        const retry = join(index + 1, end)
+        if (retry < index) {
+          path.pop()
+          work.prunedBranches++
+          return retry
+        }
       }
       path.pop()
-      if (results.length === limit) return
+      if (results.length === limit) return index - 1
     }
+    // An empty window depends only on its parent and the first start (span).
+    // Capacity conflicts, definition checks and policy vetoes depend on the
+    // whole path, so they must never trigger this jump.
+    return hasCandidate ? index - 1 : specs[index].parent
   }
   join(0, -Infinity)
+  if (results.length === limit) work.stop = 'limit'
   return results
 }

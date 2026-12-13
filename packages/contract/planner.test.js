@@ -212,3 +212,59 @@ test('backtracking reuses earlier choices and crosses dates without losing the n
   )
   assert.deepEqual(await api.availability.findPlans({ ...input, limit: 3 }), offers.slice(0, 3))
 })
+
+test('empty dependency windows skip unrelated teams but retain equal-time choices after a veto', async () => {
+  const seed = catalog(6)
+  for (const shift of seed.resources[5].schedules[0].recurringSlots) shift.startTime = '16:00'
+  const events = []
+  const { api } = setup(seed, {
+    observe: (e) => events.push(e),
+    policies: [{ code: 'team', allows: ({ steps }) => steps[1].resourceIds[0] === 'staff3' }],
+  })
+  const steps = [
+    { id: 'anchor', serviceId: 'visit', resources: { allOf: ['staff0'] } },
+    {
+      id: 'team',
+      serviceId: 'other',
+      resources: { anyOf: ['staff1', 'staff2', 'staff3', 'staff4'] },
+      parallelWith: 'anchor',
+    },
+    {
+      id: 'last',
+      serviceId: 'other',
+      resources: { allOf: ['staff5'] },
+      after: 'anchor',
+      maxGapMinutes: 0,
+    },
+  ]
+  const [offer] = await api.availability.findPlans({ range, steps, limit: 1 })
+  assert.equal(offer.startTime, '2032-01-05T15:00:00.000Z')
+  assert.equal(offer.plan.steps[1].resourceIds[0], 'staff3')
+  assert.equal(events.length, 1)
+  const { query: work } = events[0]
+  assert.equal(work.kind, 'planner')
+  assert.equal(work.stop, 'limit')
+  assert.equal(work.prunedBranches, 24)
+  assert.equal(work.evaluations, 3)
+  assert.equal(work.combinations, 55)
+  assert(Object.isFrozen(work))
+  assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
+})
+
+test('a joint conflict cannot eliminate a parallel team that leaves the required resource free', async () => {
+  const { api } = setup()
+  const steps = [
+    { id: 'anchor', serviceId: 'visit', resources: { allOf: ['staff0'] } },
+    { id: 'team', serviceId: 'other', resources: { anyOf: ['staff1', 'staff0'] }, after: 'anchor' },
+    {
+      id: 'last',
+      serviceId: 'other',
+      resources: { allOf: ['staff1'] },
+      after: 'anchor',
+      maxGapMinutes: 0,
+    },
+  ]
+  const [offer] = await api.availability.findPlans({ range, steps, limit: 1 })
+  assert.equal(offer.plan.steps[1].resourceIds[0], 'staff0')
+  assert.equal(offer.plan.steps[1].startTime, offer.plan.steps[2].startTime)
+})

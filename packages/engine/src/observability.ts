@@ -1,3 +1,4 @@
+import type { QueryWork } from './queryWork.js'
 import { ReservationError, type Operation } from '@reserve/contracts'
 import { PolicyFailure } from './domain/bookingPolicies.js'
 
@@ -47,13 +48,24 @@ type Decision = { outcome: 'success' | 'replay'; reason?: never; policy?: never 
 type DeliveryOutcome = 'delivered' | 'skipped' | 'deferred' | 'lease_lost' | 'failed'
 
 export type ReserveObservation = Readonly<
-  | (Decision & { kind: 'operation'; operation: Operation; joined: boolean; durationMs: number })
+  | (Decision & {
+      kind: 'operation'
+      operation: Operation
+      joined: boolean
+      durationMs: number
+      query?: QueryWork
+    })
   | { kind: 'delivery'; outcome: DeliveryOutcome; durationMs: number }
 >
 export type ReserveObserver = (event: ReserveObservation) => void
 
 // One instance per call. Never attach these fields to a public response or receipt.
-export type OperationDetails = { replayed?: boolean; reason?: string; policy?: string }
+export type OperationDetails = {
+  query?: QueryWork
+  replayed?: boolean
+  reason?: string
+  policy?: string
+}
 
 function emit(observe: ReserveObserver, event: ReserveObservation) {
   try {
@@ -117,6 +129,13 @@ export function observeOperation(
         operation,
         joined,
         ...result,
+        ...(details.query && {
+          query: Object.freeze(
+            result.outcome !== 'success' && details.query.stop === 'complete'
+              ? { ...details.query, stop: 'error' as const }
+              : details.query,
+          ),
+        }),
         durationMs: performance.now() - start,
       })
     let result: unknown

@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0130) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0140) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.13.0.tgz ./vendor/reserve-engine-0.13.0.tgz ./vendor/reserve-payload-0.13.0.tgz
+npm install ./vendor/reserve-contracts-0.14.0.tgz ./vendor/reserve-engine-0.14.0.tgz ./vendor/reserve-payload-0.14.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -555,6 +555,9 @@ const reserve = createReserve({ storage, outbox: ['crm'], observe })
 | `reserve.operations` | Counter | operation, outcome |
 | `reserve.duration` | Histogram in ms | operation, outcome |
 | `reserve.conflicts` | Counter | operation, reason |
+| `reserve.query.candidates` | Count histogram | operation, stop |
+| `reserve.query.evaluations` | Count histogram | operation, stop |
+| `reserve.planner.units` | Count histogram | operation, stop |
 | `reserve.outbox.attempts` | Counter | outcome |
 | `reserve.outbox.duration` | Histogram in ms | outcome |
 
@@ -562,6 +565,38 @@ For booking contention, filter conflicts to `operation=bookings.create` and
 `reason=slot_taken`. Compare with attempts for that operation excluding replays.
 Keep availability checks separate so repeated calendar refreshes do not inflate
 the write conflict rate.
+
+## Measure query work
+
+Once `availability.search` or `availability.findPlans` starts, its operation
+observation includes a frozen `query` summary. Validation can reject a request
+before these counters exist. The response and stored receipts omit the summary.
+
+```ts
+const observe: ReserveObserver = event => {
+  if (event.kind !== 'operation' || !event.query) return
+  const work = event.query
+  if (work.kind === 'planner' && work.stop === 'budget') {
+    logger.warn({ units: work.units, combinations: work.combinations,
+      prunedBranches: work.prunedBranches, evaluations: work.evaluations })
+  }
+}
+```
+
+- `candidates` counts generated slots, including those discarded before evaluation.
+  `evaluations` counts availability checks in search and complete plan checks in planning.
+- For `planner`, `combinations` counts attempted extensions of a partial plan.
+  `prunedBranches` counts intervening choice levels skipped after an empty time window.
+  `units` counts work charged against `budget` (100,000). Each group per day and
+  each generated slot cost one unit per required or selected resource after deduplication.
+  Each attempted extension costs one unit plus one per allocation when expanded.
+- `complete` indicates normal completion, including an empty result. `limit` means
+  the first slot or requested plan count was found. `budget` and `output_limit`
+  distinguish planner exhaustion and the 50,000-slot cap. Both return HTTP 413
+  with `narrow_range`. Other failures report `error`.
+- For high candidate counts, reduce the range or resource choices. For high
+  combination counts, constrain dependencies or the maximum total duration where
+  the business rules allow it. Compare counts alongside operation duration.
 
 ## Inspect queue health
 
@@ -596,6 +631,15 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.14.0
+
+Upgrade the private archives together. No schema or HTTP changes are required.
+Observers that validate exact event keys should allow the optional
+[`query` summary](./integration.md#measure-query-work). Custom meters should accept unit `1`
+for count histograms. When a dependent step has no candidate in its time window,
+the planner now retries its parent directly. Previously expensive queries may
+finish within the same budget.
 
 ## Moving to 0.13.0
 
