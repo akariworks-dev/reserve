@@ -1,0 +1,253 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  createReservationEngine,
+  createReserve,
+  createReserveMetrics,
+  ReservationError,
+} from '@reserve/engine'
+import { memoryStorage } from '@reserve/testing'
+import { catalog, clock, query, stage, visits } from './fixtures.js'
+
+const plan = visits([stage])
+const booking = { plan, key: 'secret-key' }
+const scope = 'private-clinic'
+const context = { scope, principal: 'private-customer' }
+const check = {
+  serviceId: stage.service,
+  resourceIds: [stage.resource],
+  startTime: stage.startTime,
+}
+
+function setup(options = {}) {
+  const events = []
+  const store = memoryStorage(catalog())
+  const reserve = createReserve({
+    storage: () => store,
+    clock,
+    observe: (event) => events.push(event),
+    ...options,
+  })
+  return { reserve, store, events, api: reserve.forRequest(context) }
+}
+
+test('one observation per operation, including concurrent replays and exact negative decisions', async () => {
+  const { api, events, store } = setup()
+  const [a, b] = await Promise.all([api.bookings.create(booking), api.bookings.create(booking)])
+  assert.deepEqual(a, b)
+  assert.equal(store.inspect().events.length, 1)
+  assert.deepEqual(events.map((e) => e.outcome).sort(), ['replay', 'success'])
+  await api.availability.evaluate({ plan })
+  await api.availability.check(check)
+  await assert.rejects(api.holds.create({ ...booking, key: 'hold' }), { code: 'slot_taken' })
+  await assert.rejects(api.bookings.cancel({ id: a.id, key: 'cancel', revision: 2 }), {
+    code: 'stale_revision',
+  })
+  await assert.rejects(api.bookings.create({ ...booking, principal: 'fake' }), {
+    code: 'unknown_field',
+  })
+  await api.availability.search(query)
+  assert.deepEqual(
+    events.slice(2).map((e) => [e.operation, e.outcome, e.reason]),
+    [
+      ['availability.evaluate', 'conflict', 'slot_taken'],
+      ['availability.check', 'conflict', 'slot_taken'],
+      ['holds.create', 'conflict', 'slot_taken'],
+      ['bookings.cancel', 'conflict', 'stale_revision'],
+      ['bookings.create', 'invalid', 'invalid_input'],
+      ['availability.search', 'success', undefined],
+    ],
+  )
+  for (const event of events) {
+    assert(Object.isFrozen(event))
+    assert.equal(event.kind, 'operation')
+    assert.equal(event.joined, false)
+    assert(Number.isFinite(event.durationMs) && event.durationMs >= 0)
+    assert.deepEqual(
+      Object.keys(event)
+        .filter((k) => k !== 'reason')
+        .sort(),
+      ['durationMs', 'joined', 'kind', 'operation', 'outcome'],
+    )
+  }
+  assert.doesNotMatch(JSON.stringify(events), /private-|secret-|staff0|2032-/)
+})
+
+test('host policy diagnostics distinguish rejection from failure without leaking the public input', async () => {
+  const { api, events } = setup({ policies: [{ code: 'clinic_hours', allows: () => false }] })
+  const denied = { available: false, reason: 'policy_denied' }
+  assert.deepEqual(await api.availability.evaluate({ plan }), denied)
+  assert.deepEqual(await api.availability.check(check), denied)
+  await assert.rejects(api.bookings.create(booking), { code: 'policy_denied' })
+  for (const event of events) {
+    assert.deepEqual(
+      [event.policy, event.reason, event.outcome],
+      ['clinic_hours', 'policy_denied', 'denied'],
+    )
+  }
+  assert.equal(events.length, 3)
+  const broken = setup({
+    policies: [
+      {
+        code: 'failing_policy',
+        allows() {
+          throw Error('private-detail')
+        },
+      },
+    ],
+  })
+  await assert.rejects(broken.api.bookings.create(booking), /Booking policy failed/)
+  const [event] = broken.events
+  assert.deepEqual(
+    [event.outcome, event.reason, event.policy],
+    ['error', 'policy_failure', 'failing_policy'],
+  )
+  assert.doesNotMatch(JSON.stringify(event), /private-/)
+  assert.equal(broken.store.inspect().events.length, 0)
+})
+
+test('an exporter cannot change the clock, a committed result, or the original storage error', async () => {
+  let calls = 0
+  let next = 0
+  const store = memoryStorage(catalog())
+  const api = createReservationEngine({
+    storage: store,
+    actor: 'owner',
+    clock: () => {
+      calls++
+      return clock()
+    },
+    observe() {
+      if (++next === 1) throw Error('broken observer')
+      return Promise.reject(Error('offline exporter'))
+    },
+  })
+  const created = await api.bookings.create(booking)
+  assert.equal(calls, 2)
+  assert.deepEqual(await api.bookings.create(booking), created)
+  assert.equal(calls, 2)
+  await assert.rejects(api.bookings.create({ ...booking, key: 'other' }), { code: 'slot_taken' })
+  assert.equal(next, 3)
+  assert.equal(store.inspect().events.length, 1)
+  const secret = new ReservationError('private-database-message', 503)
+  const failed = setup({
+    storage: () =>
+      memoryStorage({
+        ...catalog(),
+        beforeEnqueue: () => {
+          throw secret
+        },
+      }),
+  })
+  await assert.rejects(failed.api.bookings.create(booking), (error) => error === secret)
+  assert.equal(failed.events[0].reason, 'unavailable')
+  assert.doesNotMatch(JSON.stringify(failed.events), /private-/)
+})
+
+test('OpenTelemetry instruments use bounded labels and count conflicts separately from failed deliveries', async () => {
+  const points = []
+  const capture = (name) => (value, labels) => points.push({ name, value, labels })
+  const observe = createReserveMetrics({
+    createCounter: (name) => ({ add: capture(name) }),
+    createHistogram(name, { unit }) {
+      assert.equal(unit, 'ms')
+      return { record: capture(name) }
+    },
+  })
+  let offline = true
+  const { api, reserve, store } = setup({
+    observe,
+    outbox: ['private-receiver'],
+    plugins: [
+      {
+        name: 'push',
+        consumers: [
+          {
+            name: 'private-receiver',
+            deliver() {
+              if (offline) throw Error('private-error')
+            },
+          },
+        ],
+      },
+    ],
+  })
+  await api.bookings.create(booking)
+  await assert.rejects(api.bookings.create({ ...booking, key: 'next' }), { code: 'slot_taken' })
+  assert.equal((await reserve.drainOutbox({ scope })).failures.length, 1)
+  offline = false
+  await reserve.drainOutbox({ scope })
+  await reserve.dispatch({ scope, event: store.inspect().events[0] })
+  const labels = (name) => points.filter((p) => p.name === name).map((p) => p.labels)
+  assert.deepEqual(labels('reserve.operations'), [
+    { operation: 'bookings.create', outcome: 'success' },
+    { operation: 'bookings.create', outcome: 'conflict' },
+  ])
+  assert.deepEqual(labels('reserve.conflicts'), [
+    { operation: 'bookings.create', reason: 'slot_taken' },
+  ])
+  assert.deepEqual(labels('reserve.outbox.attempts'), [
+    { outcome: 'failed' },
+    { outcome: 'delivered' },
+    { outcome: 'skipped' },
+  ])
+  assert.deepEqual(labels('reserve.duration'), labels('reserve.operations'))
+  assert.deepEqual(labels('reserve.outbox.duration'), labels('reserve.outbox.attempts'))
+  assert.doesNotMatch(JSON.stringify(points), /private-|secret-/)
+})
+
+test('health reads isolate consumers and scopes, include expired leases and never send a job', async () => {
+  let now = clock()
+  const start = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const other = memoryStorage(catalog())
+  const store = memoryStorage(catalog())
+  const { api, reserve, events } = setup({
+    storage: (key) => (key === scope ? store : other),
+    clock: () => now,
+    outbox: ['crm'],
+    delivery: { leaseMs: 100 },
+    plugins: [
+      {
+        name: 'push',
+        consumers: [
+          {
+            name: 'crm',
+            async deliver() {
+              start.resolve()
+              await finish.promise
+            },
+          },
+        ],
+      },
+    ],
+  })
+  const { id } = await api.bookings.create(booking)
+  await api.bookings.confirm({ id, revision: 1, key: 'confirm' })
+  const read = (tenant = scope, consumer = 'crm') =>
+    reserve.inspectOutbox({ scope: tenant, consumer })
+  const idle = { pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
+  assert.deepEqual(await read('other'), idle)
+  assert.deepEqual(await read(scope, 'mail'), idle)
+  await assert.rejects(read(scope, ''), { code: 'invalid_input' })
+  const bound = createReserve({ storage: () => ({ ...store, joined: true }) })
+  await assert.rejects(bound.inspectOutbox({ scope, consumer: 'crm' }), {
+    code: 'independent_storage_required',
+  })
+  const draining = reserve.drainOutbox({ scope })
+  draining.then((r) => start.reject(r.failures[0]?.error), start.reject)
+  try {
+    await start.promise
+    assert.deepEqual(await read(), { ...idle, pending: 2, blocked: 1, leased: 1 })
+    now += 112
+    assert.deepEqual(await read(), { ...idle, pending: 2, blocked: 1, due: 1, oldestDueMs: 12 })
+  } finally {
+    finish.resolve()
+  }
+  assert.equal((await draining).delivered, 1)
+  assert.deepEqual(await read(), { ...idle, pending: 1, due: 1 })
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ['operation', 'operation', 'delivery'],
+  )
+})

@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.9.0
+## Stan wdrożenia w 0.10.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -184,6 +184,14 @@ Przy konfiguracji `createReserve({ storage, outbox: ['crm', 'mail'] })` silnik z
 [Kolejka](../../packages/engine/src/outbox.ts) utrzymuje kolejność rewizji osobno dla każdej rezerwacji i każdego odbiorcy. Dla pary rezerwacja–odbiorca tylko pierwsze oczekujące zadanie ma termin wykonania. Zapis kolejnej rewizji i potwierdzenie poprzedniej korzystają z tej samej blokady. Po potwierdzeniu silnik wyznacza termin kolejnej rewizji w tej samej transakcji. Dzięki temu awaria CRM podczas potwierdzania rezerwacji nie wstrzyma e-maila o jej anulowaniu. CRM po odzyskaniu sprawności dostanie obie zmiany po kolei.
 
 [Testy kolejki](../../packages/contract/outbox.test.js) sprawdzają równoległy odczyt, przejęcie dzierżawy i izolację zakresów. [Instrukcja migracji 0.9.0](../../packages/integration.md#moving-to-090) opisuje indeksy i zmiany w adapterach.
+
+### Diagnostyka decyzji i doręczeń
+
+[Obserwator](../../packages/engine/src/observability.ts) działa na granicy operacji serwera. Korzysta ze wspólnego rejestru metod. Sprawdzenie zajętego terminu i próba jego zapisu dają tę samą przyczynę `slot_taken`. W metrykach można rozdzielić oba przypadki po nazwie operacji. Ponowienie zakończone zwrotem wcześniejszego potwierdzenia otrzymuje wynik `replay`. Gdy `joined` ma wartość `true`, aplikacja nadal może wycofać transakcję. Do liczenia sprzedanych wizyt służą zatwierdzone zdarzenia.
+
+Aplikacja przekazuje funkcję `observe` przy konfiguracji. [Adapter OpenTelemetry](../../packages/engine/src/metrics.ts) korzysta z miernika aplikacji. Etykiety zawierają wyłącznie nazwy operacji, wyniki i ustalone przyczyny konfliktów. Kod reguły odmawiającej rezerwacji trafia do obserwatora serwera. [Testy](../../packages/contract/observability.test.js) sprawdzają m.in. awarię eksportera i ochronę danych klientów.
+
+[`inspectOutbox({ scope, consumer })`](../../packages/integration.md#inspect-queue-health) działa również po zatrzymaniu procesu wysyłki. Pojedyncze zapytanie mierzy kolejkę dla jednego odbiorcy. Zadanie po terminie ponowienia liczy się zarówno w `retrying`, jak i w `due`. Kolejna próba przesuwa termin, dlatego obok opóźnienia warto obserwować liczbę zadań do ponowienia i rewizji czekających na potwierdzenie. [Migracja 0.10.0](../../packages/integration.md#moving-to-0100) opisuje wymagania dla własnych adapterów.
 
 ## Weryfikacja i wdrożenie
 

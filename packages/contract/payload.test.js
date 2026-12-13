@@ -196,8 +196,10 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
         {key: 'scan', serviceId: 'other', resources: {allOf: ['staff1']}, maxGapMinutes: 15},
       ],
     }
+    const observed = []
     const configure = options => reservationPlugin({
       ...options, definitions: [definition], outbox: ['crm'],
+      observe: event => observed.push([event.operation, event.outcome, event.reason]),
       authorize: () => ({scope, principal:'customer',offering:definition.id}),
     })
     await loopback(payload, scope, 'embedded', !pg, async api => {
@@ -210,11 +212,27 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       await assert.rejects(api.bookings.reschedule({id,revision,key:'move',plan:bad}),{code:'definition_mismatch'})
       assert.deepEqual((await api.bookings.get({id})).plan,offer.plan)
     },configure)
+    assert.deepEqual(observed, [
+      ['holds.create','denied','definition_mismatch'],
+      ['bookings.create','denied','definition_mismatch'],
+      ['availability.findPlans','success',undefined],
+      ['bookings.create','success',undefined],
+      ['bookings.reschedule','denied','definition_mismatch'],
+      ['bookings.get','success',undefined],
+    ])
     const sent = []
     const worker = createReserve({ storage: () => storage, plugins: [
       {name:'notification',consumers:[{name:'crm',deliver(event){sent.push(event.action)}}]},
     ] })
+    const inspect = {scope, consumer:'crm'}
+    assert.equal((await worker.inspectOutbox(inspect)).due,1)
+    const separate = createReserve({
+      storage: scope => createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg }),
+    })
+    assert.equal((await separate.inspectOutbox(inspect)).pending,0)
+    assert.equal((await separate.inspectOutbox({...inspect,scope:'other'})).pending,0)
     assert.deepEqual(await worker.drainOutbox({scope}),{delivered:1,skipped:0,failures:[]})
+    assert.equal((await worker.inspectOutbox(inspect)).pending,0)
     assert.deepEqual(sent,['create'])
   })
   const client = user => createReserveClient({

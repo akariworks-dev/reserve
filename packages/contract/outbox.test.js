@@ -17,9 +17,10 @@ function setup() {
   function writer(outbox = ['mail'], tenant = scope) {
     return createReserve({ ...config, outbox }).forRequest({ scope: tenant, principal: 'customer' })
   }
-  function worker(deliver, name = 'mail') {
+  function worker(deliver, name = 'mail', observe) {
     return createReserve({
       ...config,
+      observe,
       delivery: { leaseMs: 100, retryMs: 50 },
       plugins: [{ name: 'notifications', consumers: [{ name, deliver }] }],
     })
@@ -129,11 +130,16 @@ test('lease takeover fences a stale worker and releases only one successor', asy
   const started = Promise.withResolvers()
   const finish = Promise.withResolvers()
   const keys = []
-  const stale = worker(async (event, { deliveryId }) => {
-    keys.push(deliveryId)
-    started.resolve()
-    await finish.promise
-  })
+  const observations = []
+  const stale = worker(
+    async (event, { deliveryId }) => {
+      keys.push(deliveryId)
+      started.resolve()
+      await finish.promise
+    },
+    'mail',
+    (event) => observations.push(event.outcome),
+  )
   const pending = stale.drainOutbox({ scope })
   await started.promise
   await api.bookings.confirm({ id, revision: 1, key: 'confirm' })
@@ -149,6 +155,7 @@ test('lease takeover fences a stale worker and releases only one successor', asy
   finish.resolve()
   const result = await pending
   assert.equal(result.failures[0].error.code, 'delivery_lease_lost')
+  assert.deepEqual(observations, ['lease_lost'])
   assert.equal(keys[0], keys[1])
   for (let i = 0; i < 2; i++) assert.equal((await next.drainOutbox({ scope })).delivered, 1)
   assert.deepEqual(seen, [1, 2, 3])

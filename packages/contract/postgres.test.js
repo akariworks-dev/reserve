@@ -35,13 +35,20 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   const input = { plan: offer.plan, key: 'checkout' }
   await t.test('host rollback includes the receipt, allocation, event and queued deliveries', async () => {
     let bound
+    const observed = []
     await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
-      bound = createReserve({ storage, clock, outbox: ['crm'] }).forRequest(request)
+      bound = createReserve({
+        storage, clock, outbox: ['crm'], observe: event => observed.push(event),
+      }).forRequest(request)
       const held = await bound.holds.create(input)
       assert.equal((await bound.availability.evaluate({ plan: input.plan })).available, false)
       assert.equal(held.status, 'held')
       throw Error('host rollback')
     }), /host rollback/)
+    assert.deepEqual(observed.map(e => [e.operation, e.outcome, e.joined]), [
+      ['holds.create', 'success', true], ['availability.evaluate', 'conflict', true],
+    ])
+    assert.equal((await reserve.inspectOutbox({scope,consumer:'crm'})).pending,0)
     await assert.rejects(bound.availability.search(query), { code: 'transaction_lost' })
     for (const table of ['claims', 'commands', 'allocations', 'events', 'deliveries']) {
       const result = await pool.query('SELECT * FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
@@ -147,8 +154,13 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
     const plan = visits([stage])
+    const outcomes = {}
+    const measured = createReserve({ storage, clock, observe({outcome, reason}) {
+      const key = reason ?? outcome
+      outcomes[key] = (outcomes[key] ?? 0) + 1
+    } })
     const clients = Array.from({ length: 1000 }, (_, i) =>
-      reserve.forRequest({ scope, principal: 'customer-' + i }))
+      measured.forRequest({ scope, principal: 'customer-' + i }))
     const book = client => client.bookings.create({ key: 'checkout', plan })
     const results = await Promise.allSettled(clients.map(book))
     const winners = results.filter(r => r.status === 'fulfilled')
@@ -159,6 +171,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     const winner = clients[results.indexOf(winners[0])]
     const replays = await Promise.all(Array.from({ length: 100 }, () => book(winner)))
     for (const row of replays) assert.deepEqual(row, winners[0].value)
+    assert.deepEqual(outcomes, { success: 1, slot_taken: 999, replay: 100 })
     for (const table of ['claims', 'commands', 'events']) {
       const result = await pool.query('SELECT * FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
       assert.equal(result.rowCount, 1)

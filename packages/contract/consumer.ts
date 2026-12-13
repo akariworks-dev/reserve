@@ -1,8 +1,12 @@
 import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
-import { createReservationEngine, importClaims } from '@reserve/engine'
+import { createReservationEngine, createReserveMetrics, importClaims, type ReserveObserver } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
 const storage = memoryStorage({ resources: [], services: [] })
-const engine = createReservationEngine({ actor: 'user', storage })
+const observe: ReserveObserver = createReserveMetrics({
+  createCounter() { return { add(count, labels) { void count; void labels } } },
+  createHistogram() { return { record(ms, labels) { void ms; void labels } } },
+})
+const engine = createReservationEngine({ actor: 'user', storage, observe })
 const slots = await engine.availability.search({
   serviceId: 'a', range: { from: '2032-01-01', to: '2032-01-02' },
   resources: { anyOf: ['b'] }, projection: 'slots',
@@ -12,7 +16,7 @@ slots[0]?.startTime.toUpperCase()
 import { reservationPlugin, reservationCollections, createPayloadStorage } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 reservationPlugin({
-  collectionPrefix: 'calendar-v2', outbox: ['crm'], slotStepMinutes: 15, pendingUntil: 'start', rescheduleStatus: 'pending',
+  observe, collectionPrefix: 'calendar-v2', outbox: ['crm'], slotStepMinutes: 15, pendingUntil: 'start', rescheduleStatus: 'pending',
   authorize: () => ({ scope: 'org', principal: 'customer', transitionPolicies: [
     ({ claim, action, nowMs }) => action !== 'reschedule' || claim.lines.every(l => Date.parse(l.startTime) > nowMs),
   ] }),
@@ -121,6 +125,12 @@ chosen.definition?.version.toFixed()
 await sdk.holds.create({plan:chosen,key:'checkup'})
 
 const notifications = createReserve({
+  observe(event) {
+    if (event.kind === 'operation') event.operation.toUpperCase()
+    // @ts-expect-error observations carry no principal
+    void event.principal
+    observe(event)
+  },
   storage: () => storage,
   plugins: [{ name: 'notifications', consumers: [{
     name: 'crm', async deliver(event, {deliveryId}) { console.log(event.eventId, deliveryId) },
@@ -133,3 +143,8 @@ if (notifications.drainOutbox) {
 }
 // @ts-expect-error outbox polling is never a browser operation
 await sdk.drainOutbox({scope:'clinic'})
+
+const health = await notifications.inspectOutbox({scope:'clinic',consumer:'crm'})
+health.oldestDueMs.toFixed()
+// @ts-expect-error queue health is a server operation
+await sdk.inspectOutbox({scope:'clinic',consumer:'crm'})

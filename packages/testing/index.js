@@ -52,6 +52,22 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
             .filter(job => job && names.includes(job.consumer) && job.dueAt !== null && job.dueAt <= now)
             .sort((a,b) => a.dueAt - b.dueAt)
             .slice(0,limit)),
+          async outboxStats(consumer, now) {
+            let pending = 0, blocked = 0, due = 0, leased = 0, retrying = 0, earliestDueAt = null
+            for (const { job, status } of draft.deliveries.values()) {
+              if (job?.consumer !== consumer) continue
+              pending++
+              if (status === 'retry') retrying++
+              if (job.dueAt === null) {
+                blocked++
+                continue
+              }
+              if (job.dueAt <= now) due++
+              else if (status === 'leased') leased++
+              if (earliestDueAt === null || job.dueAt < earliestDueAt) earliestDueAt = job.dueAt
+            }
+            return { pending, blocked, due, leased, retrying, earliestDueAt }
+          },
           event: async id => copy(draft.events.find(e => e.eventId === id)),
           delivery: async key => copy(draft.deliveries.get(key)),
           setDelivery: async (key, state) => { draft.deliveries.set(key, copy(state)) },

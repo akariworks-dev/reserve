@@ -1,6 +1,6 @@
 # Przebudowa silnika rezerwacji
 
-**[Architektura samodzielnego silnika 0.9.0](./standalone.md)** obejmuje model rezerwacji, granice modułów, publiczne API i zasady rozszerzania silnika bez wymogu zgodności wstecznej.
+**[Architektura samodzielnego silnika 0.10.0](./standalone.md)** obejmuje model rezerwacji, granice modułów, publiczne API i zasady rozszerzania silnika bez wymogu zgodności wstecznej.
 
 [Przegląd architektury 0.7.0 i propozycja wspólnych reguł rezerwacji](./booking-definitions.md) opisuje sześć odtworzonych przypadków, proponowane granice odpowiedzialności i kolejność zmian.
 

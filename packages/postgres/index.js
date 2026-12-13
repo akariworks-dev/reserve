@@ -96,6 +96,21 @@ function writer(query) {
         ORDER BY (body->'job'->>'dueAt')::bigint, key LIMIT $4`, names, now, limit)
       return rows.map(row => row.job)
     },
+    async outboxStats(consumer, now) {
+      const { rows: [row] } = await query(`SELECT count(*) AS pending,
+        count(*) FILTER (WHERE deadline IS NULL) AS blocked,
+        count(*) FILTER (WHERE deadline <= $3) AS due,
+        count(*) FILTER (WHERE status='leased' AND deadline > $3) AS leased,
+        count(*) FILTER (WHERE status='retry') AS retrying, min(deadline) AS earliest
+        FROM (SELECT body->>'status' AS status, (body->'job'->>'dueAt')::bigint AS deadline
+          FROM reserve_core.deliveries
+          WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=$2) AS jobs`, consumer, now)
+      return {
+        pending: Number(row.pending), blocked: Number(row.blocked), due: Number(row.due),
+        leased: Number(row.leased), retrying: Number(row.retrying),
+        earliestDueAt: row.earliest === null ? null : Number(row.earliest),
+      }
+    },
     async event(id) {
       return (await query('SELECT body FROM reserve_core.events WHERE scope=$1 AND event_id=$2', id)).rows[0]?.body
     },

@@ -19,12 +19,15 @@ async function session(payload, req, expected) {
   return payload.db.sessions[id].db
 }
 
+function collectionTable(db, slug) {
+  const key = slug.replaceAll('-', '_')
+  return db.tables[db.tableNameMap.get(key) ?? key]
+}
+
 async function lockCatalogRows(payload, req, slug, ids, editing) {
   const { inArray } = await import('@payloadcms/db-postgres/drizzle')
-  const db = payload.db
   const tx = await session(payload, req, req.transactionID)
-  const key = slug.replaceAll('-', '_')
-  const table = db.tables[db.tableNameMap.get(key) ?? key]
+  const table = collectionTable(payload.db, slug)
   if (!table) throw new ReservationError('catalog_lock_unavailable', 503)
   // Order by the database primary key for both writers and catalog edits.
   const locked = await tx.select({ id: table.id }).from(table)
@@ -101,6 +104,30 @@ function context(payload, scope, req, layout, names) {
           dueAt: { less_than_equal: now } },
       })
       return docs.map(doc => doc.body.job)
+    },
+    async outboxStats(consumer, now) {
+      // One SQL snapshot. Separate Local API counts can straddle an acknowledgment.
+      const db = payload.db
+      const table = collectionTable(db, names.deliveries)
+      if (!table || !['sqlite', 'postgres'].includes(db.name)) {
+        throw new ReservationError('outbox_stats_unavailable', 503)
+      }
+      const { sql, and, eq } = db.name === 'sqlite'
+        ? await import('@payloadcms/db-sqlite/drizzle')
+        : await import('@payloadcms/db-postgres/drizzle')
+      const tx = await session(payload, req, req.transactionID)
+      const status = db.name === 'sqlite'
+        ? sql`json_extract(${table.body}, '$.status')`
+        : sql`(${table.body}->>'status')`
+      const [row] = await tx.select({
+        pending: sql`count(*)`.mapWith(Number),
+        blocked: sql`count(*) filter (where ${table.dueAt} is null)`.mapWith(Number),
+        due: sql`count(*) filter (where ${table.dueAt} <= ${now})`.mapWith(Number),
+        leased: sql`count(*) filter (where ${status} = 'leased' and ${table.dueAt} > ${now})`.mapWith(Number),
+        retrying: sql`count(*) filter (where ${status} = 'retry')`.mapWith(Number),
+        earliestDueAt: sql`min(${table.dueAt})`.mapWith(Number),
+      }).from(table).where(and(eq(table.scope, scope), eq(table.consumerRef, identity(consumer))))
+      return row
     },
     async event(id) {
       return (await one(names.events, identity(scope, id)))?.body

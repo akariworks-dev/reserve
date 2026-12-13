@@ -7,9 +7,10 @@ import type {
   Storage,
 } from './types.js'
 import { id, requireThat } from '@reserve/contracts'
+import { observeDelivery } from './observability.js'
 import { acknowledge, deliveryKey } from './outbox.js'
 
-type WorkerOptions = Pick<ReserveOptions, 'storage' | 'clock' | 'delivery'>
+type WorkerOptions = Pick<ReserveOptions, 'storage' | 'clock' | 'delivery' | 'observe'>
 type Dispatch = { scope: string; event: ReservationEvent; signal?: AbortSignal }
 
 function handlersFor(consumers: readonly EventConsumer[]) {
@@ -79,7 +80,9 @@ export function createDeliveryWorker(consumers: readonly EventConsumer[], worker
     return store
   }
 
-  async function attempt(
+  const attempt = observeDelivery(worker.observe, send)
+
+  async function send(
     store: Storage,
     scope: string,
     eventId: string,

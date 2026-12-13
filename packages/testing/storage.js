@@ -97,7 +97,10 @@ async function verifyOutbox(storage, scope, clock, plan) {
   const writer = createReserve({...config, outbox}).forRequest(context)
   const sent = {mail: [], calendar: []}
   const consumers = outbox.map(name => ({
-    name, deliver(event) {
+    name, async deliver(event) {
+      const current = await status(name)
+      assert.equal(current.leased, 1)
+      assert.equal(current.due, 0)
       sent[name].push(event.revision)
       if (name === 'calendar' && sent.calendar.length === 1) throw Error('offline')
     },
@@ -106,6 +109,11 @@ async function verifyOutbox(storage, scope, clock, plan) {
     ...config, delivery:{retryMs:500}, plugins:[{name:'delivery',consumers}],
   })
   const drain = () => worker().drainOutbox({scope})
+  // Monitor without registering any handlers. Reads must leave the queue untouched.
+  const monitor = createReserve(config)
+  const status = consumer => monitor.inspectOutbox({ scope, consumer })
+  const idle = { pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
+  assert.deepEqual(await status('calendar'), idle)
   const empty = {delivered:0,skipped:0,failures:[]}
   assert.deepEqual(await drain(), empty)
   const input = {key:'queue-book',plan}
@@ -127,6 +135,11 @@ async function verifyOutbox(storage, scope, clock, plan) {
   assert.deepEqual(await writer.bookings.create(input),booking)
   await writer.bookings.confirm({id:booking.id,revision:1,key:'confirm'})
   await writer.bookings.cancel({id:booking.id,revision:2,key:'cancel'})
+  now += 20
+  const ready = { ...idle, pending: 3, blocked: 2, due: 1, oldestDueMs: 20 }
+  assert.deepEqual(await status('calendar'), ready)
+  assert.deepEqual(await status('mail'), ready)
+  assert.deepEqual(await status('other'), idle)
   const result = await drain()
   assert.equal(result.delivered,1)
   assert.equal(result.failures.length,1)
@@ -136,8 +149,12 @@ async function verifyOutbox(storage, scope, clock, plan) {
   assert.equal((await drain()).delivered,1)
   assert.deepEqual(await drain(),empty)
   assert.deepEqual(sent,{mail:[1,2,3],calendar:[1]})
+  assert.deepEqual(await status('calendar'), { ...idle, pending: 3, blocked: 2, retrying: 1 })
+  assert.deepEqual(await status('mail'), idle)
   now += 500
+  assert.deepEqual(await status('calendar'), { ...ready, oldestDueMs: 0, retrying: 1 })
   for (let i=0; i<3; i++) assert.equal((await drain()).delivered,1)
   assert.deepEqual(await drain(),empty)
   assert.deepEqual(sent,{mail:[1,2,3],calendar:[1,1,2,3]})
+  assert.deepEqual(await status('calendar'), idle)
 }

@@ -1,3 +1,4 @@
+import type { OperationDetails } from './observability.js'
 import { forPlan, bindPlan } from './definitions.js'
 import type { Reader, Options } from './types.js'
 import type {
@@ -50,30 +51,51 @@ async function load(reader: Reader, options: Options, input: Search, choices: st
   return { exclude, services, service, catalog, duration }
 }
 
-async function exact(reader: Reader, options: Options, input: Evaluate) {
+async function exact(
+  reader: Reader,
+  options: Options,
+  input: Evaluate,
+  details?: OperationDetails,
+) {
   const plan = normalizePlan(input.plan)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
-  options = forPlan(options,exclude,plan)
+  options = forPlan(options, exclude, plan)
   const prepared = await prepare(reader, plan, options)
-  return assess(reader, options, plan, prepared, exclude)
+  const result = await assess(reader, options, plan, prepared, exclude)
+  if (details) {
+    details.reason = result.reason
+    details.policy = result.policy
+  }
+  return result
 }
 
 export async function evaluate(
   reader: Reader,
   options: Options,
   input: Evaluate,
+  details?: OperationDetails,
 ): Promise<Decision> {
-  const { reason } = await exact(reader, options, input)
+  const { reason } = await exact(reader, options, input, details)
   return reason ? { available: false, reason } : { available: true }
 }
 
 // Single-interval convenience method, sharing the full plan path.
-export async function check(reader: Reader, options: Options, input: Check): Promise<CheckResult> {
+export async function check(
+  reader: Reader,
+  options: Options,
+  input: Check,
+  details?: OperationDetails,
+): Promise<CheckResult> {
   const { excludeReservationId, ...step } = input
-  const { reason, lines } = await exact(reader, options, {
-    excludeReservationId,
-    plan: { steps: [{ ...step, id: 'visit' }] },
-  })
+  const { reason, lines } = await exact(
+    reader,
+    options,
+    {
+      excludeReservationId,
+      plan: { steps: [{ ...step, id: 'visit' }] },
+    },
+    details,
+  )
   if (reason) return { available: false, reason }
   return { available: true, startTime: lines[0].startTime, endTime: lines[0].endTime }
 }
@@ -98,7 +120,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
     input,
     choices,
   )
-  options = forPlan(options,exclude)
+  options = forPlan(options, exclude)
   const midnight = (day: string) => combineDayKeyAndTime(day, '00:00', options.timezone).getTime()
   const data = await snapshot(
     reader,
@@ -112,7 +134,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
   // Build its template lazily, so groups without candidates do no planning.
   const selectionsByGroup = groups.map((selection) => {
     function planSlot({ start, end }: Slot) {
-      return bindPlan(options,{
+      return bindPlan(options, {
         steps: [
           {
             id: 'visit',

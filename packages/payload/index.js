@@ -7,10 +7,10 @@ export { CatalogCapacityError } from '@reserve/engine/admin'
 export { createPayloadStorage, reservationCollections }
 
 export function reservationPlugin({
-  authorize, serialize, layout, definitions, outbox, plugins, policies, transitionPolicies, collectionPrefix, ...rules
+  authorize, serialize, layout, definitions, outbox, observe, plugins, policies, transitionPolicies, collectionPrefix, ...rules
 }) {
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
-  const bind = createReserveFactory({ rules, definitions, outbox, plugins, policies, transitionPolicies })
+  const bind = createReserveFactory({ rules, definitions, outbox, observe, plugins, policies, transitionPolicies })
   return config => ({
     ...config,
     collections: [...(config.collections ?? []), ...reservationCollections({ collectionPrefix })],

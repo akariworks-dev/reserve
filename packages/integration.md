@@ -7,7 +7,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.9.0.tgz ./vendor/reserve-engine-0.9.0.tgz ./vendor/reserve-payload-0.9.0.tgz
+npm install ./vendor/reserve-contracts-0.10.0.tgz ./vendor/reserve-engine-0.10.0.tgz ./vendor/reserve-payload-0.10.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -418,6 +418,109 @@ deduplicate `deliveryId`.
 
 The low-level `createEventDispatcher(consumers)` remains stateless for hosts with their own
 journal. Supply `{ storage, clock, delivery }` as a second argument to enable durable delivery.
+
+## Observe decisions and deliveries
+
+Pass `observe` to `createReserve`, `createReservationEngine` or `reservationPlugin` on
+the server. The host can consume frozen observations directly or use its existing
+OpenTelemetry Meter. Initialize the provider in each process. Create instruments once
+and reuse the observer across requests.
+
+```ts
+import { metrics } from '@opentelemetry/api'
+import { createReserve, createReserveMetrics, type ReserveObserver } from '@reserve/engine'
+
+const record = createReserveMetrics(metrics.getMeter('reservations'))
+const observe: ReserveObserver = event => {
+  record(event)
+  if (event.kind === 'operation' && event.policy) {
+    logger.info({ operation: event.operation, reason: event.reason, policy: event.policy })
+  }
+}
+const reserve = createReserve({ storage, outbox: ['crm'], observe })
+```
+
+- A request operation emits one observation after it settles. A successful command retry
+  returning a stored receipt has outcome `replay`. Conflicts such as `slot_taken`,
+  `owner_limit` and `stale_revision` have outcome `conflict`. A booking policy veto is
+  `denied` with reason `policy_denied`. An exception in `allows` is `error` with
+  reason `policy_failure`. Other outcomes include `success` and `invalid`.
+- `availability.evaluate` and `availability.check` report the same conflict or denial
+  as a write even when they resolve with `available: false`. A successful range search
+  emits one `success`, including for an empty result. Individual candidates, setup,
+  HTTP authorization and validation before the engine runs, and admin calls are outside
+  this measurement.
+- `joined: true` means the host still owns the transaction. A successful operation can
+  be rolled back later. Use committed events for business totals. The observation
+  omits the request, reservation, transaction, scope, principal and exception.
+  Keep policy codes static and free of personal data.
+- Durable `dispatch` and `drainOutbox` emit one observation per consumer attempt.
+  Outcomes include `delivered`, `skipped`, `deferred`, `lease_lost` and `failed`.
+  Polling an empty queue makes no attempts. Monitor batch errors and the scheduler
+  separately. A `failed` result can include a storage failure during acknowledgment.
+- Duration uses a monotonic timer. Keep callbacks fast, especially during joined
+  transactions. The engine ignores observer exceptions and never waits on returned
+  promises. Buffer exports in the host and handle exporter health there.
+
+| Instrument | Type | Labels |
+| --- | --- | --- |
+| `reserve.operations` | Counter | operation, outcome |
+| `reserve.duration` | Histogram in ms | operation, outcome |
+| `reserve.conflicts` | Counter | operation, reason |
+| `reserve.outbox.attempts` | Counter | outcome |
+| `reserve.outbox.duration` | Histogram in ms | outcome |
+
+For booking contention, filter conflicts to `operation=bookings.create` and
+`reason=slot_taken`. Compare with attempts for that operation excluding replays.
+Keep availability checks separate so repeated calendar refreshes do not inflate
+the write conflict rate.
+
+## Inspect queue health
+
+Poll from a trusted process with a verified scope, a consumer name and independent
+storage. This read works even if no delivery handlers are running. It never leases
+a job or dispatches an event. There is no browser endpoint.
+
+```ts
+const monitor = createReserve({ storage })
+const health = await monitor.inspectOutbox({ scope, consumer: 'crm' })
+if (health.due > 0 && health.oldestDueMs > deliveryBudgetMs) {
+  logger.warn(health, 'CRM deliveries overdue')
+}
+```
+
+Each call aggregates the outstanding queued jobs for one scope and consumer in one
+database snapshot. Completed acknowledgments and manual deliveries without a queue
+job are excluded.
+
+| Field | Meaning |
+| --- | --- |
+| `pending` | All outstanding jobs, including blocked revisions |
+| `blocked` | Revisions waiting for a predecessor |
+| `due` | Eligible jobs, including expired leases and retries due now |
+| `leased` | Jobs under an unexpired lease |
+| `retrying` | Failed jobs in retry state, including those already due |
+| `oldestDueMs` | Time since the earliest eligible deadline, zero if none are overdue |
+
+The counts overlap. A failed job can be both retrying and due. A lease, retry or
+promotion updates the deadline. Watch sustained retries and blocked revisions alongside
+`oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
+the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.10.0
+
+Install matching workspace packages together. From 0.9.0 the database schema is
+unchanged. From 0.8.0 also apply the [queue migration](#moving-to-090). The Payload
+adapter uses the Drizzle exports of the selected Payload SQL adapter for health
+queries. Install the matching `@payloadcms/db-sqlite` or `@payloadcms/db-postgres`
+peer in the host.
+
+Custom adapters implement `Transaction.outboxStats(consumer, now)` returning
+`OutboxStats` from `@reserve/engine/storage`. Compute the five counts above and
+`earliestDueAt`, the minimum non-null deadline in epoch milliseconds, or null if
+there is none. The engine calculates the overdue interval. Run `verifyStorage`
+in an empty scope to check retries, leases, ordering and isolation. The observer
+is optional and the engine has no runtime dependency on OpenTelemetry.
 
 ## Moving to 0.9.0
 

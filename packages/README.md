@@ -4,8 +4,10 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.9.0 adds [ordered delivery polling](./integration.md#poll-queued-deliveries) for committed events with independent leases per consumer. Read the
-[migration notes](./integration.md#moving-to-090) before switching writers.
+Version 0.10.0 adds [decision and conflict metrics](./integration.md#observe-decisions-and-deliveries)
+and [queue health](./integration.md#inspect-queue-health) for
+[ordered delivery polling](./integration.md#poll-queued-deliveries). Read the
+[migration notes](./integration.md#moving-to-0100) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |

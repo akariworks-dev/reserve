@@ -1,6 +1,6 @@
 {
   "name": "@reserve/payload",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,14 +10,18 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "0.9.0",
-    "@reserve/contracts": "0.9.0"
+    "@reserve/engine": "0.10.0",
+    "@reserve/contracts": "0.10.0"
   },
   "peerDependencies": {
     "payload": "^4.0.0-beta.14",
+    "@payloadcms/db-sqlite": "^4.0.0-beta.14",
     "@payloadcms/db-postgres": "^4.0.0-beta.14"
   },
   "peerDependenciesMeta": {
+    "@payloadcms/db-sqlite": {
+      "optional": true
+    },
     "@payloadcms/db-postgres": {
       "optional": true
     }

@@ -43,7 +43,8 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict'
-    import { createReserve } from '@reserve/engine'
+    import { createReserve, createReserveMetrics } from '@reserve/engine'
+    assert.equal(typeof createReserveMetrics, 'function')
     import { memoryStorage, verifyStorage } from '@reserve/testing'
     import { bookingWindow } from '@reserve/plugin-booking-window'
     import { webhooks } from '@reserve/plugin-webhooks'
@@ -55,6 +56,7 @@ try {
     const api = reserve.forRequest({ principal: 'guest', scope: 'test' })
     assert.equal(typeof api.availability.findPlans, 'function')
     assert.equal(typeof reserve.dispatch, 'function')
+    assert.equal((await reserve.inspectOutbox({scope:'test',consumer:'webhooks'})).pending, 0)
     assert.deepEqual(await reserve.drainOutbox({scope: 'test'}), {delivered:0,skipped:0,failures:[]})
     await verifyStorage(store)
     await assert.rejects(import('payload'), { code: 'ERR_MODULE_NOT_FOUND' })

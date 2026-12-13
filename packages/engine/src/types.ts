@@ -1,3 +1,4 @@
+import type { ReserveObserver } from './observability.js'
 import type { BookingPolicy } from './policies.js'
 import type { Service } from './plan.js'
 import type { Engine, Receipt } from '@reserve/contracts'
@@ -60,6 +61,16 @@ export type OutboxReport = {
   skipped: number
   failures: { eventId: string; consumer: string; error: unknown }[]
 }
+export type OutboxStats = {
+  pending: number
+  blocked: number
+  due: number
+  leased: number
+  /** Includes failed deliveries whose retry deadline has already passed. */
+  retrying: number
+  earliestDueAt: number | null
+}
+export type OutboxHealth = Omit<OutboxStats, 'earliestDueAt'> & { oldestDueMs: number }
 export type DrainOptions = { scope: string; limit?: number; signal?: AbortSignal }
 export type DeliveryState =
   | { status: 'queued'; job: DeliveryJob }
@@ -81,6 +92,8 @@ export interface Transaction extends Reader {
   queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>
   /** Return at most limit jobs ordered by dueAt, ignoring null deadlines and other consumers. */
   dueDeliveries(consumers: string[], now: number, limit: number): Promise<DeliveryJob[]>
+  /** Aggregate unfinished queued jobs for a single consumer in one snapshot. */
+  outboxStats(consumer: string, now: number): Promise<OutboxStats>
   event(eventId: string): Promise<ReservationEvent | undefined>
   delivery(key: string): Promise<DeliveryState | undefined>
   setDelivery(key: string, state: DeliveryState): Promise<void>
@@ -100,6 +113,8 @@ export interface Storage extends Reader {
   transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T>
 }
 export type EngineOptions = {
+  /** Best effort, after an engine operation or durable delivery attempt settles. */
+  observe?: ReserveObserver
   transitionPolicies?: readonly TransitionPolicy[]
   maxActivePerOwner?: number
   slotStepMinutes?: number
@@ -168,7 +183,10 @@ export type EventConsumer = {
 }
 
 export type Options = Required<
-  Omit<EngineOptions, 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'>
+  Omit<
+    EngineOptions,
+    'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'
+  >
 > &
   Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
     outbox?: { scope: string; targets: readonly string[] }
@@ -183,7 +201,7 @@ export interface ReservePlugin {
 }
 export type ReserveOptions = Pick<
   EngineOptions,
-  'clock' | 'newId' | 'policies' | 'transitionPolicies'
+  'observe' | 'clock' | 'newId' | 'policies' | 'transitionPolicies'
 > & {
   definitions?: readonly BookingDefinition[]
   /** Explicit consumer names for new writes. No targets means manual dispatch only. */
@@ -194,6 +212,8 @@ export type ReserveOptions = Pick<
   storage(scope: string): Storage
 }
 export interface Reserve {
+  /** Server-only queue health. Requires independent storage, no delivery handlers. */
+  inspectOutbox(input: { scope: string; consumer: string }): Promise<OutboxHealth>
   /** Poll a single batch of committed, eligible delivery jobs. No background timer. */
   drainOutbox?: (input: DrainOptions) => Promise<OutboxReport>
   dispatch?: (input: {

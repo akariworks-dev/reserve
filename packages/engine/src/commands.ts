@@ -1,3 +1,4 @@
+import type { OperationDetails } from './observability.js'
 import { scheduleDeliveries } from './outbox.js'
 import { forPlan, bindPlan } from './definitions.js'
 import type { Reader, Storage, Options } from './types.js'
@@ -139,6 +140,7 @@ export async function execute(
   options: Options,
   action: Action,
   input: CommandInput,
+  details?: OperationDetails,
 ) {
   const { actor, principal } = options
   const command = parse(action, input, options)
@@ -149,6 +151,7 @@ export async function execute(
     const prior = await tx.command(principal, key)
     if (prior) {
       requireThat(prior.intent === intent, 'key_reused', 409)
+      if (details) details.replayed = true
       return prior.receipt
     }
     if (options.maxActivePerOwner) await tx.lockKey('owner', actor)

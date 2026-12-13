@@ -1,5 +1,8 @@
+import { observeOperation, type OperationDetails } from './observability.js'
+export type { ReserveObservation, ReserveObserver } from './observability.js'
+export { createReserveMetrics } from './metrics.js'
 import { createDeliveryWorker } from './events.js'
-import { outboxTargets } from './outbox.js'
+import { inspectOutbox, outboxTargets } from './outbox.js'
 import { definitions, type Offering } from './definitions.js'
 export type { BookingDefinition } from './definitions.js'
 import { findPlans } from './planner.js'
@@ -21,6 +24,8 @@ export type {
   DeliveryJob,
   DrainOptions,
   OutboxReport,
+  OutboxHealth,
+  OutboxStats,
   Resource,
   Catalog,
   Busy,
@@ -58,6 +63,7 @@ export function createReservationEngine(input: EngineOptions): Engine {
 function engine(
   {
     storage,
+    observe,
     actor,
     timezone = 'UTC',
     policies = [],
@@ -133,13 +139,14 @@ function engine(
     cancellationNoticeMinutes,
     rescheduleNoticeMinutes,
   }
-  const command = (name: Action) => (input: CommandInput) => execute(storage, options, name, input)
+  const command = (name: Action) => (input: CommandInput, details?: OperationDetails) =>
+    execute(storage, options, name, input, details)
   const handlers: Engine = {
     availability: {
       findPlans: (input) => findPlans(storage, options, input),
       search: (input) => search(storage, options, input),
-      check: (input) => check(storage, options, input),
-      evaluate: (input) => evaluate(storage, options, input),
+      check: (input, details?: OperationDetails) => check(storage, options, input, details),
+      evaluate: (input, details?: OperationDetails) => evaluate(storage, options, input, details),
     },
     bookings: {
       get: (input) => getBooking(storage, options, input),
@@ -151,17 +158,20 @@ function engine(
     },
     holds: { create: command('hold'), release: command('release'), convert: command('convert') },
   }
-  for (const { group, name, validate } of operations) {
+  for (const { group, name, operation, validate } of operations) {
     const methods = handlers[group as keyof Engine] as Record<
       string,
-      (input: never) => Promise<unknown>
+      (input: never, details?: OperationDetails) => Promise<unknown>
     >
     const handle = methods[name]
     if (!handle) throw new Error('Missing handler for ' + group + '.' + name)
-    methods[name] = async (input) => {
+    const run = async (input: never, details?: OperationDetails) => {
       validate(input)
-      return handle(input)
+      return handle(input, details)
     }
+    methods[name] = observe
+      ? observeOperation(observe, operation, storage.joined === true, options.policies, run)
+      : (input) => run(input)
   }
   return handlers
 }
@@ -172,7 +182,7 @@ export function createReserve(config: ReserveOptions): Reserve {
 
 // Request-bound adapters compile the registry once and inject a fresh transaction per request.
 export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
-  const { clock, newId, rules = {} } = config
+  const { clock, newId, observe, rules = {} } = config
   const { policies: defaults, transitions, consumers } = configure(config)
   const settings = { ...rules }
   const delivery = { ...config.delivery }
@@ -181,7 +191,10 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
   return (storage: ReserveOptions['storage']): Reserve => {
     requireThat(typeof storage === 'function', 'invalid_storage_factory')
     return {
-      ...(consumers.length ? createDeliveryWorker(consumers, { storage, clock, delivery }) : {}),
+      inspectOutbox: ({ scope, consumer }) => inspectOutbox(storage(id(scope)), consumer, clock),
+      ...(consumers.length
+        ? createDeliveryWorker(consumers, { storage, clock, delivery, observe })
+        : {}),
       forRequest({
         scope,
         principal,
@@ -206,6 +219,7 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
             principal,
             clock,
             newId,
+            observe,
             timezone,
             providers,
             policies: [...defaults, ...policies],
