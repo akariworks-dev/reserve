@@ -1,0 +1,77 @@
+import { createReserveFactory } from '@reserve/engine'
+import { bookingWindow } from '@reserve/plugin-booking-window'
+
+export const scope = 'clinic'
+export const doctors = { anna: 'Anna Nowak', jan: 'Jan Lis' }
+const workingDays = ['mon', 'tue', 'wed', 'thu', 'fri']
+
+function staff(id, startTime, endTime) {
+  return {
+    id,
+    capacityMode: 'per-reservation',
+    quantity: 1,
+    schedules: [
+      {
+        scheduleType: 'recurring',
+        recurringSlots: workingDays.map((day) => ({ day, startTime, endTime })),
+      },
+    ],
+  }
+}
+
+export function catalog() {
+  return {
+    services: [
+      { id: 'consultation', durationType: 'fixed', duration: 30, requiredResources: ['office'] },
+      {
+        id: 'scan',
+        durationType: 'fixed',
+        duration: 30,
+        requiredResources: ['scanner'],
+        bufferTimeAfter: 10,
+      },
+    ],
+    resources: [
+      staff('anna', '09:00', '13:00'),
+      staff('jan', '13:00', '17:00'),
+      staff('technician', '09:30', '17:30'),
+      ...['office', 'scanner'].map((id) => ({
+        id,
+        quantity: 1,
+        schedules: [],
+        scheduleMode: 'capacity-only',
+        capacityMode: 'per-reservation',
+      })),
+    ],
+  }
+}
+
+export function clinicFactory(clock, { observe, consumer } = {}) {
+  return createReserveFactory({
+    observe,
+    outbox: consumer ? [consumer.name] : undefined,
+    clock,
+    rules: { slotStepMinutes: 30 },
+    definitions: [
+      {
+        id: 'diagnostics',
+        version: 1,
+        maxTotalDurationMinutes: 60,
+        steps: [
+          { key: 'visit', serviceId: 'consultation', resources: { anyOf: Object.keys(doctors) } },
+          {
+            key: 'exam',
+            serviceId: 'scan',
+            resources: { allOf: ['technician'] },
+            after: 'visit',
+            maxGapMinutes: 0,
+          },
+        ],
+      },
+    ],
+    plugins: [
+      bookingWindow({ minimumNoticeMinutes: 60 }),
+      ...(consumer ? [{ name: 'clinic', consumers: [consumer] }] : []),
+    ],
+  })
+}

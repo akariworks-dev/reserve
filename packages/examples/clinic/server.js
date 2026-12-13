@@ -1,8 +1,8 @@
 import { createServer } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { createReserve, ReservationError } from '@reserve/engine'
-import { bookingWindow } from '@reserve/plugin-booking-window'
+import { ReservationError } from '@reserve/engine'
+import { catalog, clinicFactory, doctors, scope } from './model.js'
 import { memoryStorage } from '@reserve/testing'
 
 const timezone = 'Europe/Warsaw'
@@ -19,71 +19,28 @@ const time = new Intl.DateTimeFormat('pl-PL', {
   timeZone: timezone,
 })
 const style = readFileSync(new URL('./clinic.css', import.meta.url), 'utf8')
-const doctors = { anna: 'Anna Nowak', jan: 'Jan Lis' }
-const workingDays = ['mon', 'tue', 'wed', 'thu', 'fri']
 
-function staff(id, startTime, endTime) {
+function inMemory(clock) {
+  const storage = memoryStorage(catalog())
+  const reserve = clinicFactory(clock)(() => storage)
+  const sessions = new Map()
   return {
-    id,
-    capacityMode: 'per-reservation',
-    quantity: 1,
-    schedules: [
-      {
-        scheduleType: 'recurring',
-        recurringSlots: workingDays.map((day) => ({ day, startTime, endTime })),
-      },
-    ],
+    reserve,
+    async open(actor, now, create) {
+      for (const [key, session] of sessions) if (session.until <= now) sessions.delete(key)
+      if (create) sessions.set(actor, { until: now + 1800000, offers: new Map() })
+      const offers = sessions.get(actor)?.offers
+      if (!offers) return
+      return {
+        save(batch) {
+          for (const [key, plan] of batch) offers.set(key, plan)
+          while (offers.size > 256) offers.delete(offers.keys().next().value)
+        },
+        get: (key) => offers.get(key),
+      }
+    },
+    write: (context, run) => run(reserve.forRequest(context)),
   }
-}
-
-function clinic(clock) {
-  const storage = memoryStorage({
-    services: [
-      { id: 'consultation', durationType: 'fixed', duration: 30, requiredResources: ['office'] },
-      {
-        id: 'scan',
-        durationType: 'fixed',
-        duration: 30,
-        requiredResources: ['scanner'],
-        bufferTimeAfter: 10,
-      },
-    ],
-    resources: [
-      staff('anna', '09:00', '13:00'),
-      staff('jan', '13:00', '17:00'),
-      staff('technician', '09:30', '17:30'),
-      ...['office', 'scanner'].map((id) => ({
-        id,
-        quantity: 1,
-        schedules: [],
-        scheduleMode: 'capacity-only',
-        capacityMode: 'per-reservation',
-      })),
-    ],
-  })
-  return createReserve({
-    storage: () => storage,
-    clock,
-    rules: { slotStepMinutes: 30 },
-    definitions: [
-      {
-        id: 'diagnostics',
-        version: 1,
-        maxTotalDurationMinutes: 60,
-        steps: [
-          { key: 'visit', serviceId: 'consultation', resources: { anyOf: Object.keys(doctors) } },
-          {
-            key: 'exam',
-            serviceId: 'scan',
-            resources: { allOf: ['technician'] },
-            after: 'visit',
-            maxGapMinutes: 0,
-          },
-        ],
-      },
-    ],
-    plugins: [bookingWindow({ minimumNoticeMinutes: 60 })],
-  })
 }
 
 function days(now) {
@@ -113,9 +70,9 @@ const home = '<a href="/">Wróć do kalendarza</a>'
 
 // Only the server chooses the service combination, scope and identity. The browser
 // submits an opaque offer ID. Reloads and retries keep the same command keys.
-export function clinicServer(clock = Date.now) {
-  const reserve = clinic(clock)
-  const sessions = new Map()
+const actor = (cookie) => createHash('sha256').update(cookie).digest('hex')
+
+export function clinicServer(clock = Date.now, app = inMemory(clock)) {
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader(
@@ -127,29 +84,23 @@ export function clinicServer(clock = Date.now) {
     const redirect = (location) => res.writeHead(303, { Location: location }).end()
     try {
       const now = clock()
-      for (const [key, session] of sessions) if (session.until <= now) sessions.delete(key)
-      const cookie = req.headers.cookie?.match(/(?:^|; *)clinic=([a-f0-9-]+)/)?.[1]
-      const principal = sessions.has(cookie) ? cookie : randomUUID()
-      if (!sessions.has(principal)) {
-        sessions.set(principal, { until: now + 1800000, offers: new Map() })
+      let cookie = req.headers.cookie?.match(/(?:^|; *)clinic=([a-f0-9-]{36})(?:;|$)/)?.[1]
+      let offers = cookie && (await app.open(actor(cookie), now, false))
+      if (!offers) {
+        cookie = randomUUID()
+        offers = await app.open(actor(cookie), now, true)
         res.setHeader(
           'Set-Cookie',
-          'clinic=' + principal + '; Path=/; Max-Age=1800; HttpOnly; SameSite=Strict',
+          'clinic=' + cookie + '; Path=/; Max-Age=1800; HttpOnly; SameSite=Strict',
         )
       }
-      const { offers } = sessions.get(principal)
-      const api = reserve.forRequest({
-        scope: 'clinic',
-        principal,
-        timezone,
-        offering: 'diagnostics',
-      })
+      const context = { scope, principal: actor(cookie), timezone, offering: 'diagnostics' }
       const url = new URL(req.url, 'http://localhost')
       const [, action, token] = url.pathname.split('/')
       if (req.method === 'GET' && url.pathname === '/') {
         const dates = days(now)
         const day = dates.find((d) => d.from === url.searchParams.get('day')) ?? dates[0]
-        const choices = await api.availability.findPlans({
+        const choices = await app.reserve.forRequest(context).availability.findPlans({
           range: { from: day.from, to: day.to },
           limit: 32,
         })
@@ -159,11 +110,11 @@ export function clinicServer(clock = Date.now) {
               `<a href="/?day=${d.from}" ${d === day ? 'aria-current="date"' : ''}>${d.label}</a>`,
           )
           .join('')
+        const batch = []
         const slots = choices
           .map(({ plan }) => {
             const key = randomUUID()
-            if (offers.size >= 256) offers.delete(offers.keys().next().value)
-            offers.set(key, plan)
+            batch.push([key, plan])
             const [visit, scan] = plan.steps
             return button(
               '/book/' + key,
@@ -172,6 +123,7 @@ export function clinicServer(clock = Date.now) {
             )
           })
           .join('')
+        await offers.save(batch)
         return send(
           200,
           page(
@@ -181,32 +133,38 @@ export function clinicServer(clock = Date.now) {
           ),
         )
       }
-      if (req.method === 'POST' && action === 'book' && offers.has(token)) {
-        const held = await api.holds.create({ plan: offers.get(token), key: 'hold-' + token })
-        const visit = await api.holds.convert({
-          id: held.id,
-          revision: held.revision,
-          key: 'buy-' + token,
+      if (req.method === 'POST' && action === 'book' && token) {
+        const plan = await offers.get(token)
+        if (!plan) return send(404, page('Oferta wygasła', home))
+        const receipt = await app.write(context, async (api) => {
+          const held = await api.holds.create({ plan, key: 'hold-' + token })
+          const visit = await api.holds.convert({
+            id: held.id,
+            revision: held.revision,
+            key: 'buy-' + token,
+          })
+          return api.bookings.confirm({
+            id: visit.id,
+            revision: visit.revision,
+            key: 'confirm-' + token,
+          })
         })
-        await api.bookings.confirm({
-          id: visit.id,
-          revision: visit.revision,
-          key: 'confirm-' + token,
-        })
-        return redirect('/visit/' + visit.id)
+        return redirect('/visit/' + receipt.id)
       }
       if (req.method === 'POST' && action === 'cancel' && token) {
-        const visit = await api.bookings.get({ id: token })
-        if (visit.status === 'confirmed')
-          await api.bookings.cancel({
+        const receipt = await app.write(context, async (api) => {
+          const visit = await api.bookings.get({ id: token })
+          if (visit.status !== 'confirmed') return visit
+          return api.bookings.cancel({
             id: visit.id,
             revision: visit.revision,
             key: 'cancel-' + visit.id,
           })
-        return redirect('/visit/' + visit.id)
+        })
+        return redirect('/visit/' + receipt.id)
       }
       if (req.method === 'GET' && action === 'visit' && token) {
-        const visit = await api.bookings.get({ id: token })
+        const visit = await app.reserve.forRequest(context).bookings.get({ id: token })
         const [doctor, exam] = visit.plan.steps
         const cancelled = visit.status === 'cancelled'
         return send(
@@ -224,7 +182,7 @@ export function clinicServer(clock = Date.now) {
     } catch (error) {
       if (error instanceof ReservationError)
         return send(error.status, page('Termin niedostępny', home))
-      console.error(error)
+      console.error('Clinic request failed')
       return send(500, page('Nie udało się dokończyć operacji', home))
     }
   })

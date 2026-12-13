@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-100-rc1) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-100-rc2) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,12 +11,12 @@ From this repository's `packages/` directory, run `npm ci` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install pg@8.20.0 ./vendor/reserve-contracts-1.0.0-rc.1.tgz ./vendor/reserve-engine-1.0.0-rc.1.tgz ./vendor/reserve-postgres-1.0.0-rc.1.tgz
+npm install pg@8.20.0 ./vendor/reserve-contracts-1.0.0-rc.2.tgz ./vendor/reserve-engine-1.0.0-rc.2.tgz ./vendor/reserve-postgres-1.0.0-rc.2.tgz
 ```
 
 For a browser client, install the matching contracts and SDK archives together.
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental CMS integration uses `reserve-payload-1.0.0-rc.1.tgz`
+of Payload. The experimental CMS integration uses `reserve-payload-1.0.0-rc.2.tgz`
 with the contracts and engine archives, Payload 4.0.0-beta.14 and its matching
 SQL adapter. No registry publication or root Payload 3 package is required.
 
@@ -751,6 +751,22 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.0.0-rc.2
+
+Upgrade the matching private archives together. The public operations,
+receipt format and native engine schema are unchanged from RC1. The
+[PostgreSQL clinic](./README.md#clinic-with-postgresql) uses its own
+`clinic` schema for sessions, orders and a durable inbox. Only the example
+needs this schema. Keep it separate from application data.
+
+When the host joins multiple commands, write its order in the same
+transaction. Treat the response as final only after commit. Retain the
+original keys when a response is lost, and compare revisions before
+updating an existing order. Back up engine and host data in one consistent
+snapshot. Restore into an isolated database with workers stopped and
+check the queue before resuming delivery. Preserve the receiver's
+deduplication records across restores.
 
 ## Moving to 1.0.0-rc.1
 

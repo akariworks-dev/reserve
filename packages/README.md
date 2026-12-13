@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-The 1.0.0-rc.1 candidate covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-100-rc1) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
+The 1.0.0-rc.2 candidate covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-100-rc2) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -57,12 +57,15 @@ Build once, then run [the restore test](./contract/restore.js) from `packages/`.
 RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract node contract/restore.js
 ```
 
-This seeds the native schema, takes a logical backup and restores it into
-a temporary database on the same cluster. It compares all six tables for the
-test scope, replays both receipts, verifies occupied capacity and drains
-pending events in revision order. It drops the temporary database it created.
-The source retains the fixture data. Rehearse recovery of the complete host
-database, roles and permissions separately before deployment.
+The rehearsal needs a fresh database named `reserve_contract` on `127.0.0.1`.
+It seeds the native schema and the clinic, backs up both in one snapshot and
+restores them into a temporary database on the same cluster. It checks all six
+engine tables for the native fixture. The [clinic recovery test](./contract/clinic-recovery.js)
+also reopens browser sessions, replays checkout, protects occupied capacity,
+cancels the visit and retries an interrupted delivery without duplicating the
+inbox entry. An intentional failed order produces one HTTP 500 before backup.
+The test removes its temporary database and retains the source fixtures.
+Rehearse the host's own restore, roles and permissions separately.
 
 ## Clinic demo
 
@@ -73,9 +76,42 @@ technician and scanner must all be available. The scanner has a ten-minute clean
 Open two separate browser sessions, choose the same offer, then cancel the confirmed visit.
 The second customer can reserve the released time. Retry keys are scoped to a session and offer.
 
-This is a single-process demo with synthetic data, an in-memory store and a 30-minute cookie.
-It has no patient records, durable storage or authentication. Restarting clears all data.
-The [HTTP test](./contract/clinic.test.js) exercises the entire flow.
+The default demo uses synthetic data, an in-memory store and a 30-minute cookie.
+Restarting clears in-memory data. The [HTTP tests](./contract/clinic.test.js)
+cover booking, cancellation, session expiry and the offer limit.
+
+## Clinic with PostgreSQL
+
+Use a dedicated local demo database and set `RESERVE_CLINIC_PG` to its
+connection URL. From `packages/` after `npm ci`, run the first command once
+to provision the schemas and example catalog. Use the second to start or
+restart the server on `127.0.0.1:4300`.
+
+```sh
+npm run demo:clinic:postgres -- --setup
+npm run demo:clinic:postgres
+```
+
+The [PostgreSQL host](./examples/clinic/postgres.js) uses the same HTML forms
+as the in-memory demo. It stores a hash of the session cookie and up to 256
+recent offers per session. A valid cookie survives a restart. Expired sessions
+lose access after 30 minutes and are removed when a new session opens.
+The example uses a single clinic scope and synthetic visits. It has no
+patient login, identity recovery or external messaging. Use test data only.
+
+The hold, conversion, confirmation and clinic order commit together.
+Cancellation updates the order in its own transaction. An older receipt
+cannot overwrite a later order revision. A worker polls the outbox and
+writes to a local inbox keyed by delivery ID. Stop the process with SIGTERM
+or Ctrl+C to finish the current poll and close the pool.
+
+Every 30 seconds the host writes aggregate JSON diagnostics to standard output.
+`writes` counts host transactions by outcome, including retries. An engine
+operation in `outcomes` may succeed before the host commit fails. Check
+`writes.failed` alongside conflict counts, `pool.waiting` and the queue's
+`oldestDueMs`, `retrying` and `dead`. Inspect dead letters before resuming
+delivery. Process counters reset on restart. The queue is read from the database.
+See the [clinic load test](./benchmarks.md#clinic-http-and-postgresql).
 
 See [multi-step planning and plugins](./integration.md#find-a-complete-plan) for the corresponding API.
 

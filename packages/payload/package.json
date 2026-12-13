@@ -1,6 +1,6 @@
 {
   "name": "@reserve/payload",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "private": true,
   "description": "Experimental Payload 4 adapter for the standalone reservation engine",
   "type": "module",
@@ -11,8 +11,8 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "1.0.0-rc.1",
-    "@reserve/contracts": "1.0.0-rc.1"
+    "@reserve/engine": "1.0.0-rc.2",
+    "@reserve/contracts": "1.0.0-rc.2"
   },
   "peerDependencies": {
     "payload": "^4.0.0-beta.14",

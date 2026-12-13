@@ -1,16 +1,16 @@
 # Documentation
 
-## Standalone engine · 1.0.0-rc.1
+## Standalone engine · 1.0.0-rc.2
 
 Use the private TypeScript packages for native PostgreSQL or the experimental Payload 4 adapter.
 
 | Task | Guides |
 | --- | --- |
-| Try a booking | [Clinic demo](../packages/README.md#clinic-demo) · [In-memory example](../packages/README.md#standalone-example) |
+| Try a booking | [Clinic demo](../packages/README.md#clinic-demo) · [Persistent clinic](../packages/README.md#clinic-with-postgresql) · [In-memory example](../packages/README.md#standalone-example) |
 | Set up storage | [PostgreSQL](../packages/README.md#native-postgresql) · [Payload 4](../packages/README.md#payload-4-integration) · [Catalog](../packages/integration.md#synchronize-the-catalog) |
 | Plan and book | [Checkout](../packages/integration.md#bind-checkout-and-policies) · [Multi-step plans](../packages/integration.md#find-a-complete-plan) · [Offerings](../packages/integration.md#define-an-offering-on-the-server) |
 | Connect integrations | [Write a plugin](../packages/integration.md#write-a-plugin) · [Plugins](../packages/integration.md#register-plugins) · [Queued delivery](../packages/integration.md#poll-queued-deliveries) · [Recovery](../packages/integration.md#recover-stopped-deliveries) |
-| Operate and upgrade | [Metrics](../packages/integration.md#observe-decisions-and-deliveries) · [Queue health](../packages/integration.md#inspect-queue-health) · [Migrations](../packages/integration.md#moving-to-100-rc1) |
+| Operate and upgrade | [Metrics](../packages/integration.md#observe-decisions-and-deliveries) · [Queue health](../packages/integration.md#inspect-queue-health) · [Migrations](../packages/integration.md#moving-to-100-rc2) |
 
 ## Payload 3 plugin · 5.0.0-rc.1
 

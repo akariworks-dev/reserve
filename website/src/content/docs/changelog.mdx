@@ -7,6 +7,12 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The [PostgreSQL clinic](/engine/#clinic-with-postgresql) keeps sessions and orders across restarts. The example commits orders with bookings and reports transaction, pool and queue diagnostics. The recovery test now restores the clinic and engine together and retries an interrupted delivery.
+
+[Upgrade from RC1](/engine-migrations/#moving-to-100-rc2) without migrating the engine schema. The Payload 4 adapter remains experimental.
+
+### Standalone engine 1.0.0-rc.1
+
 The first release candidate covers the engine, contracts, SDK and native PostgreSQL. The Payload 4 adapter remains experimental. The SDK preserves the HTTP status and returns a string error code for malformed responses.
 
 [Upgrade from 0.19.0](/engine-migrations/#moving-to-100-rc1) without a schema migration. Use `npm ci` in the standalone workspace and [test backup recovery](/engine/#rehearse-a-postgresql-restore) with a disposable PostgreSQL cluster.

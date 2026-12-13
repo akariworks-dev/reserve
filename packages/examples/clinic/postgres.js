@@ -1,0 +1,174 @@
+import { Pool } from 'pg'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
+import { catalog, clinicFactory, scope } from './model.js'
+import { clinicServer } from './server.js'
+
+const consumerName = 'clinic-inbox'
+
+export async function provisionClinic(pool) {
+  await installPostgres(pool)
+  await pool.query(`
+    CREATE SCHEMA IF NOT EXISTS clinic;
+    CREATE TABLE IF NOT EXISTS clinic.sessions (
+      actor text PRIMARY KEY, expires bigint NOT NULL, offers jsonb NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX IF NOT EXISTS session_expiry ON clinic.sessions(expires);
+    CREATE TABLE IF NOT EXISTS clinic.orders (
+      visit text PRIMARY KEY, actor text NOT NULL, revision bigint NOT NULL,
+      status text NOT NULL CHECK (status IN ('confirmed','cancelled'))
+    );
+    CREATE TABLE IF NOT EXISTS clinic.inbox (
+      delivery text PRIMARY KEY, visit text NOT NULL, revision bigint NOT NULL,
+      action text NOT NULL, UNIQUE(visit, revision)
+    );
+  `)
+  const reserve = clinicFactory(Date.now)((scope) => createPostgresStorage(pool, { scope }))
+  await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+}
+
+export function postgresClinic(pool, clock = Date.now) {
+  const outcomes = {}
+  const writes = { committed: 0, failed: 0 }
+  const bind = clinicFactory(clock, {
+    observe(event) {
+      // Engine labels only. A joined operation can succeed before host commit fails.
+      const key = event.kind === 'delivery' ? 'delivery' : event.operation
+      const label = key + '.' + event.outcome
+      const stats = (outcomes[label] ??= { count: 0, totalMs: 0, maxMs: 0 })
+      stats.count++
+      stats.totalMs += event.durationMs
+      stats.maxMs = Math.max(stats.maxMs, event.durationMs)
+    },
+    consumer: {
+      name: consumerName,
+      async deliver(event, { deliveryId }) {
+        await pool.query(
+          `INSERT INTO clinic.inbox(delivery,visit,revision,action) VALUES ($1,$2,$3,$4)
+          ON CONFLICT (delivery) DO NOTHING`,
+          [deliveryId, event.id, event.revision, event.action],
+        )
+      },
+    },
+  })
+  const reserve = bind((scope) => createPostgresStorage(pool, { scope }))
+  return {
+    reserve,
+    async open(actor, now, create) {
+      if (create) {
+        await pool.query('DELETE FROM clinic.sessions WHERE expires <= $1', [now])
+        await pool.query('INSERT INTO clinic.sessions(actor,expires) VALUES($1,$2)', [
+          actor,
+          now + 1800000,
+        ])
+      } else {
+        const { rowCount } = await pool.query(
+          'SELECT 1 FROM clinic.sessions WHERE actor=$1 AND expires>$2',
+          [actor, now],
+        )
+        if (!rowCount) return
+      }
+      return {
+        async save(batch) {
+          // A single row update retains offers from concurrent browser tabs.
+          await pool.query(
+            `UPDATE clinic.sessions SET offers = (
+            SELECT coalesce(jsonb_agg(item ORDER BY n),'[]') FROM (
+              SELECT item,n FROM jsonb_array_elements(offers || $2::jsonb) WITH ORDINALITY AS a(item,n)
+              ORDER BY n DESC LIMIT 256
+            ) recent
+          ) WHERE actor=$1`,
+            [actor, JSON.stringify(batch)],
+          )
+        },
+        async get(key) {
+          const { rows } = await pool.query(
+            `SELECT item->1 AS plan FROM clinic.sessions,
+            jsonb_array_elements(offers) AS item WHERE actor=$1 AND expires>$2 AND item->>0=$3`,
+            [actor, clock(), key],
+          )
+          return rows[0]?.plan
+        },
+      }
+    },
+    async write(context, run) {
+      try {
+        const result = await withPostgresTransaction(pool, async ({ client, storage }) => {
+          const receipt = await run(bind(storage).forRequest(context))
+          // Replaying the original checkout after cancellation must not reopen an order.
+          await client.query(
+            `INSERT INTO clinic.orders(visit,actor,revision,status) VALUES($1,$2,$3,$4)
+            ON CONFLICT (visit) DO UPDATE SET revision=excluded.revision,status=excluded.status
+            WHERE clinic.orders.revision < excluded.revision`,
+            [receipt.id, context.principal, receipt.revision, receipt.status],
+          )
+          return receipt
+        })
+        writes.committed++
+        return result
+      } catch (error) {
+        writes.failed++
+        throw error
+      }
+    },
+    drain: () => reserve.drainOutbox({ scope, limit: 100 }),
+    async diagnostics() {
+      const queue = await reserve.inspectOutbox({ scope, consumer: consumerName })
+      return {
+        writes: { ...writes },
+        outcomes: structuredClone(outcomes),
+        queue,
+        pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },
+      }
+    },
+  }
+}
+
+if (import.meta.main) {
+  const connectionString = process.env.RESERVE_CLINIC_PG
+  if (!connectionString) throw Error('Set RESERVE_CLINIC_PG to a dedicated demo database')
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 })
+  pool.on('error', () => console.error('Clinic pool connection lost'))
+  if (process.argv.includes('--setup')) {
+    try {
+      await provisionClinic(pool)
+    } finally {
+      await pool.end()
+    }
+  } else {
+    const app = postgresClinic(pool)
+    await app.diagnostics()
+    const server = clinicServer(Date.now, app)
+    const port = Number(process.env.PORT ?? 4300)
+    server.listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
+    let stopped = false
+    let timer
+    let lastReport = 0
+    async function poll() {
+      try {
+        const result = await app.drain()
+        if (result.failures.length)
+          console.error('Clinic delivery failures', result.failures.length)
+        if (Date.now() - lastReport >= 30000) {
+          console.log(JSON.stringify(await app.diagnostics()))
+          lastReport = Date.now()
+        }
+      } catch {
+        console.error('Clinic poll failed')
+      }
+      if (!stopped)
+        timer = setTimeout(() => {
+          worker = poll()
+        }, 1000)
+    }
+    let worker = poll()
+    async function stop() {
+      if (stopped) return
+      stopped = true
+      clearTimeout(timer)
+      await Promise.all([worker, new Promise((resolve) => server.close(resolve))])
+      await pool.end()
+    }
+    process.once('SIGINT', stop)
+    process.once('SIGTERM', stop)
+  }
+}

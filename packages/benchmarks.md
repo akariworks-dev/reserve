@@ -2,6 +2,26 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Clinic HTTP and PostgreSQL
+
+From `packages/`, set `RESERVE_TEST_PG` to the URL of a fresh disposable
+`reserve_contract` database on `127.0.0.1` and run `npm run benchmark:clinic`.
+The [benchmark](./contract/clinic-soak.js) refuses existing `clinic` or
+`reserve_core` schemas. The default run uses eight one-minute windows
+after five seconds of warmup. Set `RESERVE_WINDOWS` and
+`RESERVE_WINDOW_SECONDS` to positive integers to adjust the duration.
+
+Four concurrent browser sessions use separate times on the same day.
+Each fetches the calendar, submits a form, reads the visit and cancels it
+over loopback HTTP. Each round includes four outbox polls to deliver all
+revisions to the clinic inbox. The test clock advances from a fixed Friday.
+The `CLINIC_HTTP` lines show nearest-rank p50, p95 and p99 request times
+by action. Window duration includes polling and completion of the last round.
+The `CLINIC_VERIFIED` totals include warmup. The harness verifies the queue,
+orders, receipts, events, inbox and release of capacity. It uses synthetic
+sessions and a local receiver. Measure authentication and external delivery
+on deployment hardware separately.
+
 ## Sustained HTTP writes
 
 Use a fresh disposable PostgreSQL database. The harness pushes the Payload schema.

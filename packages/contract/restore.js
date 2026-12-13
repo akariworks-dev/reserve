@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createReserve } from '@reserve/engine'
 import { createPostgresStorage, installPostgres } from '@reserve/postgres'
+import { prepareClinic } from './clinic-recovery.js'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const url = new URL(process.env.RESERVE_TEST_PG || 'about:blank')
@@ -94,12 +95,20 @@ async function rehearse() {
   const confirmation = { key: 'paid', id: first.id, revision: first.revision }
   const confirmed = await bookings.confirm(confirmation)
   const original = await snapshot(source)
-  const backup = run('pg_dump', ['-Fc', '--schema=reserve_core', 'reserve_contract'])
+  const recoverClinic = await prepareClinic(source)
+  const backup = run('pg_dump', [
+    '-Fc',
+    '--schema=reserve_core',
+    '--schema=clinic',
+    'reserve_contract',
+  ])
   await source.query('CREATE DATABASE ' + database)
   const destination = new Pool({ ...settings, database })
   try {
     run('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '-d', database], backup)
     assert.deepEqual(await snapshot(destination), original)
+    await recoverClinic(destination)
+    console.log('Recovered clinic sessions, orders, capacity and pending deliveries through HTTP.')
     const restored = bind(destination)
     const api = restored.forRequest(request)
     assert.deepEqual(await api.bookings.create(input), first)
