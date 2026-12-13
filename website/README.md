@@ -1,3 +1,15 @@
+## Shared AKARI documentation
+
+The AKARI site builds this product from a pinned Git commit. Edit the existing
+guide sources, examples and release data alongside the library. Configure the
+header links and demo entry in `src/data/akari.json`. Paths start at the manual
+root. Keep the documented version in `src/data/release.ts` aligned with the
+published package and include the matching archives and checksums.
+
+The shared site owns layout, styles, search and interactive controls. The local
+Astro application remains a compatibility preview during migration. Its Worker
+must not reclaim the production routes. Keep existing Vercel redirects intact.
+
 # Reservation Engine website
 
 The landing page and documentation use Astro and Starlight. This private project shares the typography, layout, and layered mark of [Regpick](https://github.com/akariworks-dev/regpick/tree/main/website). Reserve is element 03 (Re) of the AKARI family. Its calendar and controls use ultramarine (#2345CE). The package and documentation retain the Reservation Engine name.
