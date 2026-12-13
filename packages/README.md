@@ -12,17 +12,17 @@ npm test
 npm run benchmark
 ```
 
-The build compiles the shared, framework-free TypeScript domain from `../src` into `engine/dist`. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+The build compiles the shared time, schedule, policy and capacity utilities from `../src` and the standalone TypeScript modules from `engine/src` into `engine/dist`. The standalone planner has no dependency on the Payload 3 primary-item model. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
 
 ## Architecture decision
 
 Availability is a range query. The engine owns its internal snapshot and discards it after each search. The query loads a service, the union of alternative and mandatory resources with their schedules, and overlapping allocations. One call to each read port covers the entire request. A port can issue multiple storage queries. Calendar days use the business time zone and the exclusive upper bound. The engine reuses daily schedule windows and one capacity profile per resource. Neither the SDK nor the host can submit a previous snapshot as proof of availability.
 
-Search, booking, rescheduling and holds call the same planner and decision code. The planner expands every service stage into allocations, including mandatory pools. Each allocation records its actual service interval and the interval expanded by buffers. Existing reservations keep their original buffers. Adjacent half-open intervals can touch. A stage needs at least one active schedule. A pool without its own schedule can share the hours of the primary resource.
+Search, booking, rescheduling and holds call the same planner and decision code. The planner expands every service stage into allocations, including mandatory pools. Each allocation records its actual service interval and the interval expanded by buffers. Existing reservations keep their original buffers. Adjacent half-open intervals can touch. Each step needs at least one active schedule. A resource with `scheduleMode: 'required'` must contribute its own open hours. The [integration guide](./integration.md) covers resource modes, catalog conflicts and upgrade behavior.
 
 Queries are advisory. A write starts or joins a storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
 
-Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. On simultaneous writes to unrelated resources with the same key, the unique command constraint can abort one caller. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
+Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. PostgreSQL uses a transaction-scoped advisory lock on the command namespace, scope, actor and key before the first receipt read. Use READ COMMITTED and the same protocol on every writer. For a multi-command checkout, use one plan when possible or acquire locks across the checkout in a consistent order. After a deadlock or serialization failure, the host must roll back and retry the whole transaction. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
 
 ## Standalone example
 
@@ -46,13 +46,20 @@ const [offer] = await engine.availability.search({
   range: { from: '2032-01-05', to: '2032-01-12' }, projection: 'first',
 })
 if (offer) {
-  const stages = [{ service: 'visit', resource: 'anna', startTime: offer.startTime }]
-  const held = await engine.holds.create({ stages, key: 'cart-1-hold' })
-  await engine.holds.convert({ id: held.id, revision: held.revision, stages, key: 'cart-1-book' })
+  const steps = [{
+    id: 'consultation', service: 'visit', startTime: offer.startTime,
+    resources: offer.resources.map(id => ({ id })),
+  }]
+  const held = await engine.holds.create({ steps, key: 'cart-1-hold' })
+  const visit = await engine.holds.convert({ id: held.id, revision: held.revision, key: 'cart-1-book' })
+  const change = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T13:00:00+01:00' }
+  const preview = await engine.bookings.previewReschedule(change)
+  console.log(preview.lines)
+  await engine.bookings.reschedule({ ...change, key: 'cart-1-move' })
 }
 ```
 
-Use string IDs, absolute ISO timestamps and local YYYY-MM-DD dates. Choose `anyOf` for alternatives or `allOf` for simultaneous requirements. For the latter, submit the selected resources as simultaneous stages. The planner adds required pools. For a flexible service submit an explicit end time. The search advertises its minimum duration. Full-day offers run to the end of the business day.
+Use string IDs, absolute ISO timestamps and local YYYY-MM-DD dates. Choose `anyOf` for alternatives or `allOf` for simultaneous requirements. At equal start times `anyOf` follows caller priority. For simultaneous resources, submit one step with all of them. Two independent steps with their own IDs consume capacity separately, even at the same instant. The planner adds required pools. For a flexible service submit an explicit end time. The search advertises its minimum duration. Full-day offers run to the end of the business day.
 
 | Projection | Result |
 | --- | --- |
@@ -90,16 +97,17 @@ Both availability methods accept `excludeReservationId` for previewing a move
 of the actor's own pending or confirmed booking. A successful preview confers no lock.
 
 Requests reject unknown fields. In particular, sending `startTime` to search or
-`holdToken` to create returns 400. Convert with `holds.convert` and pass only
-`id`, `revision`, `key` and `stages`. A missing hold returns 404.
+`holdToken` to create returns 400. For new holds, pass `id`, `revision` and `key` to `holds.convert`.
+Older holds require an explicit plan. A missing hold returns 404.
 For a fixed service, any supplied end must match the planned end. An authorized
 staff member can set `durationMinutes` on search, check and individual stages
 if the catalog service specifies e.g. `durationOverride: { min: 30, max: 90 }`
 and the trusted engine configuration or authorization result grants
 `allowDurationOverride: true`. Never derive this permission from request data.
-Repeat the same duration on conversion.
+The compact conversion and time-only move reuse the saved override and check
+the current grant. An explicit replacement plan must supply its own duration.
 
-The limits are 90 calendar days, 100 alternative resources or 16 simultaneous resources, 50,000 returned slots, 16 input stages per command and 32 mandatory resources per service. Use smaller windows for dense calendars. Search handles a single service per request. A multi-stage checkout should claim all stages in one hold.
+The limits are 90 calendar days, 100 alternative resources or 16 simultaneous resources, 50,000 returned slots, 16 explicit resource assignments across up to 16 steps per command and 32 mandatory resources per service. Use smaller windows for dense calendars. Search handles a single service per request. A multi-stage checkout should claim all stages in one hold.
 
 ## Payload 4 integration
 
@@ -156,7 +164,7 @@ ended or replaced transactions. Without a request, each command owns its
 transaction. The plugin joins an active request transaction and rethrows
 errors to the owner. For SQLite, serialize the entire host checkout.
 
-PostgreSQL locks selected resources exclusively, then uses ordered service
+PostgreSQL locks selected resource rows in primary-key order with `FOR UPDATE`, then uses ordered service
 row locks with `FOR SHARE`. Separate workers can book the same service while
 catalog edits wait. Shared resources such as rooms still serialize. Keep
 the matching PostgreSQL adapter installed. Its Drizzle session registry
@@ -221,6 +229,16 @@ workers without a shared room, with either one common service or separate
 services. Compare runs on the same host and dependency versions. The harness
 excludes the public application RPC, CRM and email.
 
+### Creating, moving and cancelling visits
+
+With a fresh, disposable local PostgreSQL database and the same `RESERVE_TEST_PG`
+guard, run `npm run benchmark:writes`. Four concurrent clients book adjacent
+one-hour windows in separate or shared rooms, move to the afternoon and cancel.
+Both layouts get 16 warmups and 160 measured requests per operation and case,
+alternating order over four rounds. The harness verifies revisions, statuses,
+event and command counts and removal of indexed allocations. It reports p50,
+p95, p99 and requests per second. It excludes the host checkout and payments.
+
 ## Layout and rollout
 
 [First matched run](https://github.com/wojtowicz-artur/payload-reserve/actions/runs/49038818462) on SQLite, in milliseconds per operation. The sample contains 110 bookings for a single service with a shared pool. The day view has ten alternative staff members. Values are p50 / p95.
@@ -236,4 +254,4 @@ Embedded keeps a single copy of each allocation and performed well for bookings 
 
 The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
 
-This is a new schema. Rehearse on an isolated copy. Map tenant and principal IDs, convert services and resources to the catalog format and validate schedule exceptions. Reconstruct occupied intervals from historical items with original buffers and per-guest counts. Resolve missing pools and ambiguous items manually. Drain existing holds, stop old writers, reconcile active occupancy, and switch reads and writes together. No automatic import of legacy data, UI replacement or event delivery worker is included. Keep the previous database for rollback and reconcile new writes before reverting. Only SQLite and PostgreSQL are covered by the adapter contracts.
+Migrating from the Payload 3 plugin requires a new schema. Rehearse on an isolated copy. Map tenant and principal IDs, convert services and resources to the catalog format and validate schedule exceptions. Reconstruct occupied intervals from historical items with original buffers and per-guest counts. Resolve missing pools and ambiguous items manually. Drain existing holds, stop old writers, reconcile active occupancy, and switch reads and writes together. No automatic import of legacy data, UI replacement or event delivery worker is included. Keep the previous database for rollback and reconcile new writes before reverting. Only SQLite and PostgreSQL are covered by the adapter contracts.

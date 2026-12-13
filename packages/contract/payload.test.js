@@ -8,6 +8,8 @@ import { createPayloadStorage, reservationCollections } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
 import { pg, start } from './payload.js'
+import { testCommandLock } from './command-lock.js'
+import { testIntentStorage } from './intent-payload.js'
 
 test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
@@ -19,6 +21,9 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    if (pg) await testCommandLock(t, payload, layout)
+    await t.test(layout + ' stores and moves independent steps and protects capacity', () => testIntentStorage(payload, layout))
+    await assert.rejects(storage.setSchedules('staff0', [null], 0), { code: 'invalid_schedule' })
     await t.test(layout + ' independent collection names, catalog sync and historical import', async () => {
       const modern = createPayloadStorage(payload, { scope, layout, collectionPrefix, serialize: !pg })
       const patch = catalog()
@@ -169,4 +174,12 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
   await assert.rejects(api.bookings.create({ key: 'bad', stages: [stage], holdToken: 'invalid' }), { status: 400 })
   await assert.rejects(client(null).availability.search(query), { status: 403 })
   assert.equal((await client({ id: 1 }).availability.search(query))[0].startTime, '2032-01-05T10:00:00.000Z')
+  const held = await api.holds.create({ key: 'sdk-hold', steps: [{
+    id: 'sdk', service: 'visit', resources: [{ id: 'staff1' }], startTime: '2032-01-05T12:00Z',
+  }] })
+  const visit = await api.holds.convert({ key: 'sdk-buy', id: held.id, revision: held.revision })
+  const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T13:00Z' }
+  assert.equal((await api.bookings.previewReschedule(move)).lines[0].stepId, 'sdk')
+  await assert.rejects(client({ id: 2 }).bookings.previewReschedule(move), { status: 404 })
+  await api.bookings.reschedule({ ...move, key: 'sdk-move' })
 })

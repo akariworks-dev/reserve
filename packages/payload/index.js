@@ -2,16 +2,17 @@ import { createReservationEngine, ReservationError } from '@reserve/engine'
 import { reservationCollections } from './collections.js'
 import { createPayloadStorage } from './storage.js'
 
+export { CatalogCapacityError } from './sync.js'
 export { createPayloadStorage, reservationCollections }
 
 const operations = [
   ['availability', 'search'], ['availability', 'check'], ['bookings', 'create'], ['bookings', 'confirm'],
-  ['bookings', 'reschedule'], ['bookings', 'cancel'], ['holds', 'create'],
+  ['bookings', 'previewReschedule'], ['bookings', 'reschedule'], ['bookings', 'cancel'], ['holds', 'create'],
   ['holds', 'release'], ['holds', 'convert'],
 ]
 
 export function reservationPlugin({
-  authorize, serialize, layout, policies, cancellationNoticeMinutes, calendarTimeoutMs, holdMs,
+  authorize, serialize, layout, policies, cancellationNoticeMinutes, rescheduleNoticeMinutes, calendarTimeoutMs, holdMs,
   pendingUntil, rescheduleStatus, collectionPrefix, slotStepMinutes, transitionPolicies,
 }) {
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
@@ -44,7 +45,7 @@ export function reservationPlugin({
             allowExpiredReschedule: context.allowExpiredReschedule,
             policies: [...(policies ?? []), ...(context.policies ?? [])],
             transitionPolicies: [...(transitionPolicies ?? []), ...(context.transitionPolicies ?? [])],
-            storage, actor, timezone, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes, holdMs,
+            storage, actor, timezone, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes, rescheduleNoticeMinutes, holdMs,
           })
           try {
             const result = await engine[group][name](input)

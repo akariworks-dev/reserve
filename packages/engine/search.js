@@ -1,3 +1,4 @@
+import { requireTransition } from './dist/lifecycle.js'
 import { candidates } from './dist/domain/time.js'
 import { intersectIntervals } from './dist/utilities/slotUtils.js'
 import { addDaysToDayKey, combineDayKeyAndTime, getDayKeyInTimezone, isValidDayKey } from './dist/utilities/timezoneUtils.js'
@@ -10,14 +11,15 @@ async function exclusion(reader, options, value) {
   const claim = await reader.claim(id(value))
   requireThat(claim?.actor === options.actor && ['pending', 'confirmed'].includes(claim.status),
     'not_found', 404)
+  requireTransition(claim, 'reschedule', options.clock(), options)
   return value
 }
 
-function members(list, max = 16) {
+function members(list, max = 16, ranked = false) {
   requireThat(Array.isArray(list) && list.length > 0 && list.length <= max)
   const ids = unique(list.map(id))
   requireThat(ids.length === list.length, 'duplicate_resource')
-  return ids
+  return ranked ? [...list] : ids
 }
 
 function selections(input) {
@@ -35,7 +37,7 @@ function selections(input) {
   fields(resources, ['anyOf', 'allOf'])
   requireThat((resources.anyOf === undefined) !== (resources.allOf === undefined))
   return resources.anyOf !== undefined
-    ? members(resources.anyOf, 100).map(key => ({ resources: [key] }))
+    ? members(resources.anyOf, 100, true).map(key => ({ resources: [key] }))
     : [{ resources: members(resources.allOf) }]
 }
 

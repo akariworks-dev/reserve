@@ -1,5 +1,7 @@
 # @wojtowicz-artur/reservation-engine
 
+For **Reserve on Payload 4**, start with the [standalone packages](./packages/README.md) and [host integration guide](./packages/integration.md). The root project below documents the Payload 3 release line.
+
 A headless reservation engine for Payload CMS 3. It manages schedules, holds, capacity, multi-resource bookings and status transitions. Connect your own calendar or form with the [adapter SDK](./docs/adapters.md).
 
 This independent release line builds on [elghaied/payload-reserve](https://github.com/elghaied/payload-reserve) under the [MIT license](./LICENSE). The original unscoped npm package follows a separate release cycle.
