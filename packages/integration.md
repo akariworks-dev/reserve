@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0140) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0150) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.14.0.tgz ./vendor/reserve-engine-0.14.0.tgz ./vendor/reserve-payload-0.14.0.tgz
+npm install ./vendor/reserve-contracts-0.15.0.tgz ./vendor/reserve-engine-0.15.0.tgz ./vendor/reserve-payload-0.15.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -98,6 +98,45 @@ The default rejects over-capacity changes with `CatalogCapacityError`
 `quantity` and `peak`. An authoritative host that has reviewed the conflicts
 can call `syncCatalog(patch, { onCapacityConflict: 'preserve' })` and inspect
 the returned `conflicts`. The host remains responsible for resolving them.
+
+## Check the catalog
+
+Run this server-side with the same definitions and rules as the booking application.
+Obtain the grant from the host's authorization decision for the selected scope.
+
+```ts
+const { catalog } = reserve.forAdmin({
+  scope: organizationId, grants: { manageCatalog: canEditCatalog },
+})
+const issues = await catalog.check(patch)
+for (const issue of issues) {
+  if (issue.code === 'too_many_resources') {
+    console.warn(issue.definition, issue.count, issue.limit)
+  }
+}
+if (!issues.some(issue => issue.severity === 'error')) await catalog.apply(patch)
+```
+
+`check()` reads the services and resources referenced by the latest registered
+version of each offering in this scope, including mandatory pools. `check(patch)`
+overlays complete incoming rows and checks their references too. The check never
+writes. It does not scan unrelated rows, older versions or live availability.
+For free-form installations, pass the catalog rows you want to check.
+
+Malformed rows throw the same validation errors as `validateCatalog`. Valid rows
+can produce the following `CatalogIssue` entries.
+
+| Severity | Code | Action |
+| --- | --- | --- |
+| Error | `unknown_service` or `unknown_resource` | Check `serviceId` or `resourceId` against the scoped catalog or add the missing row to the patch. |
+| Error | `flexible_duration_conflict` | The active service's `minimum` exceeds the configured `maximum` in minutes. Adjust its duration or `rules.maxFlexibleDuration`. |
+| Warning | `too_many_resources` | The unfiltered offering needs more than 132 distinct resources including pools. Pass narrower `steps` to `findPlans`. A smaller result limit alone cannot reduce the resource set. |
+
+A check is advisory. `apply` still enforces references in the patch, revisions
+and capacity under its normal transaction rules. The configured admin also
+rejects incompatible active flexible services in incoming rows. Direct adapter
+imports lack the application's duration settings. Check those rows separately.
+Booking operations always read the live catalog.
 
 ## Bind checkout and policies
 
@@ -265,8 +304,11 @@ if (offer) await api.holds.create({ plan: offer.plan, key: checkoutKey })
 ```
 
 For request-bound transactions, `createReserveFactory({ definitions, rules, plugins })`
-returns a function accepting a storage factory. This compiles the definitions once, as in the
-Payload adapter, while keeping each request's SQL session isolated.
+returns a function accepting a storage factory. The factory compiles rules, policy
+registrations, delivery handlers and versioned dependency graphs once. Requests
+keep separate SQL sessions. `findPlans({ range })` reuses the selected graph.
+When callers supply `steps`, the planner validates them against that version.
+Current durations, pools, schedules and occupancy still come from storage.
 
 With definitions installed, every request must bind an authorized `offering`. For Payload
 pass `definitions` to `reservationPlugin` and choose the offering in `authorize`.
@@ -631,6 +673,23 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.15.0
+
+Upgrade the eight private packages together. No database migration is needed.
+
+1. Pass plain configuration objects. Remove unrelated fields from factory options,
+   `rules`, plugin constraints and `delivery`. Unknown keys now fail at setup.
+   For example, `maxActivePerOwneR` raises `ConfigurationError` with code
+   `unknown_field` and path `rules.maxActivePerOwneR`. The Payload 4 plugin takes
+   the rule fields directly. Keep request permissions and timezone in the request context.
+2. Handle setup errors when creating the factory. Invalid grid steps, lifecycle
+   settings, retry options and duplicate delivery handlers now fail before binding
+   a storage factory. Keep the delivery configuration valid even on writer-only nodes.
+3. [Check the catalog](./integration.md#check-the-catalog) in each scope before switching
+   writers. Plan operations using an incompatible flexible service now report
+   `flexible_duration_conflict` (409) before reading occupancy. Account for this
+   conflict in HTTP clients and observers that enumerate reason codes.
 
 ## Moving to 0.14.0
 

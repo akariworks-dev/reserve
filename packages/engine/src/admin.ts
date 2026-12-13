@@ -1,3 +1,5 @@
+import { checkCatalog, type CatalogIssue, type CatalogOffering } from './catalogCheck.js'
+import { requireFlexibleDuration } from './rules.js'
 import type { CapacityConflict } from './impact.js'
 import type { Storage, Catalog } from './types.js'
 import type { Schedule } from './utilities/scheduleUtils.js'
@@ -8,6 +10,7 @@ import { validateCatalog, validateSchedules } from './catalog.js'
 
 export interface Admin {
   catalog: {
+    check(patch?: Catalog): Promise<CatalogIssue[]>
     apply(
       input: Catalog,
       options?: { onCapacityConflict?: 'reject' | 'preserve' },
@@ -38,11 +41,13 @@ async function syncCatalog(
   input: Catalog,
   { onCapacityConflict = 'reject' }: { onCapacityConflict?: 'reject' | 'preserve' } = {},
   clock: () => number,
+  maxFlexibleDuration: number,
 ) {
   if (!['reject', 'preserve'].includes(onCapacityConflict))
     throw new ReservationError('invalid_capacity_policy')
   const patch = structuredClone(input)
   validateCatalog(patch)
+  for (const service of patch.services) requireFlexibleDuration(service, maxFlexibleDuration)
   for (const kind of kinds) patch[kind].sort((a, b) => (a.id < b.id ? -1 : 1))
   return transaction(async (tx) => {
     const keys = (kind: keyof Catalog) => patch[kind].map((row) => row.id)
@@ -132,11 +137,23 @@ async function syncCatalog(
 
 export function createAdmin(
   storage: Storage,
-  { clock = Date.now }: { clock?: () => number } = {},
+  {
+    clock = Date.now,
+    maxFlexibleDuration = 1440,
+    offerings = [],
+  }: {
+    clock?: () => number
+    maxFlexibleDuration?: number
+    offerings?: readonly CatalogOffering[]
+  } = {},
 ): Admin {
   const transaction = storage.transaction.bind(storage)
   return {
-    catalog: { apply: (patch, options) => syncCatalog(transaction, patch, options, clock) },
+    catalog: {
+      check: (patch) => checkCatalog(storage, offerings, maxFlexibleDuration, patch),
+      apply: (patch, options) =>
+        syncCatalog(transaction, patch, options, clock, maxFlexibleDuration),
+    },
     schedules: {
       async replace({ resourceId, schedules, revision }) {
         id(resourceId)

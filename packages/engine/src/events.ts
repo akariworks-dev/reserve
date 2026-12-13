@@ -6,6 +6,7 @@ import type {
   ReserveOptions,
   Storage,
 } from './types.js'
+import { configurationFields } from './configuration.js'
 import { id, requireThat } from '@reserve/contracts'
 import { retryPolicy, PermanentDeliveryError } from './retry.js'
 import { observeDelivery } from './observability.js'
@@ -17,7 +18,9 @@ type Dispatch = { scope: string; event: ReservationEvent; signal?: AbortSignal }
 function handlersFor(consumers: readonly EventConsumer[]) {
   requireThat(Array.isArray(consumers) && consumers.length > 0, 'invalid_consumers')
   const handlers = new Map<string, EventConsumer['deliver']>()
-  for (const { name, deliver } of consumers) {
+  for (const consumer of consumers) {
+    requireThat(consumer && typeof consumer === 'object', 'invalid_consumer')
+    const { name, deliver } = consumer
     id(name)
     requireThat(!handlers.has(name) && typeof deliver === 'function', 'invalid_consumer')
     handlers.set(name, deliver)
@@ -45,7 +48,11 @@ async function dispatchAll(
 
 // Hosts with their own delivery journal can still use the stateless dispatcher.
 export function createEventDispatcher(consumers: readonly EventConsumer[], worker?: WorkerOptions) {
-  if (worker) return createDeliveryWorker(consumers, worker).dispatch
+  if (worker) {
+    const bind = compileDelivery(consumers, worker)
+    requireThat(bind, 'invalid_consumers')
+    return bind(worker.storage).dispatch
+  }
   const handlers = handlersFor(consumers)
   return async function dispatch({ scope, event, signal }: Dispatch) {
     id(scope)
@@ -61,15 +68,48 @@ export function createEventDispatcher(consumers: readonly EventConsumer[], worke
   }
 }
 
-export function createDeliveryWorker(consumers: readonly EventConsumer[], worker: WorkerOptions) {
-  const handlers = handlersFor(consumers)
-  const { leaseMs = 30000, retryMs = 0 } = worker.delivery ?? {}
+export function compileDelivery(
+  consumers: readonly EventConsumer[],
+  { delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>,
+) {
+  configurationFields(delivery, 'delivery', [
+    'leaseMs',
+    'retryMs',
+    'maxRetryMs',
+    'maxAttempts',
+    'jitter',
+  ])
+  const { leaseMs = 30000, retryMs = 0 } = delivery
   requireThat(
     Number.isSafeInteger(leaseMs) && leaseMs > 0 && Number.isSafeInteger(retryMs) && retryMs >= 0,
     'invalid_delivery',
   )
-  const retry = retryPolicy(worker.delivery)
-  const clock = worker.clock ?? Date.now
+  const retry = retryPolicy(delivery)
+  requireThat(Array.isArray(consumers), 'invalid_consumers')
+  if (consumers.length === 0) return
+  const handlers = handlersFor(consumers)
+  return (open: WorkerOptions['storage']) =>
+    createDeliveryWorker(open, { handlers, clock, observe, retry, leaseMs, retryMs })
+}
+
+function createDeliveryWorker(
+  open: WorkerOptions['storage'],
+  {
+    handlers,
+    clock,
+    observe,
+    retry,
+    leaseMs,
+    retryMs,
+  }: {
+    handlers: ReturnType<typeof handlersFor>
+    clock: () => number
+    observe: WorkerOptions['observe']
+    retry: ReturnType<typeof retryPolicy>
+    leaseMs: number
+    retryMs: number
+  },
+) {
   function time(offset = 0) {
     const now = clock() + offset
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
@@ -77,12 +117,12 @@ export function createDeliveryWorker(consumers: readonly EventConsumer[], worker
   }
 
   function storage(scope: string) {
-    const store = worker.storage(id(scope))
+    const store = open(id(scope))
     requireThat(store && !store.joined, 'independent_storage_required', 503)
     return store
   }
 
-  const attempt = observeDelivery(worker.observe, send)
+  const attempt = observeDelivery(observe, send)
 
   async function send(
     store: Storage,

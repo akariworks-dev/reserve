@@ -107,7 +107,7 @@ const plans = await sdk.availability.findPlans({
 })
 await session.holds.create({ plan: plans[0].plan, key: 'combo' })
 
-import type { BookingDefinition } from '@reserve/engine'
+import type { BookingDefinition, CatalogIssue } from '@reserve/engine'
 const definition: BookingDefinition = {
   id: 'checkup', version: 1,
   steps: [
@@ -120,6 +120,13 @@ const configured = createReserve({
   storage: () => storage, definitions:[definition], rules:{maxActivePerOwner:3},
   outbox: ['crm'], delivery:{leaseMs:15000,retryMs:1000,maxRetryMs:60000,maxAttempts:5,jitter:0.2},
 })
+const issues: CatalogIssue[] = await configured.forAdmin({
+  scope:'clinic', grants:{manageCatalog:true},
+}).catalog.check()
+for (const issue of issues) {
+  if (issue.severity === 'warning') issue.definition.version.toFixed()
+  if (issue.code === 'flexible_duration_conflict') issue.minimum.toFixed()
+}
 const checkup = configured.forRequest({
   scope:'clinic', principal:'patient', offering:'checkup',
   providers:[{code:'rooms',version:'2',maxAgeMs:10000,asOf:Date.now(),coverage:'complete',intervals:[]}],

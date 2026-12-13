@@ -15,6 +15,19 @@ export async function verifyStorage(storage) {
       ] }],
     })),
   })
+  const model = createReserve({
+    storage: () => storage,
+    definitions: [{ id: 'checkup', version: 1, steps: [
+      { key: 'first', serviceId: 'consultation', resources: { anyOf: ['a', 'b'] } },
+    ] }],
+  })
+  const manager = model.forAdmin({ scope: 'test', grants: { manageCatalog: true } })
+  assert.deepEqual(await manager.catalog.check(), [])
+  const replacement = { id: 'consultation', durationType: 'fixed', duration: 30, requiredResources: ['new-room'] }
+  assert.deepEqual(await manager.catalog.check({ services: [replacement], resources: [] }), [
+    { severity: 'error', code: 'unknown_resource', resourceId: 'new-room' },
+  ])
+  assert.deepEqual(await manager.catalog.check(), [])
   const clock = () => Date.parse('2032-01-04T00:00Z')
   const options = { clock, actor: 'owner', storage }
   const api = createReservationEngine(options)

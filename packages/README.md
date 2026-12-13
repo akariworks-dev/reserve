@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.14.0 adds [query diagnostics](./integration.md#measure-query-work) and skips unrelated choices when a planning step has no available time. Read the [migration notes](./integration.md#moving-to-0140) before switching writers.
+Version 0.15.0 validates rules at startup and reuses the compiled dependency graph for each offering. [Check the catalog](./integration.md#check-the-catalog) for missing references, incompatible durations and large selections. Read the [migration notes](./integration.md#moving-to-0150) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |

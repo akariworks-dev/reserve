@@ -1,3 +1,4 @@
+import { setting } from './configuration.js'
 import { constraints } from './constraints.js'
 import { prepareTransitions } from './transitions.js'
 import { fields, id, requireThat } from '@reserve/contracts'
@@ -11,6 +12,7 @@ export function registry(
   transitions: EngineOptions['transitionPolicies'] = [],
   base?: Registry,
 ): Registry {
+  requireThat(Array.isArray(policies) && Array.isArray(transitions), 'invalid_policies')
   if (base && policies.length === 0 && transitions.length === 0) return base
   const codes = new Set<string>()
   if (base) {
@@ -34,6 +36,8 @@ export function configure({
   policies = [],
   transitionPolicies = [],
 }: Omit<ReserveOptions, 'storage'>) {
+  setting(Array.isArray(policies), 'policies')
+  setting(Array.isArray(transitionPolicies), 'transitionPolicies')
   requireThat(Array.isArray(plugins), 'invalid_plugins')
   const names = new Set<string>()
   for (const plugin of plugins) {
@@ -47,9 +51,7 @@ export function configure({
   }
   const transitions = [...transitionPolicies, ...plugins.flatMap((p) => p.transitionPolicies ?? [])]
   const defaults = registry([...policies, ...plugins.flatMap((p) => p.policies ?? [])], transitions)
-  const consumers = plugins
-    .flatMap((p) => p.consumers ?? [])
-    .map(({ name, deliver }) => ({ name, deliver }))
+  const consumers = plugins.flatMap((p) => p.consumers ?? [])
   return {
     ...constraints(rules, plugins),
     defaults,

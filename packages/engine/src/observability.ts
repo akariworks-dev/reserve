@@ -10,6 +10,7 @@ const conflicts = [
   'stale_revision',
   'key_reused',
   'catalog_changed',
+  'flexible_duration_conflict',
   'definition_changed',
   'hold_mismatch',
   'pending_expired',

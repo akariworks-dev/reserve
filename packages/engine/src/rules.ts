@@ -1,5 +1,5 @@
 import type { Service } from './plan.js'
-import { id, requireThat } from './input.js'
+import { id, requireThat, ReservationError } from './input.js'
 export { fields, id, instant, requireThat, ReservationError } from './input.js'
 export { durationFor } from './plan.js'
 
@@ -9,9 +9,28 @@ export function required(service: Service, resources: string[]) {
   return unique([...resources, ...service.requiredResources])
 }
 
-export function validateService(service: Service | undefined): asserts service is Service {
+export function flexibleDurationIssue(service: Service, maximum: number) {
+  if (service.active !== false && service.durationType === 'flexible' && service.duration > maximum)
+    return {
+      code: 'flexible_duration_conflict' as const,
+      serviceId: service.id,
+      minimum: service.duration,
+      maximum,
+    }
+}
+
+export function requireFlexibleDuration(service: Service, maximum: number) {
+  const issue = flexibleDurationIssue(service, maximum)
+  if (issue) throw Object.assign(new ReservationError(issue.code, 409), issue)
+}
+
+export function validateService(
+  service: Service | undefined,
+  maxFlexibleDuration: number,
+): asserts service is Service {
   requireThat(service?.active !== false && service, 'service_unavailable', 409)
   validateServiceShape(service)
+  requireFlexibleDuration(service, maxFlexibleDuration)
 }
 
 export function validateServiceShape(service: Service) {

@@ -7,9 +7,13 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
-[Query diagnostics](/engine-monitoring/#measure-query-work) show how many slots and combinations the engine tried. When a dependent step has no available time, the planner skips unrelated team choices.
+The engine validates rules at startup and reuses the dependency graph for each offering. [Check the catalog](/integration/#check-the-catalog) before rollout to spot missing references, incompatible durations and searches that need narrower filters.
 
-[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0140) before switching writers.
+[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0150) before switching writers.
+
+### Standalone engine 0.14.0
+
+[Query diagnostics](/engine-monitoring/#measure-query-work) show how many slots and combinations the engine tried. When a dependent step has no available time, the planner skips unrelated team choices.
 
 ### Standalone engine 0.13.0
 

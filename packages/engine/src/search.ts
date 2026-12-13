@@ -40,7 +40,7 @@ async function load(reader: Reader, options: Options, input: Search, choices: st
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])
   const service = services.get(serviceId)
-  validateService(service)
+  validateService(service, options.maxFlexibleDuration)
   const duration = durationFor(service, input.durationMinutes, options)
   const ids = required(service, choices)
   const catalog = await reader.resources(ids)

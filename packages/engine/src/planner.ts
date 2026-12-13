@@ -4,7 +4,7 @@ import { forPlan, bindPlan } from './definitions.js'
 import type { FindPlans, NormalizedStep, PlanOffer } from '@reserve/contracts'
 import type { Options, Reader } from './types.js'
 import type { PlannedLine } from './plan.js'
-import { minutes, requirements, startBounds } from './requirements.js'
+import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
 import { candidates } from './domain/time.js'
 import { snapshot } from './facts.js'
 import { planIntent } from './plan.js'
@@ -77,31 +77,31 @@ export async function findPlans(
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   options = forPlan(options, exclude)
   const { definition } = options
-  const requested = input.steps === undefined ? definition?.template : input.steps
-  requireThat(requested)
-  const steps = requirements(requested)
-  if (definition && steps.length !== definition.template.length) return []
+  const steps = input.steps === undefined ? definition?.graph : requirements(input.steps)
+  requireThat(steps)
+  if (definition && steps.length !== definition.graph.length) return []
   const services = await reader.services(unique(steps.map((s) => s.base.serviceId)))
   const specs = steps.map(({ base, groups, ...dependency }, index) => {
     const service = services.get(base.serviceId)
-    validateService(service)
+    validateService(service, options.maxFlexibleDuration)
     const duration = durationFor(service, base.durationMinutes, options)
     return {
       ...dependency,
       base,
       service,
       duration,
-      groups: groups
-        .filter((g) => !definition || definition.accepts(index, base.serviceId, g.resources))
-        .map(({ resources }) => ({
-          resources,
-          keys: required(service, resources),
-        })),
+      groups: (definition && steps !== definition.graph
+        ? groups.filter((g) => definition.accepts(index, base.serviceId, g.resources))
+        : groups
+      ).map(({ resources }) => ({
+        resources,
+        keys: required(service, resources),
+      })),
     }
   })
   if (specs.some((s) => !s.groups.length)) return []
   const ids = unique(specs.flatMap((s) => s.groups.flatMap((g) => g.keys)))
-  requireThat(ids.length <= 132, 'too_many_resources')
+  requireThat(ids.length <= maxPlannerResources, 'too_many_resources')
   const resources = await reader.resources(ids)
   requireThat(
     ids.every((k) => resources.has(k)),

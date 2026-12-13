@@ -8,7 +8,7 @@ import type {
 import type { Claim } from './lifecycle.js'
 import type { PlannedLine } from './plan.js'
 import type { Options } from './types.js'
-import { fields, id, requireThat } from './rules.js'
+import { fields, id, requireThat, unique } from './rules.js'
 import { minutes, requirements, startBounds } from './requirements.js'
 
 type DefinitionStep = {
@@ -92,7 +92,7 @@ function compile(input: BookingDefinition) {
         fits(i, times[i].start, times[i].end, times),
     )
   }
-  return { ref, template, requiredCalendars, accepts, fits, matches }
+  return { ref, graph: Object.freeze(graph), requiredCalendars, accepts, fits, matches }
 }
 
 export type CompiledDefinition = ReturnType<typeof compile>
@@ -114,13 +114,20 @@ export function definitions(input?: readonly BookingDefinition[]) {
       offerings.set(id, entry)
     }
   }
-  return (offering?: string) => {
+  // Check products currently on sale. Historical versions remain available to existing claims.
+  const catalog = Array.from(offerings.values(), ({ current: { ref, graph } }) => ({
+    ...ref,
+    serviceIds: unique(graph.map((s) => s.base.serviceId)),
+    resourceIds: unique(graph.flatMap((s) => s.groups.flatMap((g) => g.resources))),
+  }))
+  function select(offering?: string) {
     if (!offerings.size && offering === undefined) return
     requireThat(offering !== undefined, 'offering_required', 403)
     const entry = offerings.get(id(offering))
     requireThat(entry, 'unknown_offering', 403)
     return entry
   }
+  return { select, catalog }
 }
 
 export interface Offering {

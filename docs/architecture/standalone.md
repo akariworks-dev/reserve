@@ -1,10 +1,16 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.14.0
+## Stan wdrożenia w 0.15.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
 Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarzeń. Aplikacja synchronizuje kalendarze oraz uruchamia proces odczytujący outbox. [Instrukcja integracji i migracji](../../packages/integration.md) opisuje rzeczywiste API. Wtyczka Payload 3 pozostaje oddzielną implementacją. Rdzeń ma własny kod TypeScript w `packages/engine/src`. [Test granic pakietów](../../packages/contract/boundaries.test.js) pilnuje niezależności od CMS i głównego projektu.
+
+### Walidacja przed uruchomieniem
+
+`createReserveFactory` sprawdza reguły, łączy ograniczenia wtyczek i przygotowuje odbiorców zdarzeń przed powiązaniem z magazynem. Literówka w nazwie reguły zwraca `ConfigurationError` ze ścieżką pola. Planer korzysta z gotowego grafu wybranej wersji oferty. Odrębnie przetwarza filtry przesłane przez klienta.
+
+Administrator może wywołać [`catalog.check(patch)`](../../packages/integration.md#check-the-catalog). Kontrola łączy przekazane wpisy z bieżącym katalogiem i uwzględnia obowiązkowe pule. Brak usługi lub zasobu oraz sprzeczne limity czasu wymagają korekty. Ostrzeżenie o przekroczeniu 132 zasobów wskazuje ofertę, dla której klient powinien zawęzić wybór. Wynik kontroli nie zastępuje walidacji pod blokadami przy zapisie.
 
 ### Definicja oferty
 

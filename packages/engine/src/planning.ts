@@ -9,7 +9,7 @@ import { snapshot } from './facts.js'
 export async function prepare(reader: Reader, plan: NormalizedPlan, options: Options) {
   const ids = unique(plan.steps.map((step) => step.serviceId))
   const catalog = await reader.services(ids)
-  ids.forEach((key) => validateService(catalog.get(key)))
+  ids.forEach((key) => validateService(catalog.get(key), options.maxFlexibleDuration))
   const lines = planIntent(plan, catalog, options)
   const from = Math.min(...lines.map((line) => line.blockedStart))
   const to = Math.max(...lines.map((line) => line.blockedEnd))

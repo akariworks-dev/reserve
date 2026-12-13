@@ -179,7 +179,7 @@ export async function execute(
     const saved = plan ? bindPlan(scoped, plan) : old?.plan
     const bindings =
       plan && scoped.definition
-        ? scoped.definition.template.map(({ id: key }, i) => ({ key, stepId: plan.steps[i].id }))
+        ? scoped.definition.graph.map(({ base }, i) => ({ key: base.id, stepId: plan.steps[i].id }))
         : old?.bindings
     await tx.save({
       ...receipt,

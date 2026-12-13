@@ -2,7 +2,10 @@ import { observeOperation, type OperationDetails } from './observability.js'
 export type { QueryWork } from './queryWork.js'
 export type { ReserveObservation, ReserveObserver } from './observability.js'
 export { createReserveMetrics } from './metrics.js'
-import { createDeliveryWorker } from './events.js'
+import { constraints } from './constraints.js'
+import { configurationFields, setting } from './configuration.js'
+export { ConfigurationError } from './configuration.js'
+import { compileDelivery } from './events.js'
 export { PermanentDeliveryError } from './retry.js'
 import { inspectOutbox, outboxTargets, recovery } from './outbox.js'
 import { definitions, type Offering } from './definitions.js'
@@ -56,6 +59,7 @@ export type { Claim, TransitionPolicy } from './lifecycle.js'
 export type { Schedule } from './utilities/scheduleUtils.js'
 
 export { createEventDispatcher } from './events.js'
+export type { CatalogIssue } from './catalogCheck.js'
 export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { capacityConflicts } from './impact.js'
@@ -74,73 +78,38 @@ function engine(
     policies = [],
     clock = Date.now,
     allowDurationOverride = false,
-    pendingUntil = 'end',
-    rescheduleStatus = 'preserve',
-    slotStepMinutes,
     allowOffGrid = false,
     allowExpiredReschedule = false,
     transitionPolicies = [],
     principal = actor,
     providers = [],
     externalBusy,
-    cancellationNoticeMinutes = 0,
-    rescheduleNoticeMinutes = 0,
     newId = () => globalThis.crypto.randomUUID(),
-    holdMs = 300000,
-    maxFlexibleDuration = 1440,
-    maxActivePerOwner,
+    ...localRules
   }: EngineOptions,
   offering?: Offering,
   outbox?: Options['outbox'],
-  extensions?: Pick<ReturnType<typeof configure>, 'calendars' | 'defaults'>,
+  extensions?: Omit<ReturnType<typeof configure>, 'consumers'>,
 ): Engine {
-  requireThat(
-    maxActivePerOwner === undefined ||
-      (Number.isSafeInteger(maxActivePerOwner) && maxActivePerOwner > 0),
-    'invalid_owner_limit',
-  )
+  const { settings, calendars } = extensions ?? constraints(localRules, [])
   validateTimezone(timezone)
-  requireThat(
-    slotStepMinutes === undefined ||
-      (Number.isSafeInteger(slotStepMinutes) && slotStepMinutes > 0 && slotStepMinutes <= 1440),
-    'invalid_slot_step',
-  )
   const rules = registry(policies, transitionPolicies, extensions?.defaults)
-  requireThat(
-    ['start', 'end'].includes(pendingUntil) && ['preserve', 'pending'].includes(rescheduleStatus),
-  )
   requireThat(externalBusy === undefined, 'use_calendar_snapshots')
-  requireThat(Number.isSafeInteger(cancellationNoticeMinutes) && cancellationNoticeMinutes >= 0)
-  requireThat(Number.isSafeInteger(rescheduleNoticeMinutes) && rescheduleNoticeMinutes >= 0)
-  requireThat(
-    Number.isSafeInteger(holdMs) &&
-      holdMs > 0 &&
-      Number.isSafeInteger(maxFlexibleDuration) &&
-      maxFlexibleDuration > 0 &&
-      maxFlexibleDuration <= 1440,
-  )
   const options: Options = {
+    ...settings,
     offering,
     outbox,
-    maxActivePerOwner,
     allowDurationOverride,
-    pendingUntil,
-    rescheduleStatus,
-    slotStepMinutes,
     allowOffGrid: allowOffGrid === true,
     allowExpiredReschedule: allowExpiredReschedule === true,
     ...rules,
-    requiredCalendars: extensions?.calendars ?? [],
+    requiredCalendars: calendars,
     actor: id(actor),
     clock,
     timezone,
     newId,
     principal: id(principal),
     providers: calendarFacts(providers),
-    holdMs,
-    maxFlexibleDuration,
-    cancellationNoticeMinutes,
-    rescheduleNoticeMinutes,
   }
   const command = (name: Action) => (input: CommandInput, details?: OperationDetails) =>
     execute(storage, options, name, input, details)
@@ -181,24 +150,38 @@ function engine(
 }
 
 export function createReserve(config: ReserveOptions): Reserve {
-  return createReserveFactory(config)(config.storage)
+  const { storage, ...options } = config
+  return createReserveFactory(options)(storage)
 }
 
 // Request-bound adapters compile the registry once and inject a fresh transaction per request.
 export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
+  configurationFields(config, '', [
+    'clock',
+    'newId',
+    'observe',
+    'rules',
+    'definitions',
+    'delivery',
+    'outbox',
+    'plugins',
+    'policies',
+    'transitionPolicies',
+  ])
   const { clock, newId, observe } = config
-  const { consumers, settings, ...extensions } = configure(config)
-  const delivery = { ...config.delivery }
+  for (const [key, fn] of Object.entries({ clock, newId, observe })) {
+    setting(fn === undefined || typeof fn === 'function', key)
+  }
+  const { consumers, ...extensions } = configure(config)
+  const bindDelivery = compileDelivery(consumers, { clock, observe, delivery: config.delivery })
   const targets = outboxTargets(config.outbox)
-  const select = definitions(config.definitions)
+  const { select, catalog } = definitions(config.definitions)
   return (storage: ReserveOptions['storage']): Reserve => {
     requireThat(typeof storage === 'function', 'invalid_storage_factory')
     return {
       ...recovery(storage, clock),
       inspectOutbox: ({ scope, consumer }) => inspectOutbox(storage(id(scope)), consumer, clock),
-      ...(consumers.length
-        ? createDeliveryWorker(consumers, { storage, clock, delivery, observe })
-        : {}),
+      ...bindDelivery?.(storage),
       forRequest({
         scope,
         principal,
@@ -217,7 +200,6 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
         requireThat(principal === owner || grants.actForOwner === true, 'forbidden', 403)
         return engine(
           {
-            ...settings,
             storage: storage(id(scope)),
             actor: owner,
             principal,
@@ -239,7 +221,11 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
       },
       forAdmin({ scope, grants }) {
         requireThat(grants?.manageCatalog === true, 'forbidden', 403)
-        return createAdmin(storage(id(scope)), { clock })
+        return createAdmin(storage(id(scope)), {
+          clock,
+          offerings: catalog,
+          maxFlexibleDuration: extensions.settings.maxFlexibleDuration,
+        })
       },
     }
   }

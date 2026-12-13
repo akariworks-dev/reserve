@@ -1,4 +1,5 @@
 import { fields, id, requireThat } from '@reserve/contracts'
+import { configurationFields, setting } from './configuration.js'
 import type { ReservePlugin, Rules } from './types.js'
 
 export type CalendarRequirement = Readonly<{ code: string; maxAgeMs: number }>
@@ -11,22 +12,44 @@ export type Constraints = Pick<
 
 // Combine restrictions before binding storage. Only the engine acquires locks and reads facts.
 export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
+  configurationFields(rules, 'rules', [
+    'maxActivePerOwner',
+    'cancellationNoticeMinutes',
+    'rescheduleNoticeMinutes',
+    'slotStepMinutes',
+    'pendingUntil',
+    'rescheduleStatus',
+    'holdMs',
+    'maxFlexibleDuration',
+  ])
+  const {
+    slotStepMinutes,
+    pendingUntil = 'end',
+    rescheduleStatus = 'preserve',
+    holdMs = 300000,
+    maxFlexibleDuration = 1440,
+  } = rules
+  setting(
+    slotStepMinutes === undefined ||
+      (Number.isSafeInteger(slotStepMinutes) && slotStepMinutes > 0 && slotStepMinutes <= 1440),
+    'rules.slotStepMinutes',
+    'invalid_slot_step',
+  )
+  setting(['start', 'end'].includes(pendingUntil), 'rules.pendingUntil')
+  setting(['preserve', 'pending'].includes(rescheduleStatus), 'rules.rescheduleStatus')
+  setting(Number.isSafeInteger(holdMs) && holdMs > 0, 'rules.holdMs')
+  setting(
+    Number.isSafeInteger(maxFlexibleDuration) &&
+      maxFlexibleDuration > 0 &&
+      maxFlexibleDuration <= 1440,
+    'rules.maxFlexibleDuration',
+  )
+
   let limit: number | undefined
   let cancel = 0
   let move = 0
   const calendars = new Map<string, number>()
-  const entries: Constraints[] = [rules]
-  for (const { constraints: entry } of plugins) {
-    if (entry === undefined) continue
-    fields(entry, [
-      'maxActivePerOwner',
-      'cancellationNoticeMinutes',
-      'rescheduleNoticeMinutes',
-      'requiredCalendars',
-    ])
-    entries.push(entry)
-  }
-  for (const entry of entries) {
+  function merge(entry: Constraints, path: string) {
     const {
       maxActivePerOwner,
       cancellationNoticeMinutes = 0,
@@ -34,15 +57,23 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
       requiredCalendars = [],
     } = entry
     if (maxActivePerOwner !== undefined) {
-      requireThat(
+      setting(
         Number.isSafeInteger(maxActivePerOwner) && maxActivePerOwner > 0,
+        path + '.maxActivePerOwner',
         'invalid_owner_limit',
       )
       limit = Math.min(limit ?? Infinity, maxActivePerOwner)
     }
-    for (const minutes of [cancellationNoticeMinutes, rescheduleNoticeMinutes]) {
-      requireThat(Number.isSafeInteger(minutes) && minutes >= 0, 'invalid_notice')
-    }
+    setting(
+      Number.isSafeInteger(cancellationNoticeMinutes) && cancellationNoticeMinutes >= 0,
+      path + '.cancellationNoticeMinutes',
+      'invalid_notice',
+    )
+    setting(
+      Number.isSafeInteger(rescheduleNoticeMinutes) && rescheduleNoticeMinutes >= 0,
+      path + '.rescheduleNoticeMinutes',
+      'invalid_notice',
+    )
     cancel = Math.max(cancel, cancellationNoticeMinutes)
     move = Math.max(move, rescheduleNoticeMinutes)
     requireThat(Array.isArray(requiredCalendars), 'invalid_calendar_requirement')
@@ -57,9 +88,25 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
       calendars.set(code, Math.min(calendars.get(code) ?? Infinity, age))
     }
   }
+  merge(rules, 'rules')
+  for (const [index, { constraints: entry }] of plugins.entries()) {
+    if (entry === undefined) continue
+    const path = `plugins[${index}].constraints`
+    configurationFields(entry, path, [
+      'maxActivePerOwner',
+      'cancellationNoticeMinutes',
+      'rescheduleNoticeMinutes',
+      'requiredCalendars',
+    ])
+    merge(entry, path)
+  }
   return {
     settings: {
-      ...rules,
+      slotStepMinutes,
+      pendingUntil,
+      rescheduleStatus,
+      holdMs,
+      maxFlexibleDuration,
       maxActivePerOwner: limit,
       cancellationNoticeMinutes: cancel,
       rescheduleNoticeMinutes: move,
