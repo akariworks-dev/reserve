@@ -5,8 +5,9 @@ import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
 import { Icon } from "@astrojs/starlight/components";
 
+const pathname = "/" + Astro.url.pathname.slice(import.meta.env.BASE_URL.length);
 const { hasSidebar, siteTitleHref, siteTitle } = Astro.locals.starlightRoute;
-const standalone = ["/", "/engine/", "/integration/", "/changelog/"].includes(Astro.url.pathname) || Astro.url.pathname.startsWith("/engine-");
+const standalone = ["/", "/engine/", "/integration/", "/changelog/"].includes(pathname) || pathname.startsWith("/engine-");
 const links = [
   ["Docs", "/guides/"],
   ...(!hasSidebar ? [["Demos", "/#demo"]] : []),
@@ -20,11 +21,11 @@ const links = [
   <a class="brand" href={siteTitleHref} translate="no">
     {hasSidebar ? <><img src="/favicon.svg" width="27" height="27" alt="" />{siteTitle}</> :
       <img class="akari" src="/akari.svg" width="118" alt="AKARI — Reservation Engine" />}
-    {Astro.url.pathname !== "/guides/" && <span class="version">{standalone ? `Engine v${engineVersion}` : `Payload 3 · v${version}`}</span>}
+    {pathname !== "/guides/" && <span class="version">{standalone ? `Engine v${engineVersion}` : `Payload 3 · v${version}`}</span>}
   </a>
   <nav aria-label={siteTitle} class="links">
     {links.map(([label, url]) => (
-      <a href={url} aria-current={Astro.url.pathname === url ? "page" : undefined}>
+      <a href={url} aria-current={pathname === url ? "page" : undefined}>
         {label}
       </a>
     ))}

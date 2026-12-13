@@ -5,9 +5,10 @@ import { syncDocs, sidebar } from "./scripts/sync-docs.mjs";
 await syncDocs();
 
 export default defineConfig({
-  site: process.env.SITE_URL,
+  site: process.env.AKARI_DOCS ? "https://akariworks.dev" : process.env.SITE_URL,
+  base: process.env.AKARI_DOCS ? "/reserve/docs/" : "/",
   redirects: {
-    "/roadmap": "/getting-started/#before-going-live",
+    "/roadmap": process.env.AKARI_DOCS ? "/reserve/docs/getting-started/#before-going-live" : "/getting-started/#before-going-live",
     "/development":
       "https://github.com/akariworks-dev/reserve/blob/main/docs/development.md",
     "/releases":

@@ -24,3 +24,6 @@ pnpm-debug.log*
 src/content/docs/*.md
 test-results/
 playwright-report/
+
+/worker-dist/
+/.wrangler/

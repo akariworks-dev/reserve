@@ -59,3 +59,11 @@ Update `website/src/data/release.ts`, the [getting started guide](../docs/gettin
 ## Hosting
 
 Serve `website/dist/` at the root of a static origin. Set `SITE_URL` to the public origin at build time for canonical URLs, the install command and a sitemap. Without it, install commands use the current origin. Configure the build to include files above the website directory. The website has a separate lockfile and is excluded from the engine's published package.
+
+## Cloudflare Workers Builds
+
+Connect main with root directory `website` and Node 24. Build with
+`npm run check && npm run build:worker` and deploy with
+`npx wrangler@4.173.1 deploy`. The Worker serves only /reserve/docs
+and its descendants. The product page is maintained separately.
+Use the regular build for local root-based previews.
