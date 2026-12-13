@@ -1,7 +1,7 @@
 import { candidates } from './dist/domain/time.js'
 import { intersectIntervals } from './dist/utilities/slotUtils.js'
 import { addDaysToDayKey, combineDayKeyAndTime, isValidDayKey } from './dist/utilities/timezoneUtils.js'
-import { durationFor, fields, id, normalize, plan, required, requireThat, snapshot, unique, validateService } from './rules.js'
+import { durationFor, fields, id, instant, normalize, plan, required, requireThat, snapshot, unique, validateService } from './rules.js'
 
 const common = ['serviceId', 'guestCount', 'durationMinutes', 'excludeReservationId']
 
@@ -71,7 +71,7 @@ export async function check(reader, options, input) {
 }
 
 export async function search(reader, options, input) {
-  fields(input, [...common, 'range', 'resources', 'alternatives', 'projection'])
+  fields(input, [...common, 'range', 'resources', 'alternatives', 'projection', 'notBefore'])
   const { serviceId, range, projection = 'slots', guestCount = 1, durationMinutes } = input
   fields(range, ['from', 'to'])
   const { from, to } = range ?? {}
@@ -83,6 +83,7 @@ export async function search(reader, options, input) {
   const choices = unique(groups.flatMap(g => g.resources))
   requireThat(choices.length <= 100)
   const now = options.clock()
+  const earliest = input.notBefore === undefined ? now : Math.max(now, Date.parse(instant(input.notBefore)))
   const { services, service, catalog, duration, exclude } = await load(reader, options, input, choices)
   const midnight = day => combineDayKeyAndTime(day, '00:00', options.timezone).getTime()
   const data = await snapshot(reader, catalog,
@@ -105,8 +106,8 @@ export async function search(reader, options, input) {
       }
       // A schedule-free pool adds no constraints. A completely unscheduled
       // resource has no advertised hours.
-      for (const slot of candidates(ranges ?? [], service.durationType, duration, options.timezone)) {
-        if (slot.start.getTime() < now) continue
+      for (const slot of candidates(ranges ?? [], service.durationType, duration, options.timezone, options.slotStepMinutes)) {
+        if (slot.start.getTime() < earliest) continue
         const startTime = slot.start.toISOString()
         if (projection === 'summary' && starts.has(startTime)) continue
         const endTime = slot.end.toISOString()

@@ -64,7 +64,16 @@ export async function execute(store, options, action, input) {
     if (repeated) return repeated
     const old = await current(tx, claimId, actor, revision, action)
     const now = clock()
-    if (action === 'confirm') {
+    // Decide against the locked revision. Host policies can veto a change,
+    // but cannot grant ownership, revive a hold or mutate the saved plan.
+    if (old) {
+      for (const policy of options.transitionPolicies) {
+        const decision = policy({ action, nowMs: now, claim: structuredClone(old) })
+        if (decision instanceof Promise) void decision.catch(() => {})
+        requireThat(decision === true, 'transition_denied', 403)
+      }
+    }
+    if (action === 'confirm' || (action === 'reschedule' && !options.allowExpiredReschedule)) {
       requireThat(old.expiresAt === null || old.expiresAt > now, 'pending_expired', 409)
     }
     if (action === 'cancel' && options.cancellationNoticeMinutes > 0) {

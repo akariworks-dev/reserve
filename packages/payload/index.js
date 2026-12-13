@@ -12,12 +12,12 @@ const operations = [
 
 export function reservationPlugin({
   authorize, serialize, layout, policies, cancellationNoticeMinutes, calendarTimeoutMs, holdMs,
-  pendingUntil, rescheduleStatus,
+  pendingUntil, rescheduleStatus, collectionPrefix, slotStepMinutes, transitionPolicies,
 }) {
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
   return config => ({
     ...config,
-    collections: [...(config.collections ?? []), ...reservationCollections()],
+    collections: [...(config.collections ?? []), ...reservationCollections({ collectionPrefix })],
     endpoints: [
       ...(config.endpoints ?? []),
       ...operations.map(([group, name]) => ({
@@ -37,10 +37,14 @@ export function reservationPlugin({
           if (!context) return respond({ error: 'forbidden' }, 403)
           const { scope, actor, timezone, externalBusy, allowDurationOverride } = context
           const joined = req.transactionID != null
-          const storage = createPayloadStorage(req.payload, { scope, serialize, layout, req: joined ? req : undefined })
+          const storage = createPayloadStorage(req.payload, { scope, serialize, layout, collectionPrefix, req: joined ? req : undefined })
           const engine = createReservationEngine({
             allowDurationOverride, pendingUntil, rescheduleStatus,
-            storage, actor, timezone, policies, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes, holdMs,
+            slotStepMinutes, allowOffGrid: context.allowOffGrid,
+            allowExpiredReschedule: context.allowExpiredReschedule,
+            policies: [...(policies ?? []), ...(context.policies ?? [])],
+            transitionPolicies: [...(transitionPolicies ?? []), ...(context.transitionPolicies ?? [])],
+            storage, actor, timezone, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes, holdMs,
           })
           try {
             const result = await engine[group][name](input)

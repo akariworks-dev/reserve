@@ -23,3 +23,14 @@ export const query = {
 }
 export const stage = { resource: 'staff0', service: 'visit', startTime: '2032-01-05T09:00:00.000Z' }
 export const clock = () => Date.parse('2031-12-01T00:00Z')
+
+export function historical(id = 'old') {
+  return {
+    id, actor: 'owner', status: 'confirmed',
+    lines: ['staff0', 'pool'].map(resource => ({
+      ...stage, resource, guestCount: 1, units: 1,
+      endTime: '2032-01-05T09:30:00.000Z',
+      blockedStart: Date.parse('2032-01-05T08:55Z'), blockedEnd: Date.parse('2032-01-05T09:40Z'),
+    })),
+  }
+}

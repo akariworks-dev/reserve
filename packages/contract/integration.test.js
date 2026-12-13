@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createReservationEngine, importClaims } from '@reserve/engine'
+import { memoryStorage } from '@reserve/testing'
+import { catalog, clock, historical, query, stage } from './fixtures.js'
+
+const at = hhmm => '2032-01-05T' + hhmm + ':00.000Z'
+const check = startTime => ({ resourceIds: ['staff0'], serviceId: 'visit', startTime })
+const command = (key, startTime) => ({ key, stages: [{ ...stage, startTime }] })
+
+test('grid starts at the intersection and applies to checks, holds, moves and conversion', async () => {
+  const seed = catalog()
+  const hours = structuredClone(seed.resources[0].schedules)
+  for (const shift of hours[0].recurringSlots) shift.startTime = '09:05'
+  seed.resources[2].schedules = hours
+  const storage = memoryStorage(seed)
+  const options = { storage, actor: 'customer', clock }
+  const api = createReservationEngine(options)
+  const staff = createReservationEngine({ ...options, allowOffGrid: true })
+  const slots = await api.availability.search(query)
+  assert.deepEqual([...new Set(slots.map(s => s.startTime))].slice(0, 2), [at('09:05'), at('09:20')])
+  const off = at('09:15')
+  assert.deepEqual(await api.availability.check(check(off)), { available: false, reason: 'off_grid' })
+  for (const group of [api.holds, api.bookings]) {
+    await assert.rejects(group.create(command('invalid', off)), { code: 'off_grid' })
+  }
+  const { id, revision } = await staff.holds.create(command('manual', off))
+  const convert = { ...command('convert', off), id, revision }
+  await assert.rejects(api.holds.convert(convert), { code: 'off_grid' })
+  const receipt = await staff.holds.convert(convert)
+  await assert.rejects(api.bookings.reschedule({ ...command('move', at('11:00')), id,
+    revision: receipt.revision }), { code: 'off_grid' })
+})
+
+test('custom grid and notBefore filter before the first and summary projections', async () => {
+  const api = createReservationEngine({ storage: memoryStorage(catalog()), actor: 'a', clock, slotStepMinutes: 20,
+    policies: [{ code: 'salon', allows: ({ allocations }) => allocations.every(a => a.startTime >= at('11:00')) }] })
+  assert.equal((await api.availability.search({ ...query, projection: 'first' }))[0].startTime, at('11:00'))
+  const range = { ...query, notBefore: at('15:21') }
+  const [day] = await api.availability.search({ ...range, projection: 'summary' })
+  assert.deepEqual(day, { date: query.range.from, slotCount: 2, firstAvailableAt: at('15:40') })
+  assert.equal((await api.availability.check(check(at('15:30')))).reason, 'off_grid')
+  assert.equal((await api.availability.check(check(at('15:40')))).available, true)
+})
+
+test('expired pending claims cannot move by default and transition vetoes see the locked claim', async () => {
+  let now = clock()
+  const options = { storage: memoryStorage(catalog()), clock: () => now, actor: 'a', pendingUntil: 'start' }
+  const e = createReservationEngine(options)
+  const { id, revision } = await e.bookings.create(command('new', at('09:00')))
+  now = Date.parse(at('09:01'))
+  const move = { id, revision, ...command('move', at('11:00')) }
+  await assert.rejects(e.bookings.reschedule(move), { code: 'pending_expired' })
+  const staff = createReservationEngine({ ...options, allowExpiredReschedule: true,
+    transitionPolicies: [({ claim, action, nowMs }) =>
+      action === 'reschedule' && claim.revision === revision && nowMs === now] })
+  await assert.rejects(staff.bookings.cancel({ id, revision, key: 'x' }), { code: 'transition_denied' })
+  const next = await staff.bookings.reschedule(move)
+  assert.equal(next.revision, 2)
+  assert.deepEqual(await staff.bookings.reschedule(move), next)
+})
+
+test('import is atomic, checks future capacity and keeps historical windows without emitting events', async () => {
+  const storage = memoryStorage(catalog())
+  const one = historical()
+  const two = historical('other')
+  const opts = { claims: [one, two], pendingUntil: 'start', clock }
+  for (const dryRun of [true, false]) {
+    await assert.rejects(importClaims(storage, { ...opts, dryRun }), { code: 'import_conflict' })
+    assert.equal(storage.inspect().claims.size, 0)
+  }
+  two.status = 'pending'
+  const later = { ...opts, clock: () => Date.parse(at('09:00')), dryRun: false }
+  assert.equal((await importClaims(storage, later)).inserted, 2)
+  assert.equal((await storage.claim('other')).expiresAt, Date.parse(at('09:00')))
+  assert.equal((await storage.claim('old')).lines[0].blockedEnd, Date.parse(at('09:40')))
+  assert.equal(storage.inspect().events.length, 0)
+  assert.equal(storage.inspect().commands.size, 0)
+  one.lines[0].resource = 'missing'
+  await assert.rejects(importClaims(storage, later), { code: 'unknown_resource_or_service' })
+  one.lines[0].blockedEnd = Date.parse(at('09:01'))
+  await assert.rejects(importClaims(storage, later), { code: 'invalid_import_window' })
+})

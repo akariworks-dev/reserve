@@ -4,16 +4,23 @@ import { execute } from './commands.js'
 import { id, requireThat } from './rules.js'
 import { check, search } from './search.js'
 
+export { validateCatalog } from './catalog.js'
+export { importClaims } from './import.js'
 export { ReservationError } from './rules.js'
 export { bookingWindow } from './dist/domain/bookingPolicies.js'
 
 export function createReservationEngine({
   storage, actor, timezone = 'UTC', policies = [], clock = Date.now,
   allowDurationOverride = false, pendingUntil = 'end', rescheduleStatus = 'preserve',
+  slotStepMinutes, allowOffGrid = false, allowExpiredReschedule = false, transitionPolicies = [],
   externalBusy, calendarTimeoutMs = 1000, cancellationNoticeMinutes = 0,
   newId = () => globalThis.crypto.randomUUID(), holdMs = 300000, maxFlexibleDuration = 1440,
 }) {
   validateTimezone(timezone)
+  requireThat(slotStepMinutes === undefined || (Number.isSafeInteger(slotStepMinutes) &&
+    slotStepMinutes > 0 && slotStepMinutes <= 1440), 'invalid_slot_step')
+  requireThat(Array.isArray(transitionPolicies) && transitionPolicies.every(p => typeof p === 'function'),
+    'invalid_transition_policy')
   requireThat(['start', 'end'].includes(pendingUntil) && ['preserve', 'pending'].includes(rescheduleStatus))
   requireThat(Number.isSafeInteger(calendarTimeoutMs) && calendarTimeoutMs > 0 && calendarTimeoutMs <= 30000)
   requireThat(Number.isSafeInteger(cancellationNoticeMinutes) && cancellationNoticeMinutes >= 0)
@@ -21,6 +28,8 @@ export function createReservationEngine({
     Number.isSafeInteger(maxFlexibleDuration) && maxFlexibleDuration > 0 && maxFlexibleDuration <= 1440)
   const options = {
     allowDurationOverride, pendingUntil, rescheduleStatus,
+    slotStepMinutes, allowOffGrid: allowOffGrid === true, allowExpiredReschedule: allowExpiredReschedule === true,
+    transitionPolicies: [...transitionPolicies],
     actor: id(actor), clock, timezone, policies: preparePolicies(policies), newId,
     holdMs, maxFlexibleDuration, externalBusy, calendarTimeoutMs, cancellationNoticeMinutes,
   }

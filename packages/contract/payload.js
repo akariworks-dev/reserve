@@ -5,7 +5,7 @@ import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { reservationPlugin } from '@reserve/payload'
 
 export const pg = process.env.RESERVE_TEST_PG
-export async function start() {
+export async function start(extraCollections = []) {
   if (pg) {
     const url = new URL(pg)
     if (url.hostname !== '127.0.0.1' || url.pathname !== '/reserve_contract') {
@@ -14,7 +14,7 @@ export async function start() {
   }
   const config = await buildConfig({
     secret: randomUUID(),
-    collections: [{ slug: 'users', auth: true, fields: [] }],
+    collections: [{ slug: 'users', auth: true, fields: [] }, ...extraCollections],
     typescript: { autoGenerate: false },
     db: pg ? postgresAdapter({ pool: { connectionString: pg }, push: true }) : sqliteAdapter({ client: { url: 'file::memory:?cache=shared' }, transactionOptions: {}, push: true }),
     plugins: [reservationPlugin({
