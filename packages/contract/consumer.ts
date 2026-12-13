@@ -58,6 +58,16 @@ const typed = createReservationEngine({
 const held = await typed.holds.create({ plan: { steps }, key: 'hold' })
 effectiveStatus(held, Date.now())
 const sdk = createReserveClient()
+const signal = new AbortController().signal
+const [summary] = await sdk.availability.search({
+  serviceId: 'a', range: { from: '2032-01-01', to: '2032-01-02' },
+  resources: { anyOf: ['b'] }, projection: 'summary',
+}, signal)
+summary.slotCount.toFixed()
+// @ts-expect-error a summary row has no bookable plan
+void summary.plan
+// @ts-expect-error previews cannot receive idempotency keys
+await sdk.bookings.previewReschedule({ id: 'visit', revision: 1, startTime: '2032-01-05T10:00Z', key: 'preview' }, signal)
 const visit = await sdk.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
 const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T10:00Z' }
 const preview = await sdk.bookings.previewReschedule(move)

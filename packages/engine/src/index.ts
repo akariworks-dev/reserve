@@ -1,4 +1,4 @@
-import { observeOperation, type OperationDetails } from './observability.js'
+import { bindOperations } from './execution.js'
 export type { QueryWork } from './queryWork.js'
 export type { ReserveObservation, ReserveObserver } from './observability.js'
 export { createReserveMetrics } from './metrics.js'
@@ -10,15 +10,10 @@ export { PermanentDeliveryError } from './retry.js'
 import { inspectOutbox, outboxTargets, recovery } from './outbox.js'
 import { definitions, type Offering } from './definitions.js'
 export type { BookingDefinition } from './definitions.js'
-import { findPlans } from './planner.js'
 import type { EngineOptions, ReserveOptions, Reserve, Options } from './types.js'
 import type { Engine } from '@reserve/contracts'
-import type { Action, CommandInput } from './commands.js'
 import { validateTimezone } from './utilities/timezoneUtils.js'
-import { execute, previewReschedule, getBooking } from './commands.js'
 import { id, requireThat } from './rules.js'
-import { check, evaluate, search } from './search.js'
-import { operations } from '@reserve/contracts'
 import { calendarFacts } from './facts.js'
 import { createAdmin } from './admin.js'
 export type { TransitionRule } from './transitions.js'
@@ -111,42 +106,7 @@ function engine(
     principal: id(principal),
     providers: calendarFacts(providers),
   }
-  const command = (name: Action) => (input: CommandInput, details?: OperationDetails) =>
-    execute(storage, options, name, input, details)
-  const handlers: Engine = {
-    availability: {
-      findPlans: (input, details?: OperationDetails) => findPlans(storage, options, input, details),
-      search: (input, details?: OperationDetails) => search(storage, options, input, details),
-      check: (input, details?: OperationDetails) => check(storage, options, input, details),
-      evaluate: (input, details?: OperationDetails) => evaluate(storage, options, input, details),
-    },
-    bookings: {
-      get: (input) => getBooking(storage, options, input),
-      previewReschedule: (input) => previewReschedule(storage, options, input),
-      create: command('create'),
-      reschedule: command('reschedule'),
-      confirm: command('confirm'),
-      cancel: command('cancel'),
-    },
-    holds: { create: command('hold'), release: command('release'), convert: command('convert') },
-  }
-  const diagnostics = [...rules.policies, ...rules.transitionPolicies]
-  for (const { group, name, operation, validate } of operations) {
-    const methods = handlers[group as keyof Engine] as Record<
-      string,
-      (input: never, details?: OperationDetails) => Promise<unknown>
-    >
-    const handle = methods[name]
-    if (!handle) throw new Error('Missing handler for ' + group + '.' + name)
-    const run = async (input: never, details?: OperationDetails) => {
-      validate(input)
-      return handle(input, details)
-    }
-    methods[name] = observe
-      ? observeOperation(observe, operation, storage.joined === true, diagnostics, run)
-      : (input) => run(input)
-  }
-  return handlers
+  return bindOperations(storage, options, observe)
 }
 
 export function createReserve(config: ReserveOptions): Reserve {

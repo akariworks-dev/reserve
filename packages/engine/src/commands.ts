@@ -1,9 +1,7 @@
 import { transitionIssue } from './transitions.js'
-import type { OperationDetails } from './observability.js'
-import { scheduleDeliveries } from './outbox.js'
-import { forPlan, bindPlan } from './definitions.js'
-import type { Reader, Storage, Options } from './types.js'
-import type { BookingView, BookingPlan, MoveInput, NormalizedPlan } from '@reserve/contracts'
+import { bindPlan } from './definitions.js'
+import type { Reader, Transaction, Options } from './types.js'
+import type { BookingView, BookingPlan, MoveInput } from '@reserve/contracts'
 import type { Claim, Transition } from './lifecycle.js'
 import { id, instant, normalizePlan, requireThat, shiftPlan, ReservationError } from './input.js'
 import { effectiveStatus, nextState, requireTransition } from './lifecycle.js'
@@ -20,11 +18,10 @@ export type CommandInput = {
   startTime?: string
   plan?: BookingPlan
 }
-type Command = ReturnType<typeof parse>
+type Change = ReturnType<typeof parseChange>
 
-function parse(action: Action, input: CommandInput, options: Options, preview = false) {
+function parseChange(action: Action, input: CommandInput) {
   const creating = action === 'create' || action === 'hold'
-  const key = preview ? undefined : id(input.key)
   const claimId = creating ? undefined : id(input.id)
   const revision = creating ? undefined : input.revision
   if (!creating)
@@ -34,10 +31,17 @@ function parse(action: Action, input: CommandInput, options: Options, preview = 
   requireThat(!plan || !startTime)
   if (creating) requireThat(plan)
   if (action === 'reschedule') requireThat(plan || startTime)
+  return { action, claimId, revision, plan, startTime }
+}
+
+export function parseCommand(action: Action, input: CommandInput, options: Options) {
+  const key = id(input.key)
+  const change = parseChange(action, input)
+  const { claimId, revision, plan, startTime } = change
   // Receipts belong to the principal. Changing the beneficiary changes the request.
   const identity = [options.actor, action, claimId, revision, plan ?? startTime]
   const intent = JSON.stringify(options.offering ? [...identity, options.offering.id] : identity)
-  return { action, claimId, revision, key, plan, startTime, intent }
+  return { ...change, key, intent }
 }
 
 export async function getBooking(
@@ -60,26 +64,28 @@ export async function getBooking(
   }
 }
 
-function resolvePlan(command: Command, old?: Claim) {
+function resolvePlan(command: Change, old?: Claim) {
   if (command.plan) return command.plan
   if (command.action !== 'convert' && !command.startTime) return
   requireThat(old?.plan, 'plan_required', 409)
   return command.startTime ? shiftPlan(old.plan, command.startTime) : old.plan
 }
 
-async function evaluate(
-  reader: Reader,
-  command: Command,
-  options: Options,
-  old: Claim | undefined,
-  plan?: NormalizedPlan,
-  prepared?: Awaited<ReturnType<typeof prepare>>,
-) {
+async function loadChange(reader: Reader, options: Options, command: Change) {
+  const old = await current(reader, command, options)
+  const plan = resolvePlan(command, old)
+  const prepared = plan && (await prepare(reader, plan, options, old))
+  return { command, old, prepared, options: prepared?.options ?? options }
+}
+
+type LoadedChange = Awaited<ReturnType<typeof loadChange>>
+
+async function evaluate(reader: Reader, { command, old, prepared, options }: LoadedChange) {
   const { action } = command
   let lines = old?.lines
   let now
-  if (plan && prepared) {
-    const result = await assess(reader, options, plan, prepared, command.claimId)
+  if (prepared) {
+    const result = await assess(reader, prepared, command.claimId)
     now = result.now
     if (old) {
       requireThat(action !== 'hold' && action !== 'create')
@@ -123,75 +129,58 @@ async function evaluate(
 }
 
 export async function previewReschedule(reader: Reader, options: Options, input: MoveInput) {
-  const command = parse('reschedule', input, options, true)
-  const old = await current(reader, command, options)
-  const plan = resolvePlan(command, old)!
-  options = forPlan(options, old, plan)
-  const prepared = await prepare(reader, plan, options)
-  const { status, expiresAt } = await evaluate(reader, command, options, old, plan, prepared)
-  return { status, expiresAt, plan: bindPlan(options, plan) }
+  const command = parseChange('reschedule', input)
+  const change = await loadChange(reader, options, command)
+  const { prepared } = change
+  requireThat(prepared, 'plan_required', 409)
+  const { status, expiresAt } = await evaluate(reader, change)
+  return { status, expiresAt, plan: bindPlan(prepared.options, prepared.plan) }
 }
 
-export async function execute(
-  store: Storage,
-  options: Options,
-  action: Action,
-  input: CommandInput,
-  details?: OperationDetails,
-) {
-  const { actor, principal } = options
-  const command = parse(action, input, options)
-  const { key, claimId, revision, intent } = command
-  requireThat(key)
-  return store.transaction(async (tx) => {
-    await tx.lockCommand(principal, key)
-    const prior = await tx.command(principal, key)
-    if (prior) {
-      requireThat(prior.intent === intent, 'key_reused', 409)
-      if (details) details.replayed = true
-      return prior.receipt
-    }
-    if (options.maxActivePerOwner) await tx.lockKey('owner', actor)
-    const before = await current(tx, command, options)
-    const plan = resolvePlan(command, before)
-    const scoped = plan ? forPlan(options, before, plan) : options
-    const proposed = plan && (await prepare(tx, plan, scoped))
-    const union = [...(before?.lines ?? []), ...(proposed?.lines ?? [])]
-    const ids = unique(union.map((line) => line.resource))
-    const services = unique((proposed?.lines ?? []).map((line) => line.service))
-    await tx.lock(ids, services)
-    const old = await current(tx, command, options)
-    const actual = plan && (await prepare(tx, plan, scoped))
-    if (actual) {
-      requireThat(
-        fingerprint(actual.lines) === fingerprint(proposed!.lines),
-        'catalog_changed',
-        409,
-      )
-    }
-    const { status, expiresAt, lines, now } = await evaluate(tx, command, scoped, old, plan, actual)
-    const receipt = {
-      id: claimId ?? options.newId(),
-      revision: (revision ?? 0) + 1,
-      status,
-      expiresAt,
-    }
-    const saved = plan ? bindPlan(scoped, plan) : old?.plan
-    const bindings =
-      plan && scoped.definition
-        ? scoped.definition.graph.map(({ base }, i) => ({ key: base.id, stepId: plan.steps[i].id }))
-        : old?.bindings
-    await tx.save({
-      ...receipt,
-      actor,
-      lines,
-      ...(saved ? { plan: saved } : {}),
-      ...(bindings ? { bindings } : {}),
-    })
-    await tx.record(principal, key, { intent, receipt })
-    const event = { ...receipt, principal, eventId: id(options.newId()), action, occurredAt: now }
-    await tx.enqueue(event)
-    if (options.outbox) await scheduleDeliveries(tx, options.outbox, event)
-    return receipt
-  })
+// The first read only determines the lock set. Re-read the claim and catalog
+// under those locks before applying the same decision used by a preview.
+async function lockChange(tx: Transaction, options: Options, command: Change) {
+  const { old, prepared } = await loadChange(tx, options, command)
+  const proposed = prepared?.lines ?? []
+  const union = [...(old?.lines ?? []), ...proposed]
+  await tx.lock(
+    unique(union.map((line) => line.resource)),
+    unique(proposed.map((line) => line.service)),
+  )
+  const locked = await loadChange(tx, options, command)
+  if (prepared) {
+    requireThat(
+      locked.prepared && fingerprint(locked.prepared.lines) === fingerprint(proposed),
+      'catalog_changed',
+      409,
+    )
+  }
+  return locked
+}
+
+export async function applyCommand(tx: Transaction, options: Options, command: Change) {
+  const change = await lockChange(tx, options, command)
+  const { status, expiresAt, lines, now } = await evaluate(tx, change)
+  const receipt = {
+    id: command.claimId ?? options.newId(),
+    revision: (command.revision ?? 0) + 1,
+    status,
+    expiresAt,
+  }
+  const { old, prepared } = change
+  const saved = prepared ? bindPlan(prepared.options, prepared.plan) : old?.plan
+  const bindings = prepared?.options.definition
+    ? prepared.options.definition.graph.map(({ base }, i) => ({
+        key: base.id,
+        stepId: prepared.plan.steps[i].id,
+      }))
+    : old?.bindings
+  const claim: Claim = {
+    ...receipt,
+    actor: options.actor,
+    lines,
+    ...(saved ? { plan: saved } : {}),
+    ...(bindings ? { bindings } : {}),
+  }
+  return { claim, receipt, now }
 }

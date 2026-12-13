@@ -249,3 +249,14 @@ export const operations = Object.freeze(
     ),
   ),
 )
+
+// Both the local engine and the fetch client expose the same groups and methods.
+// The callback chooses how to implement each route, never which routes exist.
+export function mapOperations<T>(bind: (route: (typeof operations)[number]) => T) {
+  const groups: Record<string, Record<string, T>> = {}
+  for (const route of operations) {
+    const methods = (groups[route.group] ??= {})
+    methods[route.name] = bind(route)
+  }
+  return groups as { [G in keyof Engine]: { [M in keyof Engine[G]]: T } }
+}

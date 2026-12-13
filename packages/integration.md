@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0150) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0160) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.15.0.tgz ./vendor/reserve-engine-0.15.0.tgz ./vendor/reserve-payload-0.15.0.tgz
+npm install ./vendor/reserve-contracts-0.16.0.tgz ./vendor/reserve-engine-0.16.0.tgz ./vendor/reserve-payload-0.16.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -196,6 +196,33 @@ const admin = reserve.forAdmin({ scope: organizationId, grants: { manageCatalog:
 await admin.catalog.apply(patch)
 await admin.schedules.replace({ resourceId: 'worker-17', schedules, revision: 0 })
 ```
+
+## How operations run
+
+`@reserve/contracts` defines the 13 operations, their allowed top-level fields,
+POST paths and HTTP success codes. The engine and the fetch client build
+their method groups from this registry using `mapOperations`. The Payload 4
+adapter checks the request fields before calling `authorize`. Each call that
+reaches the engine goes through its own validation and, if enabled, produces
+one operation observation. The SDK sends one request per call.
+
+| Operation | Execution |
+| --- | --- |
+| `availability.search`, `findPlans`, `check` and `evaluate` | Read current data. An offer does not reserve capacity. |
+| `bookings.get` and `bookings.previewReschedule` | Read the authorized claim. A preview uses the same decision as a move and writes nothing. |
+| `bookings.create`, `confirm`, `cancel` and `reschedule` | Normalize the request, start or join a transaction, and check the receipt before loading the current claim. |
+| `holds.create`, `convert` and `release` | Follow the same command path with the hold's own transition and expiry rules. |
+
+After a lost response, retry with the same principal, scope, key and intent.
+A matching receipt returns immediately, even after a later command changed
+the booking. A different intent with the same key fails with `key_reused`.
+Use `bookings.get` for the latest state.
+
+For a new command the engine locks the resources and services and reads the
+relevant claim and catalog again. A successful command saves the claim, receipt,
+event and configured delivery jobs in one transaction. When the transaction
+belongs to the host, propagate failures and let the host commit or roll back.
+Administration and delivery workers have separate server-only entry points.
 
 ## Plan, evaluate and commit
 
@@ -673,6 +700,15 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.16.0
+
+Upgrade the private archives together. The engine and SDK now use
+`mapOperations` from `@reserve/contracts` 0.16.0. Existing method signatures,
+HTTP paths, request bodies, response codes and storage schema are unchanged.
+Keep existing receipts and outbox jobs. Their identities and ordering are
+preserved. A successful preview still requires a separate reschedule command
+with a key and the expected revision. See [how operations run](./integration.md#how-operations-run).
 
 ## Moving to 0.15.0
 

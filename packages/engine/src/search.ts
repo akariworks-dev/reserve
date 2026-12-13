@@ -60,9 +60,8 @@ async function exact(
 ) {
   const plan = normalizePlan(input.plan)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
-  options = forPlan(options, exclude, plan)
-  const prepared = await prepare(reader, plan, options)
-  const result = await assess(reader, options, plan, prepared, exclude)
+  const prepared = await prepare(reader, plan, options, exclude)
+  const result = await assess(reader, prepared, exclude)
   if (details) {
     details.reason = result.reason
     details.policy = result.policy

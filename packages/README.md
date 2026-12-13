@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.15.0 validates rules at startup and reuses the compiled dependency graph for each offering. [Check the catalog](./integration.md#check-the-catalog) for missing references, incompatible durations and large selections. Read the [migration notes](./integration.md#moving-to-0150) before switching writers.
+Version 0.16.0 binds the engine and SDK to one [operation registry](./integration.md#how-operations-run). All seven commands share the same transaction and replay handling. Read the [migration notes](./integration.md#moving-to-0160) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |

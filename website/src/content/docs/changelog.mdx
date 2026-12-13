@@ -7,9 +7,13 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
-The engine validates rules at startup and reuses the dependency graph for each offering. [Check the catalog](/integration/#check-the-catalog) before rollout to spot missing references, incompatible durations and searches that need narrower filters.
+The engine and SDK now share one [operation registry](/engine-bookings/#how-operations-run). All booking and hold commands use the same transaction and replay logic. A reschedule preview and the final move use the same checks, with fresh data on write.
 
-[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0150) before switching writers.
+[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0160) before switching writers.
+
+### Standalone engine 0.15.0
+
+The engine validates rules at startup and reuses the dependency graph for each offering. [Check the catalog](/integration/#check-the-catalog) before rollout to spot missing references, incompatible durations and searches that need narrower filters.
 
 ### Standalone engine 0.14.0
 

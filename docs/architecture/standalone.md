@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.15.0
+## Stan wdrożenia w 0.16.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -130,6 +130,12 @@ const current = await api.bookings.get({ id: booking.id })
 Pozostałe operacje to `holds.release`, `bookings.create`, `bookings.confirm` i `bookings.cancel`. Każda komenda określa dozwolone pola i przejście. `bookings.get` zwraca aktualny stan po sprawdzeniu dostępu. Ponowienie starego klucza zwraca historyczne potwierdzenie, nawet jeśli od tego czasu klient anulował wizytę.
 
 Wynik biznesowy ma stabilny kod. Dla `slot_taken` klient odświeża ofertę, dla `stale_revision` pobiera aktualną wersję, dla `key_reused` poprawia błędne użycie klucza. Po utracie odpowiedzi ponawia identyczną komendę z tym samym kluczem. Mapowanie na HTTP należy do transportu.
+
+### Wykonywanie operacji
+
+[Kontrakt](../../packages/contracts/index.ts) definiuje pola wejścia, ścieżki i kody odpowiedzi HTTP. Funkcja `mapOperations` buduje ten sam zestaw metod silnika i klienta SDK. Payload sprawdza pola żądania przed autoryzacją. [Moduł wykonawczy](../../packages/engine/src/execution.ts) sprawdza wejście także przy bezpośrednim wywołaniu silnika i przekazuje obserwatorowi jeden wynik każdej operacji.
+
+Sześć odczytów korzysta z interfejsu `Reader`. Siedem komend przechodzi przez wspólną obsługę transakcji, blokad i zapisanych potwierdzeń. [Ocena zmiany](../../packages/engine/src/commands.ts) korzysta z tego samego przygotowania planu dla podglądu i zapisu. Po założeniu blokad silnik ponawia odczyt danych. [Testy](../../packages/contract/execution.test.js) sprawdzają kolejność operacji, zmianę katalogu w trakcie zapisu i wycofanie całej komendy po błędzie kolejki.
 
 ### Zaufany host
 
