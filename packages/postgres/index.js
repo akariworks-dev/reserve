@@ -1,4 +1,4 @@
-import { ReservationError } from '@reserve/engine/storage'
+import { ReservationError } from '@akariworks/reserve/storage'
 
 // Run explicitly during provisioning. These tables are independent of Payload.
 export async function installPostgres(pool) {

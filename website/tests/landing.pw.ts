@@ -214,7 +214,8 @@ test("engine documentation and Payload 3 downloads use their own versions", asyn
   await expect(page.locator("h1")).toContainText(engineVersion);
   await page.goto("/integration/");
   await expect(page.locator("h1")).toContainText(engineVersion);
-  await expect(page.locator("main")).toContainText("reserve-engine-" + engineVersion + ".tgz");
+  await expect(page.locator("main")).toContainText("akariworks-reserve-" + engineVersion + ".tgz");
+  await expect(page.locator("main")).toContainText("@akariworks/reserve@" + engineVersion);
   await page.goto("/getting-started/");
   await expect(page.locator(".brand .version")).toContainText(version);
   await page.goto("/changelog/");

@@ -4,14 +4,14 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { importClaims } from '@reserve/engine'
-import { createPayloadStorage, reservationPlugin } from '@reserve/payload'
+import { importClaims } from '@akariworks/reserve'
+import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
 import { catalog, historical } from './fixtures.js'
 import { loopback } from './loopback.js'
 import { pg, start } from './payload.js'
 
 const { RESERVE_BASELINE, RESERVE_CSV, RESERVE_MAX_P95_RATIO } = process.env
-if (!pg || !RESERVE_BASELINE) throw Error('Set RESERVE_TEST_PG and RESERVE_BASELINE (trusted @reserve/payload directory)')
+if (!pg || !RESERVE_BASELINE) throw Error('Set RESERVE_TEST_PG and RESERVE_BASELINE (trusted @akariworks/reserve-payload directory)')
 const baseline = await import(pathToFileURL(resolve(RESERVE_BASELINE, 'index.js')).href)
 assert.notEqual(baseline.reservationPlugin, reservationPlugin, 'Use a separate baseline installation')
 const limit = RESERVE_MAX_P95_RATIO === undefined ? Infinity : Number(RESERVE_MAX_P95_RATIO)

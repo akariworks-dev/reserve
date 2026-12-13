@@ -1,7 +1,6 @@
 {
-  "name": "@reserve/plugin-webhooks",
-  "version": "1.1.0",
-  "private": true,
+  "name": "@akariworks/reserve-webhooks",
+  "version": "1.1.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
@@ -14,6 +13,27 @@
     "dist"
   ],
   "dependencies": {
-    "@reserve/engine": "1.1.0"
+    "@akariworks/reserve": "1.1.0-rc.1"
+  },
+  "description": "Signed webhook delivery for committed Reserve booking events.",
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/plugin-webhooks"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "webhooks"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

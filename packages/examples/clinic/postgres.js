@@ -1,5 +1,5 @@
 import { Pool } from 'pg'
-import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clinicFactory, scope } from './model.js'
 import { checkClinic, operationsServer } from './operations.js'
 import { newPatient, patientPortal, patientTLS, provisionPatients } from './patients.js'

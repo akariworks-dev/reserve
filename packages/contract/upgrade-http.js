@@ -1,25 +1,26 @@
 // Run trusted previous SDK installations against today's Payload HTTP handlers.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { operations } from '@reserve/contracts'
-import { createPayloadStorage } from '@reserve/payload'
-import { createReserveClient } from '@reserve/sdk'
+import { operations } from '@akariworks/reserve-contracts'
+import { createPayloadStorage } from '@akariworks/reserve-payload'
+import { createReserveClient } from '@akariworks/reserve-sdk'
 import { catalog } from './fixtures.js'
 import { loopback } from './loopback.js'
 import { exerciseOperations } from './operation-scenario.js'
 import { pg, start } from './payload.js'
 
 const previous = process.argv.slice(2)
-assert.ok(previous.length, 'Pass trusted previous installations containing node_modules/@reserve')
+assert.ok(previous.length, 'Pass trusted previous installations with previous Reserve SDK packages')
 const payload = await start()
 try {
   for (const dir of previous) {
-    const sdk = resolve(dir, 'node_modules/@reserve/sdk')
+    const name = existsSync(resolve(dir, 'node_modules/@akariworks/reserve-sdk/package.json')) ? '@akariworks/reserve-sdk' : '@reserve/sdk'
+    const sdk = resolve(dir, 'node_modules', name)
     const pkg = JSON.parse(readFileSync(resolve(sdk, 'package.json'), 'utf8'))
-    assert.equal(pkg.name, '@reserve/sdk')
+    assert.equal(pkg.name, name)
     const old = await import(pathToFileURL(resolve(sdk, pkg.exports['.'].default)))
     assert.notEqual(old.createReserveClient, createReserveClient, 'Use a separate SDK installation')
     const scope = randomUUID()

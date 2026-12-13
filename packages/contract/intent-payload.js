@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createReservationEngine } from '@reserve/engine'
-import { CatalogCapacityError, createPayloadStorage } from '@reserve/payload'
+import { createReservationEngine } from '@akariworks/reserve'
+import { CatalogCapacityError, createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock, stage } from './fixtures.js'
 
 export async function testIntentStorage(payload, layout) {

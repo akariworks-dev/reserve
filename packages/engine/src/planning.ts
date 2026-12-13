@@ -1,6 +1,6 @@
 import type { Claim } from './lifecycle.js'
 import type { Reader, Options, LockedCatalog } from './types.js'
-import { requireThat, type NormalizedPlan } from '@reserve/contracts'
+import { requireThat, type NormalizedPlan } from '@akariworks/reserve-contracts'
 import { planIntent } from './plan.js'
 import { unique, validateService } from './rules.js'
 import { forPlan } from './definitions.js'

@@ -1,12 +1,12 @@
-import { verifyStorage } from '@reserve/testing'
+import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Pool } from 'pg'
-import { createReserve, ownerQuota } from '@reserve/engine'
-import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
+import { createReserve, ownerQuota } from '@akariworks/reserve'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const url = process.env.RESERVE_TEST_PG

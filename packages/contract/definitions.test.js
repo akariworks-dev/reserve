@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createReserve, importClaims } from '@reserve/engine'
-import { bookingWindow } from '@reserve/plugin-booking-window'
-import { memoryStorage } from '@reserve/testing'
+import { createReserve, importClaims } from '@akariworks/reserve'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits, historical } from './fixtures.js'
 
 const context = { scope: 'alpha', principal: 'customer', offering: 'bundle' }

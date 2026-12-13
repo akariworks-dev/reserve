@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { Storage } from '@reserve/engine/storage'
+import type { Storage } from '@akariworks/reserve/storage'
 
 export declare function installPostgres(pool: Pool): Promise<void>
 export declare function createPostgresStorage(pool: Pool, options: { scope: string }): Storage

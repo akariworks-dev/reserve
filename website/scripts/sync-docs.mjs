@@ -24,7 +24,7 @@ const plugin = [
 
 // Each section starts a new page. Keep GitHub anchors usable across page breaks.
 const chapters = [
-  ["integration", "Installation and catalog", "Install the private packages"],
+  ["integration", "Installation and catalog", "Install the Reserve packages"],
   ["engine-bookings", "Checkout and planning", "Bind checkout and policies"],
   ["engine-delivery", "Plugins and delivery", "Register plugins"],
   [

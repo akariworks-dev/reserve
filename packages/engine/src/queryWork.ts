@@ -1,4 +1,4 @@
-import { requireThat } from '@reserve/contracts'
+import { requireThat } from '@akariworks/reserve-contracts'
 
 type Counts = {
   candidates: number

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, effectiveStatus, importClaims, validateCatalog } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReservationEngine, effectiveStatus, importClaims, validateCatalog } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
 
 const ref = ({ id, revision }) => ({ id, revision })

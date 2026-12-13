@@ -4,7 +4,7 @@ import type { CapacityConflict } from './impact.js'
 import type { Storage, Catalog } from './types.js'
 import type { Schedule } from './utilities/scheduleUtils.js'
 import { isDeepStrictEqual } from 'node:util'
-import { ReservationError, id, requireThat } from '@reserve/contracts'
+import { ReservationError, id, requireThat } from '@akariworks/reserve-contracts'
 import { capacityConflicts } from './impact.js'
 import { validateCatalog, validateSchedules } from './catalog.js'
 

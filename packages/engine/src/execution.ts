@@ -5,7 +5,7 @@ import {
   type Engine,
   type Operation,
   type Receipt,
-} from '@reserve/contracts'
+} from '@akariworks/reserve-contracts'
 import {
   getBooking,
   previewReschedule,

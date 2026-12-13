@@ -5,8 +5,8 @@ import {
   createReserve,
   createReserveMetrics,
   ReservationError,
-} from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+} from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const plan = visits([stage])

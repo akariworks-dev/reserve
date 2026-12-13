@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import test from 'node:test'
-import { createReserve } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
-import { bookingWindow } from '@reserve/plugin-booking-window'
-import { webhooks } from '@reserve/plugin-webhooks'
+import { createReserve } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { webhooks } from '@akariworks/reserve-webhooks'
 import { catalog, clock, query, stage } from './fixtures.js'
 
 const { range } = query

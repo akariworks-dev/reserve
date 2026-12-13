@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReserve, PermanentDeliveryError } from '@reserve/engine'
-import { webhooks } from '@reserve/plugin-webhooks'
-import { memoryStorage } from '@reserve/testing'
+import { createReserve, PermanentDeliveryError } from '@akariworks/reserve'
+import { webhooks } from '@akariworks/reserve-webhooks'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const scope = 'clinic'

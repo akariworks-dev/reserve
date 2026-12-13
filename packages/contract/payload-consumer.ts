@@ -1,5 +1,5 @@
-import { ownerQuota, requireCalendar, importClaims, type ReserveObserver } from '@reserve/engine'
-import { reservationPlugin, reservationCollections, createPayloadStorage } from '@reserve/payload'
+import { ownerQuota, requireCalendar, importClaims, type ReserveObserver } from '@akariworks/reserve'
+import { reservationPlugin, reservationCollections, createPayloadStorage } from '@akariworks/reserve-payload'
 
 declare const observe: ReserveObserver
 reservationPlugin({

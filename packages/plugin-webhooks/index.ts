@@ -3,7 +3,7 @@ import {
   definePlugin,
   PermanentDeliveryError,
   type ReservePlugin,
-} from '@reserve/engine/extensions'
+} from '@akariworks/reserve/extensions'
 
 export interface WebhookOptions {
   name?: string

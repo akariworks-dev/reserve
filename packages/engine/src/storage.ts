@@ -1,4 +1,4 @@
-export { ReservationError } from '@reserve/contracts'
+export { ReservationError } from '@akariworks/reserve-contracts'
 export type {
   Storage,
   DeliveryState,

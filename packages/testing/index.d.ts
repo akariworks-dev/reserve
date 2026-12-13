@@ -1,4 +1,4 @@
-import type { DeliveryState, Catalog, Claim, CommandRecord, ReservationEvent, Storage } from '@reserve/engine'
+import type { DeliveryState, Catalog, Claim, CommandRecord, ReservationEvent, Storage } from '@akariworks/reserve'
 export declare function memoryStorage(seed: Catalog & {
   beforeEnqueue?: (event: ReservationEvent) => void | Promise<void>
   onRead?: (name: string) => void

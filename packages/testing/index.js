@@ -1,4 +1,4 @@
-import { ReservationError } from '@reserve/contracts'
+import { ReservationError } from '@akariworks/reserve-contracts'
 
 // A serialized, copy-on-write store. Instances are isolated per scope.
 export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {

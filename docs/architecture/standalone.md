@@ -112,12 +112,12 @@ Blokada czasowa (hold) i rezerwacja to dwa etapy życia tego samego zajęcia. Ko
 
 Osobne paczki uzasadnia inny odbiorca albo środowisko uruchomienia.
 
-- **`@reserve/contracts`** udostępnia typy TypeScript, błędy, normalizację planu i listę operacji. SDK i adapter HTTP korzystają z tych samych ścieżek i list dozwolonych pól. Silnik sprawdza reguły biznesowe.
-- **`@reserve/engine`** udostępnia API serwera. Osobne punkty eksportu `/storage` i `/admin` służą twórcom adapterów i administratorom.
-- **`@reserve/payload`** odpowiada za kolekcje, powiązanie żądania z transakcją, zapytania, blokady konkretnej bazy i HTTP.
-- **`@reserve/postgres`** obsługuje zapytania, transakcje i blokady przez `pg`. Schemat `reserve_core` instaluje się jawnie podczas przygotowania bazy.
-- **`@reserve/sdk`** zależy od kontraktów i Fetch. Przeglądarka dostaje widok rezerwacji i przyczynę odmowy. Szczegóły blokad, wewnętrznych pul i cudzego kalendarza zostają po stronie serwera.
-- **`@reserve/testing`** zawiera magazyn w pamięci oraz zestaw testów dla autorów adapterów.
+- **`@akariworks/reserve-contracts`** udostępnia typy TypeScript, błędy, normalizację planu i listę operacji. SDK i adapter HTTP korzystają z tych samych ścieżek i list dozwolonych pól. Silnik sprawdza reguły biznesowe.
+- **`@akariworks/reserve`** udostępnia API serwera. Osobne punkty eksportu `/storage` i `/admin` służą twórcom adapterów i administratorom.
+- **`@akariworks/reserve-payload`** odpowiada za kolekcje, powiązanie żądania z transakcją, zapytania, blokady konkretnej bazy i HTTP.
+- **`@akariworks/reserve-postgres`** obsługuje zapytania, transakcje i blokady przez `pg`. Schemat `reserve_core` instaluje się jawnie podczas przygotowania bazy.
+- **`@akariworks/reserve-sdk`** zależy od kontraktów i Fetch. Przeglądarka dostaje widok rezerwacji i przyczynę odmowy. Szczegóły blokad, wewnętrznych pul i cudzego kalendarza zostają po stronie serwera.
+- **`@akariworks/reserve-testing`** zawiera magazyn w pamięci oraz zestaw testów dla autorów adapterów.
 
 ## Trzy interfejsy dla różnych odbiorców
 
@@ -216,11 +216,11 @@ const groupSize: BookingPolicy = {
 
 Reguła dostaje znormalizowane etapy z uzupełnionymi wartościami domyślnymi i wyliczone alokacje. [Test spójności](../../packages/contract/architecture.test.js) porównuje dane przekazane regule podczas wyszukiwania, obliczania podsumowania, oceny i zapisu tej samej oferty.
 
-Od 0.17.0 autor wtyczki importuje [publiczne API rozszerzeń](../../packages/engine/src/extensions.ts) z `@reserve/engine/extensions`. Funkcja `definePlugin()` sprawdza pojedynczą deklarację. Przy rejestracji silnik dodatkowo wykrywa kolizje między wtyczkami i regułami aplikacji. Błąd konfiguracji wskazuje konkretne pole, np. `plugins[1].policies[0].holdUntill`. [Przykład wtyczki](../../packages/integration.md#write-a-plugin) pokazuje reguły rezerwacji i zmian stanu.
+Od 0.17.0 autor wtyczki importuje [publiczne API rozszerzeń](../../packages/engine/src/extensions.ts) z `@akariworks/reserve/extensions`. Funkcja `definePlugin()` sprawdza pojedynczą deklarację. Przy rejestracji silnik dodatkowo wykrywa kolizje między wtyczkami i regułami aplikacji. Błąd konfiguracji wskazuje konkretne pole, np. `plugins[1].policies[0].holdUntill`. [Przykład wtyczki](../../packages/integration.md#write-a-plugin) pokazuje reguły rezerwacji i zmian stanu.
 
 Konteksty `BookingContext` i `TransitionContext` opisują dane do odczytu. Silnik wywołuje reguły synchronicznie. Wyjątek lub obietnica zwrócona przez `holdUntil` przerywa utworzenie blokady. Obserwator otrzymuje `policy_failure` i kod reguły. Odbiorcy zdarzeń mogą działać asynchronicznie. Dwie kopie silnika 0.17.0 w tej samej aplikacji rozpoznają trwałą odmowę dostarczenia dzięki wspólnemu symbolowi.
 
-[Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS przy obsłudze kolejki przez `reserve.drainOutbox` lub przy ręcznym wywołaniu `reserve.dispatch`. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja odpowiada za harmonogram uruchomień i retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
+[Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@akariworks/reserve-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@akariworks/reserve-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS przy obsłudze kolejki przez `reserve.drainOutbox` lub przy ręcznym wywołaniu `reserve.dispatch`. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja odpowiada za harmonogram uruchomień i retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
 
 ### Limity i zmiany rezerwacji
 

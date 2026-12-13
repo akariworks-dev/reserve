@@ -1,4 +1,4 @@
-import { mapOperations } from '@reserve/contracts'
+import { mapOperations } from '@akariworks/reserve-contracts'
 
 export class ReserveApiError extends Error {
   constructor(status, code) {

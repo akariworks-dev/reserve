@@ -1,4 +1,4 @@
-import { requireThat, type NormalizedPlan, type Receipt } from '@reserve/contracts'
+import { requireThat, type NormalizedPlan, type Receipt } from '@akariworks/reserve-contracts'
 import type { BookingPolicy, Transition } from './extensions.js'
 export type { Transition } from './extensions.js'
 import { HoldCutoffFailure, runPolicy } from './domain/bookingPolicies.js'

@@ -1,9 +1,9 @@
-import { operations, ReservationError } from '@reserve/contracts'
-import { createReserveFactory } from '@reserve/engine'
+import { operations, ReservationError } from '@akariworks/reserve-contracts'
+import { createReserveFactory } from '@akariworks/reserve'
 import { reservationCollections } from './collections.js'
 import { createPayloadStorage } from './storage.js'
 
-export { CatalogCapacityError } from '@reserve/engine/admin'
+export { CatalogCapacityError } from '@akariworks/reserve/admin'
 export { createPayloadStorage, reservationCollections }
 
 export function reservationPlugin({

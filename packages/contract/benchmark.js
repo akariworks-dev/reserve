@@ -1,6 +1,6 @@
 // Real loopback HTTP, disposable Payload database. Excludes Next.js and TLS.
 import assert from 'node:assert/strict'
-import { createPayloadStorage } from '@reserve/payload'
+import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { loopback } from './loopback.js'
 import { catalog, query, stage, visits } from './fixtures.js'
 import { start } from './payload.js'

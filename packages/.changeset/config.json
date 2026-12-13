@@ -1,0 +1,21 @@
+{
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [
+    [
+      "@akariworks/reserve-contracts",
+      "@akariworks/reserve",
+      "@akariworks/reserve-sdk",
+      "@akariworks/reserve-postgres",
+      "@akariworks/reserve-payload",
+      "@akariworks/reserve-testing",
+      "@akariworks/reserve-booking-window",
+      "@akariworks/reserve-webhooks"
+    ]
+  ],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": []
+}

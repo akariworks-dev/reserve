@@ -1,5 +1,5 @@
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
-import { requireThat } from '@reserve/contracts'
+import { requireThat } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
 import { transitionIssue } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'

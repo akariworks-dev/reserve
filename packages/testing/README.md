@@ -1,0 +1,17 @@
+# @akariworks/reserve-testing
+
+In-memory storage and storage contract checks for Reserve tests. Use disposable in-memory data in tests. Production deployments require durable storage.
+
+```sh
+npm install -D @akariworks/reserve-testing@1.1.0-rc.1
+```
+
+```ts
+import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
+const storage = memoryStorage({ resources: [], services: [] })
+await verifyStorage(storage)
+```
+
+Use matching Reserve versions across your application. This package ships ES modules and TypeScript declarations.
+
+[Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/testing) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

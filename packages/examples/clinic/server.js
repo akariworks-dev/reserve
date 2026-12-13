@@ -2,9 +2,9 @@ import { createServer } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { ReservationError } from '@reserve/engine'
+import { ReservationError } from '@akariworks/reserve'
 import { catalog, clinicFactory, doctors, scope } from './model.js'
-import { memoryStorage } from '@reserve/testing'
+import { memoryStorage } from '@akariworks/reserve-testing'
 
 const timezone = 'Europe/Warsaw'
 const date = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone })

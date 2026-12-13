@@ -6,8 +6,8 @@ import {
   cancellationWindow,
   rescheduleWindow,
   requireCalendar,
-} from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+} from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const identity = { scope: 'clinic', principal: 'patient' }

@@ -1,4 +1,4 @@
-import { definePlugin, type BookingPolicy, type ReservePlugin } from '@reserve/engine/extensions'
+import { definePlugin, type BookingPolicy, type ReservePlugin } from '@akariworks/reserve/extensions'
 
 /** Enforce a minimum lead time and optional rolling horizon on every stage. */
 export function bookingWindowPolicy({

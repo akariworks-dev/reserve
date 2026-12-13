@@ -1,4 +1,4 @@
-import { ReservationError } from '@reserve/contracts'
+import { ReservationError } from '@akariworks/reserve-contracts'
 
 export class PolicyFailure extends Error {
   constructor(

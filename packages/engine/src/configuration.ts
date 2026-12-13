@@ -1,4 +1,4 @@
-import { id, ReservationError } from '@reserve/contracts'
+import { id, ReservationError } from '@akariworks/reserve-contracts'
 
 export class ConfigurationError extends ReservationError {
   constructor(

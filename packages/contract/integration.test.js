@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, importClaims } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReservationEngine, importClaims } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
 
 const at = hhmm => '2032-01-05T' + hhmm + ':00.000Z'

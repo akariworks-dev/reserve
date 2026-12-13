@@ -1,6 +1,6 @@
-import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
-import { createReservationEngine, createReserveMetrics, type ReserveObserver } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
+import { createReservationEngine, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 const storage = memoryStorage({ resources: [], services: [] })
 const observe: ReserveObserver = createReserveMetrics({
   createCounter() { return { add(count, labels) { void count; void labels } } },
@@ -13,8 +13,8 @@ const slots = await engine.availability.search({
 })
 slots[0]?.startTime.toUpperCase()
 
-import { createReserveClient, type Receipt } from '@reserve/sdk'
-import * as browser from '@reserve/sdk'
+import { createReserveClient, type Receipt } from '@akariworks/reserve-sdk'
+import * as browser from '@akariworks/reserve-sdk'
 // @ts-expect-error the SDK only re-exports types from contracts
 void browser.operations
 const [day] = await createReserveClient().availability.search({
@@ -28,7 +28,7 @@ const check = await engine.availability.check({
 if (check.available) check.endTime.toUpperCase()
 createReserveClient().bookings.cancel({ id: 'b', key: 'cancel', revision: 1 })
 
-import { effectiveStatus, type BookingStep } from '@reserve/engine'
+import { effectiveStatus, type BookingStep } from '@akariworks/reserve'
 const steps: BookingStep[] = [{
   id: 'one', serviceId: 'a', startTime: '2032-01-05T09:00Z',
   resourceIds: ['b', 'room'],
@@ -64,7 +64,7 @@ await typed.bookings.reschedule({ ...move, plan: { steps }, key: 'mixed' })
 // @ts-expect-error flat stages are not part of a booking plan
 await typed.bookings.create({ key: 'mixed', steps, stages: [] })
 
-import { createReserve, createReserveFactory } from '@reserve/engine'
+import { createReserve, createReserveFactory } from '@akariworks/reserve'
 const reserve = createReserve({ storage: () => storage, policies: [
   { code: 'small_group', allows: ({ steps }) => steps.every(s => s.guestCount <= 6) },
 ] })
@@ -82,10 +82,10 @@ if (canEditCatalog) {
 }
 
 import { Pool } from 'pg'
-import { createPostgresStorage, withPostgresTransaction } from '@reserve/postgres'
-import { verifyStorage } from '@reserve/testing'
-import { createEventDispatcher } from '@reserve/engine'
-import type { Storage } from '@reserve/engine/storage'
+import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { verifyStorage } from '@akariworks/reserve-testing'
+import { createEventDispatcher } from '@akariworks/reserve'
+import type { Storage } from '@akariworks/reserve/storage'
 const pool = new Pool()
 const postgres: Storage = createPostgresStorage(pool, { scope: 'contract' })
 await verifyStorage(postgres)
@@ -101,8 +101,8 @@ createEventDispatcher([{ name: 'email', deliver(event, { deliveryId }) {
   console.log(event.principal, deliveryId)
 } }])
 
-import { bookingWindow } from '@reserve/plugin-booking-window'
-import { webhooks } from '@reserve/plugin-webhooks'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { webhooks } from '@akariworks/reserve-webhooks'
 createReserve({ storage: () => storage, plugins: [
   bookingWindow({ minimumNoticeMinutes: 20 }),
   webhooks({ endpoint: 'https://example.test/events', secret: 'example-integration-key' }),
@@ -116,7 +116,7 @@ const plans = await sdk.availability.findPlans({
 })
 await session.holds.create({ plan: plans[0].plan, key: 'combo' })
 
-import type { BookingDefinition, CatalogIssue } from '@reserve/engine'
+import type { BookingDefinition, CatalogIssue } from '@akariworks/reserve'
 const definition: BookingDefinition = {
   id: 'checkup', version: 1,
   steps: [
@@ -181,7 +181,7 @@ await sdk.listDeadLetters({scope:'clinic',consumer:'crm'})
 import {
   definePlugin, PermanentDeliveryError, type BookingContext, type TransitionContext,
   type DeliveryContext, type ReservePlugin,
-} from '@reserve/engine/extensions'
+} from '@akariworks/reserve/extensions'
 
 const extension: ReservePlugin = definePlugin({
   name: 'external',
@@ -225,7 +225,7 @@ definePlugin({ name: 'bad', policies: [{
   allows: () => true,
 }] })
 
-import type { LockedCatalog, Transaction } from '@reserve/engine/storage'
+import type { LockedCatalog, Transaction } from '@akariworks/reserve/storage'
 // Existing adapters can still perform only the lock.
 const legacyLock: Transaction['lock'] = async (): Promise<void> => {}
 const readAndLock: Transaction['lock'] = async (resources, services): Promise<LockedCatalog> => ({

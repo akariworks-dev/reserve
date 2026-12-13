@@ -8,7 +8,7 @@ import type {
 } from './types.js'
 import { registerConsumers, type Handlers } from './plugins.js'
 import { configurationFields } from './configuration.js'
-import { id, requireThat } from '@reserve/contracts'
+import { id, requireThat } from '@akariworks/reserve-contracts'
 import { retryPolicy, isPermanentDeliveryError } from './retry.js'
 import { observeDelivery } from './observability.js'
 import { acknowledge, deliveryKey } from './outbox.js'

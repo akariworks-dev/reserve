@@ -1,4 +1,4 @@
-import { id, requireThat } from '@reserve/contracts'
+import { id, requireThat } from '@akariworks/reserve-contracts'
 import { configurationFields, configurationId, setting } from './configuration.js'
 import type { Rules } from './types.js'
 import type { CalendarRequirement, Constraints, ReservePlugin } from './extensions.js'
