@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "parse5";
 
 const dist = new URL("../dist/", import.meta.url);
-const origin = "https://site.test";
+const origin = new URL(process.env.SITE_URL || "https://site.test").origin;
 const files = new Set(
   (await readdir(dist, { recursive: true })).map((file) => file.split(path.sep).join("/")),
 );
@@ -46,3 +48,19 @@ for (const [file, { links }] of pages) {
 
 if (broken.length) throw new Error(`Broken documentation links\n${broken.join("\n")}`);
 console.log(`Checked ${checked} local links on ${pages.size} documentation pages.`);
+
+const archives = [...files].filter((file) => file.startsWith("releases/") && file.endsWith(".tgz"));
+if (!archives.length) throw new Error("Missing plugin archive");
+for (const file of archives) {
+  const data = await readFile(new URL(file, dist));
+  const digest = createHash("sha256").update(data).digest("hex");
+  const checksum = await readFile(new URL(`${file}.sha256`, dist), "utf8");
+  if (checksum.trim() !== `${digest}  ${path.basename(file)}`) {
+    throw new Error(`Invalid release checksum for ${file}`);
+  }
+  const manifest = JSON.parse(execFileSync("tar", ["-xzOf", "-", "package/package.json"], { input: data, encoding: "utf8" }));
+  if (manifest.name !== "@wojtowicz-artur/reservation-engine" || file !== `releases/reservation-engine-${manifest.version}.tgz`) {
+    throw new Error(`Unexpected package in ${file}`);
+  }
+  console.log(`Verified package and SHA-256 for ${file}.`);
+}

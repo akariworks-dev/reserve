@@ -1,6 +1,16 @@
 # Slot Holds
 
-Short-lived claims on a slot, taken while a customer completes an external step (typically payment) before the booking itself exists. Enable with the `slotHolds` plugin option:
+You’ve picked the car and gone off for a bacon roll. How long do I have to wait? Until your hold expires, unless you release it or finish the booking first.
+
+## One slot, two people
+
+In the [track day demo](../website/README.md#booking-demo), you get 30 seconds. On your server the default is 10 minutes once you enable holds.
+
+1. You hold 10:30. The server returns a token and an expiry time.
+2. I try to hold the same car at 10:30. It’s a single-seater, so my request gets `409 slot_taken`.
+3. You can book with your token or release it. If you do neither, I can try again after it expires.
+
+## Turn on holds
 
 ```typescript
 payloadReserve({

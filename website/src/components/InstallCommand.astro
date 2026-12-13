@@ -1,0 +1,115 @@
+---
+import { archive } from "../data/release";
+import CopyCommand from "./CopyCommand.astro";
+import { name } from "../../../package.json";
+const examples = {
+  Server: `import { payloadReserve } from '${name}'`,
+  Client: `import { createReserveApi } from '${name}/api'`,
+  Policies: `import { bookingWindow } from '${name}'`,
+};
+const managers = {
+  npm: "npm i ",
+  pnpm: "pnpm add ",
+  yarn: `yarn add ${name}@`,
+  bun: "bun add ",
+};
+const url = Astro.site ? new URL(archive, Astro.site).href : archive;
+---
+
+<engine-install data-archive={url} data-pagefind-ignore>
+  <label>
+    <select aria-label="Install or import" autocomplete="off">
+      <optgroup label="Install">
+        {Object.entries(managers).map(([label, prefix]) => <option data-shell value={prefix}>{label}</option>)}
+      </optgroup>
+      <optgroup label="Import">
+        {Object.entries(examples).map(([label, line]) => <option value={line}>{label}</option>)}
+      </optgroup>
+    </select>
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  </label>
+  <CopyCommand label="Copy install command"><span aria-live="polite">{managers.npm}{url}</span></CopyCommand>
+  <noscript><a href={archive} download>Download the plugin</a></noscript>
+</engine-install>
+
+<script>
+  class EngineInstall extends HTMLElement {
+    connectedCallback() {
+      const selector = this.querySelector("select")!;
+      const snippet = this.querySelector("code span")!;
+      const copy = this.querySelector("engine-copy")!;
+      const button = copy.querySelector("button")!;
+      const archive = new URL(this.dataset.archive!, location.origin).href;
+      const update = () => {
+        const shell = selector.selectedOptions[0].hasAttribute("data-shell");
+        copy.toggleAttribute("data-shell", shell);
+        button.title = shell ? "Copy install command" : "Copy import";
+        button.setAttribute("aria-label", button.title);
+        snippet.textContent = selector.value + (shell ? archive : "");
+        copy.dispatchEvent(new Event("command-changed"));
+      };
+      selector.onchange = update;
+      update();
+    }
+  }
+  customElements.define("engine-install", EngineInstall);
+</script>
+
+<style>
+  engine-install:not(:defined) :is(label, engine-copy) { display: none; }
+  noscript a { color: inherit; }
+
+  engine-install {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 4.25rem;
+    padding: .7rem 1rem;
+    color: var(--command);
+    font: .9rem/1.55 var(--sl-font-mono);
+  }
+  label {
+    display: flex;
+    align-items: center;
+    position: relative;
+    flex: none;
+  }
+  select {
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    height: 2.6rem;
+    border-radius: .4rem;
+    padding: 0 1.8rem 0 .4rem;
+    font: 480 .9rem var(--sl-font);
+    color: var(--sl-color-white);
+    appearance: none;
+  }
+  select:hover { color: var(--sl-color-accent); }
+  option { background: var(--sl-color-bg); }
+  label svg { position: absolute; right: 1.3rem; pointer-events: none; color: var(--muted); }
+  label::after {
+    content: "";
+    height: 1.25rem;
+    border-right: 1px solid var(--border);
+    margin-left: .7rem;
+  }
+  @media (max-width: 56rem) {
+    engine-install { font-size: .82rem; gap: .65rem; }
+  }
+  @media (max-width: 46rem) {
+    engine-install {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: .1rem;
+      padding: .45rem 1rem 1rem;
+    }
+    label { justify-self: start; }
+    label::after { display: none; }
+    label svg { right: .5rem; }
+    select { padding-left: 0; }
+  }
+</style>

@@ -1,18 +1,18 @@
 # Timezones
 
-How the plugin decides which calendar day and wall-clock hour a booking falls on.
+At 10:30 in Silverstone it’s already evening at Suzuka. Tell people which circuit’s clock you’re using or somebody’s going to miss a very expensive afternoon.
 
-## Business Timezone
+## Business timezone
 
-Set a plugin-level `timezone` (IANA name, default `'UTC'`) to govern all schedule resolution — what `HH:mm` schedule times mean, which calendar day a `date=YYYY-MM-DD` query maps to, and full-day booking boundaries:
+Set `timezone` to the circuit’s IANA timezone. It decides when a shift starts, which day `date=YYYY-MM-DD` refers to and where full-day bookings begin and end.
 
 ```typescript
 payloadReserve({
-  timezone: 'America/New_York',  // default: 'UTC'
+  timezone: 'Europe/London',
 })
 ```
 
-Without this, day resolution mixes server-local and UTC semantics — on non-UTC servers the slots API can resolve the wrong calendar day. With `timezone` set, all server-side day math runs via the built-in `Intl` API (no extra dependency). `'UTC'` on a UTC server is identical to the previous behaviour. The configured timezone is exposed to admin components via `config.admin.custom.reservationTimezone`.
+The default is `UTC`. The server uses `Intl` for timezone calculations. Admin components can read the setting from `config.admin.custom.reservationTimezone`.
 
 **Date-only schedule fields are not re-keyed in this zone.** `exceptions[].date`/`endDate` and `manualSlots[].date` name a calendar day; the day is the UTC calendar date of the stored value, which is what both the admin day picker (noon UTC) and a bare `'2025-12-25'` written through the API encode. Before 4.1.1 they were re-keyed in the business zone, so `'2025-12-25'` closed December 24 and left the 25th bookable for any zone west of UTC — see [Booking Features → Exceptions and Time Off](./booking-features.md#exceptions-and-time-off).
 

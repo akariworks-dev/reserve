@@ -1,6 +1,8 @@
 # Booking policies
 
-Use `bookingPolicies` to narrow availability without modifying Payload hooks or the scheduling engine. Policies run synchronously on the server. They are disabled by default.
+Need two hours to fit fresh tyres and find the keys? Set `minimumNoticeMinutes` to `120`. At 08:31 the 10:30 slot is already off the table, even if someone saved the link yesterday.
+
+Here’s a 30-day booking window with two hours’ notice and a limit of two people for private lessons. The rules run synchronously on the server. Leave out `bookingPolicies` to skip these checks.
 
 ```ts
 import {

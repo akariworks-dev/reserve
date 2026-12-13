@@ -1,0 +1,24 @@
+---
+title: Road to 5.0
+description: What to try in the release candidate and how to tell the Payload 3 plugin from the standalone Payload 4 workspace.
+---
+
+The [Payload 3 release candidate](/changelog/) is ready for a shakedown. Here are three things to try before you hand the keys to a customer.
+
+## Put two drivers in one car
+
+Open the same time in two sessions of your **own app**. Set the car’s capacity to one. Hold the slot in one session and try it in the other. The second request should get `409 slot_taken`. Release the hold and try again. [How holds work](/slot-holds/)
+
+## Find a tunnel with terrible reception
+
+Turn on [booking commands](/booking-commands/). Send the same booking twice with the same key. Both responses should give you the same reservation ID. Change the time, reuse the key and check that the server refuses it.
+
+## Try your upgrade on a copy
+
+Run the [migration templates](https://github.com/wojtowicz-artur/payload-reserve/blob/main/migrations/README.md) against a copy of your database. Open an existing booking, move it and cancel it. Check your [calendar adapter](/adapters/) after each step.
+
+## Using Payload 4?
+
+The [standalone engine workspace](https://github.com/wojtowicz-artur/payload-reserve/tree/main/packages) has its own SDK and Payload 4 adapter. Those packages are private. The download on this site contains the Payload 3 plugin.
+
+[Report what broke](https://github.com/wojtowicz-artur/payload-reserve/issues) with your Payload version, database adapter and the smallest example that shows the problem. Leave out customer details and hold tokens.
