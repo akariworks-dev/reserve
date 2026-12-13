@@ -289,6 +289,4 @@ To cancel with the token, POST to `/api/reserve/cancel` without authentication:
 
 Authenticated owner/admin cancellation (without a token) is unchanged.
 
----
-
-← [Status Machine](./status-machine.md) | → [Hooks API](./hooks-api.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

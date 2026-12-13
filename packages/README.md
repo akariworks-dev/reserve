@@ -245,76 +245,8 @@ confirmation always fails. Switching options does not rewrite existing
 claims. Backfill pending cutoffs and indexed allocation expiries together
 before enabling this rule on existing data.
 
-### Comparing availability between releases
-
-Fixed-duration searches reuse the planner's simultaneous allocations once per
-selection. The intersection of shifts supplies the grid and duration bounds.
-Only the request snapshot reuses schedule conversions and capacity profiles.
-Each candidate still has to pass capacity and host policies before it can
-contribute to the result. Summary counts distinct accepted instants, including
-both occurrences of a repeated local time. Checks and writes evaluate the full
-plan independently, as do flexible, full-day and cross-date fallback searches.
-
-To compare against 0.2.1, install its engine and adapter tarballs together in
-a separate directory with Payload 4.0.0-beta.14. Run from `packages/` with a
-fresh disposable local PostgreSQL database. The harness pushes the schema and
-creates scoped data. Only use a trusted installation as the baseline.
-
-```sh
-export RESERVE_TEST_PG=postgres://postgres:password@127.0.0.1:5432/reserve_contract
-export RESERVE_BASELINE=/path/to/baseline/node_modules/@reserve/payload
-RESERVE_CSV=timings.csv RESERVE_MAX_P95_RATIO=1 npm run benchmark:availability
-```
-
-This runs both embedded handlers through loopback HTTP using the same SDK,
-Payload instance and database. The Warsaw fixture uses four staff, one required
-room, a policy and a one-hour booking on alternate days. It compares single
-and four-person searches on open and busy days and 7/18-day summaries at
-concurrency 1 and 8. Each case warms up 16 calls per version, alternates the
-order over four rounds of 40 timed calls and checks all responses against
-the baseline, including offer order. The comparison omits the new plan field for older baselines. The reported p50 and p95 use nearest rank.
-Throughput excludes assertions and setup. The benchmark excludes the host
-application, authentication, payment and writes.
-
-The optional CSV path must be new. The optional ratio sets a failure threshold
-for candidate/baseline p95 on the eight-client empty team day and 18-day
-calendar only. Repeat on an idle machine before drawing conclusions.
-
-### PostgreSQL concurrency benchmark
-
-Use the same disposable database requirements as the PostgreSQL contract.
-Run `npm run benchmark:postgres` on a fresh database. Each scenario warms up
-with 16 requests and measures two rounds of 80, reversing scenario order.
-Four concurrent loopback HTTP calls use eight staff members, 10,000 synthetic
-historical claims outside the queried dates and the embedded layout. The
-read requests cover two staff members. Concurrent bookings use independent
-workers without a shared room, with either one common service or separate
-services. Compare runs on the same host and dependency versions. The harness
-excludes the public application RPC, CRM and email.
-
-### Creating, moving and cancelling visits
-
-With a fresh, disposable local PostgreSQL database and the same `RESERVE_TEST_PG`
-guard, run `npm run benchmark:writes`. Four concurrent clients book adjacent
-one-hour windows in separate or shared rooms, move to the afternoon and cancel.
-Both layouts get 16 warmups and 160 measured requests per operation and case,
-alternating order over four rounds. The harness verifies revisions, statuses,
-event and command counts and removal of indexed allocations. It reports p50,
-p95, p99 and requests per second. It excludes the host checkout and payments.
-
 ## Layout and rollout
 
-[First matched run](https://github.com/wojtowicz-artur/payload-reserve/actions/runs/49038818462) on SQLite, in milliseconds per operation. The sample contains 110 bookings for a single service with a shared pool. The day view has ten alternative staff members. Values are p50 / p95.
-
-| Operation | 4.5.0 | RC on Payload 3 | Embedded on Payload 4 | Indexed on Payload 4 |
-|---|---:|---:|---:|---:|
-| Single staff member | 10.44 / 12.73 | 5.19 / 6.91 | 3.27 / 5.03 | 2.92 / 4.58 |
-| Ten staff members | 80.37 / 86.00 | 50.50 / 56.22 | 6.67 / 7.87 | 6.36 / 7.41 |
-| Booking | 17.84 / 21.58 | 10.01 / 13.07 | 11.06 / 14.25 | 12.93 / 16.50 |
-| Bookable days in a month | — | — | 11.72 / 13.32 | 14.97 / 16.43 |
-
-Embedded keeps a single copy of each allocation and performed well for bookings and the month query on this small fixture. For busy organizations, run `npm run benchmark:layouts` against a fresh disposable PostgreSQL database using the same RESERVE_TEST_PG guard. It compares two-worker HTTP searches over 192 overlapping-day appointments across 48 workers and an empty day. It warms each case and measures 160 calls per layout and case at concurrency four. When a query needs only a small fraction of a busy calendar, indexed can avoid loading most claims.
-
-The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
+Use one storage layout per scope. The default `embedded` layout reads overlapping claims. The `indexed` layout stores extra allocation rows for resource-specific reads. Compare both on a representative dataset with the [benchmark guide](./benchmarks.md).
 
 Migrating from the Payload 3 plugin requires a new schema. Rehearse on an isolated copy. Map tenant and principal IDs, convert services and resources to the catalog format and validate schedule exceptions. Reconstruct occupied intervals from historical items with original buffers and per-guest counts. Resolve missing pools and ambiguous items manually. Drain existing holds, stop old writers, reconcile active occupancy, and switch reads and writes together. The host performs data import, provides the UI and schedules delivery polling. Keep the previous database for rollback and reconcile new writes before reverting. Only SQLite and PostgreSQL are covered by the adapter contracts.

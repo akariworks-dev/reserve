@@ -252,6 +252,4 @@ See the **Staff Auto-Provisioning** section of the [README](./staff-scheduling.m
 
 Payload exposes **no** post-commit hook point — `afterOperation` is pre-commit too — so this is a documented constraint, not something a future version can quietly fix. In practice the failure window is narrow: the only way a plugin hook fires for a write that never actually lands is the commit itself failing *after* every hook already ran successfully — a database partition, not a routine validation failure (those throw earlier, from a `beforeChange` hook, before any `afterChange` hook or the commit is ever reached). **If your integration must not act on an uncommitted booking** (e.g. charging a card from `afterBookingConfirm`), make the side effect idempotent and reconcile afterward — upsert by reservation id, or verify the booking still exists before treating a webhook as authoritative — rather than relying on hook-vs-commit ordering to protect you.
 
----
-
-← [Booking Features](./booking-features.md) | → [REST API](./rest-api.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

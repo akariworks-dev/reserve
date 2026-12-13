@@ -1,15 +1,18 @@
 ---
-import { version } from "../data/release";
+import enginePackage from "../../../packages/engine/package.json";
+import { version as pluginVersion } from "../data/release";
 import Search from "@astrojs/starlight/components/Search.astro";
 import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
 import { Icon } from "@astrojs/starlight/components";
 
 const { hasSidebar, siteTitleHref, siteTitle } = Astro.locals.starlightRoute;
+const engine = /^\/(standalone|engine-)/.test(Astro.url.pathname);
+const version = engine ? enginePackage.version : pluginVersion;
 const links = [
-  ["Docs", "/getting-started/"],
+  ["Docs", "/guides/"],
   ["REST API", "/rest-api/"],
-  ["Configuration", "/configuration/"],
+  ["Standalone", "/standalone/"],
   ["Changelog", "/changelog/"],
 ];
 ---
@@ -17,7 +20,7 @@ const links = [
 <div class="topbar grid-joints">
   <a class="brand" href={siteTitleHref} translate="no">
     <img src="/favicon.svg" width="27" height="27" alt="" />{siteTitle}
-    <span class="version">v{version}</span>
+    {Astro.url.pathname !== "/guides/" && <span class="version">v{version}</span>}
   </a>
   <nav aria-label={siteTitle} class="links">
     {links.map(([label, url]) => (
@@ -39,7 +42,7 @@ const links = [
           {links.map(([label, url]) => <a href={url}>{label}</a>)}
           <a href="/adapters/">UI adapters</a>
           <a href="/policies/">Booking policies</a>
-          <a href="/roadmap/">Road to 5.0</a>
+          <a href="/configuration/">Plugin configuration</a>
         </nav>
       </>
     )}

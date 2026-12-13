@@ -118,3 +118,5 @@ const { dead, due, leased, oldestDueMs } = await inspectReservationQueue(payload
 `reserve.operations` counts operations and `reserve.duration` records milliseconds by operation and status. `reserve.outbox.events` counts delivered, retried, lost and dead events by outcome. The plugin uses static route names and emits no reservation IDs, customer data or tokens as labels. Instrumentation errors during a request do not change its result.
 
 Poll `inspectReservationQueue(payload, slug?)` from a trusted process with the outbox enabled. The helper uses privileged reads. Supply the configured slug if changed. Due work includes expired leases. Active leases are counted separately. The independent reads can differ slightly during writes. Alert on dead records, sustained overdue work and a rise in 503 responses. Set thresholds from the host's delivery and checkout targets.
+
+↑ [Documentation index](./README.md)

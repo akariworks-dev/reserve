@@ -85,6 +85,4 @@ payloadReserve({
 })
 ```
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

@@ -48,3 +48,5 @@ Replace `private-lesson` with the service ID in your catalog. The built-in windo
 For a custom server integration using the lower-level `getAvailableSlots` helper, pass the same `bookingPolicies` explicitly. `checkAvailability` checks capacity only. The HTTP endpoints apply configured policies automatically.
 
 The HTTP booking and hold routes return 422 with `{ "error": "policy_denied", "policy": "booking_window", "retryable": false }` for a veto. Map the policy code to localized guidance. A broken policy returns 503 with `policy_unavailable` and no internal exception details. Payload collection writes use Payload's error envelope. See [SDK integration](./adapters.md).
+
+↑ [Documentation index](./README.md)

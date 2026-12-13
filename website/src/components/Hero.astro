@@ -19,12 +19,12 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
         It has no head. <span>It books things.</span>
       </h1>
       <p>
-        Reservation Engine finds open slots and prevents double bookings in Payload CMS.
+        Reservation Engine finds open slots and prevents double bookings in Payload CMS 3.
         <span>Try holding 10:30. It gets a little territorial.</span>
       </p>
       <div class="actions">
         <a class="primary" href="#demo">Try the demo <Icon name="down-arrow" size="1.15rem" /></a>
-        <a href="/getting-started/">Install for Payload</a>
+        <a href="/getting-started/">Install for Payload 3</a>
       </div>
       <a class="release" href="/changelog/">
         What’s new in <span>v{version}</span>
@@ -47,9 +47,8 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
         <a href="/booking-commands/">Retry a booking</a>
         <a href="/examples/">See examples</a>
       </nav>
-      <a class="roadmap" href="/roadmap/">Road to 5.0</a>
-      <a class="related" href="https://regpick.vercel.app/">Regpick <Icon name="external" size=".85rem" /></a>
-      <a class="shortcut" href="/getting-started/">Docs</a>
+      <a href="/standalone/">Standalone engine</a>
+      <a class="shortcut" href="/guides/">Docs</a>
       <a class="shortcut" href={github}>GitHub</a>
     </footer>
   </div>
@@ -158,7 +157,6 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
     font-size: .86rem;
     color: var(--muted);
   }
-  .related { gap: .3rem; }
   footer nav { display: flex; gap: 1.6rem; }
   @media (max-width: 77rem) {
     footer { flex-wrap: wrap; }
@@ -195,7 +193,6 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
     .actions { gap: .55rem; }
     .actions a { width: min(48%, 10rem); font-size: clamp(.77rem, 3.5vw, .93rem); gap: .4rem; }
     footer { flex-wrap: wrap; gap: .92rem; }
-    footer .roadmap { display: none; }
     .release { gap: .4rem; font-size: clamp(.72rem, 3.2vw, .85rem); }
     .release span { font-size: .94em; }
   }

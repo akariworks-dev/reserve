@@ -1,11 +1,18 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
-import { syncDocs } from "./scripts/sync-docs.mjs";
+import { syncDocs, sidebar } from "./scripts/sync-docs.mjs";
 
 await syncDocs();
 
 export default defineConfig({
   site: process.env.SITE_URL,
+  redirects: {
+    "/roadmap": "/getting-started/#before-going-live",
+    "/development":
+      "https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/development.md",
+    "/releases":
+      "https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/releases.md",
+  },
   devToolbar: { enabled: false },
   integrations: [
     starlight({
@@ -17,25 +24,13 @@ export default defineConfig({
       },
       customCss: ["./src/styles/custom.css"],
       social: [
-        { icon: "github", label: "GitHub", href: "https://github.com/wojtowicz-artur/reservation-engine" },
+        {
+          icon: "github",
+          label: "GitHub",
+          href: "https://github.com/wojtowicz-artur/reservation-engine",
+        },
       ],
-      sidebar: [
-        { label: "Start here", items: ["getting-started", "adapters", "examples"] },
-        {
-          label: "Booking flows",
-          items: ["booking-features", "slot-holds", "booking-commands", "policies", "status-machine", "staff-scheduling"],
-        },
-        {
-          label: "Reference",
-          items: ["configuration", "rest-api", "hooks-api", "collections", "access-control", "advanced"],
-        },
-        {
-          label: "Integrations",
-          items: ["external-busy", "multi-tenancy", "timezones", "i18n"],
-        },
-        { label: "Operations", items: ["concurrency", "reliability"] },
-        { label: "Project", items: ["changelog", "roadmap", "development", "releases"] },
-      ],
+      sidebar,
     }),
   ],
 });

@@ -63,3 +63,5 @@ The private collection defaults to `reservation-commands`. Override it with `boo
 The ledger stores a digest of the scoped key, an HMAC of the validated input and the minimal receipt. Client keys, guest contact details and hold secrets are absent from this collection. Rotating the Payload secret makes old intent digests fail the equality check. Reconcile outstanding checkouts before rotation. Keep the ledger through rollback and restore it with the reservations. Records have no automatic expiry. Deleting a record permits the same command to execute again.
 
 Database rollback cannot undo a payment or email sent by a host hook. Use the [outbox](./reliability.md) with an idempotent receiver for external side effects.
+
+↑ [Documentation index](./README.md)

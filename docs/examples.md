@@ -423,6 +423,4 @@ payloadReserve({
 })
 ```
 
----
-
-← [External adapters](./adapters.md) | → [Advanced](./advanced.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

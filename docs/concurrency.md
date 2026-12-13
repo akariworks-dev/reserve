@@ -31,6 +31,4 @@ The writer expands requirements, locks both old and proposed resources in ID ord
 
 Schedule creation, movement and deletion through Payload also write the affected resource locks. Booking and hold checks read schedules under those locks. Keep all participating writes in transactions. Direct database changes bypass these hooks. A hold reserves capacity under the checked rules. An administrator may still change the rules after commit and prevent later conversion.
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

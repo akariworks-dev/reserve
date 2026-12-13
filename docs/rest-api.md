@@ -379,6 +379,4 @@ In single-collection mode (`userCollection` set), privileged roles are excluded 
 
 Each `docs` entry always includes `id` and `email`; `name`, `firstName`, `lastName`, and `phone` are included only when those fields exist on the target collection.
 
----
-
-← [Hooks API](./hooks-api.md) | → [External adapters](./adapters.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

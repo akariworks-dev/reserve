@@ -190,6 +190,4 @@ A booking's top-level `resource` field is now conflict-checked even when the req
 
 If you call `resolveReservationItems` directly (it's exported from the package root), note that its returned array can now contain one more entry than before — one synthesized from the top-level `resource`/`startTime`/`endTime` and flagged `fromParent: true` — unless an `items[]` entry for that same resource already, demonstrably, covers the same window.
 
----
-
-← [Examples](./examples.md) | → [Development](./development.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

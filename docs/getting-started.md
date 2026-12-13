@@ -1,5 +1,7 @@
 # Getting started
 
+This guide covers the **Payload 3 plugin**. For native PostgreSQL or Payload 4, use the [standalone engine](../packages/README.md).
+
 [Try the booking demo](../website/README.md#booking-demo), then add the same 30-second hold to your app. You’ll check availability, hold a room and confirm a reservation.
 
 ## Installation
@@ -90,6 +92,10 @@ Without `staff` the plugin treats everyone in that collection as a customer. See
 
 When `userCollection` is set, the plugin injects `name`, `phone`, `notes`, and a `bookings` join field into your existing collection rather than creating a separate Customers collection. Existing fields with the same name are preserved (the plugin only injects what's missing). See [Collections → Customers](./collections.md#customers) for details.
 
----
+## Before going live
 
-← [Back to README](../README.md) | → [Configuration](./configuration.md)
+1. Hold the last available room in one session and try to book it in another. Expect `409 slot_taken`. Release the hold and check that the room becomes available.
+2. With [booking commands](./booking-commands.md) enabled, retry a booking with the same key. Verify that the reservation ID stays the same and that changing the time with that key fails.
+3. Rehearse [migrations](../migrations/README.md) on a copy of the database. Move and cancel an existing booking, checking the calendar after each change.
+
+↑ [Documentation index](./README.md)

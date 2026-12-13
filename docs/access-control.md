@@ -46,6 +46,4 @@ Who may book for whom is enforced separately and independently of either of the 
 
 The reservations collection's own REST API (`POST /api/reservations`) is unaffected — it goes through Payload's access control as normal.
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

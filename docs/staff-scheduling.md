@@ -72,6 +72,4 @@ The first entry of `resourceTypes` becomes the default value for the `Resource.r
 
 The `services` relationship on Resources is now optional. This lets a freshly provisioned staff Resource exist before services are assigned, avoiding validation errors during auto-provisioning.
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

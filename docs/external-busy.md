@@ -69,6 +69,4 @@ The default timeout is a shared 5000 ms budget for calendar reads across resourc
 
 Reads may run while a booking transaction holds resource locks. Prefer a local synchronized snapshot. Honor the supplied signal and stop using the request and its transaction on abort. A timeout cannot stop an integration that ignores cancellation. A fresh snapshot cannot guarantee exclusive access to a remote calendar.
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

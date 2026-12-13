@@ -132,6 +132,4 @@ await req.payload.update({
 await sendCancellationEmail(reservation)
 ```
 
----
-
-← [Collections](./collections.md) | → [Booking Features](./booking-features.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

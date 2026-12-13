@@ -39,6 +39,4 @@ payloadReserve({
 
 Resolution precedence is `tenant.<timezoneField> → global timezone → 'UTC'`; a tenant with no (or an invalid) timezone value transparently falls back to the global default. The zone is resolved server-side from the tenant cookie — the client calendar reads it from `GET /api/reserve/effective-timezone`. This is purely additive: plain single-tenant installs (no tenant relationship / no tenant cookie) keep the global zone with no extra DB read.
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

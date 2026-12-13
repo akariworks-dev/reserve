@@ -1,5 +1,9 @@
 # Connecting a host application
 
+Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
+
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0100) · [Import](#import-historical-claims)
+
 ## Install the private packages
 
 From this repository's `packages/` directory, run `npm install` and

@@ -2,7 +2,7 @@
 
 Guide for contributors and local development of the plugin itself.
 
-See the [booking engine architecture proposal](./architecture/README.md) (in Polish) for the analysis, measurements and migration plan.
+See the [architecture index](./architecture/README.md) (in Polish) for the analysis, measurements and migration plan.
 
 ## Prerequisites
 
@@ -85,6 +85,4 @@ This prompts for the semver bump type (patch/minor/major) and a summary. Commit 
 
 See [releasing the scoped package](./releases.md) for the RC process, archive checks, channel selection and trusted publishing setup.
 
----
-
-← [Advanced](./advanced.md) | ↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

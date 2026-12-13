@@ -133,3 +133,5 @@ const claim = await api.holdFirstAvailable(['bike-1', 'bike-2'], {
 })
 if (claim) await api.book({ ...claim.plan, holdToken: claim.token })
 ```
+
+↑ [Documentation index](./README.md)

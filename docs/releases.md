@@ -32,3 +32,5 @@ The repository is in Changesets prerelease mode. `5.0.0-rc.0` records the intern
 Before creating a release tag, confirm that the npm account or organization controls `@wojtowicz-artur`. A GitHub username alone confers no npm permissions. Configure npm trusted publishing for owner `wojtowicz-artur`, repository `reservation-engine` and workflow `release.yml`. If npm requires the package to exist before that binding can be set, an authorized maintainer must bootstrap the first scoped release from the reviewed archive with the `rc` dist-tag. Do not retry publication of a version already on npm.
 
 Pushing a matching `v<package version>` tag invokes the [release workflow](../.github/workflows/release.yml). It checks the package identity, tag and changelog, packs and tests one archive, publishes that archive with provenance, then creates the GitHub release. RC versions use the `rc` channel and are marked as prereleases. Stable versions use `latest`. Pull requests test the release preflight without publishing.
+
+↑ [Documentation index](./README.md)

@@ -1,6 +1,6 @@
 # Reservation Engine website
 
-The landing page and documentation use Astro and Starlight. This private project shares the typography, layout, and layered mark of [Regpick](https://github.com/wojtowicz-artur/regpick/tree/main/website). Its blue calendar, booking examples, and documentation belong to Reservation Engine.
+The Astro and Starlight site has two documentation paths. The homepage demo and downloadable archive use the Payload 3 plugin. The standalone guides cover the private engine packages, native PostgreSQL and Payload 4.
 
 Run these commands from `website/` with Node 24 and npm. The site reads the engine's package metadata, documentation and pure domain modules from the parent checkout. No Payload server or database is needed.
 
@@ -9,7 +9,17 @@ npm ci
 npm run dev
 ```
 
-Edit guides in [the repository docs](../docs/). On startup the site converts top-level Markdown guides to Starlight pages, adjusts internal links and removes GitHub navigation. Restart the dev server to pick up guide changes.
+## Edit the source guides
+
+| Site page | Source |
+| --- | --- |
+| [Guide index](../docs/README.md) at `/guides/` | `docs/README.md` |
+| Standalone overview | [packages/README.md](../packages/README.md) |
+| Setup, checkout, delivery, monitoring and upgrades | [packages/integration.md](../packages/integration.md) |
+| Payload 3 guides | Selected Markdown files in [docs](../docs/) |
+| Landing page and plugin changelog | [Authored MDX](./src/content/docs/) and [components](./src/components/) |
+
+Edit the [navigation and chapter list](./scripts/sync-docs.mjs) when adding a guide or renaming a chapter heading. Keep relative Markdown links usable on GitHub. Restart the dev server to regenerate the site pages. Files ending in `.md` in `src/content/docs/` are generated and ignored by Git. Contributor instructions, release procedures and historical measurements stay in the repository.
 
 ## Check the static site
 

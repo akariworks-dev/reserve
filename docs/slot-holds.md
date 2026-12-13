@@ -66,6 +66,4 @@ Grouped holds add an optional array with indexed resource relationships. Multi-s
 
 All three endpoints `/api/reserve/availability`, `/api/reserve/slots` and `/api/reserve/resource-availability` count unexpired holds and their buffers as busy.
 
----
-
-↑ [Back to README](../README.md)
+↑ [Documentation index](./README.md)

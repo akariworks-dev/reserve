@@ -114,7 +114,7 @@ test("small screens retain navigation, demo and readable content", async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test("the changelog links to a checked release and the roadmap", async ({ page, request }) => {
+test("the changelog links to a checked release and the launch checklist", async ({ page, request }) => {
   await page.goto("/");
   await page.getByRole("link", { name: `What’s new in v${version}` }).click();
   await expect(page.locator("h1")).toHaveText("Changelog");
@@ -124,6 +124,15 @@ test("the changelog links to a checked release and the roadmap", async ({ page, 
   const digest = createHash("sha256").update(await file.body()).digest("hex");
   const checksum = await request.get(`${archive}.sha256`);
   expect((await checksum.text()).trim()).toBe(`${digest}  ${archive.split("/").pop()}`);
-  await page.getByRole("link", { name: "Road to 5.0" }).first().click();
-  await expect(page.locator("h1")).toHaveText("Road to 5.0");
+  await page.getByRole("link", { name: "Check your installation before going live" }).click();
+  await expect(page).toHaveURL(/getting-started\/#before-going-live$/);
+});
+
+test("guides separate standalone metrics from the plugin installer", async ({ page }) => {
+  await page.goto("/guides/");
+  await page.locator("main").getByRole("link", { name: "Metrics", exact: true }).click();
+  await expect(page.locator("h1")).toHaveText("Metrics and queue health");
+  await expect(page.locator("main")).toContainText("inspectOutbox");
+  await page.goto("/roadmap/");
+  await expect(page).toHaveURL(/getting-started\/#before-going-live$/);
 });
