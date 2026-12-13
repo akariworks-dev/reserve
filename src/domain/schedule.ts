@@ -21,7 +21,12 @@ export function mergeRanges(ranges: Range[]): Range[] {
   return out
 }
 
-export function resolveResourceDay(schedules: Schedule[], date: Date | string, timeZone: string) {
+export function resolveResourceDay(
+  schedules: Schedule[],
+  date: Date | string,
+  timeZone: string,
+  clockTimes?: Map<string, number>,
+) {
   const active = schedules.filter((s) => s.active !== false)
   for (const schedule of active) {
     const exception = schedule.exceptions?.find((ex) => isExceptionDate(date, [ex], timeZone))
@@ -31,7 +36,9 @@ export function resolveResourceDay(schedules: Schedule[], date: Date | string, t
   }
   return {
     constrained: active.length > 0,
-    windows: mergeRanges(active.flatMap((s) => resolveScheduleForDate(s, date, timeZone))),
+    windows: mergeRanges(
+      active.flatMap((s) => resolveScheduleForDate(s, date, timeZone, clockTimes)),
+    ),
   }
 }
 

@@ -110,6 +110,7 @@ export function resolveScheduleForDate(
   schedule: Schedule,
   date: Date | string,
   timeZone: string = 'UTC',
+  clockTimes?: Map<string, number>,
 ): TimeRange[] {
   if (schedule.active === false) {
     return []
@@ -124,9 +125,25 @@ export function resolveScheduleForDate(
 
   const ranges: TimeRange[] = []
 
+  // Reuse conversions across resources in one snapshot. Never share Date
+  // objects, or confuse the two occurrences of a repeated local time.
+  function resolveTime(time: string, occurrence: 'earlier' | 'later') {
+    if (!clockTimes) {
+      return combineDayKeyAndTime(dayKey, time, timeZone, occurrence)
+    }
+    const key = `${timeZone}|${dayKey}|${time}|${occurrence}`
+    const cached = clockTimes.get(key)
+    if (cached !== undefined) {
+      return new Date(cached)
+    }
+    const dateTime = combineDayKeyAndTime(dayKey, time, timeZone, occurrence)
+    clockTimes.set(key, dateTime.getTime())
+    return dateTime
+  }
+
   function addShift({ endTime, startTime }: ManualSlot | RecurringSlot) {
-    const start = combineDayKeyAndTime(dayKey, startTime, timeZone, 'earlier')
-    const end = combineDayKeyAndTime(dayKey, endTime, timeZone, 'later')
+    const start = resolveTime(startTime, 'earlier')
+    const end = resolveTime(endTime, 'later')
     // A repeated hour must not turn a zero-length or reversed shift into an opening.
     if (startTime < endTime && start < end) {
       ranges.push({ end, start })

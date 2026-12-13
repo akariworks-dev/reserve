@@ -1,6 +1,6 @@
 import { candidates } from './dist/domain/time.js'
 import { intersectIntervals } from './dist/utilities/slotUtils.js'
-import { addDaysToDayKey, combineDayKeyAndTime, isValidDayKey } from './dist/utilities/timezoneUtils.js'
+import { addDaysToDayKey, combineDayKeyAndTime, getDayKeyInTimezone, isValidDayKey } from './dist/utilities/timezoneUtils.js'
 import { durationFor, fields, id, instant, normalize, plan, required, requireThat, snapshot, unique, validateService } from './rules.js'
 
 const common = ['serviceId', 'guestCount', 'durationMinutes', 'excludeReservationId']
@@ -90,16 +90,37 @@ export async function search(reader, options, input) {
     midnight(from) - (service.bufferTimeBefore ?? 0) * 60000,
     midnight(to) + (service.bufferTimeAfter ?? 0) * 60000,
     now, options, exclude)
+  // A fixed search changes only the instants, never the resources or units.
+  // Build its template lazily, so groups without candidates do no planning.
+  const selectionsByGroup = groups.map(selection => {
+    function planSlot({ start, end }) {
+      const startTime = start.toISOString()
+      const endTime = end.toISOString()
+      const stages = selection.resources.map(resource =>
+        ({ service: serviceId, resource, guestCount, startTime, endTime, durationMinutes }))
+      return plan(stages, services, options)
+    }
+    let accepts
+    function available(slot, sameDay) {
+      if (service.durationType !== 'fixed' || !sameDay) {
+        return !data.evaluate(planSlot(slot), services)
+      }
+      accepts ??= data.prepareFixed(planSlot(slot), service)
+      return accepts(slot)
+    }
+    return { selection, keys: required(service, selection.resources), available }
+  })
   const result = []
   const found = new Set()
   for (let date = from; date < to; date = addDaysToDayKey(date, 1)) {
     const offers = []
     const starts = new Set()
-    for (const selection of groups) {
+    let first = Infinity
+    const localDates = new Map()
+    for (const { selection, keys, available } of selectionsByGroup) {
       if (projection === 'resources' && found.has(selection)) continue
-      const group = selection.resources
       let ranges
-      for (const key of required(service, group)) {
+      for (const key of keys) {
         const hours = data.day(key, date)
         if (!hours.constrained) continue
         ranges = ranges ? intersectIntervals(ranges, hours.windows) : hours.windows
@@ -107,19 +128,21 @@ export async function search(reader, options, input) {
       // A schedule-free pool adds no constraints. A completely unscheduled
       // resource has no advertised hours.
       for (const slot of candidates(ranges ?? [], service.durationType, duration, options.timezone, options.slotStepMinutes)) {
-        if (slot.start.getTime() < earliest) continue
-        const startTime = slot.start.toISOString()
-        if (projection === 'summary' && starts.has(startTime)) continue
-        const endTime = slot.end.toISOString()
-        const stages = group.map(resource => ({ service: serviceId, resource, guestCount, startTime, endTime, durationMinutes }))
-        const lines = plan(stages, services, options)
-        if (data.evaluate(lines, services)) continue
+        const time = slot.start.getTime()
+        if (time < earliest || starts.has(time)) continue
+        // A missing local date or a midnight gap can resolve to an adjacent
+        // day. Use the full evaluator in that case, just as an exact check does.
+        if (service.durationType === 'fixed' && !localDates.has(time)) {
+          localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
+        }
+        if (!available(slot, localDates.get(time) === date)) continue
         if (projection === 'summary') {
-          starts.add(startTime)
+          starts.add(time)
+          first = Math.min(first, time)
           continue
         }
         if (projection === 'days') offers.push({ date })
-        else offers.push({ date, ...selection, startTime, endTime })
+        else offers.push({ date, ...selection, startTime: slot.start.toISOString(), endTime: slot.end.toISOString() })
         found.add(selection)
         if (projection !== 'slots') break
         requireThat(result.length + offers.length <= 50000, 'narrow_range', 413)
@@ -127,7 +150,7 @@ export async function search(reader, options, input) {
       if (projection === 'days' && offers.length) break
     }
     if (projection === 'summary') {
-      result.push({ date, slotCount: starts.size, firstAvailableAt: [...starts].sort()[0] ?? null })
+      result.push({ date, slotCount: starts.size, firstAvailableAt: starts.size ? new Date(first).toISOString() : null })
       continue
     }
     if (projection !== 'days') offers.sort((a, b) => a.startTime.localeCompare(b.startTime))

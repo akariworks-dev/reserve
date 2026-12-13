@@ -7,7 +7,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-engine-0.2.1.tgz ./vendor/reserve-payload-0.2.1.tgz
+npm install ./vendor/reserve-engine-0.2.2.tgz ./vendor/reserve-payload-0.2.2.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
