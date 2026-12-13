@@ -114,6 +114,31 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       }
     }
   })
+  await t.test('best-fit sees committed neighbors, ignores rolled-back visits and replays the assigned hold', async () => {
+    const scope = randomUUID()
+    const definitions = [{
+      id: 'consultation', version: 1,
+      steps: [{ key: 'doctor', serviceId: 'other', resources: query.resources, assignment: 'best-fit' }],
+    }]
+    const request = {scope, principal: 'customer', offering: 'consultation'}
+    const bind = storage => createReserve({ storage, clock, definitions })
+    const reserve = bind(storage)
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const api = reserve.forRequest(request)
+    const offers = await api.availability.findPlans({ range: query.range, projection: 'starts', limit: 5 })
+    const command = i => ({plan:offers[i].plan, key:'offer'+i, autoAssign:'doctor'})
+    await assert.rejects(withPostgresTransaction(pool, async ({storage}) => {
+      await bind(storage).forRequest(request).bookings.create(command(0))
+      throw Error('rollback')
+    }), /rollback/)
+    const first = await api.bookings.create(command(0))
+    const [hold,replay] = await Promise.all([api.holds.create(command(4)),api.holds.create(command(4))])
+    assert.deepEqual(replay,hold)
+    const second = await api.holds.convert({id:hold.id, revision:hold.revision, key:'convert'})
+    const middle = await api.bookings.create(command(2))
+    const views = await Promise.all([first,second,middle].map(({id}) => api.bookings.get({id})))
+    assert.deepEqual(views.map(view=>view.plan.steps[0].resourceIds[0]), ['staff0','staff0','staff1'])
+  })
   await testPostgresFaults(t, pool)
   const reserve = createReserve({ storage, clock })
   const request = { scope, principal: 'customer' }

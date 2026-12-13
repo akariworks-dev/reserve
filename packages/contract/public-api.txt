@@ -546,7 +546,7 @@ type DefinitionStep = {
     key: string;
     serviceId: string;
     resources: Selection;
-    assignment?: 'round-robin' | 'least-loaded';
+    assignment?: 'round-robin' | 'least-loaded' | 'best-fit';
 } & StepDependency;
 type DeliveryOutcome = 'delivered' | 'skipped' | 'deferred' | 'lease_lost' | 'failed';
 type Dispatch = {

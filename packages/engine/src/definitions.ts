@@ -16,7 +16,7 @@ type DefinitionStep = {
   key: string
   serviceId: string
   resources: Selection
-  assignment?: 'round-robin' | 'least-loaded'
+  assignment?: 'round-robin' | 'least-loaded' | 'best-fit'
 } & StepDependency
 export type BookingDefinition = DefinitionRef & {
   steps: DefinitionStep[]
@@ -46,7 +46,9 @@ function compile(input: BookingDefinition) {
     const { key, assignment, ...rest } = step
     if (assignment !== undefined) {
       requireThat(
-        (assignment === 'round-robin' || assignment === 'least-loaded') &&
+        (assignment === 'round-robin' ||
+          assignment === 'least-loaded' ||
+          assignment === 'best-fit') &&
           Array.isArray(step.resources?.anyOf),
         'invalid_assignment',
       )

@@ -233,3 +233,130 @@ test('calendar coverage is required for checkout only and external blocks cannot
   })
   assert.equal(await who(await blocked.bookings.create(input(9, 'second'))), 'staff2')
 })
+
+test('best-fit leaves one person free for a later request spanning two earlier offers', async () => {
+  for (const strategy of ['least-loaded', 'best-fit']) {
+    const seed = catalog()
+    seed.services[1].duration = 30
+    const { api, who } = setup(strategy, { seed, resources: query.resources })
+    const offers = await api.availability.findPlans({
+      range: query.range,
+      projection: 'starts',
+      limit: 3,
+    })
+    const command = (i) => ({ plan: offers[i].plan, key: 'offer' + i, autoAssign })
+    assert.equal(await who(await api.bookings.create(command(0))), 'staff0')
+    const second = await who(await api.bookings.create(command(2)))
+    if (strategy === 'least-loaded') {
+      assert.equal(second, 'staff1')
+      await assert.rejects(api.bookings.create(command(1)), { code: 'slot_taken' })
+    } else {
+      assert.equal(second, 'staff0')
+      const hold = await api.holds.create(command(1))
+      assert.deepEqual(await api.holds.create(command(1)), hold)
+      const booking = await api.holds.convert({ id: hold.id, revision: hold.revision, key: 'buy' })
+      assert.equal(await who(booking), 'staff1')
+    }
+  }
+})
+
+test('best-fit groups consecutive work and balances twelve equal appointments', async () => {
+  const seed = catalog(3)
+  seed.services[1].duration = 30
+  const { api, who, store } = setup('best-fit', { seed })
+  const offers = await api.availability.findPlans({
+    range: query.range,
+    projection: 'starts',
+    limit: 24,
+  })
+  const assigned = []
+  for (let i = 0; i < 24; i += 2) {
+    const input = { plan: offers[i].plan, key: 'visit' + i, autoAssign }
+    const result = await api.bookings.create(input)
+    assert.deepEqual(await api.bookings.create(input), result)
+    assigned.push(await who(result))
+  }
+  for (const id of team) assert.equal(assigned.filter((person) => person === id).length, 4)
+  for (let i = 0; i < assigned.length; i += 2) assert.equal(assigned[i], assigned[i + 1])
+  assert.equal(store.inspect().events.length, 12)
+})
+
+test('best-fit compares both sides of the actual shift and includes buffers in the gap threshold', async () => {
+  for (const buffer of [0, 15]) {
+    const seed = catalog()
+    seed.services[1].duration = 30
+    seed.services[1].bufferTimeAfter = buffer
+    for (const [i, endTime] of ['10:15', '10:30'].entries()) {
+      for (const shift of seed.resources[i].schedules[0].recurringSlots) shift.endTime = endTime
+    }
+    const { api, who } = setup('best-fit', { seed, resources: query.resources })
+    const cmd = input(9, 'gap')
+    cmd.plan.steps[0].startTime = '2032-01-05T09:30Z'
+    // 30 minutes at the end of the second shift just fit an unbuffered visit.
+    // With cleanup both tails are short, so prefer the smaller tail.
+    assert.equal(await who(await api.bookings.create(cmd)), buffer ? 'staff0' : 'staff1')
+  }
+})
+
+test('best-fit respects the chosen person, applies policy vetoes and restores space after cancellation', async () => {
+  const { api, who, reserve } = setup('best-fit')
+  const { plan, key } = input(9, 'named', 'staff1')
+  const first = await api.bookings.create({ plan, key })
+  const cmd = input(10, 'new')
+  const restricted = reserve.forRequest({
+    ...request,
+    policies: [
+      {
+        code: 'skill',
+        allows: ({ steps }) => steps[0].resourceIds[0] !== 'staff1',
+      },
+    ],
+  })
+  const held = await restricted.holds.create({ ...cmd, key: 'hold' })
+  const saved = await restricted.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
+  assert.equal(await who(saved), 'staff0')
+  await api.bookings.cancel({ id: saved.id, revision: saved.revision, key: 'cancel' })
+  const next = await api.bookings.create(cmd)
+  assert.equal(await who(next), 'staff1')
+  await api.bookings.cancel({ id: first.id, revision: first.revision, key: 'remove' })
+  const fixed = input(9, 'exact', 'staff2')
+  assert.equal(await who(await api.bookings.create({ key: fixed.key, plan: fixed.plan })), 'staff2')
+})
+
+test('best-fit uses daily load for a shared pool and observes gaps before upcoming bookings', async () => {
+  for (const quantity of [1, 2]) {
+    const seed = catalog()
+    seed.resources[1].quantity = quantity
+    const { api, who } = setup('best-fit', { seed, resources: query.resources })
+    const { key, plan } = input(11, 'named', 'staff1')
+    await api.bookings.create({ key, plan })
+    assert.equal(
+      await who(await api.bookings.create(input(10, 'auto'))),
+      quantity === 1 ? 'staff1' : 'staff0',
+    )
+  }
+})
+
+test('best-fit uses elapsed time across the repeated hour in Warsaw', async () => {
+  const seed = catalog()
+  for (const resource of seed.resources.slice(0, 2)) {
+    resource.schedules = [
+      {
+        scheduleType: 'manual',
+        manualSlots: [{ date: '2027-10-31', startTime: '01:00', endTime: '04:00' }],
+      },
+    ]
+  }
+  const { reserve, who } = setup('best-fit', {
+    seed,
+    resources: query.resources,
+    clock: () => Date.parse('2027-10-01T00:00Z'),
+  })
+  const api = reserve.forRequest({ ...request, timezone: 'Europe/Warsaw' })
+  const { key, plan } = input(9, 'first', 'staff1')
+  plan.steps[0].startTime = '2027-10-31T02:00:00+02:00'
+  await api.bookings.create({ key, plan })
+  const next = input(10, 'second')
+  next.plan.steps[0].startTime = '2027-10-31T02:00:00+01:00'
+  assert.equal(await who(await api.bookings.create(next)), 'staff1')
+})

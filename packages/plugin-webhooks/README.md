@@ -3,7 +3,7 @@
 Signed webhook delivery for committed Reserve booking events. Register the plugin with a destination and secret, enable its outbox consumer and schedule delivery.
 
 ```sh
-npm install @akariworks/reserve-webhooks@1.2.0-rc.2
+npm install @akariworks/reserve-webhooks@1.2.0-rc.3
 ```
 
 ```ts

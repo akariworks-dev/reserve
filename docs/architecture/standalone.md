@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.2.0-rc.2
+## Stan wdrożenia w 1.2.0-rc.3
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -9,6 +9,14 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 ### Zakres stabilnego API
 
 Wszystkie osiem pakietów `@akariworks` ma wspólny numer wersji. [Zasady aktualizacji](../../packages/integration.md#moving-to-120) opisują zmianę nazw i kolejność aktualizacji serwera oraz SDK. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+
+### Ograniczanie krótkich przerw w 1.2.0-rc.3
+
+Strategia `best-fit` porządkuje kandydatów na podstawie grafiku, czasu decyzji i aktywnych przydziałów odczytanych pod blokadami. Przykładowo przy dwóch osobach i wizytach od 09:00 do 09:30 oraz od 09:30 do 10:00 przydzielenie obu wizyt jednej osobie pozostawia drugą wolną od 09:15 do 09:45.
+
+Silnik sumuje długości przerw przed i po proponowanej wizycie, które są za krótkie na powtórzenie usługi z buforami. Wygrywa mniejsza suma. Przy remisie porównuje dzienne obciążenie. Jeśli nowa wizyta przylega do istniejącej, silnik odejmuje od wyniku długość jednej wizyty z buforami. Przy kolejnym remisie preferuje przylegającą wizytę, potem kolejność z definicji.
+
+Pełna ocena planu pozostaje obowiązkowa. Dla usługi całodniowej, bufora lub wizyty przekraczających granicę lokalnego dnia albo kandydata z pojemnością powyżej jednego silnik stosuje `least-loaded` dla całej grupy. [Próba porównawcza](../../packages/benchmarks.md#assignment-and-short-gaps) pozwala sprawdzić wpływ strategii na liczbę odmów i rozkład pracy.
 
 ### Przydział wykonawcy w 1.2.0-rc.2
 

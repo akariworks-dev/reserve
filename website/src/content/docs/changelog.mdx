@@ -7,6 +7,12 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Server offerings can select [`best-fit` assignment](/engine-bookings/#delegate-one-step-at-checkout) to reduce short gaps when appointments overlap. Named bookings and existing assignment strategies keep their behavior.
+
+[Upgrade from RC2](/engine-migrations/#moving-to-120) by updating all writers and opting in with a new offering version. The database and HTTP fields are unchanged.
+
+### Standalone engine 1.2.0-rc.2
+
 A server offering can use daily rotation or occupied time to [assign a person at checkout](/engine-bookings/#delegate-one-step-at-checkout). Customers can opt in for one step with `autoAssign`. A named booking keeps its requested assignee.
 
 [Upgrade from RC1](/engine-migrations/#moving-to-120) without changing the database schema. Deploy the server first.

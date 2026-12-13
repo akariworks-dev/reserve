@@ -230,6 +230,27 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       assert.equal(saved.plan.steps[0].startTime, offer.startTime)
     }, configure)
   })
+  await t.test('best-fit keeps the overlapping time free through SDK and Payload', async () => {
+    const scope = 'best-fit-http'
+    const storage = createPayloadStorage(payload, { scope, serialize: !pg })
+    await storage.syncCatalog(catalog())
+    const configure = options => reservationPlugin({
+      ...options,
+      definitions: [{ id: 'appointment', version: 1, steps: [
+        { key: 'doctor', serviceId: 'other', resources: query.resources, assignment: 'best-fit' },
+      ] }],
+      authorize: () => ({ scope, principal: 'customer', offering: 'appointment' }),
+    })
+    await loopback(payload, scope, 'embedded', !pg, async api => {
+      const offers = await api.availability.findPlans({ range: query.range, projection: 'starts', limit: 5 })
+      for (const [i, expected] of [[0,'staff0'],[4,'staff0'],[2,'staff1']]) {
+        const {id} = await api.bookings.create({ plan: offers[i].plan, key: 'visit'+i, autoAssign: 'doctor' })
+        const {plan} = await api.bookings.get({id})
+        assert.deepEqual(plan.steps[0].resourceIds,[expected])
+        assert.equal(plan.steps[0].startTime, offers[i].startTime)
+      }
+    }, configure)
+  })
   await t.test('server offering is enforced through the SDK even without a prior search', async () => {
     const scope = 'definitions-http'
     const storage = createPayloadStorage(payload, { scope, serialize: !pg })

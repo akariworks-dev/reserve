@@ -1,5 +1,15 @@
 # @akariworks/reserve
 
+## 1.2.0-rc.3
+
+### Minor Changes
+
+- Add opt-in best-fit assignment for individual performers. Prefer fewer minutes in short gaps and use occupied time and adjacency to break ties.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.2.0-rc.3
+
 ## 1.2.0-rc.2
 
 ### Minor Changes

@@ -111,6 +111,13 @@ try {
   await writeFile(
     join(cwd, 'extension.ts'),
     `
+    import type { BookingDefinition } from '@akariworks/reserve'
+    export const definition: BookingDefinition = {
+      id: 'consultation', version: 3, steps: [{
+        key: 'doctor', serviceId: 'visit', resources: { anyOf: ['anna', 'jan'] },
+        assignment: 'best-fit',
+      }],
+    }
     import { definePlugin, type ReservePlugin } from '@akariworks/reserve/extensions'
     export const clinic: ReservePlugin = definePlugin({
       name: 'clinic',

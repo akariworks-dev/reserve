@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.2.0-rc.3
+
+Version aligned with the engine. Request fields and receipts remain compatible with RC2.
+
 ## 1.2.0-rc.2
 
 ### Minor Changes

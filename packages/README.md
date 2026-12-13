@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-The 1.2.0-rc.2 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.2.0-rc.3 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |

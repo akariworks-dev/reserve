@@ -61,7 +61,7 @@ export async function assess(
   // complete decision, including simultaneous allocations and host policies.
   const { index } = assignment
   let firstIssue
-  for (const id of ranked(assignment, data.internal)) {
+  for (const id of ranked(assignment, data, resources)) {
     const steps = [...plan.steps]
     steps[index] = { ...steps[index], resourceIds: [id] }
     const candidate = { ...plan, steps }

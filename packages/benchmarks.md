@@ -2,6 +2,32 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Assignment and short gaps
+
+Run `npm run benchmark:assignment` in `packages/`. For a CSV file after the build,
+run `node contract/assignment-benchmark.js > assignment.csv`. Each strategy sees
+the same 20 seeded permutations of 60 requests per grid. Each fixture starts empty
+and uses ten people with identical shifts, five requests per start, twelve distinct
+starts and 30-minute visits. The benchmark checks for overlaps, duplicate events
+and free people at rejected times. It runs sequentially in memory to control the
+order. It measures allocation outcomes, not elapsed time.
+
+Reference results from 1.2.0-rc.3 with Node 24.22.3 are below. Spread is the
+mean difference between the busiest and least busy person's visit counts per run.
+
+| Start interval | Strategy | Accepted out of 1200 | Rejected | Mean spread |
+| --- | --- | ---: | ---: | ---: |
+| 15 min | `round-robin` | 1045 | 155 | 1.50 |
+| 15 min | `least-loaded` | 1055 | 145 | 1.35 |
+| 15 min | `best-fit` | 1142 | 58 | 1.00 |
+| 30 min | `round-robin` | 1200 | 0 | 3.05 |
+| 30 min | `least-loaded` | 1200 | 0 | 0.80 |
+| 30 min | `best-fit` | 1200 | 0 | 1.90 |
+
+On the overlapping grid, grouping appointments reduced rejections. On the other
+grid all strategies accepted every request and `least-loaded` balanced work most
+evenly. Repeat with representative shifts, durations and pools before choosing.
+
 ## Clinic HTTP and PostgreSQL
 
 From `packages/`, set `RESERVE_TEST_PG` to the URL of a fresh disposable

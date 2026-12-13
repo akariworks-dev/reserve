@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md). For the Payload 3 plug
 
 ## Install the Reserve packages
 
-The standalone engine and its seven companion packages share version `1.2.0-rc.2`.
+The standalone engine and its seven companion packages share version `1.2.0-rc.3`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -17,13 +17,13 @@ Install the engine and PostgreSQL adapter in the server application once the RC 
 Use explicit versions to avoid picking up another release.
 
 ```sh
-npm install @akariworks/reserve@1.2.0-rc.2 @akariworks/reserve-postgres@1.2.0-rc.2 pg@8
+npm install @akariworks/reserve@1.2.0-rc.3 @akariworks/reserve-postgres@1.2.0-rc.3 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.2.0-rc.2
+npm install @akariworks/reserve-sdk@1.2.0-rc.3
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -37,7 +37,7 @@ Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.2.tgz ./vendor/akariworks-reserve-1.2.0-rc.2.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.2.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.3.tgz ./vendor/akariworks-reserve-1.2.0-rc.3.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.3.tgz
 ```
 
 ## Choose an entry point
@@ -486,13 +486,35 @@ or unknown key cannot authorize substitution.
 | --- | --- |
 | `round-robin` | Start at the number of active allocations across the listed resources modulo the list length, then wrap in definition order. |
 | `least-loaded` | Try the smallest sum of occupied time multiplied by units first. Ties follow definition order. |
+| `best-fit` | Minimize the total time in short gaps left on either side of the new appointment, then compare adjusted daily loads. |
 
-Both strategies use the step's start date in the request time zone. Bind the same business
+All strategies use the step's start date in the request time zone. Bind the same business
 time zone on all writers. Count internal allocations in the same scope that overlap the day,
 including named assignments, other services, active holds and buffers. Clip durations to
 that day. Cancellation, release, expiry and moves change the next calculation. External
 calendar blocks constrain feasibility only. Unequal schedules and skipped candidates can
-produce uneven totals. Neither strategy tracks lifetime assignments or shift utilization.
+produce uneven totals. These scores describe current occupancy in one day. They do not measure
+lifetime assignments or the percentage of each shift worked.
+
+Use `assignment: 'best-fit'` when start times overlap and customers can accept any
+eligible person. For example, putting the 09:00 and 09:30 half-hour appointments
+with one person leaves another free for a subsequent 09:15 request. Use
+`least-loaded` if balancing occupied time matters more than grouping work.
+
+- For each person, measure free time to the nearest internal allocations and shift
+  boundaries. Ignore elapsed time before checkout. Count each positive remainder
+  shorter than one more visit of the same duration, including both buffers. A gap
+  exactly long enough to repeat the appointment has zero penalty.
+- For equal penalties, a visit touching an existing allocation receives a discount
+  of one buffered visit on the person's daily load. Touching both neighbors gives
+  the same discount. Prefer adjacency on an adjusted tie, then definition order.
+- A full-day service, a buffered interval crossing the local day boundary, or any
+  candidate with capacity above one switches the entire step to `least-loaded`.
+  Shared equipment in required pools does not trigger this fallback.
+- This is a local estimate for the delegated person. Other steps, equipment,
+  grid alignment, calendars and policy checks still determine whether the complete
+  plan can be booked. The strategy never moves previous bookings or guarantees
+  a globally optimal schedule.
 
 The transaction locks the candidates and all other required resources in stable order before
 reading occupancy. Keep the pool small to limit contention. A plan can involve up to 132
@@ -889,6 +911,10 @@ promotion updates the deadline. Watch sustained retries and blocked revisions al
 the booking path. Aggregation cost grows with the pending queue.
 
 ## Moving to 1.2.0
+
+RC3 adds `best-fit` to server definitions. Install RC3 on all writers before enabling
+the strategy in a new offering version. Keep old versions available for existing
+bookings. The RC2 HTTP fields, receipt shape and storage schema are unchanged.
 
 RC2 adds optional [assignment at checkout](./integration.md#define-an-offering-on-the-server)
 to RC1's [multi-step planning](./integration.md#find-a-complete-plan). Deploy the upgraded
