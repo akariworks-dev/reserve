@@ -1,6 +1,6 @@
 // Exercise the public exports outside the workspace without CMS dependencies.
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -61,6 +61,66 @@ try {
     await verifyStorage(store)
     await assert.rejects(import('payload'), { code: 'ERR_MODULE_NOT_FOUND' })
     await assert.rejects(import('@reserve/engine/dist/plan.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
+  `,
+  ])
+  // The host and the webhook plugin may have separate physical engine installations.
+  const modules = join(cwd, 'node_modules', '@reserve')
+  await cp(
+    join(modules, 'engine'),
+    join(modules, 'plugin-webhooks', 'node_modules', '@reserve', 'engine'),
+    { recursive: true },
+  )
+  await cp('contract/fixtures.js', join(cwd, 'fixtures.js'))
+  await writeFile(
+    join(cwd, 'extension.ts'),
+    `
+    import { definePlugin, type ReservePlugin } from '@reserve/engine/extensions'
+    export const clinic: ReservePlugin = definePlugin({
+      name: 'clinic',
+      policies: [{ code: 'size', allows: ({ steps }) => steps.every(s => s.guestCount <= 2) }],
+      transitionPolicies: [{ code: 'move', actions: ['reschedule'],
+        allows: ({ proposed }) => proposed.lines.length > 0 }],
+    })
+  `,
+  )
+  run([
+    resolve('node_modules/typescript/bin/tsc'),
+    '--strict',
+    '--module',
+    'NodeNext',
+    '--target',
+    'ES2022',
+    'extension.ts',
+  ])
+  run([
+    '--input-type=module',
+    '-e',
+    `
+    import assert from 'node:assert/strict'
+    import { createReserve, PermanentDeliveryError } from '@reserve/engine'
+    import { memoryStorage } from '@reserve/testing'
+    import { webhooks } from '@reserve/plugin-webhooks'
+    import { catalog, clock, stage, visits } from './fixtures.js'
+    import { clinic } from './extension.js'
+    const scope = 'test'
+    const store = memoryStorage(catalog())
+    const reserve = createReserve({
+      clock, storage: () => store, outbox: ['webhooks'],
+      plugins: [clinic, webhooks({
+        endpoint: 'https://example.test/events', secret: 'example-integration-key',
+        fetch: async () => new Response(null, { status: 400 }),
+      })],
+    })
+    const api = reserve.forRequest({ scope, principal: 'guest' })
+    await assert.rejects(api.bookings.create({
+      key: 'denied', plan: visits([{ ...stage, guestCount: 3 }]),
+    }), { code: 'policy_denied' })
+    await api.bookings.create({ key: 'allowed', plan: visits([stage]) })
+    const { failures } = await reserve.drainOutbox({ scope })
+    assert.equal(failures[0].error instanceof PermanentDeliveryError, false)
+    const [dead] = await reserve.listDeadLetters({ scope, consumer: 'webhooks' })
+    assert.equal(dead.reason, 'permanent')
+    assert.equal(dead.failures, 1)
   `,
   ])
 } finally {

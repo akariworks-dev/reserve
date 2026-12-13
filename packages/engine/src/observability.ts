@@ -1,6 +1,6 @@
 import type { QueryWork } from './queryWork.js'
 import { ReservationError, type Operation } from '@reserve/contracts'
-import { PolicyFailure } from './domain/bookingPolicies.js'
+import { HoldCutoffFailure, PolicyFailure } from './domain/bookingPolicies.js'
 
 // Only engine-defined labels leave this boundary. In particular a custom adapter
 // can throw a ReservationError with arbitrary text in its code or cause.
@@ -99,7 +99,7 @@ function safely<T>(read: () => T, fallback: T): T {
 }
 
 function failure(error: unknown, policies: readonly { code?: string }[]): Rejection {
-  if (error instanceof PolicyFailure) {
+  if (error instanceof PolicyFailure || error instanceof HoldCutoffFailure) {
     return { outcome: 'error', reason: 'policy_failure', policy: error.policy }
   }
   if (!(error instanceof ReservationError)) return { outcome: 'error', reason: 'internal_error' }

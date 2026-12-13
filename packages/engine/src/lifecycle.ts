@@ -1,6 +1,8 @@
 import { requireThat } from './input.js'
 import type { NormalizedPlan } from './input.js'
-import type { BookingPolicy } from './policies.js'
+import type { BookingPolicy, Transition } from './extensions.js'
+export type { Transition } from './extensions.js'
+import { HoldCutoffFailure, runPolicy } from './domain/bookingPolicies.js'
 import type { Allocation } from './plan.js'
 import type { Receipt } from '@reserve/contracts'
 
@@ -11,15 +13,7 @@ export type Claim = Receipt & {
   bindings?: { key: string; stepId: string }[]
 }
 export type ProposedState = Pick<Claim, 'status' | 'expiresAt' | 'lines'>
-export type Transition = 'confirm' | 'cancel' | 'release' | 'reschedule' | 'convert'
 type Action = Transition | 'create' | 'hold'
-export type TransitionPolicy = (input: {
-  action: Transition
-  nowMs: number
-  claim: Readonly<Claim>
-  proposed: Readonly<ProposedState>
-}) => boolean
-
 type Settings = {
   allowExpiredReschedule: boolean
   cancellationNoticeMinutes: number
@@ -77,10 +71,14 @@ export function requireTransition(
 function holdExpiry(lines: Allocation[], now: number, options: Settings) {
   const first = Math.min(...lines.map((line) => Date.parse(line.startTime)))
   let expiry = Math.min(now + options.holdMs, first + (options.pendingUntil === 'start' ? 0 : 1))
-  for (const policy of options.policies) {
-    if (!policy.holdUntil) continue
-    const until = policy.holdUntil(first)
-    requireThat(Number.isSafeInteger(until) && until > now, 'invalid_hold_cutoff', 503)
+  for (const { code, holdUntil } of options.policies) {
+    if (!holdUntil) continue
+    const until = runPolicy(
+      code,
+      () => holdUntil(first),
+      (value) => Number.isSafeInteger(value) && value > now,
+      HoldCutoffFailure,
+    )
     expiry = Math.min(expiry, until)
   }
   return expiry

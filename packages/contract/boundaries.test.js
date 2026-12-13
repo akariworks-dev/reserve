@@ -12,8 +12,8 @@ const allowed = {
   engine: ['@reserve/contracts', 'node:util'],
   contracts: [],
   sdk: ['@reserve/contracts'],
-  'plugin-booking-window': ['@reserve/engine'],
-  'plugin-webhooks': ['@reserve/engine', 'node:crypto'],
+  'plugin-booking-window': ['@reserve/engine/extensions'],
+  'plugin-webhooks': ['@reserve/engine/extensions', 'node:crypto'],
 }
 
 test('standalone imports respect package boundaries, declared dependencies and public exports', () => {

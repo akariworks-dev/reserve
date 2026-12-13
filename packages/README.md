@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.16.0 binds the engine and SDK to one [operation registry](./integration.md#how-operations-run). All seven commands share the same transaction and replay handling. Read the [migration notes](./integration.md#moving-to-0160) before switching writers.
+Version 0.17.0 adds [`@reserve/engine/extensions`](./integration.md#write-a-plugin) for plugin authors. The engine and SDK share one [operation registry](./integration.md#how-operations-run). Read the [migration notes](./integration.md#moving-to-0170) for stricter configuration checks.
 
 | Package | Responsibility |
 | --- | --- |

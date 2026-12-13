@@ -6,27 +6,15 @@ import type {
   ReserveOptions,
   Storage,
 } from './types.js'
+import { registerConsumers, type Handlers } from './plugins.js'
 import { configurationFields } from './configuration.js'
 import { id, requireThat } from '@reserve/contracts'
-import { retryPolicy, PermanentDeliveryError } from './retry.js'
+import { retryPolicy, isPermanentDeliveryError } from './retry.js'
 import { observeDelivery } from './observability.js'
 import { acknowledge, deliveryKey } from './outbox.js'
 
 type WorkerOptions = Pick<ReserveOptions, 'storage' | 'clock' | 'delivery' | 'observe'>
 type Dispatch = { scope: string; event: ReservationEvent; signal?: AbortSignal }
-
-function handlersFor(consumers: readonly EventConsumer[]) {
-  requireThat(Array.isArray(consumers) && consumers.length > 0, 'invalid_consumers')
-  const handlers = new Map<string, EventConsumer['deliver']>()
-  for (const consumer of consumers) {
-    requireThat(consumer && typeof consumer === 'object', 'invalid_consumer')
-    const { name, deliver } = consumer
-    id(name)
-    requireThat(!handlers.has(name) && typeof deliver === 'function', 'invalid_consumer')
-    handlers.set(name, deliver)
-  }
-  return handlers
-}
 
 async function dispatchAll(
   names: Iterable<string>,
@@ -48,12 +36,13 @@ async function dispatchAll(
 
 // Hosts with their own delivery journal can still use the stateless dispatcher.
 export function createEventDispatcher(consumers: readonly EventConsumer[], worker?: WorkerOptions) {
+  const handlers = registerConsumers(consumers)
+  requireThat(handlers.size > 0, 'invalid_consumers')
   if (worker) {
-    const bind = compileDelivery(consumers, worker)
+    const bind = compileDelivery(handlers, worker)
     requireThat(bind, 'invalid_consumers')
     return bind(worker.storage).dispatch
   }
-  const handlers = handlersFor(consumers)
   return async function dispatch({ scope, event, signal }: Dispatch) {
     id(scope)
     const eventId = id(event.eventId)
@@ -69,7 +58,7 @@ export function createEventDispatcher(consumers: readonly EventConsumer[], worke
 }
 
 export function compileDelivery(
-  consumers: readonly EventConsumer[],
+  handlers: Handlers,
   { delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>,
 ) {
   configurationFields(delivery, 'delivery', [
@@ -85,9 +74,7 @@ export function compileDelivery(
     'invalid_delivery',
   )
   const retry = retryPolicy(delivery)
-  requireThat(Array.isArray(consumers), 'invalid_consumers')
-  if (consumers.length === 0) return
-  const handlers = handlersFor(consumers)
+  if (handlers.size === 0) return
   return (open: WorkerOptions['storage']) =>
     createDeliveryWorker(open, { handlers, clock, observe, retry, leaseMs, retryMs })
 }
@@ -102,7 +89,7 @@ function createDeliveryWorker(
     leaseMs,
     retryMs,
   }: {
-    handlers: ReturnType<typeof handlersFor>
+    handlers: Handlers
     clock: () => number
     observe: WorkerOptions['observe']
     retry: ReturnType<typeof retryPolicy>
@@ -193,7 +180,7 @@ function createDeliveryWorker(
       signal?.throwIfAborted()
       await handlers.get(name)!(Object.freeze({ ...event }), { scope, signal, deliveryId: key })
     } catch (error) {
-      await finish(false, error instanceof PermanentDeliveryError)
+      await finish(false, isPermanentDeliveryError(error))
       throw error
     }
     await finish(true)

@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.16.0
+## Stan wdrożenia w 0.17.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -189,6 +189,10 @@ const groupSize: BookingPolicy = {
 ```
 
 Reguła dostaje znormalizowane etapy z uzupełnionymi wartościami domyślnymi i wyliczone alokacje. [Test spójności](../../packages/contract/architecture.test.js) porównuje dane przekazane regule podczas wyszukiwania, obliczania podsumowania, oceny i zapisu tej samej oferty.
+
+Od 0.17.0 autor wtyczki importuje [publiczne API rozszerzeń](../../packages/engine/src/extensions.ts) z `@reserve/engine/extensions`. Funkcja `definePlugin()` sprawdza pojedynczą deklarację. Przy rejestracji silnik dodatkowo wykrywa kolizje między wtyczkami i regułami aplikacji. Błąd konfiguracji wskazuje konkretne pole, np. `plugins[1].policies[0].holdUntill`. [Przykład wtyczki](../../packages/integration.md#write-a-plugin) pokazuje reguły rezerwacji i zmian stanu.
+
+Konteksty `BookingContext` i `TransitionContext` opisują dane do odczytu. Silnik wywołuje reguły synchronicznie. Wyjątek lub obietnica zwrócona przez `holdUntil` przerywa utworzenie blokady. Obserwator otrzymuje `policy_failure` i kod reguły. Odbiorcy zdarzeń mogą działać asynchronicznie. Dwie kopie silnika 0.17.0 w tej samej aplikacji rozpoznają trwałą odmowę dostarczenia dzięki wspólnemu symbolowi.
 
 [Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS przy obsłudze kolejki przez `reserve.drainOutbox` lub przy ręcznym wywołaniu `reserve.dispatch`. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja odpowiada za harmonogram uruchomień i retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
 

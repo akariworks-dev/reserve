@@ -1,5 +1,9 @@
 import { createHash, createHmac } from 'node:crypto'
-import { PermanentDeliveryError, type ReservePlugin } from '@reserve/engine'
+import {
+  definePlugin,
+  PermanentDeliveryError,
+  type ReservePlugin,
+} from '@reserve/engine/extensions'
 
 export interface WebhookOptions {
   name?: string
@@ -31,7 +35,7 @@ export function webhooks({
   ) {
     throw new TypeError('Invalid webhook settings')
   }
-  return {
+  return definePlugin({
     name,
     consumers: [
       {
@@ -63,5 +67,5 @@ export function webhooks({
         },
       },
     ],
-  }
+  })
 }

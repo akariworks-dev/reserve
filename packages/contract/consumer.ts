@@ -178,3 +178,50 @@ health.oldestFailureMs.toFixed()
 await notifications.resumeDelivery({scope:'clinic',consumer:'crm',eventId:'id'})
 // @ts-expect-error recovery is never a browser operation
 await sdk.listDeadLetters({scope:'clinic',consumer:'crm'})
+
+import {
+  definePlugin, PermanentDeliveryError, type BookingContext, type TransitionContext,
+  type DeliveryContext, type ReservePlugin,
+} from '@reserve/engine/extensions'
+
+const extension: ReservePlugin = definePlugin({
+  name: 'external',
+  policies: [{
+    code: 'small',
+    allows(context) {
+      const current: BookingContext = context
+      // @ts-expect-error policy steps are read only
+      current.steps[0].resourceIds.push('room')
+      return current.steps.every(step => step.guestCount <= 6)
+    },
+    holdUntil: first => first - 60000,
+  }],
+  transitionPolicies: [{
+    code: 'move',
+    actions: ['reschedule'],
+    allows(context) {
+      const change: TransitionContext = context
+      // @ts-expect-error no transaction is available to the policy
+      change.transaction.lock()
+      // @ts-expect-error mutation of proposed allocations is unsupported
+      change.proposed.lines[0].units++
+      // @ts-expect-error the old plan is read only too
+      change.claim.plan?.steps.pop()
+      return change.claim.lines.length === change.proposed.lines.length
+    },
+  }],
+  consumers: [{
+    name: 'external',
+    deliver(event, context) {
+      const delivery: DeliveryContext = context
+      if (!delivery.deliveryId || !event.eventId) throw new PermanentDeliveryError()
+    },
+  }],
+})
+createReserve({ storage: () => storage, plugins: [extension] })
+definePlugin({ name: 'bad', policies: [{
+  code: 'bad',
+  // @ts-expect-error the cutoff is synchronous
+  holdUntil: async () => 1,
+  allows: () => true,
+}] })

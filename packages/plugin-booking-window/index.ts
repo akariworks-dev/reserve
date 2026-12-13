@@ -1,4 +1,4 @@
-import type { BookingPolicy, ReservePlugin } from '@reserve/engine'
+import { definePlugin, type BookingPolicy, type ReservePlugin } from '@reserve/engine/extensions'
 
 /** Enforce a minimum lead time and optional rolling horizon on every stage. */
 export function bookingWindowPolicy({
@@ -33,5 +33,5 @@ export function bookingWindowPolicy({
 }
 
 export function bookingWindow(options: Parameters<typeof bookingWindowPolicy>[0]): ReservePlugin {
-  return { name: 'booking-window', policies: [bookingWindowPolicy(options)] }
+  return definePlugin({ name: 'booking-window', policies: [bookingWindowPolicy(options)] })
 }

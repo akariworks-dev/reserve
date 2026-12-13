@@ -116,3 +116,18 @@ test('invalid retry options fail at worker setup', async () => {
     await assert.rejects(setup(offline, options), { code: 'invalid_delivery' })
   }
 })
+
+test('permanent delivery errors survive separate module instances without matching ordinary errors by name', async () => {
+  const other = await import('../engine/dist/retry.js?independent')
+  assert.notEqual(other.PermanentDeliveryError, PermanentDeliveryError)
+  const permanent = await setup(() => {
+    throw new other.PermanentDeliveryError('stop')
+  })
+  await permanent.poll()
+  assert.equal((await permanent.list())[0]?.reason, 'permanent')
+  const temporary = await setup(() => {
+    throw Object.assign(Error('again'), { name: 'PermanentDeliveryError' })
+  })
+  await temporary.poll()
+  assert.equal(temporary.current().status, 'retry')
+})

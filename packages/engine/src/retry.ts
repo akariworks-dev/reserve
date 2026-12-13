@@ -1,7 +1,21 @@
 import { requireThat } from '@reserve/contracts'
 import type { DeliveryJob, DeliveryState, ReserveOptions } from './types.js'
 
-export class PermanentDeliveryError extends Error {}
+// A worker and a plugin can resolve different copies of the engine.
+const permanent = Symbol.for('@reserve/engine/PermanentDeliveryError')
+
+export class PermanentDeliveryError extends Error {
+  readonly [permanent] = true
+}
+
+export function isPermanentDeliveryError(error: unknown): boolean {
+  try {
+    return error instanceof Error && permanent in error && error[permanent] === true
+  } catch {
+    // Even property access on a thrown proxy can fail. Always finish the lease.
+    return false
+  }
+}
 
 export function retryPolicy({
   retryMs = 1000,

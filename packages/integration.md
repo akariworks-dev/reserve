@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0160) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0170) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.16.0.tgz ./vendor/reserve-engine-0.16.0.tgz ./vendor/reserve-payload-0.16.0.tgz
+npm install ./vendor/reserve-contracts-0.17.0.tgz ./vendor/reserve-engine-0.17.0.tgz ./vendor/reserve-payload-0.17.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -418,7 +418,8 @@ responses fail delivery. The host schedules retries. The dispatcher records ackn
 ### Combine business rules
 
 ```ts
-import { createReserve, ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from '@reserve/engine'
+import { createReserve } from '@reserve/engine'
+import { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from '@reserve/engine/extensions'
 
 const reserve = createReserve({
   storage,
@@ -456,6 +457,48 @@ A named transition rule can select `confirm`, `cancel`, `release`, `convert` or
 booking and transition rules. Keep callbacks synchronous and free of side effects.
 Return a boolean and use the supplied `nowMs` for time comparisons. A veto reports
 `transition_denied`. The host observer can identify the rule by code.
+
+## Write a plugin
+
+Import the extension API from `@reserve/engine/extensions`. A plugin runs as trusted
+host code. Keep the synchronous rules free of network calls, database access and
+side effects. The engine can run them repeatedly while searching and under locks
+during a write. Use an event consumer for work that needs I/O after commit.
+
+```ts
+import { definePlugin } from '@reserve/engine/extensions'
+
+export const clinicRules = definePlugin({
+  name: 'clinic-rules',
+  constraints: { maxActivePerOwner: 3 },
+  policies: [{
+    code: 'group_size',
+    allows: ({ steps }) => steps.every(step => step.guestCount <= 4),
+  }],
+  transitionPolicies: [{
+    code: 'same_staff',
+    actions: ['reschedule'],
+    allows: ({ claim, proposed }) =>
+      proposed.lines.every(line => claim.lines.some(old => old.resource === line.resource)),
+  }],
+})
+```
+
+Pass `plugins: [clinicRules]` to `createReserve` or `createReserveFactory`.
+`definePlugin` validates a single declaration and returns it. The host validates the
+merged configuration again, including plain objects. This catches duplicate names
+and policy codes across plugins. Handle `ConfigurationError` at startup and use its
+`path` and `code` to locate a mistake. Indices start at zero.
+
+| Extension type | What the callback receives | Expected result |
+| --- | --- | --- |
+| `BookingPolicy` | `BookingContext` with frozen steps, allocations, `nowMs` and `timeZone` | `allows` returns a boolean. Optional `holdUntil(firstStartMs)` returns an exclusive cutoff in epoch milliseconds. |
+| `TransitionRule` | `TransitionContext` with action, `nowMs` and isolated copies of the previous and proposed states | `allows` returns a boolean. |
+| `EventConsumer` | A committed `ReservationEvent` and `DeliveryContext` with scope, delivery ID and optional abort signal | `deliver` returns void or a promise. Throw `PermanentDeliveryError` to stop retries for a queued job. |
+
+Treat every context as read-only. The engine owns transactions, locks and the
+storage representation. Only register trusted code. Types do not sandbox a plugin.
+See [combining rules](#combine-business-rules) for `Constraints` and action filters.
 
 ## Poll queued deliveries
 
@@ -700,6 +743,25 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.17.0
+
+Upgrade the eight private packages together. Keep the database schema, receipts
+and queued deliveries. The SDK and HTTP operations are unchanged.
+
+1. Existing plain plugin objects, anonymous transition callbacks and root exports
+   remain available. Use [the extension API](./integration.md#write-a-plugin) for new plugins.
+   TypeScript now checks nested transition data as read-only. Copy arrays before
+   sorting them in place.
+2. Remove extra keys from declarations, including individual policies, calendar
+   requirements and consumers. For example, `holdUntill` fails at registration with
+   `unknown_field` and path `plugins[0].policies[0].holdUntill`.
+3. Return synchronous values from `allows` and `holdUntil`. A thrown exception,
+   promise or invalid deadline from `holdUntil` rolls back the hold with
+   `invalid_hold_cutoff` (503). The observer reports `policy_failure` and the policy code.
+4. Import `PermanentDeliveryError` from the extension API in workers. Separate
+   installations of 0.17.0 in the same process recognize the same permanent failure.
+   Upgrade the plugin's copy too. A matching error name alone has no effect.
 
 ## Moving to 0.16.0
 

@@ -1,10 +1,17 @@
-import type { Constraints, CalendarRequirement } from './constraints.js'
-import type { CompiledTransition, TransitionRule } from './transitions.js'
+import type { CompiledTransition } from './transitions.js'
+import type {
+  BookingPolicy,
+  CalendarRequirement,
+  ReservationEvent,
+  ReservePlugin,
+  TransitionPolicy,
+  TransitionRule,
+} from './extensions.js'
+export type { EventConsumer, ReservationEvent, ReservePlugin } from './extensions.js'
 import type { ReserveObserver } from './observability.js'
-import type { BookingPolicy } from './policies.js'
 import type { Service } from './plan.js'
 import type { Engine, Receipt } from '@reserve/contracts'
-import type { Claim, TransitionPolicy } from './lifecycle.js'
+import type { Claim } from './lifecycle.js'
 import type { Schedule } from './utilities/scheduleUtils.js'
 import type { BookingDefinition, CompiledDefinition, Offering } from './definitions.js'
 import type { Admin } from './admin.js'
@@ -44,12 +51,6 @@ export type HistoricalClaim = Pick<Claim, 'id' | 'actor'> & {
   status: 'pending' | 'confirmed' | 'cancelled'
 }
 export type CommandRecord = { intent: string; receipt: Receipt }
-export type ReservationEvent = Receipt & {
-  principal: string
-  eventId: string
-  action: string
-  occurredAt: number
-}
 export type DeadLetter = {
   eventId: string
   consumer: string
@@ -191,18 +192,6 @@ export type RequestContext = Pick<
     'allowDurationOverride' | 'allowExpiredReschedule' | 'allowOffGrid'
   > & { actForOwner?: boolean }
 }
-export type EventConsumer = {
-  name: string
-  deliver(
-    event: Readonly<ReservationEvent>,
-    context: {
-      scope: string
-      signal?: AbortSignal
-      deliveryId: string
-    },
-  ): Promise<void> | void
-}
-
 export type Options = Required<
   Omit<
     EngineOptions,
@@ -221,13 +210,6 @@ export type Options = Required<
     offering?: Offering
     definition?: CompiledDefinition
   }
-export interface ReservePlugin {
-  constraints?: Constraints
-  name: string
-  policies?: readonly BookingPolicy[]
-  transitionPolicies?: readonly (TransitionPolicy | TransitionRule)[]
-  consumers?: readonly EventConsumer[]
-}
 export type ReserveOptions = Pick<
   EngineOptions,
   'observe' | 'clock' | 'newId' | 'policies' | 'transitionPolicies'

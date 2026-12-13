@@ -1,14 +1,7 @@
-import { fields, id, requireThat } from '@reserve/contracts'
-import { configurationFields, setting } from './configuration.js'
-import type { ReservePlugin, Rules } from './types.js'
-
-export type CalendarRequirement = Readonly<{ code: string; maxAgeMs: number }>
-export type Constraints = Pick<
-  Rules,
-  'maxActivePerOwner' | 'cancellationNoticeMinutes' | 'rescheduleNoticeMinutes'
-> & {
-  requiredCalendars?: readonly CalendarRequirement[]
-}
+import { id, requireThat } from '@reserve/contracts'
+import { configurationFields, configurationId, setting } from './configuration.js'
+import type { Rules } from './types.js'
+import type { CalendarRequirement, Constraints, ReservePlugin } from './extensions.js'
 
 // Combine restrictions before binding storage. Only the engine acquires locks and reads facts.
 export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
@@ -76,13 +69,19 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
     )
     cancel = Math.max(cancel, cancellationNoticeMinutes)
     move = Math.max(move, rescheduleNoticeMinutes)
-    requireThat(Array.isArray(requiredCalendars), 'invalid_calendar_requirement')
-    for (const item of requiredCalendars) {
-      fields(item, ['code', 'maxAgeMs'])
-      const code = id(item.code)
+    setting(
+      Array.isArray(requiredCalendars),
+      path + '.requiredCalendars',
+      'invalid_calendar_requirement',
+    )
+    for (const [index, item] of requiredCalendars.entries()) {
+      const at = path + '.requiredCalendars[' + index + ']'
+      configurationFields(item, at, ['code', 'maxAgeMs'])
+      const code = configurationId(item.code, at + '.code')
       const age = item.maxAgeMs
-      requireThat(
+      setting(
         typeof age === 'number' && Number.isSafeInteger(age) && age >= 0,
+        at + '.maxAgeMs',
         'invalid_calendar_requirement',
       )
       calendars.set(code, Math.min(calendars.get(code) ?? Infinity, age))

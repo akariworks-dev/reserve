@@ -1,4 +1,4 @@
-import { ReservationError } from '@reserve/contracts'
+import { id, ReservationError } from '@reserve/contracts'
 
 export class ConfigurationError extends ReservationError {
   constructor(
@@ -27,5 +27,13 @@ export function configurationFields<T extends object>(
   )
   for (const key of Object.keys(value)) {
     setting(keys.includes(key as keyof T), path ? path + '.' + key : key, 'unknown_field')
+  }
+}
+
+export function configurationId(value: unknown, path: string) {
+  try {
+    return id(value)
+  } catch {
+    throw new ConfigurationError('invalid_input', path)
   }
 }

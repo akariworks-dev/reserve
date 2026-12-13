@@ -1,12 +1,16 @@
 {
   "name": "@reserve/engine",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./extensions": {
+      "types": "./dist/extensions.d.ts",
+      "default": "./dist/extensions.js"
     },
     "./admin": {
       "types": "./dist/admin.d.ts",
@@ -22,6 +26,6 @@
     "dist"
   ],
   "dependencies": {
-    "@reserve/contracts": "0.16.0"
+    "@reserve/contracts": "0.17.0"
   }
 }

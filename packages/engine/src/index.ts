@@ -16,8 +16,13 @@ import { validateTimezone } from './utilities/timezoneUtils.js'
 import { id, requireThat } from './rules.js'
 import { calendarFacts } from './facts.js'
 import { createAdmin } from './admin.js'
-export type { TransitionRule } from './transitions.js'
-export type { Constraints, CalendarRequirement } from './constraints.js'
+export type {
+  BookingPolicy,
+  TransitionRule,
+  TransitionPolicy,
+  Constraints,
+  CalendarRequirement,
+} from './extensions.js'
 export { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from './constraints.js'
 import { configure, registry } from './plugins.js'
 
@@ -47,10 +52,9 @@ export type {
   ReserveOptions,
   Reserve,
 } from './types.js'
-export type { BookingPolicy } from './policies.js'
 export type { Service, Allocation } from './plan.js'
 export type { CapacityConflict } from './impact.js'
-export type { Claim, TransitionPolicy } from './lifecycle.js'
+export type { Claim } from './lifecycle.js'
 export type { Schedule } from './utilities/scheduleUtils.js'
 
 export { createEventDispatcher } from './events.js'

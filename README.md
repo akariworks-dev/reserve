@@ -4,10 +4,10 @@ Reserve checks availability, holds capacity during checkout and books multiple r
 
 | Choose a starting point | Installation | Next step |
 | --- | --- | --- |
-| [Standalone TypeScript engine](./packages/README.md) · 0.16.0 | Build the private `@reserve/*` packages with npm in `packages/` | [Connect PostgreSQL or Payload 4](./packages/integration.md) |
+| [Standalone TypeScript engine](./packages/README.md) · 0.17.0 | Build the private `@reserve/*` packages with npm in `packages/` | [Connect PostgreSQL or Payload 4](./packages/integration.md) |
 | [Payload 3 plugin](./docs/getting-started.md) · 5.0.0-rc.1 | Install the [plugin archive](./website/public/releases/reservation-engine-5.0.0-rc.1.tgz) in a Payload 3.86+ app | [Connect your calendar](./docs/adapters.md) |
 
-Keep the two installations separate. Before moving an existing calendar, review the [migration steps](./packages/integration.md#moving-to-0160) and [historical import](./packages/integration.md#import-historical-claims). Only one system should accept bookings for the same resources.
+Keep the two installations separate. Before moving an existing calendar, review the [migration steps](./packages/integration.md#moving-to-0170) and [historical import](./packages/integration.md#import-historical-claims). Only one system should accept bookings for the same resources.
 
 ## Try the standalone engine
 
