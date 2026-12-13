@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.18.0 uses the catalog rows returned by the database when locking a plan. See [query counts](./benchmarks.md#catalog-statements-per-command) and the [upgrade guide](./integration.md#moving-to-0180). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
+Version 0.19.0 discards failed PostgreSQL connections and preserves the original error if rollback fails. See the [recovery guide](./integration.md#moving-to-0190) and [sustained HTTP benchmark](./benchmarks.md#sustained-http-writes). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |

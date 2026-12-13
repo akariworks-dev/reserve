@@ -208,40 +208,62 @@ function scoped(db, scope, active) {
 // command marks the transaction for rollback, even if the host caught it.
 export async function withPostgresTransaction(pool, work) {
   const client = await pool.connect()
-  let active = true
+  let active = false
+  let discard = false
   let failure
+  // pg forwards errors on idle pooled connections to the pool. While checked
+  // out, the client can also emit an error between two awaited statements.
+  function disconnected(error) {
+    failure ??= { error }
+    discard = true
+  }
+  client.on('error', disconnected)
   try {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+    if (failure) throw failure.error
+    active = true
+    const usable = () => active && !failure
     const result = await work({
       client,
       storage(scope) {
-        const query = scoped(client, scope, () => active && !failure)
+        const query = scoped(client, scope, usable)
         return {
           joined: true,
           ...reader(query),
           async transaction(run) {
-            if (!active || failure) throw new ReservationError('transaction_lost', 503)
+            if (!usable()) throw new ReservationError('transaction_lost', 503)
             try {
               return await run(writer(query))
             } catch (error) {
-              failure = error
+              // A callback can reject with any JS value, including null.
+              failure ??= { error }
               throw error
             }
           },
         }
       },
     })
-    if (failure) throw failure
+    if (failure) throw failure.error
     active = false
     const end = await client.query('COMMIT')
     if (end.command !== 'COMMIT') throw new ReservationError('transaction_lost', 503)
     return result
   } catch (error) {
+    // A failed BEGIN or ambiguous COMMIT leaves the session unsafe to reuse.
+    // Only attempt rollback for a live transaction, preserving the first error.
+    if (!active) discard = true
     active = false
-    await client.query('ROLLBACK')
+    if (!discard) {
+      try {
+        await client.query('ROLLBACK')
+      } catch {
+        discard = true
+      }
+    }
     throw error
   } finally {
-    client.release()
+    client.removeListener('error', disconnected)
+    client.release(discard)
   }
 }
 

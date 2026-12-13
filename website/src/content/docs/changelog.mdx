@@ -7,6 +7,12 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The native PostgreSQL adapter discards broken connections and reports the original error when rollback fails. [Review recovery after a disconnect or deadlock](/engine-migrations/#moving-to-0190). The database schema is unchanged.
+
+Run `npm run benchmark:soak` from the standalone workspace against a disposable PostgreSQL database to measure booking, rescheduling and cancellation latency over time.
+
+### Standalone engine 0.18.0
+
 Booking and rescheduling now reuse catalog rows returned by locking statements. PostgreSQL checks the same plan with fewer catalog queries. Payload on SQLite locks each group of rows in one update.
 
 [Upgrade the adapters](/engine-migrations/#moving-to-0180) without a database migration. Existing custom adapters can keep returning void from `lock`.

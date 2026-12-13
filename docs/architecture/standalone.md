@@ -1,10 +1,14 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.18.0
+## Stan wdrożenia w 0.19.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
 Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarzeń. Aplikacja synchronizuje kalendarze oraz uruchamia proces odczytujący outbox. [Instrukcja integracji i migracji](../../packages/integration.md) opisuje rzeczywiste API. Wtyczka Payload 3 pozostaje oddzielną implementacją. Rdzeń ma własny kod TypeScript w `packages/engine/src`. [Test granic pakietów](../../packages/contract/boundaries.test.js) pilnuje niezależności od CMS i głównego projektu.
+
+### Odzyskiwanie po awarii
+
+Natywny adapter PostgreSQL usuwa z puli uszkodzone połączenie. Jeśli wycofanie transakcji również się nie powiedzie, aplikacja otrzyma pierwotny błąd. [Testy z niezależnymi sesjami](../../packages/contract/postgres-faults.js) sprawdzają zerwanie połączenia, utratę odpowiedzi po zatwierdzeniu, zakleszczenie i przerwanie zapisu potwierdzenia dostawy. Aplikacja odpowiada za [bezpieczne ponawianie operacji](../../packages/integration.md#moving-to-0190). [Test obciążeniowy](../../packages/benchmarks.md#sustained-http-writes) mierzy opóźnienia i sprawdza stan bazy po anulowaniu rezerwacji.
 
 ### Walidacja przed uruchomieniem
 

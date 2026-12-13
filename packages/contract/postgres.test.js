@@ -1,4 +1,5 @@
 import { verifyStorage } from '@reserve/testing'
+import { testPostgresFaults } from './postgres-faults.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -21,6 +22,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
+  await testPostgresFaults(t, pool)
   const reserve = createReserve({ storage, clock })
   const request = { scope, principal: 'customer' }
   const api = reserve.forRequest(request)

@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0180) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0190) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.18.0.tgz ./vendor/reserve-engine-0.18.0.tgz ./vendor/reserve-payload-0.18.0.tgz
+npm install ./vendor/reserve-contracts-0.19.0.tgz ./vendor/reserve-engine-0.19.0.tgz ./vendor/reserve-payload-0.19.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -744,6 +744,16 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.19.0
+
+Upgrade the private packages together. The schema, receipts and plugin contracts are unchanged.
+
+The native PostgreSQL adapter listens for connection errors while a transaction owns a client. It invalidates joined storage on disconnect, preserves the original exception if rollback fails and discards clients after a failed transaction start, rollback or commit. Keep a pool error listener in your application for idle connections.
+
+- After PostgreSQL aborts a deadlock victim (`40P01`), retry the entire host transaction on a fresh checkout with bounded backoff. Acquire locks in a consistent order across commands.
+- If the connection drops during `COMMIT`, the result may already be durable. Reissue the reservation command with the same scope, principal, idempotency key and input to recover its receipt. Reconcile any separate host writes before retrying them. The adapter never reruns your callback automatically.
+- A worker can deliver an event and stop before saving its acknowledgment. Deduplicate by `deliveryId` at the receiver. Once the lease expires, the same revision can be delivered again before the next one becomes eligible.
 
 ## Moving to 0.18.0
 

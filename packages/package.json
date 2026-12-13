@@ -27,6 +27,7 @@
     "benchmark:layouts": "npm run build && node contract/layout-benchmark.js",
     "benchmark:availability": "npm run build && node contract/availability-benchmark.js",
     "benchmark:writes": "npm run build && node contract/write-benchmark.js",
+    "benchmark:soak": "npm run build && node contract/soak.js",
     "benchmark:catalog": "npm run build && node contract/catalog-benchmark.js",
     "benchmark:postgres": "npm run build && node contract/postgres-benchmark.js"
   },

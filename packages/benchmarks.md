@@ -2,6 +2,51 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Sustained HTTP writes
+
+Use a fresh disposable PostgreSQL database. The harness pushes the Payload schema.
+It requires a URL on `127.0.0.1` with database name `reserve_contract` and no query parameters.
+
+```sh
+RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract npm run benchmark:soak
+```
+
+Four SDK clients each create, reschedule and cancel bookings over loopback HTTP
+through the Payload 4 handlers. They share a mandatory resource pool and use
+distinct booking dates. Each client waits for its response before sending
+the next request. The test measures successful writes under contention.
+The native PostgreSQL suite separately races 1,000 attempts for a single slot.
+
+For each layout (`embedded`, then `indexed`), warm up for up to five seconds,
+then run four 30-second windows. Finish outstanding cycles before starting
+the next window. Set `RESERVE_WINDOWS` and `RESERVE_WINDOW_SECONDS` to positive
+integers for longer runs. Each `RESERVE_SOAK` line contains JSON with the
+action, sample count, elapsed window time including drain, and nearest-rank
+p50, p95 and p99 request latencies in milliseconds. Compare the same action
+across windows. No latency thresholds apply by default. Set `RESERVE_P95_MS`
+or `RESERVE_P99_MS` to a positive integer to fail if any window exceeds it.
+
+Each request has a 30-second timeout. The harness checks receipt IDs, revisions
+and statuses, then counts bookings, commands, events and remaining allocations
+for each scope. A `RESERVE_SOAK_VERIFIED` line includes the warmup cycles,
+which are excluded from the latency samples. Use representative hardware
+and traffic to establish deployment budgets.
+
+One local 0.19.0 run with Node 24.22.3 and PostgreSQL 17.12 completed
+10,500 measured requests. The table shows the highest p95 and p99 across
+the four windows for each action. Both scopes had zero allocations left
+after 3,630 cycles including warmup. These figures reflect a shared test
+machine and exclude external network and authentication costs.
+
+| Layout | Action | Requests | Highest p95 (ms) | Highest p99 (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Embedded | Create | 1,963 | 103.4 | 172.5 |
+| Embedded | Reschedule | 1,963 | 113.7 | 150.5 |
+| Embedded | Cancel | 1,963 | 116.8 | 140.6 |
+| Indexed | Create | 1,537 | 119.3 | 146.7 |
+| Indexed | Reschedule | 1,537 | 157.6 | 196.7 |
+| Indexed | Cancel | 1,537 | 147.0 | 168.0 |
+
 ## Catalog statements per command
 
 Use a fresh disposable PostgreSQL database named `reserve_contract` on
