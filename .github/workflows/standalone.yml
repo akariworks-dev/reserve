@@ -36,6 +36,8 @@ jobs:
       - run: npm test
       - name: Pack standalone archives with npm 12
         run: npm exec --yes --package=npm@12.2.3 -- npm run pack:local
+      - name: Verify the private archive checksums
+        run: cd dist && sha256sum --check SHA256SUMS
       - name: Restore a native PostgreSQL backup and verify checkout and delivery
         run: node contract/restore.js
         env:

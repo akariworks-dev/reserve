@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-The 1.0.0-rc.2 candidate covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-100-rc2) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
+The stable 1.0.0 API covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-100) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |

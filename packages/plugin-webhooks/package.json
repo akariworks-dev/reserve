@@ -1,6 +1,6 @@
 {
   "name": "@reserve/plugin-webhooks",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,6 +14,6 @@
     "dist"
   ],
   "dependencies": {
-    "@reserve/engine": "1.0.0-rc.2"
+    "@reserve/engine": "1.0.0"
   }
 }

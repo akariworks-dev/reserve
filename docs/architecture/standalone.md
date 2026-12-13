@@ -1,18 +1,18 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.0.0-rc.2
+## Stan wdrożenia w 1.0.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
 Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarzeń. Aplikacja synchronizuje kalendarze oraz uruchamia proces odczytujący outbox. [Instrukcja integracji i migracji](../../packages/integration.md) opisuje rzeczywiste API. Wtyczka Payload 3 pozostaje oddzielną implementacją. Rdzeń ma własny kod TypeScript w `packages/engine/src`. [Test granic pakietów](../../packages/contract/boundaries.test.js) pilnuje niezależności od CMS i głównego projektu.
 
-### Zakres kandydata do wydania
+### Zakres stabilnego API
 
-Wersja 1.0.0-rc.2 obejmuje rdzeń, kontrakty, SDK i natywny adapter PostgreSQL. [Zasady aktualizacji](../../packages/integration.md#moving-to-100-rc1) opisują publiczne ścieżki importu i wynik `Transaction.lock`. Wszystkie pakiety prywatne mają wspólny numer wersji. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+Stabilne API 1.0.0 obejmuje rdzeń, kontrakty, SDK i natywny adapter PostgreSQL. [Zasady aktualizacji](../../packages/integration.md#moving-to-100) opisują zakres zgodności i przejście z RC2. Wszystkie pakiety prywatne mają wspólny numer wersji. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
 
 Po [audycie](./audit-1.0.md) wprowadzono instalację przez `npm ci` z wersjonowanym plikiem blokady. Pełna kontrola deklaracji TypeScript obejmuje aplikację korzystającą z natywnego PostgreSQL i SDK. Tylko osobny przykład integracji z Payload pomija sprawdzanie typów bibliotek. [Test odtworzenia](../../packages/contract/restore.js) sprawdza spójną kopię schematów `reserve_core` i `clinic` w oddzielnej bazie, w tym dostęp do wizyty, potwierdzenia i kolejność dostaw. Przed wdrożeniem nadal trzeba przećwiczyć przywrócenie całej aplikacji wraz z uprawnieniami.
 
-### Klinika z PostgreSQL w RC2
+### Klinika z PostgreSQL
 
 [Przykładowa aplikacja](../../packages/README.md#clinic-with-postgresql) zapisuje wizytę i zamówienie kliniki w jednej transakcji. Powtórzenie zakupu po anulowaniu zwraca pierwotne potwierdzenie. Warunek na numer rewizji chroni zamówienie przed zmianą statusu na wcześniejszy. Sesja identyfikuje użytkownika przez skrót losowego identyfikatora z ciasteczka. Dostęp wygasa po 30 minutach.
 

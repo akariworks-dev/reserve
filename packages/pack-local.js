@@ -1,6 +1,7 @@
 // Build installable, private tarballs without publishing a registry release.
 import { execFileSync } from 'node:child_process'
-import { readFile, copyFile, cp, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, copyFile, cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -9,8 +10,29 @@ await mkdir(output, { recursive: true })
 const staging = await mkdtemp(join(tmpdir(), 'reserve-pack-'))
 try {
   const { workspaces } = JSON.parse(await readFile('package.json', 'utf8'))
+  const manifests = new Map()
   for (const name of workspaces) {
-    const manifest = JSON.parse(await readFile(join(name, 'package.json'), 'utf8'))
+    manifests.set(name, JSON.parse(await readFile(join(name, 'package.json'), 'utf8')))
+  }
+  const { version } = manifests.get('engine')
+  for (const [name, pkg] of manifests) {
+    if (
+      !version ||
+      pkg.version !== version ||
+      pkg.private !== true ||
+      pkg.name !== '@reserve/' + name
+    ) {
+      throw Error('Expected matching private @reserve packages in ' + name)
+    }
+    for (const [dependency, target] of Object.entries(pkg.dependencies ?? {})) {
+      if (dependency.startsWith('@reserve/') && target !== version) {
+        throw Error(name + ' must depend on ' + dependency + '@' + version)
+      }
+    }
+  }
+
+  const checksums = []
+  for (const [name, manifest] of manifests) {
     const compiled = manifest.files.includes('dist')
     const target = join(staging, name)
     await mkdir(target)
@@ -21,24 +43,44 @@ try {
     }
     await copyFile('../LICENSE', join(target, 'LICENSE'))
     if (compiled) await cp(join(name, 'dist'), join(target, 'dist'), { recursive: true })
-    const report = JSON.parse(execFileSync(process.execPath, [
-      process.env.npm_execpath, 'pack', '--json', '--ignore-scripts', '--pack-destination', output,
-    ], { cwd: target, encoding: 'utf8' }))
+    const report = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          process.env.npm_execpath,
+          'pack',
+          '--json',
+          '--ignore-scripts',
+          '--pack-destination',
+          output,
+        ],
+        { cwd: target, encoding: 'utf8' },
+      ),
+    )
     // npm 11 returns an array. npm 12 keys the report by package name.
     const archives = Object.values(report)
     const [archive] = archives
-    if (archives.length !== 1 || archive?.name !== '@reserve/' + name || !Array.isArray(archive.files)) {
+    if (
+      archives.length !== 1 ||
+      archive?.name !== manifest.name ||
+      archive.filename !== 'reserve-' + name + '-' + version + '.tgz' ||
+      !Array.isArray(archive.files)
+    ) {
       throw Error('Unexpected npm pack result for ' + name)
     }
-    const files = new Set(archive.files.map(f => f.path))
+    const files = new Set(archive.files.map((f) => f.path))
     const required = ['LICENSE']
     for (const { types, default: entry } of Object.values(manifest.exports)) {
       required.push(types.replace(/^\.\//, ''), entry.replace(/^\.\//, ''))
     }
     if (name === 'engine') required.push('dist/plan.js', 'dist/domain/bookingPolicies.d.ts')
-    if (!required.every(file => files.has(file))) throw Error('Incomplete archive ' + name)
+    if (!required.every((file) => files.has(file))) throw Error('Incomplete archive ' + name)
+    const bytes = await readFile(join(output, archive.filename))
+    checksums.push(createHash('sha256').update(bytes).digest('hex') + '  ' + archive.filename)
     console.log(archive.filename, archive.integrity)
   }
+  // dist may also contain older releases. Only cover files from this run.
+  await writeFile(join(output, 'SHA256SUMS'), checksums.join('\n') + '\n')
 } finally {
   await rm(staging, { recursive: true, force: true })
 }

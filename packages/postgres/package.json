@@ -1,6 +1,6 @@
 {
   "name": "@reserve/postgres",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "1.0.0-rc.2",
+    "@reserve/engine": "1.0.0",
     "@types/pg": "^8.20.0"
   },
   "license": "MIT",

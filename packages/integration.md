@@ -2,21 +2,24 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-100-rc2) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-100) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
 From this repository's `packages/` directory, run `npm ci` and
 `npm run pack:local`. Copy the matching archives from `dist/` to a
 vendor directory in your application and install them together.
+The build writes `dist/SHA256SUMS` for the current set of archives.
+From `dist/`, run `sha256sum --check SHA256SUMS` to check the files
+against the build manifest. Keep that manifest with the matching archives.
 
 ```sh
-npm install pg@8.20.0 ./vendor/reserve-contracts-1.0.0-rc.2.tgz ./vendor/reserve-engine-1.0.0-rc.2.tgz ./vendor/reserve-postgres-1.0.0-rc.2.tgz
+npm install pg@8.20.0 ./vendor/reserve-contracts-1.0.0.tgz ./vendor/reserve-engine-1.0.0.tgz ./vendor/reserve-postgres-1.0.0.tgz
 ```
 
 For a browser client, install the matching contracts and SDK archives together.
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental CMS integration uses `reserve-payload-1.0.0-rc.2.tgz`
+of Payload. The experimental CMS integration uses `reserve-payload-1.0.0.tgz`
 with the contracts and engine archives, Payload 4.0.0-beta.14 and its matching
 SQL adapter. No registry publication or root Payload 3 package is required.
 
@@ -768,6 +771,28 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.0.0
+
+The stable API covers `@reserve/contracts`, `@reserve/sdk`, `@reserve/engine`
+(including `/admin`, `/storage` and `/extensions`) and `@reserve/postgres`.
+Use the [public entry points](./integration.md#choose-an-entry-point). Internal modules under
+`dist` may move. All eight packages stay private. The Payload 4 adapter
+continues to use beta CMS APIs and remains experimental.
+
+From RC2, replace the installed archives together and regenerate the host
+lockfile. No native schema migration or receipt conversion is required.
+Keep the same scope, principal and idempotency keys for retries.
+The 13 HTTP operations, plan format, extension contracts and storage
+interfaces are unchanged. Upgrade the server before clients start sending
+new fields. Existing handlers reject unknown request fields.
+
+For a staged rollout, keep the old archives and lockfile, rehearse a
+[PostgreSQL restore](./README.md#rehearse-a-postgresql-restore) and
+[run the upgrade checks](./README.md#check-a-postgresql-upgrade) against
+the original installation. Verify the host's authorization and delivery
+deduplication with production-like traffic in an isolated environment.
+The [RC1 notes](#moving-to-100-rc1) cover older adapters and `Transaction.lock`.
 
 ## Moving to 1.0.0-rc.2
 
