@@ -211,3 +211,17 @@ test('a time-only move requires a new explicit plan when catalog duration or poo
   await assert.rejects(api.bookings.reschedule({ ...input, key: 'move' }), { code: 'catalog_changed' })
   await api.bookings.reschedule({ ...ref(claim), key: 'move', steps: [{ ...step, startTime: input.startTime }] })
 })
+
+test('policies see the same resource order for implicit and explicit pools on all input forms', async () => {
+  const api = setup(catalog(), { policies: [{ code: 'worker_first',
+    allows: ({ allocations }) => allocations.map(l => l.resource).join(',') === 'staff0,staff1,pool' &&
+      allocations[2].required === true,
+  }] })
+  const allOf = ['pool', 'staff1', 'staff0']
+  const [offer] = await api.availability.search({ ...query, resources: { allOf }, projection: 'first' })
+  assert.equal(offer.startTime, stage.startTime)
+  assert.equal((await api.availability.check({ ...exact, resourceIds: allOf })).available, true)
+  const held = await api.holds.create({ key: 'team', steps: [{ ...team, resources: offer.resources.map(id => ({ id })) }] })
+  await api.holds.convert({ ...ref(held), key: 'convert', steps: [{ ...team, resources: team.resources.slice(0, 2) }] })
+  await api.bookings.create({ key: 'legacy', stages: allOf.map(resource => ({ ...stage, resource, startTime: at('10:00') })) })
+})

@@ -57,57 +57,61 @@ function window(row: Stage | BookingStep, service: Service, options: Options) {
   }
 }
 
-export function stageKey(line: PlannedLine) {
+export function stageKey(line: Pick<PlannedLine, 'stepId' | 'service' | 'startTime' | 'endTime' | 'guestCount'>) {
   return line.stepId === undefined
     ? JSON.stringify([line.service, line.startTime, line.endTime, line.guestCount])
     : line.stepId
 }
 
+type BoundStep = {
+  common: ReturnType<typeof window> & { stepId?: string }
+  selected: Map<string, string | undefined>
+}
+
 // Only the v1 adapter infers a shared step from equal service windows.
-// Preserve its historical policy order without ever inheriting the first end.
-function legacyPlan(stages: Stage[], services: Map<string, Service>, options: Options) {
+// Resolve each duration independently before grouping simultaneous resources.
+function bindSteps(intent: BookingIntent, services: Map<string, Service>, options: Options): BoundStep[] {
+  if (intent.version === 2) {
+    return intent.steps.map(step => ({
+      common: { ...window(step, services.get(step.service)!, options), stepId: step.id },
+      selected: new Map(step.resources.map(row => [row.id, row.role])),
+    }))
+  }
+  const groups = new Map<string, BoundStep>()
+  for (const stage of intent.stages) {
+    const common = window(stage, services.get(stage.service)!, options)
+    const key = stageKey(common)
+    const step = groups.get(key) ?? { common, selected: new Map<string, string | undefined>() }
+    requireThat(!step.selected.has(stage.resource), 'invalid_plan')
+    step.selected.set(stage.resource, undefined)
+    groups.set(key, step)
+  }
+  return [...groups.values()]
+}
+
+// The same step must present the same resources to a policy regardless of
+// request form or whether a required pool was also selected explicitly.
+export function planIntent(intent: BookingIntent, services: Map<string, Service>, options: Options): PlannedLine[] {
   const lines: PlannedLine[] = []
-  const used = new Map<string, PlannedLine>()
-  function append(line: PlannedLine, required: boolean) {
-    const key = JSON.stringify([line.resource, line.startTime])
-    const previous = used.get(key)
-    if (previous) {
-      requireThat(required && stageKey(previous) === stageKey(line), 'invalid_plan')
-      return
-    }
-    if (services.get(line.service)!.requiredResources.includes(line.resource)) line.required = true
-    used.set(key, line)
-    lines.push(line)
-  }
-  for (const stage of [...stages.slice(1), stages[0]]) {
-    append({ ...window(stage, services.get(stage.service)!, options), resource: stage.resource }, false)
-  }
-  const expanded = new Set<string>()
-  for (const line of lines.slice()) {
-    const key = stageKey(line)
-    if (expanded.has(key)) continue
-    expanded.add(key)
-    for (const resource of services.get(line.service)!.requiredResources) {
-      append({ ...line, resource, required: true }, true)
+  const used = intent.version === 1 ? new Set<string>() : undefined
+  for (const { common, selected } of bindSteps(intent, services, options)) {
+    const required = new Set(services.get(common.service)!.requiredResources)
+    const explicit = [...selected.keys()].filter(id => !required.has(id)).sort()
+    for (const resource of explicit.concat([...required].sort())) {
+      // Only v2 can express separate simultaneous demands on one resource.
+      if (used) {
+        const key = JSON.stringify([resource, common.startTime])
+        requireThat(!used.has(key), 'invalid_plan')
+        used.add(key)
+      }
+      const role = selected.get(resource)
+      lines.push({
+        ...common, resource, ...(role === undefined ? {} : { role }),
+        ...(required.has(resource) ? { required: true } : {}),
+      })
     }
   }
   return lines
-}
-
-export function planIntent(intent: BookingIntent, services: Map<string, Service>, options: Options): PlannedLine[] {
-  if (intent.version === 1) return legacyPlan(intent.stages, services, options)
-  return intent.steps.flatMap(step => {
-    const service = services.get(step.service)!
-    const common = { ...window(step, service, options), stepId: step.id }
-    const selected = new Map(step.resources.map(row => [row.id, row.role]))
-    for (const id of service.requiredResources) {
-      if (!selected.has(id)) selected.set(id, undefined)
-    }
-    return [...selected].map(([resource, role]) => ({
-      ...common, resource, ...(role === undefined ? {} : { role }),
-      ...(service.requiredResources.includes(resource) ? { required: true } : {}),
-    }))
-  })
 }
 
 // This comparison concerns occupied resources. A receipt key still binds to the

@@ -151,6 +151,10 @@ Flexible entries each need an explicit end. Within a step, a required pool
 counts once even when explicitly selected. Separate steps consume their own
 capacity, even for identical services, guests and times. Resource order within
 a step has no effect on a replay. Step order remains part of the command.
+Within each step, policies see non-mandatory resources in ID order followed by
+mandatory pools in ID order, even when a pool was explicitly selected. Review
+older policies that depend on array positions. Prefer checking catalog roles.
+Step IDs identify lines within commands and are absent from availability queries.
 
 ```ts
 const held = await engine.holds.create({
