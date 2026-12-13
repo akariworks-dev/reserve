@@ -1,14 +1,14 @@
 # Slot Holds
 
-You’ve put the room on hold and wandered off to make tea. Can Nigel book it? That depends on how long you spend looking for the milk.
+A hold saves a slot while a customer checks out. Closing the tab leaves the hold active until it expires. To free the slot sooner, release the hold with its token.
 
 ## One slot, two people
 
 In the [meeting room demo](../website/README.md#booking-demo), you get 30 seconds. On your server the default is 10 minutes once you enable holds.
 
 1. You hold 10:30. The server returns a token and an expiry time.
-2. Nigel tries to hold the room for 10:30 too. The room takes one booking at a time, so he gets `409 slot_taken`.
-3. You can book with your token or release it. If you do neither, Nigel can try again after it expires.
+2. A second customer tries to hold the same room for 10:30. With capacity set to one booking, the server returns `409 slot_taken`.
+3. You can book with your token or release it. If you let the hold expire, the slot becomes available again.
 
 ## Turn on holds
 

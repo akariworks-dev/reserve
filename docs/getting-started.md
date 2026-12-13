@@ -1,6 +1,6 @@
 # Getting started
 
-A calendar invite tells people where to turn up. Somebody still has to book the room. [Try the demo](../website/README.md#booking-demo), then add the same 30-second hold to your app.
+[Try the booking demo](../website/README.md#booking-demo), then add the same 30-second hold to your app. You’ll check availability, hold a room and confirm a reservation.
 
 ## Installation
 
@@ -44,7 +44,7 @@ const api = createReserveApi()
 const { slots } = await api.availability({ resource, service, date })
 ```
 
-Use a date like `2030-06-10` in the room’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability leaves every slot up for grabs.
+Use a date like `2030-06-10` in the room’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability doesn’t reserve a slot.
 
 ## Hold it, then book it
 

@@ -16,14 +16,14 @@ const github = "https://github.com/wojtowicz-artur/payload-reserve";
     <section class="intro">
       <CalendarStack />
       <h1 id="_top" data-page-title tabindex="-1">
-        And now, <span>a meeting room.</span>
+        You vs. <span>the office printer.</span>
       </h1>
       <p>
-        You want it at 10:30. So&nbsp;does Nigel from Accounts.
-        <span>Nigel’s sent a calendar invite, which he believes is legally binding.</span>
+        You both want the meeting room at 10:30.
+        <span>Hold the slot first. Reservation Engine gives the printer a&nbsp;<code>409</code>.</span>
       </p>
       <div class="actions">
-        <a class="primary" href="#demo">Have a go <Icon name="down-arrow" size="1.15rem" /></a>
+        <a class="primary" href="#demo">Try the demo <Icon name="down-arrow" size="1.15rem" /></a>
         <a href="/getting-started/">Install for Payload</a>
       </div>
       <a class="release" href="/changelog/">
@@ -83,6 +83,7 @@ const github = "https://github.com/wojtowicz-artur/payload-reserve";
   }
   h1 span { color: var(--ink); }
   p > span { display: block; }
+  p code { color: var(--command); font-size: .92em; }
   p {
     max-width: 39em;
     color: var(--sl-color-gray-2);

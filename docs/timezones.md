@@ -1,6 +1,6 @@
 # Timezones
 
-The meeting starts at 10:30 in London. In Tokyo it’s already evening. Put the time zone on the invitation and save everyone a lengthy discussion about whose fault it was.
+Use the room’s time zone to look up available dates. Display the time zone next to each slot so customers know what 10:30 means.
 
 ## Business timezone
 

@@ -7,7 +7,7 @@ import { Icon } from "@astrojs/starlight/components";
   <div class="window">
     <div class="bar">
       <span class="dots" aria-hidden="true"></span>
-      Just a demo. No real bookings.
+      Demo · No real bookings
       <button class="reset" title="Reset demo" aria-label="Reset demo">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -42,8 +42,9 @@ import { Icon } from "@astrojs/starlight/components";
           </svg>
           <h2 tabindex="-1"></h2>
           <p class="when"></p>
-          <p class="rival">And Nigel? <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
+          <p class="rival">Office printer · <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
           <p class="timer" role="timer"></p>
+          <p class="queue" hidden>Print queue · ssdfg.pdf × 47</p>
           <div class="request">
             <CopyCommand label="Copy hold request"><span class="snippet"></span></CopyCommand>
           </div>
@@ -167,7 +168,8 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("pick").hidden = true;
         byClass("summary").hidden = false;
         button("release").hidden = button("confirm").hidden = false;
-        button("again").hidden = true;
+        button("again").hidden = byClass("queue").hidden = true;
+        byClass("timer").hidden = false;
         heading.textContent = time(new Date(start)) + " is on hold.";
         // Check the same start again from the other customer’s perspective.
         const second = roomAvailability().find((slot) => +slot.start === start);
@@ -189,7 +191,8 @@ import { Icon } from "@astrojs/starlight/components";
         booked.add(start);
         byClass("request").hidden = byClass("rival").hidden = true;
         heading.textContent = "Room booked.";
-        byClass("timer").textContent = "Nigel wants a meeting about this.";
+        byClass("timer").hidden = true;
+        byClass("queue").hidden = false;
         button("release").hidden = button("confirm").hidden = true;
         button("again").hidden = false;
         heading.focus({ preventScroll: true });
@@ -314,7 +317,7 @@ import { Icon } from "@astrojs/starlight/components";
     font: .73rem/1.5 var(--sl-font-mono);
   }
   .receipt:has(.request:not([hidden])) > svg { display: none; }
-  .timer { font: .8rem var(--sl-font-mono); color: var(--muted); }
+  .timer, .queue { font: .8rem var(--sl-font-mono); color: var(--muted); }
   .again { margin-inline: auto; }
   [hidden] { display: none; }
   @media (max-width: 50rem) {
