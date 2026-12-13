@@ -1,0 +1,118 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createReserve, PermanentDeliveryError } from '@reserve/engine'
+import { webhooks } from '@reserve/plugin-webhooks'
+import { memoryStorage } from '@reserve/testing'
+import { catalog, clock, stage, visits } from './fixtures.js'
+
+const scope = 'clinic'
+const consumer = 'crm'
+const queue = { scope, consumer }
+async function setup(deliver, delivery, plugin) {
+  let now = clock()
+  const store = memoryStorage(catalog())
+  const reserve = () =>
+    createReserve({
+      storage: () => store,
+      clock: () => now,
+      delivery,
+      outbox: [consumer],
+      plugins: [plugin ?? { name: 'notify', consumers: [{ name: consumer, deliver }] }],
+    })
+  await reserve()
+    .forRequest({ scope, principal: 'customer' })
+    .bookings.create({ key: 'book', plan: visits([stage]) })
+  return {
+    reserve,
+    advance: (ms) => {
+      now += ms
+    },
+    poll: (signal) => reserve().drainOutbox({ scope, signal }),
+    list: () => reserve().listDeadLetters(queue),
+    event: store.inspect().events[0],
+    current: () => [...store.inspect().deliveries.values()][0],
+  }
+}
+function offline() {
+  throw Error('offline')
+}
+
+test('backoff survives restarts, caps the delay and stops on the last failure', async () => {
+  const { poll, list, advance, reserve, event } = await setup(offline, {
+    maxAttempts: 4,
+    retryMs: 100,
+    maxRetryMs: 250,
+    jitter: 0,
+  })
+  for (const wait of [100, 200, 250]) {
+    assert.equal((await poll()).failures.length, 1)
+    advance(wait - 1)
+    assert.equal((await poll()).failures.length, 0)
+    advance(1)
+  }
+  assert.equal((await poll()).failures.length, 1)
+  advance(86400000)
+  assert.equal((await poll()).failures.length, 0)
+  const [dead] = await list()
+  assert.equal(dead.failures, 4)
+  assert.equal(dead.stoppedAt - dead.firstFailedAt, 550)
+  assert.equal(dead.reason, 'exhausted')
+  await assert.rejects(reserve().dispatch({ scope, event }), { code: 'delivery_stopped' })
+  await assert.rejects(reserve().listDeadLetters({ ...queue, limit: 0 }), { code: 'invalid_limit' })
+  await assert.rejects(reserve().resumeDelivery({ scope, ...dead, consumer: 'other' }), {
+    code: 'stale_dead_letter',
+  })
+})
+
+test('default retry does not hammer a failed receiver and jitter stays in bounds', async () => {
+  let sends = 0
+  const { poll, current } = await setup(() => {
+    sends++
+    offline()
+  })
+  for (let i = 0; i < 100; i++) await poll()
+  assert.equal(sends, 1)
+  const delay = current().after - clock()
+  assert(delay >= 750 && delay <= 1000)
+})
+
+test('an aborted send leaves the failure budget intact', async () => {
+  const controller = new AbortController()
+  const { poll, list, advance } = await setup(
+    () => {
+      controller.abort()
+      offline()
+    },
+    { maxAttempts: 1 },
+  )
+  await assert.rejects(poll(controller.signal), { name: 'AbortError' })
+  assert.deepEqual(await list(), [])
+  advance(1000)
+  await poll()
+  assert.equal((await list())[0].failures, 1)
+})
+
+test('consumers can reject a delivery permanently and webhook throttling remains retryable', async () => {
+  const custom = await setup(() => {
+    throw new PermanentDeliveryError('invalid recipient')
+  })
+  await custom.poll()
+  assert.equal((await custom.list())[0].reason, 'permanent')
+  for (const status of [400, 401, 404, 408, 425, 429, 503]) {
+    const plugin = webhooks({
+      name: consumer,
+      endpoint: 'https://example.test/events',
+      secret: 'private-secret-key',
+      fetch: async () => new Response(null, { status }),
+    })
+    const { poll, current } = await setup(undefined, undefined, plugin)
+    assert.equal((await poll()).failures.length, 1)
+    assert.equal(current().status, [400, 401, 404].includes(status) ? 'dead' : 'retry')
+  }
+})
+
+test('invalid retry options fail at worker setup', async () => {
+  for (const options of [{ maxAttempts: 0 }, { jitter: 2 }, { maxRetryMs: 5, retryMs: 10 }]) {
+    await assert.rejects(setup(offline, options), { code: 'invalid_delivery' })
+  }
+})

@@ -114,7 +114,7 @@ const definition: BookingDefinition = {
 }
 const configured = createReserve({
   storage: () => storage, definitions:[definition], rules:{maxActivePerOwner:3},
-  outbox: ['crm'], delivery:{leaseMs:15000,retryMs:1000},
+  outbox: ['crm'], delivery:{leaseMs:15000,retryMs:1000,maxRetryMs:60000,maxAttempts:5,jitter:0.2},
 })
 const checkup = configured.forRequest({
   scope:'clinic', principal:'patient', offering:'checkup',
@@ -148,3 +148,12 @@ const health = await notifications.inspectOutbox({scope:'clinic',consumer:'crm'}
 health.oldestDueMs.toFixed()
 // @ts-expect-error queue health is a server operation
 await sdk.inspectOutbox({scope:'clinic',consumer:'crm'})
+
+const [letter] = await notifications.listDeadLetters({scope:'clinic',consumer:'crm'})
+if (letter) await notifications.resumeDelivery({scope:'clinic',...letter})
+health.dead.toFixed()
+health.oldestFailureMs.toFixed()
+// @ts-expect-error recovery requires a token for the current stop
+await notifications.resumeDelivery({scope:'clinic',consumer:'crm',eventId:'id'})
+// @ts-expect-error recovery is never a browser operation
+await sdk.listDeadLetters({scope:'clinic',consumer:'crm'})

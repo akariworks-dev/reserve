@@ -2,7 +2,8 @@ import { observeOperation, type OperationDetails } from './observability.js'
 export type { ReserveObservation, ReserveObserver } from './observability.js'
 export { createReserveMetrics } from './metrics.js'
 import { createDeliveryWorker } from './events.js'
-import { inspectOutbox, outboxTargets } from './outbox.js'
+export { PermanentDeliveryError } from './retry.js'
+import { inspectOutbox, outboxTargets, recovery } from './outbox.js'
 import { definitions, type Offering } from './definitions.js'
 export type { BookingDefinition } from './definitions.js'
 import { findPlans } from './planner.js'
@@ -22,6 +23,7 @@ import { configure } from './plugins.js'
 export type {
   DeliveryState,
   DeliveryJob,
+  DeadLetter,
   DrainOptions,
   OutboxReport,
   OutboxHealth,
@@ -191,6 +193,7 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
   return (storage: ReserveOptions['storage']): Reserve => {
     requireThat(typeof storage === 'function', 'invalid_storage_factory')
     return {
+      ...recovery(storage, clock),
       inspectOutbox: ({ scope, consumer }) => inspectOutbox(storage(id(scope)), consumer, clock),
       ...(consumers.length
         ? createDeliveryWorker(consumers, { storage, clock, delivery, observe })

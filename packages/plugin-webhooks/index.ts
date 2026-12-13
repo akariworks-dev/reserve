@@ -1,5 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
-import type { ReservePlugin } from '@reserve/engine'
+import { PermanentDeliveryError, type ReservePlugin } from '@reserve/engine'
 
 export interface WebhookOptions {
   name?: string
@@ -53,7 +53,13 @@ export function webhooks({
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           })
           await response.body?.cancel()
-          if (!response.ok) throw new Error('Webhook delivery failed with HTTP ' + response.status)
+          if (!response.ok) {
+            const status = response.status
+            const message = 'Webhook delivery failed with HTTP ' + status
+            if (status >= 400 && status < 500 && ![408, 425, 429].includes(status))
+              throw new PermanentDeliveryError(message)
+            throw new Error(message)
+          }
         },
       },
     ],

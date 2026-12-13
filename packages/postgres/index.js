@@ -96,16 +96,24 @@ function writer(query) {
         ORDER BY (body->'job'->>'dueAt')::bigint, key LIMIT $4`, names, now, limit)
       return rows.map(row => row.job)
     },
+    async deadLetters(consumer,limit) {
+      const {rows}=await query(`SELECT body->'job'->'dead' AS letter FROM reserve_core.deliveries
+        WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=$2 AND body->>'status'='dead'
+        ORDER BY (body->'job'->'dead'->>'stoppedAt')::bigint, key LIMIT $3`, consumer,limit)
+      return rows.map(row=>row.letter)
+    },
     async outboxStats(consumer, now) {
       const { rows: [row] } = await query(`SELECT count(*) AS pending,
-        count(*) FILTER (WHERE deadline IS NULL) AS blocked,
+        count(*) FILTER (WHERE deadline IS NULL AND status <> 'dead') AS blocked,
+        count(*) FILTER (WHERE status='dead') AS dead, min(failed) AS first_failure,
         count(*) FILTER (WHERE deadline <= $3) AS due,
         count(*) FILTER (WHERE status='leased' AND deadline > $3) AS leased,
         count(*) FILTER (WHERE status='retry') AS retrying, min(deadline) AS earliest
-        FROM (SELECT body->>'status' AS status, (body->'job'->>'dueAt')::bigint AS deadline
+        FROM (SELECT body->>'status' AS status, (body->'job'->>'firstFailedAt')::bigint AS failed, (body->'job'->>'dueAt')::bigint AS deadline
           FROM reserve_core.deliveries
           WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=$2) AS jobs`, consumer, now)
       return {
+        dead: Number(row.dead), firstFailedAt: row.first_failure===null ? null : Number(row.first_failure),
         pending: Number(row.pending), blocked: Number(row.blocked), due: Number(row.due),
         leased: Number(row.leased), retrying: Number(row.retrying),
         earliestDueAt: row.earliest === null ? null : Number(row.earliest),

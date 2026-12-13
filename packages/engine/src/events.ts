@@ -7,6 +7,7 @@ import type {
   Storage,
 } from './types.js'
 import { id, requireThat } from '@reserve/contracts'
+import { retryPolicy, PermanentDeliveryError } from './retry.js'
 import { observeDelivery } from './observability.js'
 import { acknowledge, deliveryKey } from './outbox.js'
 
@@ -67,6 +68,7 @@ export function createDeliveryWorker(consumers: readonly EventConsumer[], worker
     Number.isSafeInteger(leaseMs) && leaseMs > 0 && Number.isSafeInteger(retryMs) && retryMs >= 0,
     'invalid_delivery',
   )
+  const retry = retryPolicy(worker.delivery)
   const clock = worker.clock ?? Date.now
   function time(offset = 0) {
     const now = clock() + offset
@@ -96,6 +98,8 @@ export function createDeliveryWorker(consumers: readonly EventConsumer[], worker
       await tx.lockKey('delivery', key)
       const state = await tx.delivery(key)
       if (state?.status === 'delivered') return
+      if (polling && state?.status === 'dead') return
+      requireThat(state?.status !== 'dead', 'delivery_stopped', 409)
       const job = state?.job
       // A poll returns candidates only. A second worker may have acquired the
       // lease or deferred this consumer since the batch was read.
@@ -128,13 +132,14 @@ export function createDeliveryWorker(consumers: readonly EventConsumer[], worker
       return row
     })
     if (!event) return false
-    async function finish(success: boolean) {
+    async function finish(success: boolean, permanent = false) {
       await store.transaction(async (tx) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(state?.status === 'leased' && state.token === token, 'delivery_lease_lost', 409)
         const { job } = state
         if (success) return acknowledge(tx, scope, key, time(), job)
+        if (job && !signal?.aborted) return tx.setDelivery(key, retry(job, time(), permanent))
         const after = time(retryMs)
         await tx.setDelivery(key, {
           status: 'retry',
@@ -148,7 +153,7 @@ export function createDeliveryWorker(consumers: readonly EventConsumer[], worker
       signal?.throwIfAborted()
       await handlers.get(name)!(Object.freeze({ ...event }), { scope, signal, deliveryId: key })
     } catch (error) {
-      await finish(false)
+      await finish(false, error instanceof PermanentDeliveryError)
       throw error
     }
     await finish(true)

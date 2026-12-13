@@ -106,13 +106,13 @@ async function verifyOutbox(storage, scope, clock, plan) {
     },
   }))
   const worker = () => createReserve({
-    ...config, delivery:{retryMs:500}, plugins:[{name:'delivery',consumers}],
+    ...config, delivery:{retryMs:500,jitter:0}, plugins:[{name:'delivery',consumers}],
   })
   const drain = () => worker().drainOutbox({scope})
   // Monitor without registering any handlers. Reads must leave the queue untouched.
   const monitor = createReserve(config)
   const status = consumer => monitor.inspectOutbox({ scope, consumer })
-  const idle = { pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
+  const idle = { dead:0, oldestFailureMs:0, pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
   assert.deepEqual(await status('calendar'), idle)
   const empty = {delivered:0,skipped:0,failures:[]}
   assert.deepEqual(await drain(), empty)
@@ -152,9 +152,47 @@ async function verifyOutbox(storage, scope, clock, plan) {
   assert.deepEqual(await status('calendar'), { ...idle, pending: 3, blocked: 2, retrying: 1 })
   assert.deepEqual(await status('mail'), idle)
   now += 500
-  assert.deepEqual(await status('calendar'), { ...ready, oldestDueMs: 0, retrying: 1 })
+  assert.deepEqual(await status('calendar'), { ...ready, oldestDueMs: 0, retrying: 1, oldestFailureMs:500 })
   for (let i=0; i<3; i++) assert.equal((await drain()).delivered,1)
   assert.deepEqual(await drain(),empty)
   assert.deepEqual(sent,{mail:[1,2,3],calendar:[1,1,2,3]})
   assert.deepEqual(await status('calendar'), idle)
+
+  const consumer = 'offline'
+  const queue = { scope, consumer }
+  const api = createReserve({ ...config, outbox:[consumer] }).forRequest(context)
+  const { id } = await api.bookings.create({ key:'stop', plan })
+  const attempts = []
+  let offline = true
+  const run = () => createReserve({
+    ...config, delivery:{maxAttempts:1}, plugins:[{name:'alerts',consumers:[{
+      name:consumer, deliver(event, {deliveryId}) {
+        attempts.push([event.revision,deliveryId])
+        if (offline) throw Error('private-error')
+      },
+    }]}],
+  }).drainOutbox({scope})
+  assert.equal((await run()).failures.length,1)
+  await api.bookings.cancel({id,revision:1,key:'cancel-stopped'})
+  now += 1000
+  assert.deepEqual(await run(),empty)
+  assert.deepEqual(await status(consumer),{...idle,pending:2,blocked:1,dead:1,oldestFailureMs:1000})
+  assert.deepEqual(await monitor.listDeadLetters({scope,consumer:'mail'}),[])
+  const [letter] = await monitor.listDeadLetters(queue)
+  assert.equal(letter.reason,'exhausted')
+  assert.doesNotMatch(JSON.stringify(letter),/private-error/)
+  const resume = () => monitor.resumeDelivery({scope,...letter})
+  const race = await Promise.allSettled([resume(),resume()])
+  assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(race.find(r=>r.status==='rejected').reason.code,'stale_dead_letter')
+  assert.equal((await run()).failures.length,1)
+  await assert.rejects(resume(),{code:'stale_dead_letter'})
+  offline=false
+  const [next] = await monitor.listDeadLetters(queue)
+  await monitor.resumeDelivery({scope,...next})
+  assert.equal((await run()).delivered,1)
+  assert.equal((await run()).delivered,1)
+  assert.deepEqual(attempts.map(([revision])=>revision),[1,1,1,2])
+  assert.equal(new Set(attempts.slice(0,3).map(([,key])=>key)).size,1)
+  assert.deepEqual(await status(consumer),idle)
 }

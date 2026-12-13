@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0100) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0110) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.10.0.tgz ./vendor/reserve-engine-0.10.0.tgz ./vendor/reserve-payload-0.10.0.tgz
+npm install ./vendor/reserve-contracts-0.11.0.tgz ./vendor/reserve-engine-0.11.0.tgz ./vendor/reserve-payload-0.11.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -389,7 +389,7 @@ transactions. For SQLite run a single serialized writer in the same process as t
   eligible on later polls. An unavailable CRM holds up only its own stream for that booking.
 - `delivered` counts acknowledgments and `skipped` counts candidates claimed, deferred or
   completed by another worker. Inspect `failures` even if the call resolved. Each failed
-  send is retried by a subsequent poll after `retryMs`. Use a positive delay in production.
+  send follows the [retry and recovery policy](#recover-stopped-deliveries).
   A failed batch read or an aborted signal rejects the call. Canceling a poll preserves
   acknowledgments for completed sends. A poll returning no jobs can mean work is leased
   or waiting for a retry.
@@ -401,6 +401,48 @@ transactions. For SQLite run a single serialized writer in the same process as t
   Use one dispatch strategy for each subscription. Manual dispatch targets all installed
   consumers, including those outside the writer's queue configuration.
 
+## Recover stopped deliveries
+
+Queued jobs default to eight failed sends per cycle. The first retry waits 750–1000 ms.
+The upper bound doubles after each failure up to five minutes. Jitter subtracts a
+random fraction of the delay to spread requests across workers. Set `jitter: 0` for
+a deterministic schedule. Set `maxRetryMs` at least as high as `retryMs`. A zero
+base delay enables immediate retries up to the attempt limit.
+
+```ts
+const worker = createReserve({
+  storage, plugins,
+  delivery: { leaseMs: 30_000, retryMs: 1_000, maxRetryMs: 300_000, jitter: 0.25, maxAttempts: 8 },
+})
+const stopped = await worker.listDeadLetters({ scope, consumer: 'crm', limit: 25 })
+```
+
+A consumer can throw `PermanentDeliveryError` from `@reserve/engine` to stop immediately.
+The webhook plugin does this for HTTP 4xx except 408, 425 and 429. Network failures,
+timeouts and 5xx responses remain retryable. The budget counts failures recorded under
+the active lease. Aborted sends and worker crashes do not consume it. A successful
+send followed by a crash may be repeated. Always deduplicate by delivery ID.
+
+Stopped jobs remain in the journal and block subsequent revisions for the same
+reservation and consumer. Both polling and manual dispatch respect this stop.
+Keep the source event. The server can list the oldest stopped jobs (default 25,
+maximum 100) without installing any handlers. Each entry contains the event ID,
+consumer, failure count, timestamps, reason (`permanent` or `exhausted`) and a
+single-use recovery token. Exception text is excluded.
+
+After fixing the receiver, authorize the operator in the host and resume the selected
+entry using its original token. Use an independently committed storage connection.
+
+```ts
+const { consumer, eventId, token } = selectedLetter
+await worker.resumeDelivery({ scope, consumer, eventId, token })
+```
+
+A later poll sends the event with the same delivery ID and a fresh failure budget.
+A concurrent or stale request returns `stale_dead_letter` (409). Refresh the list
+before deciding whether another intervention is appropriate. Keep recovery tokens
+out of logs. These operations are server-only.
+
 ## Consume committed events
 
 For manual delivery a host worker polls committed events in revision order per booking and acknowledges
@@ -411,7 +453,7 @@ by ID from the selected scope and uses a separate durable record for each
 the worker restarts. A failure still lets other consumers run. Multiple failures produce
 an `AggregateError`.
 
-Configure `delivery: { leaseMs: 30_000, retryMs: 0 }` on `createReserve` to change the defaults.
+Manual dispatch of events without a queued job retains a fixed delay (default `retryMs: 0`) and a 30-second lease. The host manages the retry limit for those events.
 Set a lease longer than the consumer timeout. A concurrent worker gets `delivery_in_progress`
 during an active lease. After a failed attempt, `retry_later` blocks early retries. A stale
 worker cannot overwrite a newer lease. No external calls run inside the delivery transaction.
@@ -504,12 +546,28 @@ job are excluded.
 | `due` | Eligible jobs, including expired leases and retries due now |
 | `leased` | Jobs under an unexpired lease |
 | `retrying` | Failed jobs in retry state, including those already due |
+| `dead` | Stopped heads awaiting operator recovery, excluded from blocked and due |
+| `oldestFailureMs` | Age of the earliest recorded failure among outstanding jobs in their current cycles, zero if none |
 | `oldestDueMs` | Time since the earliest eligible deadline, zero if none are overdue |
 
 The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.11.0
+
+Upgrade the matching packages together. Stop older workers and writers before
+activating the new ones. Older writers cannot append behind a stopped head.
+Existing 0.10.0 SQL schemas need no DDL. Existing retries keep their deadline
+and start counting failures on the next failed send. Review the new default
+retry delay and alert on `dead > 0` before enabling workers.
+
+Custom adapters implement `Transaction.deadLetters(consumer, limit)` and return
+`dead` and `firstFailedAt` (minimum failure timestamp or null) in `outboxStats`.
+Preserve the full job in the journal. Keep a dead head visible to `queueHead`
+with a null deadline and exclude it from `dueDeliveries` and `blocked`.
+Run `verifyStorage` to check recovery and fencing across sessions.
 
 ## Moving to 0.10.0
 

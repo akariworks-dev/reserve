@@ -52,11 +52,17 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
             .filter(job => job && names.includes(job.consumer) && job.dueAt !== null && job.dueAt <= now)
             .sort((a,b) => a.dueAt - b.dueAt)
             .slice(0,limit)),
+          deadLetters: async (consumer,limit) => copy([...draft.deliveries.values()]
+            .filter(row => row.status==='dead' && row.job.consumer===consumer)
+            .map(row=>row.job.dead).sort((a,b)=>a.stoppedAt-b.stoppedAt).slice(0,limit)),
           async outboxStats(consumer, now) {
+            let dead=0, firstFailedAt=null
             let pending = 0, blocked = 0, due = 0, leased = 0, retrying = 0, earliestDueAt = null
             for (const { job, status } of draft.deliveries.values()) {
               if (job?.consumer !== consumer) continue
               pending++
+              if (job.firstFailedAt != null && (firstFailedAt===null || job.firstFailedAt<firstFailedAt)) firstFailedAt=job.firstFailedAt
+              if(status==='dead'){ dead++; continue }
               if (status === 'retry') retrying++
               if (job.dueAt === null) {
                 blocked++
@@ -66,7 +72,7 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
               else if (status === 'leased') leased++
               if (earliestDueAt === null || job.dueAt < earliestDueAt) earliestDueAt = job.dueAt
             }
-            return { pending, blocked, due, leased, retrying, earliestDueAt }
+            return { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt }
           },
           event: async id => copy(draft.events.find(e => e.eventId === id)),
           delivery: async key => copy(draft.deliveries.get(key)),

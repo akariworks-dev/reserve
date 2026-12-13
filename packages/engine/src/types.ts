@@ -48,7 +48,19 @@ export type ReservationEvent = Receipt & {
   action: string
   occurredAt: number
 }
+export type DeadLetter = {
+  eventId: string
+  consumer: string
+  token: string
+  reason: 'permanent' | 'exhausted'
+  failures: number
+  firstFailedAt: number
+  stoppedAt: number
+}
 export type DeliveryJob = {
+  failures?: number
+  firstFailedAt?: number
+  dead?: DeadLetter
   claimId: string
   eventId: string
   revision: number
@@ -68,11 +80,17 @@ export type OutboxStats = {
   leased: number
   /** Includes failed deliveries whose retry deadline has already passed. */
   retrying: number
+  dead: number
+  firstFailedAt: number | null
   earliestDueAt: number | null
 }
-export type OutboxHealth = Omit<OutboxStats, 'earliestDueAt'> & { oldestDueMs: number }
+export type OutboxHealth = Omit<OutboxStats, 'earliestDueAt' | 'firstFailedAt'> & {
+  oldestDueMs: number
+  oldestFailureMs: number
+}
 export type DrainOptions = { scope: string; limit?: number; signal?: AbortSignal }
 export type DeliveryState =
+  | { status: 'dead'; job: DeliveryJob & { dead: DeadLetter } }
   | { status: 'queued'; job: DeliveryJob }
   | { status: 'delivered'; deliveredAt: number }
   | { status: 'leased'; token: string; until: number; job?: DeliveryJob }
@@ -92,6 +110,7 @@ export interface Transaction extends Reader {
   queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>
   /** Return at most limit jobs ordered by dueAt, ignoring null deadlines and other consumers. */
   dueDeliveries(consumers: string[], now: number, limit: number): Promise<DeliveryJob[]>
+  deadLetters(consumer: string, limit: number): Promise<DeadLetter[]>
   /** Aggregate unfinished queued jobs for a single consumer in one snapshot. */
   outboxStats(consumer: string, now: number): Promise<OutboxStats>
   event(eventId: string): Promise<ReservationEvent | undefined>
@@ -206,12 +225,27 @@ export type ReserveOptions = Pick<
   definitions?: readonly BookingDefinition[]
   /** Explicit consumer names for new writes. No targets means manual dispatch only. */
   outbox?: readonly string[]
-  delivery?: { leaseMs?: number; retryMs?: number }
+  delivery?: {
+    leaseMs?: number
+    retryMs?: number
+    maxRetryMs?: number
+    maxAttempts?: number
+    jitter?: number
+  }
   plugins?: readonly ReservePlugin[]
   rules?: Rules
   storage(scope: string): Storage
 }
 export interface Reserve {
+  /** Oldest stopped deliveries for one consumer. Requires independent storage. */
+  listDeadLetters(input: { scope: string; consumer: string; limit?: number }): Promise<DeadLetter[]>
+  /** Reset one stopped delivery. A token can only be used once. */
+  resumeDelivery(input: {
+    scope: string
+    consumer: string
+    eventId: string
+    token: string
+  }): Promise<void>
   /** Server-only queue health. Requires independent storage, no delivery handlers. */
   inspectOutbox(input: { scope: string; consumer: string }): Promise<OutboxHealth>
   /** Poll a single batch of committed, eligible delivery jobs. No background timer. */

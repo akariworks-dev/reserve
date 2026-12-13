@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.10.0
+## Stan wdrożenia w 0.11.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -184,6 +184,12 @@ Przy konfiguracji `createReserve({ storage, outbox: ['crm', 'mail'] })` silnik z
 [Kolejka](../../packages/engine/src/outbox.ts) utrzymuje kolejność rewizji osobno dla każdej rezerwacji i każdego odbiorcy. Dla pary rezerwacja–odbiorca tylko pierwsze oczekujące zadanie ma termin wykonania. Zapis kolejnej rewizji i potwierdzenie poprzedniej korzystają z tej samej blokady. Po potwierdzeniu silnik wyznacza termin kolejnej rewizji w tej samej transakcji. Dzięki temu awaria CRM podczas potwierdzania rezerwacji nie wstrzyma e-maila o jej anulowaniu. CRM po odzyskaniu sprawności dostanie obie zmiany po kolei.
 
 [Testy kolejki](../../packages/contract/outbox.test.js) sprawdzają równoległy odczyt, przejęcie dzierżawy i izolację zakresów. [Instrukcja migracji 0.9.0](../../packages/integration.md#moving-to-090) opisuje indeksy i zmiany w adapterach.
+
+### Awaria odbiorcy
+
+[Reguły ponowień](../../packages/engine/src/retry.ts) dotyczą zadań zapisanych w kolejce. Po ośmiu błędach lub trwałej odmowie zadanie pozostaje na początku kolejki swojej rezerwacji i odbiorcy. Zachowuje identyfikator doręczenia. Inne rezerwacje i pozostali odbiorcy mogą kontynuować pracę. W monitoringu `dead` wskazuje liczbę zatrzymanych zadań, a `oldestFailureMs` pokazuje wiek najstarszej nierozwiązanej awarii w bieżącym cyklu.
+
+Po usunięciu przyczyny operator [wznawia zadanie](../../packages/integration.md#recover-stopped-deliveries) przy użyciu jednorazowego tokenu. Dopiero potwierdzenie odbioru odblokowuje kolejną rewizję. Operacja jest dostępna po stronie serwera. Aplikacja odpowiada za uprawnienia operatora.
 
 ### Diagnostyka decyzji i doręczeń
 

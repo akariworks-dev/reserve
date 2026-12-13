@@ -4,10 +4,10 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.10.0 adds [decision and conflict metrics](./integration.md#observe-decisions-and-deliveries)
+Version 0.11.0 adds [bounded retries and recovery](./integration.md#recover-stopped-deliveries) alongside [decision and conflict metrics](./integration.md#observe-decisions-and-deliveries)
 and [queue health](./integration.md#inspect-queue-health) for
 [ordered delivery polling](./integration.md#poll-queued-deliveries). Read the
-[migration notes](./integration.md#moving-to-0100) before switching writers.
+[migration notes](./integration.md#moving-to-0110) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |

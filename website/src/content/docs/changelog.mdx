@@ -7,9 +7,11 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
-The engine now reports [booking decisions and conflicts](/engine-monitoring/#observe-decisions-and-deliveries). Check [queue health](/engine-monitoring/#inspect-queue-health) to see whether committed events are waiting for delivery.
+Queued deliveries now use [bounded retries and manual recovery](/engine-delivery/#recover-stopped-deliveries). A failed receiver can resume in order after an outage.
 
-[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0100) before switching writers.
+The engine reports [booking decisions and conflicts](/engine-monitoring/#observe-decisions-and-deliveries). Check [queue health](/engine-monitoring/#inspect-queue-health) to see whether committed events are waiting for delivery.
+
+[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0110) before switching writers.
 
 ## Payload 3 plugin {version}
 

@@ -2,6 +2,8 @@ import { id, requireThat } from '@reserve/contracts'
 import type {
   DeliveryJob,
   Options,
+  Reserve,
+  ReserveOptions,
   OutboxHealth,
   ReservationEvent,
   Storage,
@@ -37,7 +39,7 @@ export async function scheduleDeliveries(
     await lockQueue(tx, consumer, claimId)
     const head = await tx.queueHead(consumer, claimId)
     requireThat(
-      !head || (head.dueAt !== null && head.revision < revision),
+      !head || ((head.dead || head.dueAt !== null) && head.revision < revision),
       'inconsistent_outbox',
       503,
     )
@@ -79,11 +81,62 @@ export async function inspectOutbox(
   return store.transaction(async (tx) => {
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
-    const { pending, blocked, due, leased, retrying, earliestDueAt } = await tx.outboxStats(
-      consumer,
-      now,
-    )
+    const { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt } =
+      await tx.outboxStats(consumer, now)
     const oldestDueMs = earliestDueAt === null ? 0 : Math.max(0, now - earliestDueAt)
-    return { pending, blocked, due, leased, retrying, oldestDueMs }
+    return {
+      pending,
+      blocked,
+      due,
+      leased,
+      retrying,
+      dead,
+      oldestDueMs,
+      oldestFailureMs: firstFailedAt === null ? 0 : Math.max(0, now - firstFailedAt),
+    }
   })
+}
+
+export function recovery(
+  storage: ReserveOptions['storage'],
+  clock: () => number = Date.now,
+): Pick<Reserve, 'listDeadLetters' | 'resumeDelivery'> {
+  function independent(scope: string) {
+    const store = storage(id(scope))
+    requireThat(store && !store.joined, 'independent_storage_required', 503)
+    return store
+  }
+  return {
+    async listDeadLetters({ scope, consumer, limit = 25 }) {
+      requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
+      return independent(scope).transaction((tx) => tx.deadLetters(id(consumer), limit))
+    },
+    async resumeDelivery({ scope, consumer, eventId, token }) {
+      const key = deliveryKey(id(scope), id(eventId), id(consumer))
+      id(token)
+      await independent(scope).transaction(async (tx) => {
+        await tx.lockKey('delivery', key)
+        const state = await tx.delivery(key)
+        requireThat(
+          state?.status === 'dead' && state.job.dead.token === token,
+          'stale_dead_letter',
+          409,
+        )
+        const { claimId, revision } = state.job
+        await lockQueue(tx, consumer, claimId)
+        const head = await tx.queueHead(consumer, claimId)
+        requireThat(
+          head?.eventId === eventId && head.dead?.token === token,
+          'inconsistent_outbox',
+          503,
+        )
+        const dueAt = clock()
+        requireThat(Number.isSafeInteger(dueAt), 'invalid_clock')
+        await tx.setDelivery(key, {
+          status: 'queued',
+          job: { claimId, revision, eventId, consumer, dueAt },
+        })
+      })
+    },
+  }
 }

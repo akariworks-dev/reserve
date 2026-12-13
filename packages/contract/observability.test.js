@@ -157,6 +157,7 @@ test('OpenTelemetry instruments use bounded labels and count conflicts separatel
   let offline = true
   const { api, reserve, store } = setup({
     observe,
+    delivery: {retryMs:0},
     outbox: ['private-receiver'],
     plugins: [
       {
@@ -226,7 +227,7 @@ test('health reads isolate consumers and scopes, include expired leases and neve
   await api.bookings.confirm({ id, revision: 1, key: 'confirm' })
   const read = (tenant = scope, consumer = 'crm') =>
     reserve.inspectOutbox({ scope: tenant, consumer })
-  const idle = { pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
+  const idle = { dead:0, oldestFailureMs:0, pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
   assert.deepEqual(await read('other'), idle)
   assert.deepEqual(await read(scope, 'mail'), idle)
   await assert.rejects(read(scope, ''), { code: 'invalid_input' })
