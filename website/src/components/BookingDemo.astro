@@ -151,7 +151,7 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("pick").hidden = false;
         render();
         if (message) byClass("message").textContent = message;
-        days[day].focus({ preventScroll: true });
+        if (!this.closest("[hidden]")) days[day].focus({ preventScroll: true });
       };
       const tick = () => {
         const seconds = Math.ceil((expires - Date.now()) / 1000);

@@ -127,3 +127,57 @@ test("the changelog links to a checked release and the roadmap", async ({ page, 
   await page.getByRole("link", { name: "Road to 5.0" }).first().click();
   await expect(page.locator("h1")).toHaveText("Road to 5.0");
 });
+
+test("the workshop, cleanup and shared calendar examples enforce capacity", async ({ page }) => {
+  await page.goto("/#capacity");
+  const demo = page.locator("reserve-scenario:visible");
+  const result = demo.getByRole("status");
+  await demo.getByLabel("5 guests").check();
+  await expect(result).toContainText("Group fits");
+  await demo.getByLabel("6 guests").check();
+  await expect(result).toContainText("One seat short");
+  await page.locator('a[href="#buffers"]').click();
+  await demo.getByLabel("30 min").check();
+  await expect(result).toContainText("Next start at 10:30");
+  await demo.getByLabel("0 min", { exact: true }).check();
+  await expect(result).toContainText("Next start at 10:00");
+  await page.locator('a[href="#resources"]').click();
+  await demo.getByLabel("10:00").check();
+  await expect(result).toContainText("Room A is busy");
+  await demo.getByLabel("11:00").check();
+  await expect(result).toContainText("Coach is busy");
+  await demo.getByLabel("11:30").check();
+  await expect(result).toContainText("Both available");
+  await page.goBack();
+  await expect(result).toContainText("Next start at 10:00");
+});
+
+test("notice includes the cutoff and repeated wall times have distinct instants", async ({ page }) => {
+  await page.goto("/#notice");
+  const demo = page.locator("reserve-scenario:visible");
+  const result = demo.getByRole("status");
+  await demo.getByLabel("2 hours").check();
+  await expect(result).toContainText("2 available");
+  await demo.getByLabel("4 hours").check();
+  await expect(result).toContainText("No available slots");
+  await page.locator('a[href="#zones"]').click();
+  await expect(result).toContainText("00:15 UTC");
+  await expect(demo.locator(".visual")).toContainText("02:15 GMT+2");
+  await demo.getByLabel("Second 02:15").check();
+  await expect(result).toContainText("01:15 UTC");
+  await expect(demo.locator(".visual")).toContainText("02:15 GMT+1");
+});
+
+test("example links work on small screens and the calendar folds", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  await page.locator("#toggle").click();
+  await expect(page.locator("#stack")).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#stack").click();
+  await expect(page.locator("#stack")).toHaveAttribute("aria-pressed", "true");
+  for (const id of ["capacity", "buffers", "notice", "resources", "zones", "demo"]) {
+    await page.locator(`.directory a[href="#${id}"]`).click();
+    await expect(page.locator("#panel-" + id)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  }
+});
