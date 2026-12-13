@@ -34,3 +34,10 @@ export function historical(id = 'old') {
     })),
   }
 }
+
+// Each input represents one independent appointment with one selected resource.
+export function visits(rows) {
+  return { steps: rows.map(({ resource, service, ...timing }, index) => ({
+    id: 'visit-' + index, serviceId: service, resourceIds: [resource], ...timing,
+  })) }
+}

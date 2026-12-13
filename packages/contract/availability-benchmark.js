@@ -38,7 +38,7 @@ for (const clients of [1, 8]) {
 
 // A per-request host policy keeps the policy path active in both versions.
 const wrap = plugin => options => plugin({
-  ...options, authorize: () => ({ scope, actor: 'benchmark', timezone: 'Europe/Warsaw',
+  ...options, authorize: () => ({ scope, principal: 'benchmark', actor: 'benchmark', timezone: 'Europe/Warsaw',
     policies: [{ code: 'staff', allows: ({ allocations }) => allocations.some(l => l.resource.startsWith('staff')) }],
   }),
 })
@@ -57,7 +57,7 @@ async function run(api, version, scenario, round) {
     if (round) total.ms += performance.now() - batch
     for (const [n, row] of rows.entries()) {
       // Compare every field, including the stable order of equally timed offers.
-      assert.deepEqual(row.slots, expected)
+      assert.deepEqual(row.slots.map(({ plan, ...offer }) => offer), expected)
       if (!round) continue
       total.samples.push(row.elapsed)
       csv.push([name, clients, version, round, i + n, row.elapsed.toFixed(5)].join(','))
@@ -87,7 +87,7 @@ try {
     loopback(payload, scope, 'embedded', false, async next => {
       for (const scenario of cases) {
         const { days, workers, name, input } = scenario
-        scenario.expected = await old.availability.search(input)
+        scenario.expected = (await old.availability.search(input)).map(({ plan, ...offer }) => offer)
         const length = days === 1 ? workers * (name.endsWith('busy') ? 22 : 29) : days
         assert.equal(scenario.expected.length, length)
         for (let round = 0; round <= 4; round++) {

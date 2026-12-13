@@ -5,3 +5,5 @@ export declare function memoryStorage(seed: Catalog & {
 }): Storage & {
   inspect(): { claims: Map<string, Claim>; commands: Map<string, CommandRecord>; events: ReservationEvent[] }
 }
+/** Runs destructive fixture operations. Supply a fresh isolated scope. */
+export declare function verifyStorage(storage: Storage): Promise<void>

@@ -4,7 +4,7 @@ import { createReservationEngine } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
 import { resolveScheduleForDate } from '../engine/dist/utilities/scheduleUtils.js'
 import { combineDayKeyAndTime } from '../engine/dist/utilities/timezoneUtils.js'
-import { catalog } from './fixtures.js'
+import { catalog, visits } from './fixtures.js'
 
 const date = '2027-10-31'
 const zone = 'Europe/Warsaw'
@@ -70,9 +70,9 @@ test('search, summary and writes distinguish both 02:15 starts', async () => {
   assert.equal(slots.at(-1).endTime, '2027-10-31T01:45:00.000Z')
   const [summary] = await api.availability.search({ ...input, projection: 'summary' })
   assert.equal(summary.slotCount, slots.length)
-  await api.bookings.create({ key: 'first', stages: [
+  await api.bookings.create({ key: 'first', plan: visits([
     { service: 'visit', resource: 'staff0', startTime: date + 'T02:15:00+02:00' },
-  ] })
+  ]) })
   const check = offset => api.availability.check({
     serviceId: 'visit', resourceIds: ['staff0'], startTime: date + 'T02:15:00' + offset,
   })

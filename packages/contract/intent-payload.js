@@ -13,19 +13,19 @@ export async function testIntentStorage(payload, layout) {
   await store.syncCatalog(seed)
   const api = createReservationEngine({ storage: store, actor: 'owner', clock })
   const steps = ['staff0', 'staff1'].map(id => ({
-    id, service: 'visit', startTime: stage.startTime,
-    resources: [{ id, ...(id === 'staff0' ? { role: 'provider' } : {}) }],
+    id, serviceId: 'visit', startTime: stage.startTime,
+    resourceIds: [id],
   }))
-  const held = await api.holds.create({ key: 'hold', steps })
+  const held = await api.holds.create({ key: 'hold', plan: { steps } })
   const bought = await api.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
   const { id, revision } = await api.bookings.confirm({ id: held.id, revision: bought.revision, key: 'confirm' })
   const move = { id, revision, startTime: '2032-01-05T11:00Z' }
   const preview = await api.bookings.previewReschedule(move)
-  assert.equal(preview.lines.length, 4)
+  assert.equal(preview.plan.steps.length, 2)
   const moved = await api.bookings.reschedule({ ...move, key: 'move' })
   const saved = await store.claim(id)
-  assert.deepEqual(saved.lines, preview.lines)
-  assert.equal(saved.intent.version, 2)
+  assert.deepEqual(saved.plan, preview.plan)
+  assert.equal(saved.lines.length, 4)
   const at = Date.parse(move.startTime)
   assert.equal((await store.busy(['pool'], at, at + 1, clock())).length, 2)
   const patch = { resources: [{ ...pool, quantity: 1 }], services: [] }

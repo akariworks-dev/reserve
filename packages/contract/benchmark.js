@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createPayloadStorage } from '@reserve/payload'
 import { loopback } from './loopback.js'
-import { catalog, query, stage } from './fixtures.js'
+import { catalog, query, stage, visits } from './fixtures.js'
 import { start } from './payload.js'
 
 const payload = await start()
@@ -32,7 +32,7 @@ async function measure(layout) {
     await run('book', 100, async i => {
       const day = Math.floor(i / 5)
       const startTime = new Date(Date.UTC(2032, 0, 5 + day, 9 + i % 5)).toISOString()
-      const receipt = await api.bookings.create({ key: 'book-' + i, stages: [{ ...stage, startTime }] })
+      const receipt = await api.bookings.create({ key: 'book-' + i, plan: visits([{ ...stage, startTime }]) })
       assert.equal(receipt.status, 'pending')
     })
     await run('single', 100, async () => {

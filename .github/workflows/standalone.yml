@@ -1,7 +1,7 @@
 name: Standalone reservation contracts
 on:
   pull_request:
-    paths: ['packages/**', 'src/domain/**', 'src/utilities/**', '.github/workflows/standalone.yml']
+    paths: ['packages/**', 'LICENSE', '.github/workflows/standalone.yml']
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,7 @@ jobs:
       - run: npm test
       - name: Pack standalone archives with npm 12
         run: npm exec --yes --package=npm@12.2.3 -- npm run pack:local
-      - run: node --test contract/payload.test.js
+      - run: node --test contract/payload.test.js contract/postgres.test.js
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
       - run: npm run benchmark

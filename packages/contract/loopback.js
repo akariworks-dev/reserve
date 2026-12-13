@@ -6,7 +6,7 @@ import { createReserveClient } from '@reserve/sdk'
 export async function loopback(payload, scope, layout, serialize, measure, plugin = reservationPlugin) {
   const config = plugin({
     serialize, layout,
-    authorize: () => ({ scope, actor: 'benchmark' }),
+    authorize: () => ({ scope, principal: 'benchmark' }),
   })({})
   const handlers = new Map(config.endpoints.map(e => ['/api' + e.path, e.handler]))
   const server = createServer(async (req, res) => {

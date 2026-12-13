@@ -1,0 +1,145 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  padding: 0 5vw;
+  max-width: 1150px;
+  background: #f4f7f6;
+  color: #173c38;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+header,
+footer {
+  padding: 26px 0;
+  color: #476461;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #d5e0dc;
+}
+strong {
+  font-size: 19px;
+  color: #163d39;
+}
+span {
+  background: #10665c;
+  color: white;
+  padding: 4px 8px;
+  border-radius: 9px;
+  margin-right: 7px;
+}
+main {
+  margin: 56px 0;
+}
+.eyebrow {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-weight: 650;
+  color: #10665c;
+}
+h1 {
+  font:
+    500 clamp(38px, 5vw, 58px)/1.1 Georgia,
+    serif;
+  margin: 16px 0;
+  letter-spacing: -1.5px;
+}
+p {
+  color: #476461;
+}
+a,
+button {
+  color: #10665c;
+  font-weight: 600;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 34px 0 22px;
+}
+nav a,
+button {
+  border: 1px solid #cbdcd7;
+  padding: 12px 18px;
+  border-radius: 10px;
+  text-decoration: none;
+}
+nav a[aria-current],
+article button {
+  background: #10584e;
+  color: white;
+  border-color: #10584e;
+}
+section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+button,
+article {
+  background: white;
+  text-align: left;
+  padding: 22px;
+  border-radius: 15px;
+}
+button {
+  width: 100%;
+  font: 600 14px system-ui;
+  cursor: pointer;
+}
+b {
+  font-size: 21px;
+  color: #173c38;
+  font-variant-numeric: tabular-nums;
+}
+button small {
+  display: block;
+  margin: 5px 0 20px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #476461;
+}
+button:hover,
+nav a:hover {
+  border-color: #10665c;
+  box-shadow: 0 3px 12px #10584e14;
+}
+article {
+  max-width: 560px;
+  margin: 28px 0;
+}
+article button {
+  padding: 12px 18px;
+  width: auto;
+}
+footer {
+  border-top: 1px solid #d5e0dc;
+  font-size: 13px;
+}
+@media (max-width: 540px) {
+  section {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  header small {
+    max-width: 86px;
+    text-align: right;
+  }
+  b {
+    font-size: 16px;
+  }
+  button,
+  nav a {
+    padding: 12px;
+  }
+  main {
+    margin: 32px 0;
+  }
+}

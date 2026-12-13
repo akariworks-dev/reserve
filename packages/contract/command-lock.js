@@ -5,7 +5,7 @@ import { createPayloadRequest, initTransaction, commitTransaction, killTransacti
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import { createReservationEngine } from '@reserve/engine'
 import { createPayloadStorage } from '@reserve/payload'
-import { catalog, clock, stage } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.js'
 
 async function waitForLock(payload, pid) {
   for (let i = 0; i < 100; i++) {
@@ -29,14 +29,14 @@ export async function testCommandLock(t, payload, layout) {
       const convert = action === 'convert'
       const group = convert ? 'holds' : 'bookings'
       const method = create ? 'create' : convert ? 'convert' : 'confirm'
-      const base = { key: 'initial', stages: [stage] }
+      const base = { key: 'initial', plan: visits([stage]) }
       const claim = create ? null : await api()[group].create(base)
       const input = {
         key: 'repeat',
         ...(claim && { id: claim.id, revision: claim.revision }),
-        ...(convert || create ? { stages: [{ ...stage, service: create ? 'other' : 'visit' }] } : {}),
+        ...(convert || create ? { plan: visits([{ ...stage, service: create ? 'other' : 'visit' }]) } : {}),
       }
-      const other = create ? { ...input, stages: [{ ...input.stages[0], resource: 'staff1' }] } : input
+      const other = create ? { ...input, plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]) } : input
       const a = await createPayloadRequest({ payload })
       const b = await createPayloadRequest({ payload })
       let pending

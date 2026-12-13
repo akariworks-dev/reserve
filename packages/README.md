@@ -1,6 +1,22 @@
 # Standalone reservation engine
 
-This workspace is the breaking-change implementation for Payload 4. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private. Build local archives with `npm run pack:local` and install the matching engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, Payload 4 or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
+
+## Package boundaries
+
+Version 0.7.0 adds multi-step search and optional plugins. Read the
+[migration notes](./integration.md#moving-to-070) before switching writers.
+
+| Package | Responsibility |
+| --- | --- |
+| `@reserve/contracts` | Browser-safe protocol, plan validation and operation registry |
+| `@reserve/engine` | Decisions, transactions, lifecycle and administrative operations |
+| `@reserve/sdk` | Fetch client using only contracts |
+| `@reserve/payload` | Payload 4 storage and HTTP |
+| `@reserve/postgres` | Direct PostgreSQL storage and transaction integration |
+| `@reserve/testing` | Memory adapter and shared storage contract |
+| `@reserve/plugin-booking-window` | Minimum notice and rolling booking horizon |
+| `@reserve/plugin-webhooks` | Signed HTTPS delivery of committed events |
 
 ## Running the workspace
 
@@ -12,7 +28,22 @@ npm test
 npm run benchmark
 ```
 
-The build compiles the shared time, schedule, policy and capacity utilities from `../src` and the standalone TypeScript modules from `engine/src` into `engine/dist`. The standalone planner has no dependency on the Payload 3 primary-item model. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eight private archives and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+
+## Clinic demo
+
+From `packages/` run `npm run demo:clinic` and visit `http://127.0.0.1:4300`. Set `PORT` to change the port.
+The [clinic](./examples/clinic/server.js) offers a 30-minute consultation followed immediately by
+a 30-minute scan on the next five weekdays, using Europe/Warsaw time. The doctor, office,
+technician and scanner must all be available. The scanner has a ten-minute cleanup buffer.
+Open two separate browser sessions, choose the same offer, then cancel the confirmed visit.
+The second customer can reserve the released time. Retry keys are scoped to a session and offer.
+
+This is a single-process demo with synthetic data, an in-memory store and a 30-minute cookie.
+It has no patient records, durable storage or authentication. Restarting clears all data.
+The [HTTP test](./contract/clinic.test.js) exercises the entire flow.
+
+See [multi-step planning and plugins](./integration.md#find-a-complete-plan) for the corresponding API.
 
 ## Architecture decision
 
@@ -22,12 +53,12 @@ Search, booking, rescheduling and holds call the same planner and decision code.
 
 Queries are advisory. A write starts or joins a storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
 
-Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. PostgreSQL uses a transaction-scoped advisory lock on the command namespace, scope, actor and key before the first receipt read. Use READ COMMITTED and the same protocol on every writer. For a multi-command checkout, use one plan when possible or acquire locks across the checkout in a consistent order. After a deadlock or serialization failure, the host must roll back and retry the whole transaction. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
+Use one server-generated principal per authenticated actor or guest session. The claim belongs to the designated owner, defaulting to the principal. Keep scope, principal and owner stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. PostgreSQL uses a transaction-scoped advisory lock on the command namespace, scope, principal and key before the first receipt read. Use READ COMMITTED and the same protocol on every writer. For a multi-command checkout, use one plan when possible or acquire locks across the checkout in a consistent order. After a deadlock or serialization failure, the host must roll back and retry the whole transaction. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
 
 ## Standalone example
 
 ```js
-import { createReservationEngine } from '@reserve/engine'
+import { createReserve } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
 
 const storage = memoryStorage({
@@ -40,21 +71,22 @@ const storage = memoryStorage({
     { id: 'room', quantity: 1, capacityMode: 'per-reservation', schedules: [] },
   ],
 })
-const engine = createReservationEngine({ storage, actor: 'customer-1', timezone: 'Europe/Warsaw' })
+// Single scope for this example. In production, bind a store per authorized scope.
+const reserve = createReserve({ storage: () => storage })
+const engine = reserve.forRequest({ scope: 'clinic', principal: 'customer-1', timezone: 'Europe/Warsaw' })
 const [offer] = await engine.availability.search({
   serviceId: 'visit', resources: { anyOf: ['anna'] },
   range: { from: '2032-01-05', to: '2032-01-12' }, projection: 'first',
 })
 if (offer) {
-  const steps = [{
-    id: 'consultation', service: 'visit', startTime: offer.startTime,
-    resources: offer.resources.map(id => ({ id })),
-  }]
-  const held = await engine.holds.create({ steps, key: 'cart-1-hold' })
+  const { plan } = offer
+  const decision = await engine.availability.evaluate({ plan })
+  if (!decision.available) throw Error(decision.reason)
+  const held = await engine.holds.create({ plan, key: 'cart-1-hold' })
   const visit = await engine.holds.convert({ id: held.id, revision: held.revision, key: 'cart-1-book' })
   const change = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T13:00:00+01:00' }
   const preview = await engine.bookings.previewReschedule(change)
-  console.log(preview.lines)
+  console.log(preview.plan)
   await engine.bookings.reschedule({ ...change, key: 'cart-1-move' })
 }
 ```
@@ -93,21 +125,48 @@ principal or server configuration can opt into `allowOffGrid: true` for
 a manual appointment. Search always advertises the grid. An optional
 absolute `notBefore` on search limits returned starts before aggregation.
 Use a booking policy to enforce a minimum lead time on writes.
-Both availability methods accept `excludeReservationId` for previewing a move
-of the actor's own pending or confirmed booking. A successful preview confers no lock.
+All availability methods accept `excludeReservationId` for previewing a move
+of the designated owner's pending or confirmed booking. A successful preview confers no lock.
 
 Requests reject unknown fields. In particular, sending `startTime` to search or
 `holdToken` to create returns 400. For new holds, pass `id`, `revision` and `key` to `holds.convert`.
-Older holds require an explicit plan. A missing hold returns 404.
+A missing hold returns 404.
 For a fixed service, any supplied end must match the planned end. An authorized
-staff member can set `durationMinutes` on search, check and individual stages
+staff member can set `durationMinutes` on search, check and individual steps
 if the catalog service specifies e.g. `durationOverride: { min: 30, max: 90 }`
 and the trusted engine configuration or authorization result grants
 `allowDurationOverride: true`. Never derive this permission from request data.
 The compact conversion and time-only move reuse the saved override and check
 the current grant. An explicit replacement plan must supply its own duration.
 
-The limits are 90 calendar days, 100 alternative resources or 16 simultaneous resources, 50,000 returned slots, 16 explicit resource assignments across up to 16 steps per command and 32 mandatory resources per service. Use smaller windows for dense calendars. Search handles a single service per request. A multi-stage checkout should claim all stages in one hold.
+The limits are 90 calendar days, 100 alternative resources or 16 simultaneous resources, 50,000 returned slots, 16 explicit resource assignments across up to 16 steps per command and 32 mandatory resources per service. Use smaller windows for dense calendars. Search handles a single service per request. A multi-stage checkout should claim all steps in one hold.
+
+## Native PostgreSQL
+
+Use `@reserve/postgres` with `pg` 8, `@reserve/engine` and `@reserve/contracts` for a deployment independent of Payload.
+
+```ts
+import { Pool } from 'pg'
+import { createReserve } from '@reserve/engine'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
+
+const pool = new Pool()
+await installPostgres(pool) // Provision the reserve_core schema once with a migration role.
+const reserve = createReserve({ storage: scope => createPostgresStorage(pool, { scope }) })
+await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog)
+
+await withPostgresTransaction(pool, async ({ client, storage }) => {
+  const api = createReserve({ storage }).forRequest({ scope, principal, timezone })
+  const receipt = await api.bookings.create({ plan, key })
+  await persistOrder(client, receipt)
+})
+```
+
+The callback owns one checkout. Use the supplied client for application SQL. Leave commit,
+rollback and connection release to the adapter. Keep scope names stable and use the same
+backend for every writer of a physical pool. Native tables and Payload collections are distinct.
+For a custom adapter implement the interfaces from `@reserve/engine/storage` and run
+`verifyStorage(emptyDisposableStore)` from `@reserve/testing` against a fresh scope.
 
 ## Payload 4 integration
 
@@ -129,7 +188,7 @@ await store.seed(catalog)
 await store.setSchedules('anna', validatedSchedules, 0)
 ```
 
-The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, actor, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, quotas and guest session identity in the host. A principal can mutate only its own claims. A staff workflow acting on behalf of another owner needs explicit delegated authorization in the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. The host can return a scoped `externalBusy` callback with the principal. Return blocked intervals in epoch milliseconds, already filtered to the requested resources. Invalid or unavailable data fails closed. Use a synchronized local source, as writes read under lock.
+The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, principal, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, quotas and guest session identity in the host. To act for another owner, staff need an explicit verified `owner` and `grants.actForOwner` from the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. See the [integration guide](./integration.md) for delegated ownership, immutable calendar snapshots and the event dispatcher.
 
 The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@reserve/sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host still needs to consume events, deduplicate by eventId and implement its retention policy.
 
@@ -139,16 +198,18 @@ The workspace tests target Payload 4.0.0-beta.14. A server checkout can share
 one active SQL transaction with CRM updates, consent records and the outbox.
 
 ```js
+import { createReserve } from '@reserve/engine'
+import { createPayloadStorage } from '@reserve/payload'
 import { createPayloadRequest, initTransaction, commitTransaction, killTransaction } from 'payload'
 
 const req = await createPayloadRequest({ payload })
 if (!await initTransaction(req)) throw Error('Checkout needs a transaction')
 try {
-  const storage = createPayloadStorage(payload, { scope, req })
-  const engine = createReservationEngine({
-    actor, storage, timezone: 'Europe/Warsaw',
-    pendingUntil: 'start', rescheduleStatus: 'pending', externalBusy,
+  const reserve = createReserve({
+    storage: scope => createPayloadStorage(payload, { scope, req }),
+    rules: { pendingUntil: 'start', rescheduleStatus: 'pending' },
   })
+  const engine = reserve.forRequest({ scope, principal, timezone: 'Europe/Warsaw', providers })
   const receipt = await engine.holds.convert(command)
   await persistCheckout({ req, receipt })
   await commitTransaction(req)
@@ -209,7 +270,7 @@ room, a policy and a one-hour booking on alternate days. It compares single
 and four-person searches on open and busy days and 7/18-day summaries at
 concurrency 1 and 8. Each case warms up 16 calls per version, alternates the
 order over four rounds of 40 timed calls and checks all responses against
-the baseline, including offer order. The reported p50 and p95 use nearest rank.
+the baseline, including offer order. The comparison omits the new plan field for older baselines. The reported p50 and p95 use nearest rank.
 Throughput excludes assertions and setup. The benchmark excludes the host
 application, authentication, payment and writes.
 

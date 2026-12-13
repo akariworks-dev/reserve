@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReservationEngine, validateCatalog, validateSchedules } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
-import { catalog, clock, stage } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.js'
 
 test('every flexible stage requires its own end and duplicates never depend on position', async () => {
   const seed = catalog()
@@ -10,10 +10,13 @@ test('every flexible stage requires its own end and duplicates never depend on p
   const api = createReservationEngine({ storage: memoryStorage(seed), actor: 'owner', clock })
   const flex = { ...stage, service: 'other', resource: 'staff1', startTime: '2032-01-05T09:15Z' }
   const b = { ...stage, resource: 'staff1' }
-  for (const stages of [[stage, flex], [flex, stage], [stage, stage, b], [b, stage, stage]]) {
-    await assert.rejects(api.holds.create({ stages, key: 'hold' }), { code: 'invalid_plan' })
+  for (const stages of [[stage, flex], [flex, stage]]) {
+    await assert.rejects(api.holds.create({ plan: visits(stages), key: 'hold' }), { code: 'invalid_plan' })
   }
-  await api.holds.create({ key: 'hold', stages: [stage, { ...flex, endTime: '2032-01-05T09:45Z' }] })
+  for (const rows of [[stage, stage, b], [b, stage, stage]]) {
+    await assert.rejects(api.holds.create({ plan: visits(rows), key: 'hold' }), { code: 'slot_taken' })
+  }
+  await api.holds.create({ key: 'hold', plan: visits([stage, { ...flex, endTime: '2032-01-05T09:45Z' }]) })
 })
 
 test('catalog and direct schedule validation reject malformed hours, dates and exceptions', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReservationEngine } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
-import { catalog, clock, query } from './fixtures.js'
+import { catalog, clock, query, visits } from './fixtures.js'
 
 test('fixed alternatives match exact checks, including vetoes, buffered pools and both DST shifts', async () => {
   const seed = catalog(4)
@@ -33,7 +33,8 @@ test('fixed alternatives match exact checks, including vetoes, buffered pools an
     const { availability } = createReservationEngine({
       storage: memoryStorage(seed), timezone: 'Europe/Warsaw', actor: 'owner',
       clock: () => at(10), pendingUntil: 'start', allowDurationOverride: true, slotStepMinutes: 20,
-      externalBusy: async () => [{ resource: pool.id, blockedStart: at(89), blockedEnd: at(119) }],
+      providers: [{ code: 'room', version: 'v1', asOf: at(10), maxAgeMs: 1000,
+        intervals: [{ resource: pool.id, blockedStart: at(89), blockedEnd: at(119) }] }],
       policies: [{ code: 'staff', allows: ({ allocations }) =>
         allocations.length === 2 && (allocations[0].resource !== a.id || allocations[0].startTime !== iso(30)) }],
     })
@@ -44,7 +45,10 @@ test('fixed alternatives match exact checks, including vetoes, buffered pools an
       const startTime = iso(minute)
       for (const { id, resources } of alternatives) {
         const check = await availability.check({ ...common, resourceIds: resources, startTime })
-        if (check.available) expected.push({ date: from, alternativeId: id, resources, startTime, endTime: check.endTime })
+        if (check.available) expected.push({
+          date: from, alternativeId: id, resources, startTime, endTime: check.endTime,
+          plan: { steps: [{ id: 'visit', ...common, startTime, endTime: check.endTime, resourceIds: resources }] },
+        })
       }
     }
     assert.equal(expected[0].alternativeId, 'b')
@@ -68,9 +72,9 @@ test('fixed searches never reuse booked capacity or policy decisions from anothe
   const options = { storage, actor: 'owner', clock }
   const api = createReservationEngine(options)
   const [first] = await api.availability.search(query)
-  const booked = await api.bookings.create({ key: 'a', stages: [
+  const booked = await api.bookings.create({ key: 'a', plan: visits([
     { service: 'visit', resource: 'staff0', startTime: first.startTime },
-  ] })
+  ]) })
   const summary = { ...query, projection: 'summary' }
   assert.equal((await api.availability.search(summary))[0].firstAvailableAt, first.endTime)
   assert.equal((await api.availability.search({ ...summary, excludeReservationId: booked.id }))[0].firstAvailableAt,

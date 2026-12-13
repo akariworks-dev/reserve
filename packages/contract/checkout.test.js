@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReservationEngine } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
-import { catalog, clock, query, stage } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const exact = { serviceId: 'visit', startTime: '2032-01-05T13:00:00+01:00', resourceIds: ['staff0'] }
 const ref = ({ id, revision }) => ({ id, revision })
@@ -17,37 +17,37 @@ test('exact interval, authorized fixed duration, hold, conversion and move agree
   const input = { ...exact, durationMinutes: 45 }
   const stages = [{ ...stage, startTime: exact.startTime, durationMinutes: 45 }]
   await assert.rejects(guest.availability.check(input), { code: 'duration_forbidden' })
-  await assert.rejects(guest.bookings.create({ stages, key: 'denied' }), { code: 'duration_forbidden' })
+  await assert.rejects(guest.bookings.create({ plan: visits(stages), key: 'denied' }), { code: 'duration_forbidden' })
   await assert.rejects(e.availability.search({ ...query, durationMinutes: 15 }), { code: 'invalid_duration' })
   await assert.rejects(e.availability.check({ ...input, serviceId: 'other' }), { code: 'duration_forbidden' })
   const slot = await e.availability.check(input)
   assert.deepEqual(slot, { available: true, startTime: '2032-01-05T12:00:00.000Z', endTime: '2032-01-05T12:45:00.000Z' })
   const offers = await e.availability.search({ ...query, durationMinutes: 45 })
   assert.equal(offers.find(o => o.startTime === slot.startTime).endTime, slot.endTime)
-  const hold = await e.holds.create({ stages, key: 'hold' })
+  const hold = await e.holds.create({ plan: visits(stages), key: 'hold' })
   assert.deepEqual(await e.availability.check(input), { available: false, reason: 'slot_taken' })
-  await assert.rejects(e.holds.convert({ ...ref(hold), key: 'buy', stages: [{ ...stage, startTime: slot.startTime }] }),
+  await assert.rejects(e.holds.convert({ ...ref(hold), key: 'buy', plan: visits([{ ...stage, startTime: slot.startTime }]) }),
     { code: 'hold_mismatch' })
-  const receipt = await e.holds.convert({ ...ref(hold), key: 'buy', stages })
+  const receipt = await e.holds.convert({ ...ref(hold), key: 'buy', plan: visits(stages) })
   const preview = { ...input, excludeReservationId: receipt.id }
   assert.deepEqual(await e.availability.check(preview), slot)
   const other = createReservationEngine({ ...options, actor: 'b' })
   await assert.rejects(other.availability.search({ ...query, excludeReservationId: receipt.id }), { code: 'not_found' })
   const moved = await e.bookings.reschedule({ ...ref(receipt), key: 'move',
-    stages: [{ ...stages[0], startTime: '2032-01-05T12:15Z' }] })
+    plan: visits([{ ...stages[0], startTime: '2032-01-05T12:15Z' }]) })
   assert.deepEqual((await storage.claim(moved.id)).lines.map(l => l.endTime),
     Array(2).fill('2032-01-05T13:00:00.000Z'))
 })
 
 test('unknown fields and invalid instants never silently change the request', async () => {
   const e = createReservationEngine({ storage: memoryStorage(catalog()), actor: 'a', clock })
-  const book = stage => e.bookings.create({ key: 'x', stages: [stage] })
+  const book = stage => e.bookings.create({ key: 'x', plan: visits([stage]) })
   await assert.rejects(book({ ...stage, staffDurationMinutes: 45 }), { code: 'unknown_field' })
   await assert.rejects(book({ ...stage, endTime: '2032-01-05T09:45Z' }), { code: 'end_time_mismatch' })
   for (const startTime of ['2032-02-31T11:00Z', '2032-01-05T09:00', '2032-01-05T24:00Z']) {
     await assert.rejects(e.availability.check({ ...exact, startTime }), { code: 'invalid_time' })
   }
-  await assert.rejects(e.holds.convert({ key: 'x', id: 'missing', revision: 1, stages: [stage] }), { code: 'not_found' })
+  await assert.rejects(e.holds.convert({ key: 'x', id: 'missing', revision: 1, plan: visits([stage]) }), { code: 'not_found' })
   assert.equal((await book(stage)).status, 'pending')
 })
 
@@ -56,19 +56,19 @@ test('a started pending visit releases its entire plan and cannot be confirmed l
   const storage = memoryStorage(catalog())
   const e = createReservationEngine({ storage, actor: 'a', clock: () => now,
     pendingUntil: 'start', rescheduleStatus: 'pending' })
-  const visit = await e.bookings.create({ key: 'create', stages: [stage] })
+  const visit = await e.bookings.create({ key: 'create', plan: visits([stage]) })
   const confirmed = await e.bookings.confirm({ ...ref(visit), key: 'confirm' })
   assert.equal(confirmed.expiresAt, null)
-  const moved = await e.bookings.reschedule({ ...ref(confirmed), key: 'move', stages: [
+  const moved = await e.bookings.reschedule({ ...ref(confirmed), key: 'move', plan: visits([
     { ...stage, startTime: '2032-01-05T13:00Z' }, { ...stage, startTime: '2032-01-05T11:45Z' },
-  ] })
+  ]) })
   assert.equal(moved.status, 'pending')
   assert.equal(moved.expiresAt, Date.parse('2032-01-05T11:45Z'))
   now = moved.expiresAt - 1
   assert.equal((await e.availability.check(exact)).available, false)
   now++
   assert.equal((await e.availability.check(exact)).available, true)
-  await e.bookings.create({ key: 'new', stages: [{ ...stage, startTime: exact.startTime }] })
+  await e.bookings.create({ key: 'new', plan: visits([{ ...stage, startTime: exact.startTime }]) })
   await assert.rejects(e.bookings.confirm({ ...ref(moved), key: 'late' }), { code: 'pending_expired' })
 })
 
@@ -88,7 +88,7 @@ test('alternative teams share one range read, summaries count distinct starts an
   assert.deepEqual(reads, ['services', 'resources', 'busy'])
   const teams = await e.availability.search({ ...input, projection: 'resources' })
   assert.deepEqual(teams.map(t => t.alternativeId), ['a', 'b'])
-  await e.bookings.create({ key: 'other', stages: [{ ...stage, service: 'other', resource: 'staff1' }] })
+  await e.bookings.create({ key: 'other', plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]) })
   assert.equal((await e.availability.search({ ...input, projection: 'first' }))[0].alternativeId, 'b')
   await assert.rejects(e.availability.search({ ...input, resources: query.resources }), { status: 400 })
 })

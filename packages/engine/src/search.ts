@@ -1,0 +1,203 @@
+import type { Reader, Options } from './types.js'
+import type {
+  Check,
+  CheckResult,
+  Decision,
+  Evaluate,
+  Search,
+  SearchResult,
+  Offer,
+  DaySummary,
+} from '@reserve/contracts'
+import { commonHours, exclusion, selections, validateRange } from './ranges.js'
+import { candidates } from './domain/time.js'
+import {
+  addDaysToDayKey,
+  combineDayKeyAndTime,
+  getDayKeyInTimezone,
+} from './utilities/timezoneUtils.js'
+import {
+  durationFor,
+  id,
+  instant,
+  required,
+  requireThat,
+  unique,
+  validateService,
+} from './rules.js'
+import { normalizePlan } from './input.js'
+import { planIntent } from './plan.js'
+import { snapshot } from './facts.js'
+import { assess, prepare } from './planning.js'
+
+type Slot = { start: Date; end: Date }
+
+async function load(reader: Reader, options: Options, input: Search, choices: string[]) {
+  const serviceId = id(input.serviceId)
+  const exclude = await exclusion(reader, options, input.excludeReservationId)
+  const services = await reader.services([serviceId])
+  const service = services.get(serviceId)
+  validateService(service)
+  const duration = durationFor(service, input.durationMinutes, options)
+  const ids = required(service, choices)
+  const catalog = await reader.resources(ids)
+  requireThat(
+    ids.every((key) => catalog.has(key)),
+    'unknown_resource',
+    404,
+  )
+  return { exclude, services, service, catalog, duration }
+}
+
+async function exact(reader: Reader, options: Options, input: Evaluate) {
+  const plan = normalizePlan(input.plan)
+  const exclude = await exclusion(reader, options, input.excludeReservationId)
+  const prepared = await prepare(reader, plan, options)
+  return assess(reader, options, plan, prepared, exclude)
+}
+
+export async function evaluate(
+  reader: Reader,
+  options: Options,
+  input: Evaluate,
+): Promise<Decision> {
+  const { reason } = await exact(reader, options, input)
+  return reason ? { available: false, reason } : { available: true }
+}
+
+// Single-interval convenience method, sharing the full plan path.
+export async function check(reader: Reader, options: Options, input: Check): Promise<CheckResult> {
+  const { excludeReservationId, ...step } = input
+  const { reason, lines } = await exact(reader, options, {
+    excludeReservationId,
+    plan: { steps: [{ ...step, id: 'visit' }] },
+  })
+  if (reason) return { available: false, reason }
+  return { available: true, startTime: lines[0].startTime, endTime: lines[0].endTime }
+}
+
+export async function search<T extends Search>(
+  reader: Reader,
+  options: Options,
+  input: T,
+): Promise<SearchResult<T>>
+export async function search(reader: Reader, options: Options, input: Search) {
+  const { serviceId, range, projection = 'slots', guestCount = 1, durationMinutes } = input
+  const { from, to } = validateRange(range)
+  requireThat(['slots', 'days', 'first', 'resources', 'summary'].includes(projection))
+  requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
+  const groups = selections(input)
+  const choices = unique(groups.flatMap((g) => g.resources))
+  requireThat(choices.length <= 100)
+  const earliest = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
+  const { services, service, catalog, duration, exclude } = await load(
+    reader,
+    options,
+    input,
+    choices,
+  )
+  const midnight = (day: string) => combineDayKeyAndTime(day, '00:00', options.timezone).getTime()
+  const data = await snapshot(
+    reader,
+    catalog,
+    midnight(from) - (service.bufferTimeBefore ?? 0) * 60000,
+    midnight(to) + (service.bufferTimeAfter ?? 0) * 60000,
+    options,
+    exclude,
+  )
+  // A fixed search changes only the instants, never the resources or units.
+  // Build its template lazily, so groups without candidates do no planning.
+  const selectionsByGroup = groups.map((selection) => {
+    function planSlot({ start, end }: Slot) {
+      return {
+        steps: [
+          {
+            id: 'visit',
+            serviceId,
+            resourceIds: [...selection.resources],
+            guestCount,
+            startTime: start.toISOString(),
+            ...(service.durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
+            ...(durationMinutes === undefined ? {} : { durationMinutes }),
+          },
+        ],
+      }
+    }
+    let accepts: ((slot: Slot) => boolean) | undefined
+    function available(slot: Slot, sameDay: boolean) {
+      if (service.durationType !== 'fixed' || !sameDay) {
+        const plan = planSlot(slot)
+        return !data.evaluate(planIntent(plan, services, options), services, plan)
+      }
+      if (!accepts) {
+        const plan = planSlot(slot)
+        accepts = data.prepareFixed(planIntent(plan, services, options), service, plan.steps[0])
+      }
+      return accepts(slot)
+    }
+    return { selection, keys: required(service, selection.resources), available, planSlot }
+  })
+  const result: (Offer | DaySummary | { date: string })[] = []
+  const found = new Set()
+  for (let date = from; date < to; date = addDaysToDayKey(date, 1)) {
+    const offers: Offer[] = []
+    const starts = new Set()
+    let first = Infinity
+    const localDates = new Map<number, string>()
+    for (const { selection, keys, available, planSlot } of selectionsByGroup) {
+      if (projection === 'resources' && found.has(selection)) continue
+      const ranges = commonHours(data, keys, date)
+      // A schedule-free pool adds no constraints. A completely unscheduled
+      // resource has no advertised hours.
+      for (const slot of candidates(
+        ranges,
+        service.durationType,
+        duration,
+        options.timezone,
+        options.slotStepMinutes,
+      )) {
+        const time = slot.start.getTime()
+        if (time < earliest || starts.has(time)) continue
+        // A missing local date or a midnight gap can resolve to an adjacent
+        // day. Use the full evaluator in that case, just as an exact check does.
+        if (service.durationType === 'fixed' && !localDates.has(time)) {
+          localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
+        }
+        if (!available(slot, localDates.get(time) === date)) continue
+        if (projection === 'summary') {
+          starts.add(time)
+          first = Math.min(first, time)
+          continue
+        }
+        if (projection === 'days') {
+          result.push({ date })
+          break
+        }
+        offers.push({
+          date,
+          ...selection,
+          plan: planSlot(slot),
+          startTime: slot.start.toISOString(),
+          endTime: slot.end.toISOString(),
+        })
+        found.add(selection)
+        if (projection !== 'slots') break
+        requireThat(result.length + offers.length <= 50000, 'narrow_range', 413)
+      }
+      if (projection === 'days' && result.at(-1)?.date === date) break
+    }
+    if (projection === 'summary') {
+      result.push({
+        date,
+        slotCount: starts.size,
+        firstAvailableAt: starts.size ? new Date(first).toISOString() : null,
+      })
+      continue
+    }
+    if (projection !== 'days') offers.sort((a, b) => a.startTime.localeCompare(b.startTime))
+    if (projection === 'first' && offers.length) return [offers[0]]
+    for (const offer of offers) result.push(offer)
+    if (projection === 'resources' && found.size === groups.length) break
+  }
+  return result
+}

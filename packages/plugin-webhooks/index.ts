@@ -1,0 +1,61 @@
+import { createHash, createHmac } from 'node:crypto'
+import type { ReservePlugin } from '@reserve/engine'
+
+export interface WebhookOptions {
+  name?: string
+  endpoint: string
+  secret: string
+  timeoutMs?: number
+  fetch?: typeof globalThis.fetch
+}
+
+// A trusted host configures the destination. Delivery runs only in the outbox worker.
+export function webhooks({
+  name = 'webhooks',
+  endpoint,
+  secret,
+  timeoutMs = 5000,
+  fetch: send = globalThis.fetch,
+}: WebhookOptions): ReservePlugin {
+  const url = new URL(endpoint)
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
+    throw new TypeError('Expected an HTTPS webhook endpoint without credentials or fragment')
+  }
+  if (
+    typeof secret !== 'string' ||
+    secret.length < 16 ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 60_000 ||
+    typeof send !== 'function'
+  ) {
+    throw new TypeError('Invalid webhook settings')
+  }
+  return {
+    name,
+    consumers: [
+      {
+        name,
+        async deliver(event, { scope, deliveryId, signal }) {
+          const key = createHash('sha256').update(deliveryId).digest('hex')
+          const body = JSON.stringify({ scope, event, deliveryId: key })
+          const signature = createHmac('sha256', secret).update(body).digest('hex')
+          const timeout = AbortSignal.timeout(timeoutMs)
+          const response = await send(url.href, {
+            method: 'POST',
+            redirect: 'error',
+            body,
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': key,
+              'X-Reserve-Signature': 'sha256=' + signature,
+            },
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          })
+          await response.body?.cancel()
+          if (!response.ok) throw new Error('Webhook delivery failed with HTTP ' + response.status)
+        },
+      },
+    ],
+  }
+}

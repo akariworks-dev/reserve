@@ -6,18 +6,28 @@ type Busy = { resource: string; blockedStart: number; blockedEnd: number; units:
 
 // Only future load on affected resources matters. The units of a previously
 // committed claim do not change when the capacity mode of a resource changes.
-export function capacityConflicts(resources: { id: string; quantity: number }[], rows: Busy[],
-  now: number): CapacityConflict[] {
+export function capacityConflicts(
+  resources: { id: string; quantity: number }[],
+  rows: Busy[],
+  now: number,
+): CapacityConflict[] {
   const groups = new Map(resources.map(({ id }) => [id, [] as Occupancy[]]))
   for (const row of rows) {
     const entries = groups.get(row.resource)
     if (!entries || row.blockedEnd <= now) continue
-    requireThat(Number.isSafeInteger(row.units) && row.units > 0 &&
-      Number.isFinite(new Date(row.blockedStart).getTime()) &&
-      Number.isFinite(new Date(row.blockedEnd).getTime()) &&
-      row.blockedStart < row.blockedEnd, 'invalid_occupancy', 503)
+    requireThat(
+      Number.isSafeInteger(row.units) &&
+        row.units > 0 &&
+        Number.isFinite(new Date(row.blockedStart).getTime()) &&
+        Number.isFinite(new Date(row.blockedEnd).getTime()) &&
+        row.blockedStart < row.blockedEnd,
+      'invalid_occupancy',
+      503,
+    )
     entries.push({
-      units: row.units, blockedStart: new Date(row.blockedStart), blockedEnd: new Date(row.blockedEnd),
+      units: row.units,
+      blockedStart: new Date(row.blockedStart),
+      blockedEnd: new Date(row.blockedEnd),
     })
   }
   const conflicts: CapacityConflict[] = []

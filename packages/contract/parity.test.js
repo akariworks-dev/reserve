@@ -35,8 +35,8 @@ test('Same inputs | search vs check vs booking | Europe/Warsaw', async () => {
       const session = () => createReservationEngine({
         clock: () => Date.parse('2026-01-01T00:00Z'), timezone: 'Europe/Warsaw',
         actor: 'owner', allowDurationOverride: true, storage: memoryStorage(seed),
-        externalBusy: async ({ ids }) => ids.includes('staff1')
-          ? [{ resource: 'staff1', blockedStart: ms(75), blockedEnd: ms(106) }] : [],
+        providers: [{ code: 'staff', version: 'v1', asOf: Date.parse('2026-01-01T00:00Z'), maxAgeMs: 1000,
+          intervals: [{ resource: 'staff1', blockedStart: ms(75), blockedEnd: ms(106) }] }],
         policies: [{ code: 'veto', allows: ({ allocations }) =>
           !allocations.some(l => l.resource === 'staff0' && l.startTime === iso(30)) }],
       })
@@ -51,21 +51,20 @@ test('Same inputs | search vs check vs booking | Europe/Warsaw', async () => {
           const time = { startTime: iso(minute), ...(durationType === 'flexible' ? { endTime: iso(minute + 30) } : {}) }
           for (const { id, resources } of alternatives) {
             const check = await availability.check({ ...common, resourceIds: resources, ...time })
-            const stages = resources.map(resource => ({ service: 'visit', resource, ...time, ...party }))
-            const steps = [{ id, service: 'visit', ...time, ...party, resources: resources.map(id => ({ id })) }]
-            // Compare each form on a fresh store, so the first decision cannot affect the second.
-            for (const plan of [{ stages }, { steps }]) {
-              let rejection
-              try {
-                await session().bookings.create({ key: 'one', ...plan })
-              } catch (error) {
-                if (!(error instanceof ReservationError)) throw error
-                rejection = error.code
-              }
-              assert.equal(rejection, check.available ? undefined : check.reason)
+            const plan = { steps: [{ id: 'visit', serviceId: 'visit', resourceIds: resources, ...time, ...party }] }
+            const result = await availability.evaluate({ plan })
+            assert.deepEqual(result, check.available ? { available: true } : check)
+            let rejection
+            try {
+              await session().bookings.create({ key: 'one', plan })
+            } catch (error) {
+              if (!(error instanceof ReservationError)) throw error
+              rejection = error.code
             }
+            assert.equal(rejection, check.available ? undefined : check.reason)
             if (check.available) expected.push({
               date: from, startTime: time.startTime, endTime: check.endTime, resources, alternativeId: id,
+              plan: durationType === 'full-day' ? plan : { steps: [{ ...plan.steps[0], endTime: check.endTime }] },
             })
             decisions++
           }

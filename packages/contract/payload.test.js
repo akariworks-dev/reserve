@@ -1,3 +1,5 @@
+import { verifyStorage } from '@reserve/testing'
+import { visits } from './fixtures.js'
 import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,6 +10,7 @@ import { createPayloadStorage, reservationCollections } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
 import { pg, start } from './payload.js'
+import { loopback } from './loopback.js'
 import { testCommandLock } from './command-lock.js'
 import { testIntentStorage } from './intent-payload.js'
 
@@ -21,6 +24,9 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
+      scope: scope + '-contract', serialize: !pg, layout,
+    })))
     if (pg) await testCommandLock(t, payload, layout)
     await t.test(layout + ' stores and moves independent steps and protects capacity', () => testIntentStorage(payload, layout))
     await assert.rejects(storage.setSchedules('staff0', [null], 0), { code: 'invalid_schedule' })
@@ -56,11 +62,11 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       assert.equal((await modern.claim('old')).lines[0].endTime, '2032-01-05T09:30:00.000Z')
       assert.equal((await payload.count({ collection: collectionPrefix + '-events', overrideAccess: true,
         where: { scope: { equals: scope } } })).totalDocs, 0)
-      await assert.rejects(api.bookings.create({ key: 'conflict', stages: [stage] }), { code: 'slot_taken' })
+      await assert.rejects(api.bookings.create({ key: 'conflict', plan: visits([stage]) }), { code: 'slot_taken' })
       const cancelled = await api.bookings.cancel({ id: 'old', revision: 1, key: 'cancel-old' })
       assert.equal(cancelled.status, 'cancelled')
       await assert.rejects(importClaims(modern, apply), { code: 'import_mismatch' })
-      const receipt = await api.bookings.create({ key: 'after', stages: [stage] })
+      const receipt = await api.bookings.create({ key: 'after', plan: visits([stage]) })
       assert.equal(receipt.status, 'pending')
       patch.services[0].active = false
       await modern.syncCatalog(patch)
@@ -73,7 +79,7 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       await assert.rejects(bind().services(['visit']), { code: 'transaction_lost' })
       assert.ok(await initTransaction(req))
       const joined = bind()
-      const request = { stages: [stage], key: 'checkout' }
+      const request = { plan: visits([stage]), key: 'checkout' }
       let receipt
       try {
         receipt = await createReservationEngine({ storage: joined, clock, actor: '1' }).bookings.create(request)
@@ -95,7 +101,7 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       const engine = createReservationEngine({
         storage: bound, clock, actor: '1', pendingUntil: 'start', allowDurationOverride: true,
       })
-      const committed = await engine.bookings.create({ ...request, stages: [{ ...stage, durationMinutes: 45 }] })
+      const committed = await engine.bookings.create({ ...request, plan: visits([{ ...stage, durationMinutes: 45 }]) })
       await commitTransaction(req)
       assert.notEqual(committed.id, receipt.id)
       assert.equal((await storage.claim(committed.id)).lines[0].endTime, '2032-01-05T09:45:00.000Z')
@@ -130,7 +136,7 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     const closed = [{ ...hours[0], exceptions: [{ date: query.range.from }] }]
     assert.equal(await storage.setSchedules('staff0', closed, 0), 1)
     await assert.rejects(storage.setSchedules('staff0', hours, 0), { code: 'stale_schedule' })
-    await assert.rejects(engine.bookings.create({ key: 'closed', stages: [stage] }), { code: 'outside_schedule' })
+    await assert.rejects(engine.bookings.create({ key: 'closed', plan: visits([stage]) }), { code: 'outside_schedule' })
     assert.equal(await storage.setSchedules('staff0', hours, 1), 2)
     // Fail after persisting the claim and receipt. Confirm that neither survives.
     const fault = createReservationEngine({
@@ -142,23 +148,44 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       },
       clock, actor: '1',
     })
-    await assert.rejects(fault.holds.create({ stages: [stage], key: 'hold' }), /outbox unavailable/)
+    await assert.rejects(fault.holds.create({ plan: visits([stage]), key: 'hold' }), /outbox unavailable/)
     assert.equal((await engine.availability.search(query))[0].startTime, stage.startTime)
-    const hold = await engine.holds.create({ stages: [stage], key: 'hold' })
-    const buy = { id: hold.id, revision: hold.revision, key: 'book', stages: [stage] }
+    const hold = await engine.holds.create({ plan: visits([stage]), key: 'hold' })
+    const buy = { id: hold.id, revision: hold.revision, key: 'book', plan: visits([stage]) }
     const booking = await engine.holds.convert(buy)
     assert.deepEqual(await engine.holds.convert(buy), booking)
     const first = await engine.availability.search({ ...query, projection: 'first' })
     assert.equal(first[0].startTime, '2032-01-05T10:00:00.000Z')
     await engine.bookings.cancel({ id: booking.id, revision: booking.revision, key: 'cancel' })
     const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) =>
-      engine.bookings.create({ key: 'race' + i, stages: [stage] })))
+      engine.bookings.create({ key: 'race' + i, plan: visits([stage]) })))
     for (const r of results) {
       if (r.status === 'rejected' && r.reason?.code !== 'slot_taken') throw r.reason
     }
     assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
     assert.equal(results.filter(r => r.reason?.code === 'slot_taken').length, 7)
   }
+  await t.test('HTTP checkout retries and current state use the same plan', async () => {
+    const scope = 'checkout-http'
+    await createPayloadStorage(payload, { scope, serialize: !pg }).syncCatalog(catalog())
+    await loopback(payload, scope, 'embedded', !pg, async api => {
+      const [offer] = await api.availability.findPlans({ range: query.range, limit: 1, steps: [
+        { id: 'visit', serviceId: 'visit', resources: query.resources },
+        { id: 'scan', serviceId: 'other', resources: { anyOf: ['staff1'] }, after: 'visit', maxGapMinutes: 0 },
+      ] })
+      assert.equal(offer.plan.steps.length, 2)
+      assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
+      const held = await api.holds.create({ plan: offer.plan, key: 'hold' })
+      const input = { id: held.id, revision: held.revision, key: 'buy' }
+      const receipt = await api.holds.convert(input)
+      await api.bookings.confirm({ id: receipt.id, revision: receipt.revision, key: 'confirm' })
+      assert.deepEqual(await api.holds.convert(input), receipt)
+      const current = await api.bookings.get({ id: receipt.id })
+      assert.equal(current.status, 'confirmed')
+      assert.deepEqual(current.plan, offer.plan)
+      assert.equal(current.revision, receipt.revision + 1)
+    })
+  })
   const client = user => createReserveClient({
     fetch: async (url, init) => {
       const endpoint = payload.config.endpoints.find(e => '/api' + e.path === url)
@@ -171,15 +198,23 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
   assert.deepEqual(await api.availability.check(exact), { available: false, reason: 'slot_taken' })
   await assert.rejects(api.availability.check({ ...exact, durationMinutes: 45 }), { status: 403 })
   await assert.rejects(api.availability.search({ ...query, startTime: stage.startTime }), { status: 400 })
-  await assert.rejects(api.bookings.create({ key: 'bad', stages: [stage], holdToken: 'invalid' }), { status: 400 })
+  await assert.rejects(api.bookings.create({ key: 'bad', plan: visits([stage]), holdToken: 'invalid' }), { status: 400 })
   await assert.rejects(client(null).availability.search(query), { status: 403 })
   assert.equal((await client({ id: 1 }).availability.search(query))[0].startTime, '2032-01-05T10:00:00.000Z')
-  const held = await api.holds.create({ key: 'sdk-hold', steps: [{
-    id: 'sdk', service: 'visit', resources: [{ id: 'staff1' }], startTime: '2032-01-05T12:00Z',
-  }] })
+  const [offer] = await api.availability.search({ ...query, projection: 'first' })
+  assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
+  await assert.rejects(api.availability.evaluate({ plan: offer.plan, scope: 'beta' }), { status: 400 })
+  const held = await api.holds.create({ key: 'sdk-hold', plan: { steps: [{
+    id: 'sdk', serviceId: 'visit', resourceIds: ['staff1'], startTime: '2032-01-05T12:00Z',
+  }] } })
   const visit = await api.holds.convert({ key: 'sdk-buy', id: held.id, revision: held.revision })
   const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T13:00Z' }
-  assert.equal((await api.bookings.previewReschedule(move)).lines[0].stepId, 'sdk')
+  assert.equal((await api.bookings.previewReschedule(move)).plan.steps[0].id, 'sdk')
   await assert.rejects(client({ id: 2 }).bookings.previewReschedule(move), { status: 404 })
-  await api.bookings.reschedule({ ...move, key: 'sdk-move' })
+  const moved = await api.bookings.reschedule({ ...move, key: 'sdk-move' })
+  const view = await api.bookings.get({ id: visit.id })
+  assert.deepEqual(Object.keys(view).sort(), ['expiresAt', 'id', 'plan', 'revision', 'status'])
+  assert.equal(view.revision, moved.revision)
+  assert.deepEqual(view.plan.steps[0].resourceIds, ['staff1'])
+  await assert.rejects(client({ id: 2 }).bookings.get({ id: visit.id }), { status: 404 })
 })

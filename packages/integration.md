@@ -7,7 +7,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-engine-0.3.0.tgz ./vendor/reserve-payload-0.3.0.tgz
+npm install ./vendor/reserve-contracts-0.7.0.tgz ./vendor/reserve-engine-0.7.0.tgz ./vendor/reserve-payload-0.7.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -74,13 +74,13 @@ Omit the revision only for an authoritative, serialized catalog source.
 Conflicts must roll back. Refresh state before retrying concurrent updates.
 Use the host transaction for multi-step sync when needed.
 
-### Resource rules in 0.3.0
+### Resource rules
 
 | Field | Behavior |
 |---|---|
 | `scheduleMode` | `required` needs the resource's own open hours. `optional` applies any active schedules and otherwise shares the team's hours. `capacity-only` ignores this resource's schedule, including exceptions. Each step still needs at least one scheduled resource. |
 | `serviceAccess` | `selected` enforces the services list, even for mandatory pools. An empty list grants nothing. `none` disables the resource for every service. `all` allows any service. |
-| `role` | An optional string assigned in the trusted catalog. A role on a step resource must match it. Policies receive the catalog value. |
+| `role` | An optional string assigned in the trusted catalog. Policies receive the catalog value. |
 
 Omitting these settings preserves the earlier schedule and service rules.
 In particular, an empty services list without `serviceAccess` is unrestricted,
@@ -98,108 +98,203 @@ the returned `conflicts`. The host remains responsible for resolving them.
 ## Bind checkout and policies
 
 ```ts
-import { createReservationEngine } from '@reserve/engine'
+import { createReserve } from '@reserve/engine'
 
-const engine = createReservationEngine({
-  storage: createPayloadStorage(req.payload, { ...namespace, scope: organizationId, req }),
-  actor: verifiedOwner, timezone: location.timezone,
-  pendingUntil: 'start', rescheduleStatus: 'pending', slotStepMinutes: 15,
-  externalBusy: readBlockedIntervals,
-  policies: [{ code: 'location', allows: ({ allocations }) =>
-    allocations.every(line => eligibleAtLocation(line)) }],
+const reserve = createReserve({
+  storage: scope => createPayloadStorage(payload, { ...namespace, scope, serialize: useSQLite }),
+  rules: { pendingUntil: 'start', rescheduleStatus: 'pending', slotStepMinutes: 15 },
+  policies: [{ code: 'group_size', allows: ({ steps }) => steps.every(s => s.guestCount <= 6) }],
   transitionPolicies: [({ action, claim, nowMs }) =>
     action !== 'reschedule' || claim.lines.every(line => Date.parse(line.startTime) > nowMs)],
 })
+const engine = reserve.forRequest({
+  scope: organizationId, principal: verifiedAccount, owner: verifiedOwner, timezone: location.timezone,
+  grants: { actForOwner: canRepresentOwner, allowDurationOverride: mayChangeDuration },
+  providers: [calendarSnapshot],
+})
 ```
 
-Bind only an active request transaction. The host must roll back on every
-failure. Keep the CRM record, payment state, consents, request key, claim
-and outbox writes in the same transaction. Keep provider calls outside it.
-Retain the external booking reference, engine ID, owner mapping and revision
-in the host. A retry of a successful command returns the original receipt.
+The host verifies membership, action permissions, delegation and all referenced IDs before calling the engine.
+Use a fresh request context per authorization decision. An omitted owner defaults to the principal.
+The receipt namespace includes scope, principal and key. A change of beneficiary with the same key
+fails with `key_reused`. Pass the same verified request context from Payload's `authorize` callback.
+Never spread the request body into it. A principal with permission to act for an owner still needs a
+server-side check for the specific action. In particular, guard confirmation and staff-only workflows.
 
-Preload the server-side facts needed by synchronous policies. A booking
-policy sees every allocation, including rooms, with its `blockedStart`,
-`blockedEnd`, `units`, catalog role, optional step ID and mandatory pool flag
-(`required: true`). Apply opening hours, buffers,
-lead time and worker assignments here so first and summary include eligible
-starts only. Transition policies run for changes to existing claims after
-ownership and revision checks under lock on writes. They receive copies
-of the previous `claim` and the `proposed` state and must return true. They
-also run during advisory move previews, so keep them free of side effects. An authorization result may add policies to plugin defaults.
-Host code remains responsible for confirming the actor, payment state and
-any delegated access inside the transaction. Never spread a client body
-into these options.
+Booking policies see frozen steps and allocations, including computed ends, units, catalog roles,
+buffers and mandatory pools. Count people by step. Count occupied units by allocation.
+A synchronous veto applies to all offer projections, exact checks and plan writes.
+Transition policies see a copy of the previous claim and proposed state under lock and also run
+on advisory reschedule previews. Only an explicit true allows a transition. Keep both types pure.
+For a cross-booking quota, the host must lock the corresponding counter inside the transaction.
 
-Send any duration override on search, check and the initial hold or booking.
-An explicit replacement plan uses current defaults for omitted durations.
-Compact moves and conversions reuse the saved choice. Server options
-`allowDurationOverride`, `allowOffGrid` and `allowExpiredReschedule`
-are independent grants. The last allows a new future move of an expired
-pending claim. It cannot confirm the expired interval.
-
-Search ranges are local calendar dates with an exclusive upper bound.
-Convert inclusive end dates by adding one local calendar day. Summary
-returns every date, with `firstAvailableAt: null` for an empty day.
-Use stable alternative IDs to map offers back to workers and rooms.
-
-## Booking plans and upgrades from 0.2.x
-
-Use one `steps` entry for a team working on a single appointment. Each entry
-needs a unique ID, a service, an absolute start and one or more resources.
-Flexible entries each need an explicit end. Within a step, a required pool
-counts once even when explicitly selected. Separate steps consume their own
-capacity, even for identical services, guests and times. Resource order within
-a step has no effect on a replay. Step order remains part of the command.
-Within each step, policies see non-mandatory resources in ID order followed by
-mandatory pools in ID order, even when a pool was explicitly selected. Review
-older policies that depend on array positions. Prefer checking catalog roles.
-Step IDs identify lines within commands and are absent from availability queries.
+Load calendar data before checkout. Each entry in `providers` is a complete scoped snapshot
+with a unique code, source version, epoch-millisecond observation time and maximum age.
 
 ```ts
-const held = await engine.holds.create({
-  key: 'order-17-hold',
-  steps: [{
-    id: 'consult', service: 'consultation', durationMinutes: 45,
-    startTime: '2032-01-05T10:00+01:00',
-    resources: [{ id: 'worker-17', role: 'provider' }, { id: 'room-2' }],
-  }],
-})
-const visit = await engine.holds.convert({
-  id: held.id, revision: held.revision, key: 'order-17-convert',
-})
-const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-06T10:00+01:00' }
-const preview = await engine.bookings.previewReschedule(move)
-await engine.bookings.reschedule({ ...move, key: 'order-17-move' })
+const calendarSnapshot = {
+  code: 'rooms', version: sync.version, asOf: sync.observedAt, maxAgeMs: 60_000,
+  intervals: sync.intervals.map(({ resource, blockedStart, blockedEnd }) => ({
+    resource, blockedStart, blockedEnd,
+  })),
+}
 ```
 
-This example assumes the room is provisioned and the principal has a duration
-grant. Include an explicit `steps` or `stages` plan instead of `startTime`
-when changing resources, services or durations. A time-only move shifts the
-earliest start to the supplied instant and preserves elapsed offsets. The
-planner rechecks hours, capacity, policies, overrides and occupied windows.
-A changed team, buffer or fixed duration needs an explicit replacement plan.
-A hold conversion always requires the complete unexpired plan.
+Times are UTC epoch milliseconds. Each interval blocks the full capacity of its resource.
+A stale or future snapshot fails the availability decision with `calendar_unavailable` (503).
+If a mandatory source is missing, reject the request before binding the context. The engine
+cannot enforce exclusivity in a third-party calendar. Synchronize its data separately.
+Do not perform provider calls under database locks.
 
-`bookings.previewReschedule` uses the proposed move and current revision and
-returns projected status, expiry and allocations. It throws the same domain
-errors as a move, takes no locks and creates no receipt. Authorize the new
-operation in the host. A real move repeats checks under locks. Apply any
-location or assignment restrictions to the resolved allocations in policies,
-since compact inputs omit service and resource IDs. Set
-`rescheduleNoticeMinutes` to enforce notice on the old slot independently of
-`cancellationNoticeMinutes`. For an effective status use
-`effectiveStatus(claim, nowMs)`. Expiry frees capacity without writing a new
-revision or producing a notification.
+For privileged catalog operations bind a separate administrative context after authorization.
 
-New records store versioned intent in the claim JSON. Existing SQL tables stay
-unchanged. Existing `stages` requests and committed keys remain readable.
-A pre-upgrade hold needs its original explicit plan on conversion. Imported
-records and older visits without an intent require an explicit reschedule
-(`plan_required` for compact requests). Do not reconstruct roles from old
-allocation windows. Drain old writers before enabling steps, and preserve
-the new claim bodies and command records if a rollback is needed. A 0.2.x
-writer cannot safely edit a multi-step plan.
+```ts
+const admin = reserve.forAdmin({ scope: organizationId, grants: { manageCatalog: true } })
+await admin.catalog.apply(patch)
+await admin.schedules.replace({ resourceId: 'worker-17', schedules, revision: 0 })
+```
+
+## Plan, evaluate and commit
+
+One step describes a team working on a single appointment. It has a unique ID, a service,
+an absolute start and one or more resource IDs. The engine counts each required pool once
+inside that step. Two independent steps consume the pool twice even at the same instant.
+Resource order within a step is normalized. Step order remains part of the command.
+
+```ts
+const plan = {
+  steps: [{
+    id: 'consultation', serviceId: 'consultation', resourceIds: ['worker-17'],
+    startTime: '2032-01-05T10:00+01:00',
+  }],
+}
+const decision = await engine.availability.evaluate({ plan })
+if (decision.available) {
+  const held = await engine.holds.create({ plan, key: 'order-17-hold' })
+  const visit = await engine.holds.convert({
+    id: held.id, revision: held.revision, key: 'order-17-convert',
+  })
+  const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-06T10:00+01:00' }
+  const preview = await engine.bookings.previewReschedule(move)
+  await engine.bookings.reschedule({ ...move, key: 'order-17-move' })
+  const current = await engine.bookings.get({ id: visit.id })
+}
+```
+
+Use a new key per logical operation and retain it across retries. A successful replay returns the
+original receipt. Read the current state via `bookings.get`. A historical import without a saved
+plan returns `plan: null`. A time-only move preserves elapsed offsets and explicit durations.
+Supply a replacement `plan` instead of `startTime` when changing the team, duration or service.
+The server rechecks grants and capacity at write time. A preview never locks capacity.
+
+## Find a complete plan
+
+The server engine and the SDK expose the same operation. The host supplies eligible resource
+choices per step. Specify `anyOf` for one preferred match or `allOf` for a team.
+The catalog contributes additional required pools, such as a scanner or a room.
+
+```ts
+const offers = await engine.availability.findPlans({
+  range: { from: '2032-01-05', to: '2032-01-06' },
+  steps: [
+    { id: 'visit', serviceId: 'consultation', resources: { anyOf: ['anna', 'jan'] } },
+    { id: 'test', serviceId: 'scan', resources: { allOf: ['technician'] },
+      after: 'visit', minGapMinutes: 0, maxGapMinutes: 15 },
+  ],
+  constraints: { maxTotalDurationMinutes: 75 },
+  limit: 5,
+})
+if (offers.length) {
+  const held = await engine.holds.create({ plan: offers[0].plan, key: checkoutKey })
+}
+```
+
+- The first step anchors the plan. Later steps follow the previous step by default.
+  `after` names any earlier step. Gaps are measured between service end and start, inclusive
+  at both limits. Buffers still occupy their resources. Use `parallelWith` for an equal start.
+  A parallel step cannot specify a gap. Each step has at most one predecessor.
+- The total duration runs from the first start to the latest service end. All starts fall
+  within the local, end-exclusive date range. `notBefore` sets an absolute lower bound.
+  Flexible services advertise their minimum duration. `excludeReservationId` requires access
+  to a movable booking.
+- Results follow step order, by start time then input preference in `anyOf`. The planner
+  stops after `limit` plans (default 10, maximum 100). It checks capacity on partial plans
+  and runs host policies only on complete plans. Writing repeats the decision under lock.
+- Limits are 90 days, 16 steps, 16 selected resources across the plan, 100 alternatives per
+  step and 132 distinct resources including required pools. A bounded search that exceeds
+  its work budget returns `narrow_range` (HTTP 413). Reduce the range or choices and retry.
+- These dependencies guide search only. For mandatory business constraints validate the
+  submitted plan in a booking policy or keep choices server-side like the clinic demo.
+
+## Register plugins
+
+```ts
+import { bookingWindow } from '@reserve/plugin-booking-window'
+import { webhooks } from '@reserve/plugin-webhooks'
+
+const reserve = createReserve({
+  storage,
+  plugins: [
+    bookingWindow({ minimumNoticeMinutes: 60, maximumAdvanceMinutes: 90 * 1440 }),
+    webhooks({ endpoint: webhookURL, secret: webhookSecret }),
+  ],
+})
+// In the worker, after committing the transaction
+if (reserve.dispatch) await reserve.dispatch({ scope, event: committedEvent, signal })
+```
+
+A `ReservePlugin` groups named policies, transition policies and event consumers.
+Configure trusted code at startup. Duplicate plugin names, consumer names and policy
+codes are rejected. The Payload HTTP adapter also takes `plugins`. Workers should create
+their own reserve instance with the same consumer configuration. `dispatch` is undefined
+when no consumers are installed.
+
+Configure a trusted HTTPS destination and a random secret of at least 16 characters.
+The webhook body contains `scope`, `event` and `deliveryId`. Verify `X-Reserve-Signature`
+against `sha256=` followed by the lowercase hex HMAC-SHA256 of the raw body, using the
+shared secret and a constant-time comparison. Deduplicate the signed `deliveryId`.
+It matches the `Idempotency-Key` header and stays stable across retries for a given
+scope, event and consumer. Redirects, timeouts (default five seconds) and non-2xx
+responses fail delivery. The host schedules retries and records acknowledgments.
+
+## Consume committed events
+
+```ts
+import { createEventDispatcher } from '@reserve/engine'
+
+const dispatch = createEventDispatcher([
+  { name: 'crm', deliver: (event, { deliveryId, signal }) =>
+    crm.send(event, { idempotencyKey: deliveryId, signal }) },
+])
+await dispatch({ scope, event: committedEvent, signal })
+```
+
+A host worker claims committed outbox rows in revision order per booking and acknowledges
+only after successful dispatch. Implement durable leases, retries and retention in the worker.
+A retry can run successful handlers again. Each receiver must deduplicate its stable delivery ID.
+A provider failure cannot roll back a booking already committed.
+
+## Moving to 0.7.0
+
+Upgrade the matching packages together. From 0.4.0 the database format is unchanged.
+Replace the engine's `bookingWindow` import with `bookingWindowPolicy` from
+`@reserve/plugin-booking-window` when using `policies`, or use the plugin above.
+Add `availability.findPlans` to the host's HTTP authorization policy and verify access
+to all step resources. Use package exports for server imports. Internal file paths changed.
+
+### Migrating legacy writers before 0.4.0
+
+The 0.4.0 transition changed the request and receipt formats. Replace top-level `stages` and `steps`
+with `plan.steps`. Map `service` to `serviceId` and select `resourceIds`. Roles come from the catalog.
+Use `principal` in HTTP authorization, move staff permissions under `grants` and replace
+`externalBusy` with preloaded snapshots. Preview responses expose the plan instead of internal allocations.
+
+Before switching writers, finish or expire outstanding holds, reconcile ambiguous checkout attempts
+with their original receipt store, and retain the old namespace for audit. Use a fresh storage
+namespace for the new engine. Preserve original allocation windows and capacity consumed when importing
+bookings. Never infer step grouping from coincident start times. The import path below only
+accepts one allocation per resource and start per booking. Reconcile simultaneous repeated
+allocations separately before a cutover. The importer does not migrate old receipt keys or holds.
 
 ## Import historical claims
 
@@ -245,7 +340,7 @@ and shared rooms. Freeze old writers, reconcile deltas, switch both paths
 together and retain a rollback copy. Never run two independent writers for
 the same physical resources.
 
-## Upgrading from 0.2.2
+## Writer requirements
 
 All writers for a scope must use the same command locking protocol. On
 PostgreSQL use READ COMMITTED. In a shared checkout, acquire command locks
@@ -257,5 +352,4 @@ one command. Keep a separate key for the host checkout and provider events.
 Validate incoming hours with `validateSchedules` before updating the catalog.
 Use zero-padded HH:mm intervals with a later end on the same day. Date-only
 fields accept real calendar dates and absolute ISO timestamps. Each flexible
-stage must provide its own end. A duplicate resource at the same instant in
-a legacy stages request is rejected regardless of its position.
+step must provide its own end.

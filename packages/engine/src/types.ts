@@ -1,0 +1,159 @@
+import type { BookingPolicy } from './policies.js'
+import type { Service } from './plan.js'
+import type { Engine, Receipt } from '@reserve/contracts'
+import type { Claim, TransitionPolicy } from './lifecycle.js'
+import type { Schedule } from './utilities/scheduleUtils.js'
+import type { Admin } from './admin.js'
+export interface Resource {
+  catalogRevision?: number
+  id: string
+  quantity: number
+  capacityMode: 'per-guest' | 'per-reservation'
+  role?: string
+  scheduleMode?: 'optional' | 'required' | 'capacity-only'
+  serviceAccess?: 'all' | 'selected' | 'none'
+  scheduleRevision?: number
+  schedules: Schedule[]
+  active?: boolean
+  services?: string[]
+}
+export interface Catalog {
+  services: Service[]
+  resources: Resource[]
+}
+export interface Busy {
+  resource: string
+  blockedStart: number
+  blockedEnd: number
+  expiresAt?: number | null
+  units: number
+}
+export type HistoricalClaim = Pick<Claim, 'id' | 'actor'> & {
+  lines: ({
+    service: string
+    resource: string
+    startTime: string
+    endTime: string
+    guestCount: number
+  } & Busy)[]
+  status: 'pending' | 'confirmed' | 'cancelled'
+}
+export type CommandRecord = { intent: string; receipt: Receipt }
+export type ReservationEvent = Receipt & {
+  principal: string
+  eventId: string
+  action: string
+  occurredAt: number
+}
+export interface Reader {
+  claim(id: string): Promise<Claim | undefined>
+  services(ids: string[]): Promise<Map<string, Service>>
+  resources(ids: string[]): Promise<Map<string, Resource>>
+  busy(ids: string[], from: number, to: number, now: number, exclude?: string): Promise<Busy[]>
+}
+export interface Transaction extends Reader {
+  /** Serialize the first use even before a receipt exists. A serial transaction queue may use a no-op. */
+  lockCommand(principal: string, key: string): Promise<void>
+  command(principal: string, key: string): Promise<CommandRecord | undefined>
+  lock(resources: string[], services: string[], editing?: boolean): Promise<void>
+  insertCatalog<K extends keyof Catalog>(kind: K, row: Catalog[K][number]): Promise<void>
+  updateCatalog<K extends keyof Catalog>(kind: K, row: Catalog[K][number]): Promise<void>
+  replaceSchedules(id: string, schedules: Schedule[], revision: number): Promise<number>
+  save(claim: Claim): Promise<void>
+  record(principal: string, key: string, row: CommandRecord): Promise<void>
+  enqueue(event: ReservationEvent): Promise<void>
+}
+export interface Storage extends Reader {
+  transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T>
+}
+export type EngineOptions = {
+  transitionPolicies?: readonly TransitionPolicy[]
+  slotStepMinutes?: number
+  allowOffGrid?: boolean
+  allowExpiredReschedule?: boolean
+  storage: Storage
+  actor: string
+  externalBusy?: never
+  timezone?: string
+  policies?: readonly BookingPolicy[]
+  newId?: () => string
+  clock?: () => number
+  providers?: readonly CalendarSnapshot[]
+  principal?: string
+  cancellationNoticeMinutes?: number
+  rescheduleNoticeMinutes?: number
+  holdMs?: number
+  allowDurationOverride?: boolean
+  pendingUntil?: 'start' | 'end'
+  rescheduleStatus?: 'preserve' | 'pending'
+  maxFlexibleDuration?: number
+}
+export type CalendarSnapshot = {
+  code: string
+  version: string
+  asOf: number
+  maxAgeMs: number
+  intervals: readonly Pick<Busy, 'resource' | 'blockedStart' | 'blockedEnd'>[]
+}
+export type Rules = Pick<
+  EngineOptions,
+  | 'slotStepMinutes'
+  | 'holdMs'
+  | 'maxFlexibleDuration'
+  | 'cancellationNoticeMinutes'
+  | 'rescheduleNoticeMinutes'
+  | 'pendingUntil'
+  | 'rescheduleStatus'
+>
+export type RequestContext = Pick<
+  EngineOptions,
+  'timezone' | 'providers' | 'policies' | 'transitionPolicies'
+> & {
+  scope: string
+  principal: string
+  externalBusy?: never
+  owner?: string
+  grants?: Pick<
+    EngineOptions,
+    'allowDurationOverride' | 'allowExpiredReschedule' | 'allowOffGrid'
+  > & { actForOwner?: boolean }
+}
+export type EventConsumer = {
+  name: string
+  deliver(
+    event: Readonly<ReservationEvent>,
+    context: {
+      scope: string
+      signal?: AbortSignal
+      deliveryId: string
+    },
+  ): Promise<void> | void
+}
+
+export type Options = Required<
+  Omit<EngineOptions, 'externalBusy' | 'storage' | 'slotStepMinutes'>
+> &
+  Pick<EngineOptions, 'slotStepMinutes'>
+export interface ReservePlugin {
+  name: string
+  policies?: readonly BookingPolicy[]
+  transitionPolicies?: readonly TransitionPolicy[]
+  consumers?: readonly EventConsumer[]
+}
+export type ReserveOptions = Pick<
+  EngineOptions,
+  'clock' | 'newId' | 'policies' | 'transitionPolicies'
+> & {
+  plugins?: readonly ReservePlugin[]
+  rules?: Rules
+  storage(scope: string): Storage
+}
+export interface Reserve {
+  dispatch?: (input: {
+    scope: string
+    event: ReservationEvent
+    signal?: AbortSignal
+  }) => Promise<void>
+  forRequest(context: RequestContext): Engine
+  forAdmin(context: { scope: string; grants: { manageCatalog: true } }): Admin
+}

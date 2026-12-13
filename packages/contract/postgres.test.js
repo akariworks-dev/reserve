@@ -1,0 +1,89 @@
+import { verifyStorage } from '@reserve/testing'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import test from 'node:test'
+import { Pool } from 'pg'
+import { createReserve } from '@reserve/engine'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
+import { catalog, clock, query, stage, visits } from './fixtures.js'
+
+const url = process.env.RESERVE_TEST_PG
+test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
+  const target = new URL(url)
+  assert.equal(target.hostname, '127.0.0.1')
+  assert.equal(target.pathname, '/reserve_contract')
+  assert.equal(target.search, '')
+  const pool = new Pool({ connectionString: url, max: 8 })
+  t.after(() => pool.end())
+  await installPostgres(pool)
+  await installPostgres(pool)
+  const scope = randomUUID()
+  const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
+  const reserve = createReserve({ storage, clock })
+  const request = { scope, principal: 'customer' }
+  const api = reserve.forRequest(request)
+  const admin = reserve.forAdmin({ scope, grants: { manageCatalog: true } })
+  const seed = catalog()
+  await admin.catalog.apply(seed)
+  assert.equal((await admin.catalog.apply(seed)).unchanged, 5)
+  const schedules = seed.resources[0].schedules
+  assert.equal(await admin.schedules.replace({ resourceId: 'staff0', schedules, revision: 0 }), 1)
+  await assert.rejects(admin.schedules.replace({ resourceId: 'staff0', schedules, revision: 0 }), { code: 'stale_schedule' })
+  const [offer] = await api.availability.search(query)
+  const input = { plan: offer.plan, key: 'checkout' }
+  await t.test('host rollback includes the receipt, allocation and event', async () => {
+    let bound
+    await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
+      bound = createReserve({ storage, clock }).forRequest(request)
+      const held = await bound.holds.create(input)
+      assert.equal((await bound.availability.evaluate({ plan: input.plan })).available, false)
+      assert.equal(held.status, 'held')
+      throw Error('host rollback')
+    }), /host rollback/)
+    await assert.rejects(bound.availability.search(query), { code: 'transaction_lost' })
+    for (const table of ['claims', 'commands', 'allocations', 'events']) {
+      const result = await pool.query('SELECT * FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
+      assert.equal(result.rowCount, 0)
+    }
+  })
+  await t.test('same key converges and competing plans cannot both occupy a room', async () => {
+    const receipts = await Promise.all(Array.from({ length: 8 }, () => api.holds.create(input)))
+    for (const row of receipts) assert.deepEqual(row, receipts[0])
+    const { id, revision } = receipts[0]
+    const visit = await api.holds.convert({ id, revision, key: 'buy' })
+    assert.deepEqual((await api.bookings.get({ id })).plan, input.plan)
+    const moved = await api.bookings.reschedule({ id, revision: visit.revision, key: 'move', startTime: '2032-01-05T12:00Z' })
+    assert.equal((await storage(scope).busy(['pool'], clock(), Date.parse('2032-01-05T10:00Z'), clock())).length, 0)
+    await api.bookings.cancel({ id, revision: moved.revision, key: 'cancel' })
+    const requests = ['staff0', 'staff1'].map(resource =>
+      api.bookings.create({ plan: visits([{ ...stage, resource }]), key: resource }))
+    const results = await Promise.allSettled(requests)
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
+    assert.equal(results.find(r => r.status === 'rejected').reason.code, 'slot_taken')
+    const events = await pool.query('SELECT * FROM reserve_core.events WHERE scope=$1', [scope])
+    assert.equal(events.rowCount, 5)
+    assert.equal(await storage(randomUUID()).claim(id), undefined)
+  })
+  await t.test('1000 simultaneous attempts and 100 replays leave one booking, receipt and event', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const plan = visits([stage])
+    const clients = Array.from({ length: 1000 }, (_, i) =>
+      reserve.forRequest({ scope, principal: 'customer-' + i }))
+    const book = client => client.bookings.create({ key: 'checkout', plan })
+    const results = await Promise.allSettled(clients.map(book))
+    const winners = results.filter(r => r.status === 'fulfilled')
+    assert.equal(winners.length, 1)
+    for (const result of results) {
+      if (result.status === 'rejected') assert.equal(result.reason.code, 'slot_taken')
+    }
+    const winner = clients[results.indexOf(winners[0])]
+    const replays = await Promise.all(Array.from({ length: 100 }, () => book(winner)))
+    for (const row of replays) assert.deepEqual(row, winners[0].value)
+    for (const table of ['claims', 'commands', 'events']) {
+      const result = await pool.query('SELECT * FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
+      assert.equal(result.rowCount, 1)
+    }
+  })
+})

@@ -1,3 +1,4 @@
+import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
 import { createReservationEngine, importClaims } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
 const storage = memoryStorage({ resources: [], services: [] })
@@ -12,7 +13,7 @@ import { reservationPlugin, reservationCollections, createPayloadStorage } from 
 import { createReserveClient } from '@reserve/sdk'
 reservationPlugin({
   collectionPrefix: 'calendar-v2', slotStepMinutes: 15, pendingUntil: 'start', rescheduleStatus: 'pending',
-  authorize: () => ({ scope: 'org', actor: 'customer', transitionPolicies: [
+  authorize: () => ({ scope: 'org', principal: 'customer', transitionPolicies: [
     ({ claim, action, nowMs }) => action !== 'reschedule' || claim.lines.every(l => Date.parse(l.startTime) > nowMs),
   ] }),
 })
@@ -33,28 +34,67 @@ const check = await engine.availability.check({
 if (check.available) check.endTime.toUpperCase()
 createReserveClient().bookings.cancel({ id: 'b', key: 'cancel', revision: 1 })
 
-import { effectiveStatus, bookingWindow, type BookingStep } from '@reserve/engine'
+import { effectiveStatus, type BookingStep } from '@reserve/engine'
 const steps: BookingStep[] = [{
-  id: 'one', service: 'a', startTime: '2032-01-05T09:00Z',
-  resources: [{ id: 'b', role: 'provider' }, { id: 'room' }],
+  id: 'one', serviceId: 'a', startTime: '2032-01-05T09:00Z',
+  resourceIds: ['b', 'room'],
 }]
 const typed = createReservationEngine({
   actor: 'owner', storage, rescheduleNoticeMinutes: 60,
-  policies: [bookingWindow({ minimumNoticeMinutes: 10 }), {
+  policies: [bookingWindowPolicy({ minimumNoticeMinutes: 10 }), {
     code: 'units', allows: ({ allocations }) => allocations.every(line =>
       line.units > 0 && line.blockedStart < line.blockedEnd),
   }],
   transitionPolicies: [({ proposed }) => proposed.lines.length > 0],
 })
-const held = await typed.holds.create({ steps, key: 'hold' })
+const held = await typed.holds.create({ plan: { steps }, key: 'hold' })
 effectiveStatus(held, Date.now())
 const sdk = createReserveClient()
 const visit = await sdk.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
 const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T10:00Z' }
 const preview = await sdk.bookings.previewReschedule(move)
-preview.lines[0]?.stepId?.toUpperCase()
+preview.plan.steps[0]?.id.toUpperCase()
 await sdk.bookings.reschedule({ ...move, key: 'move' })
 // @ts-expect-error a move specifies one form
-await typed.bookings.reschedule({ ...move, steps, key: 'mixed' })
-// @ts-expect-error never send steps and stages together
+await typed.bookings.reschedule({ ...move, plan: { steps }, key: 'mixed' })
+// @ts-expect-error flat stages are not part of a booking plan
 await typed.bookings.create({ key: 'mixed', steps, stages: [] })
+
+import { createReserve } from '@reserve/engine'
+const reserve = createReserve({ storage: () => storage, policies: [
+  { code: 'small_group', allows: ({ steps }) => steps.every(s => s.guestCount <= 6) },
+] })
+const session = reserve.forRequest({ scope: 'org', principal: 'customer' })
+const plan = slots[0].plan
+await session.availability.evaluate({ plan })
+await sdk.availability.evaluate({ plan })
+await sdk.bookings.get({ id: visit.id })
+await reserve.forAdmin({ scope: 'org', grants: { manageCatalog: true } }).catalog.apply({ services: [], resources: [] })
+
+import { Pool } from 'pg'
+import { createPostgresStorage, withPostgresTransaction } from '@reserve/postgres'
+import { verifyStorage } from '@reserve/testing'
+import { createEventDispatcher } from '@reserve/engine'
+import type { Storage } from '@reserve/engine/storage'
+const pool = new Pool()
+const postgres: Storage = createPostgresStorage(pool, { scope: 'contract' })
+await verifyStorage(postgres)
+await withPostgresTransaction(pool, ({ storage }) => storage('contract').claim('id'))
+createEventDispatcher([{ name: 'email', deliver(event, { deliveryId }) {
+  console.log(event.principal, deliveryId)
+} }])
+
+import { bookingWindow } from '@reserve/plugin-booking-window'
+import { webhooks } from '@reserve/plugin-webhooks'
+createReserve({ storage: () => storage, plugins: [
+  bookingWindow({ minimumNoticeMinutes: 20 }),
+  webhooks({ endpoint: 'https://example.test/events', secret: 'example-integration-key' }),
+] })
+const plans = await sdk.availability.findPlans({
+  range: { from: '2032-01-05', to: '2032-01-06' }, limit: 5,
+  steps: [
+    { id: 'a', serviceId: 'visit', resources: { anyOf: ['staff1', 'staff2'] } },
+    { id: 'b', serviceId: 'scan', after: 'a', maxGapMinutes: 20, resources: { allOf: ['staff3'] } },
+  ],
+})
+await session.holds.create({ plan: plans[0].plan, key: 'combo' })

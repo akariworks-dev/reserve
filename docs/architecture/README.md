@@ -1,5 +1,7 @@
 # Przebudowa silnika rezerwacji
 
+**[Architektura samodzielnego silnika 0.7.0](./standalone.md)** obejmuje model rezerwacji, granice modułów, publiczne API i zasady rozszerzania silnika bez wymogu zgodności wstecznej.
+
 **Analiza wersji wyjściowej • 12.12.2026 • payload-reserve 4.5.0 • Payload 3.86.0 • `f762316`**
 
 ## Stan silnika rezerwacji

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPayloadStorage } from '@reserve/payload'
-import { catalog, query } from './fixtures.js'
+import { catalog, query, visits } from './fixtures.js'
 import { loopback } from './loopback.js'
 import { pg, start } from './payload.js'
 
@@ -40,10 +40,10 @@ try {
             const slots = await api.availability.search({ ...query, serviceId: 's0' })
             assert.equal(slots.length, 58)
           } else {
-            const receipt = await api.bookings.create({ key: n + '-' + k, stages: [{
+            const receipt = await api.bookings.create({ key: n + '-' + k, plan: visits([{
               service: 's' + (name === 'same' ? 0 : worker), resource: 'staff' + worker,
               startTime: new Date(Date.UTC(2033, 0, 1 + n, 10)).toISOString(),
-            }] })
+            }]) })
             assert.equal(receipt.status, 'pending')
           }
           times.push(performance.now() - at)

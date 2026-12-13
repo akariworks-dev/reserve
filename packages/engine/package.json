@@ -1,18 +1,27 @@
 {
   "name": "@reserve/engine",
-  "version": "0.3.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": {
-      "types": "./index.d.ts",
-      "default": "./index.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "default": "./dist/admin.js"
+    },
+    "./storage": {
+      "types": "./dist/storage.d.ts",
+      "default": "./dist/storage.js"
     }
   },
   "license": "MIT",
   "files": [
-    "*.js",
-    "*.d.ts",
     "dist"
-  ]
+  ],
+  "dependencies": {
+    "@reserve/contracts": "0.7.0"
+  }
 }

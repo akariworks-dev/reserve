@@ -1,6 +1,6 @@
 # Reserve reservation engine
 
-Reserve manages schedules, holds, capacity and multi-resource bookings. The [standalone workspace](./packages/README.md) contains the engine, Payload 4 adapter, client SDK and testing tools. Start with the [host integration guide](./packages/integration.md).
+Reserve manages schedules, holds, capacity and multi-resource bookings. The [standalone workspace](./packages/README.md) contains the engine, shared contracts, Payload 4 and native PostgreSQL adapters, client SDK, plugins and testing tools. Start with the [clinic demo](./packages/README.md#clinic-demo) or the [host integration guide](./packages/integration.md).
 
 This project builds on [elghaied/payload-reserve](https://github.com/elghaied/payload-reserve) under the [MIT license](./LICENSE). Earlier pull requests and releases are available in the [original fork](https://github.com/wojtowicz-artur/payload-reserve).
 

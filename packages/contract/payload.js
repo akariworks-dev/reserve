@@ -19,7 +19,7 @@ export async function start(extraCollections = []) {
     db: pg ? postgresAdapter({ pool: { connectionString: pg }, push: true }) : sqliteAdapter({ client: { url: 'file::memory:?cache=shared' }, transactionOptions: {}, push: true }),
     plugins: [reservationPlugin({
       serialize: !pg, layout: 'indexed',
-      authorize: req => req.user ? { scope: 'alpha', actor: String(req.user.id) } : null,
+      authorize: req => req.user ? { scope: 'alpha', principal: String(req.user.id) } : null,
     })],
   })
   return getPayload({ config })

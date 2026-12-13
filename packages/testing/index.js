@@ -1,14 +1,17 @@
-// A serialized, copy-on-write store. Instances are isolated per tenant.
+import { ReservationError } from '@reserve/contracts'
+
+// A serialized, copy-on-write store. Instances are isolated per scope.
 export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
   const copy = value => structuredClone(value)
   let state = { claims: new Map(), commands: new Map(), events: [] }
+  let catalog = { services, resources }
   let tail = Promise.resolve()
   const select = (rows, ids) => new Map(copy(rows.filter(row => ids.includes(row.id))).map(r => [r.id, r]))
-  function reader(get) {
+  function reader(get, data) {
     return {
       claim: async key => copy(get().claims.get(key)),
-      services: async ids => { onRead?.('services'); return select(services, ids) },
-      resources: async ids => { onRead?.('resources'); return select(resources, ids) },
+      services: async ids => { onRead?.('services'); return select(data().services, ids) },
+      resources: async ids => { onRead?.('resources'); return select(data().resources, ids) },
       async busy(ids, from, to, now, exclude) {
         onRead?.('busy')
         const result = []
@@ -17,7 +20,7 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
             (claim.expiresAt !== null && claim.expiresAt <= now)) continue
           for (const line of claim.lines) {
             if (ids.includes(line.resource) && line.blockedStart < to && line.blockedEnd > from) {
-              result.push(copy(line))
+              result.push({ ...copy(line), expiresAt: claim.expiresAt })
             }
           }
         }
@@ -26,20 +29,37 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
     }
   }
   return {
-    ...reader(() => state),
+    ...reader(() => state, () => catalog),
     inspect: () => copy(state),
     transaction(work) {
       const job = tail.then(async () => {
         const draft = copy(state)
+        let changes
+        const edit = kind => (changes ??= copy(catalog))[kind]
         const result = await work({
-          ...reader(() => draft),
+          ...reader(() => draft, () => changes ?? catalog),
+          // The transaction queue already serializes all keys and catalog edits.
           lock: async () => {},
+          lockCommand: async () => {},
           command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
           save: async claim => { draft.claims.set(claim.id, copy(claim)) },
           record: async (actor, key, row) => { draft.commands.set(JSON.stringify([actor, key]), copy(row)) },
           enqueue: async event => { await beforeEnqueue?.(event); draft.events.push(copy(event)) },
+          insertCatalog: async (kind, row) => { edit(kind).push(copy(row)) },
+          updateCatalog: async (kind, row) => {
+            const rows = edit(kind)
+            rows[rows.findIndex(r => r.id === row.id)] = copy(row)
+          },
+          replaceSchedules: async (resourceId, schedules, revision) => {
+            const row = edit('resources').find(r => r.id === resourceId)
+            if (!row || (row.scheduleRevision ?? 0) !== revision) throw new ReservationError('stale_schedule', 409)
+            row.schedules = copy(schedules)
+            row.scheduleRevision = revision + 1
+            return row.scheduleRevision
+          },
         })
         state = draft
+        if (changes) catalog = changes
         return result
       })
       tail = job.catch(() => {})
@@ -47,3 +67,5 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
     },
   }
 }
+
+export { verifyStorage } from './storage.js'

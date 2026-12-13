@@ -7,17 +7,16 @@
       "ES2022"
     ],
     "strict": true,
-    "types": [],
-    "rootDir": "../../src",
+    "types": [
+      "node"
+    ],
+    "rootDir": "src",
     "outDir": "dist",
     "declaration": true,
-    "noEmitOnError": true
+    "noEmitOnError": true,
+    "noUnusedLocals": true
   },
   "include": [
-    "../../src/domain/bookingPolicies.ts",
-    "../../src/domain/capacity.ts",
-    "../../src/domain/schedule.ts",
-    "../../src/domain/time.ts",
-    "../../src/utilities/flexibleWindow.ts"
+    "src/**/*.ts"
   ]
 }

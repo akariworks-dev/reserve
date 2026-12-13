@@ -31,10 +31,10 @@ async function run(job, warm) {
             key, id: previous[k].id, revision: previous[k].revision,
             ...(action === 'reschedule' ? { startTime: at(13) } : {}),
           } : {
-            key, steps: [{
-              service: 'other', id: 'step', startTime: at(9),
-              resources: [{ id: 'staff' + k }, { id: 'room' + (shared ? 0 : k) }],
-            }],
+            key, plan: { steps: [{
+              serviceId: 'other', id: 'step', startTime: at(9),
+              resourceIds: ['staff' + k, 'room' + (shared ? 0 : k)],
+            }] },
           }
           const begin = performance.now()
           const receipt = await client.bookings[action](input)

@@ -1,8 +1,9 @@
+import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bookingWindow, createReservationEngine } from '@reserve/engine'
+import { createReservationEngine } from '@reserve/engine'
 import { memoryStorage } from '@reserve/testing'
-import { catalog, clock, query, stage } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 function setup(seed = catalog(), options = {}) {
   const storage = memoryStorage(seed)
@@ -11,14 +12,14 @@ function setup(seed = catalog(), options = {}) {
 
 test('required pool is enforced by search, holds and bookings for every staff member', async () => {
   const e = setup()
-  const cmd = { key: 'a', stages: [stage] }
+  const cmd = { key: 'a', plan: visits([stage]) }
   const created = await e.bookings.create(cmd)
   assert.deepEqual(await e.bookings.create(cmd), created)
   assert.equal(e.storage.inspect().events.length, 1)
   const other = { ...stage, resource: 'staff1' }
-  await assert.rejects(e.bookings.create({ ...cmd, stages: [other] }), { code: 'key_reused' })
+  await assert.rejects(e.bookings.create({ ...cmd, plan: visits([other]) }), { code: 'key_reused' })
   for (const create of [e.holds.create, e.bookings.create]) {
-    await assert.rejects(create({ key: 'b', stages: [other] }), { code: 'slot_taken' })
+    await assert.rejects(create({ key: 'b', plan: visits([other]) }), { code: 'slot_taken' })
   }
   const [first] = await e.availability.search({ ...query, projection: 'first' })
   assert.equal(first.startTime, '2032-01-05T10:00:00.000Z')
@@ -48,26 +49,26 @@ test('one range read across DST equals day queries, with no reads per day or gro
 test('hold conversion, expiry, actor isolation and rollback on outbox failure', async () => {
   let fail = false, now = clock()
   const e = setup({ ...catalog(), beforeEnqueue() { if (fail) throw Error('outbox') } }, { clock: () => now })
-  const hold = await e.holds.create({ stages: [stage], key: 'h' })
+  const hold = await e.holds.create({ plan: visits([stage]), key: 'h' })
   const stranger = createReservationEngine({ storage: e.storage, clock, actor: 'bob' })
   await assert.rejects(stranger.holds.release({ id: hold.id, revision: hold.revision, key: 'r' }), { code: 'not_found' })
-  const cmd = { id: hold.id, revision: hold.revision, stages: [stage], key: 'buy' }
+  const cmd = { id: hold.id, revision: hold.revision, plan: visits([stage]), key: 'buy' }
   fail = true
   await assert.rejects(e.holds.convert(cmd), /outbox/)
   assert.equal(e.storage.inspect().claims.get(hold.id).status, 'held')
   fail = false
   assert.equal((await e.holds.convert(cmd)).status, 'pending')
   const later = { ...stage, startTime: '2032-01-05T11:00Z' }
-  const expiring = await e.holds.create({ stages: [later], key: 'h2' })
+  const expiring = await e.holds.create({ plan: visits([later]), key: 'h2' })
   now = expiring.expiresAt
-  await assert.rejects(e.holds.convert({ id: expiring.id, revision: expiring.revision, key: 'b2', stages: [later] }), { code: 'hold_mismatch' })
-  await e.bookings.create({ key: 'new', stages: [later] })
+  await assert.rejects(e.holds.convert({ id: expiring.id, revision: expiring.revision, key: 'b2', plan: visits([later]) }), { code: 'hold_mismatch' })
+  await e.bookings.create({ key: 'new', plan: visits([later]) })
 })
 
 test('concurrent writers never exceed pool capacity', async () => {
   const e = setup()
   const attempts = await Promise.allSettled(Array.from({ length: 20 }, (_, i) =>
-    e.bookings.create({ key: String(i), stages: [stage] })))
+    e.bookings.create({ key: String(i), plan: visits([stage]) })))
   assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1)
   assert.equal(attempts.filter(x => x.reason?.code === 'slot_taken').length, 19)
 })
@@ -76,24 +77,24 @@ test('policies and service buffers apply on both paths', async () => {
   const seed = catalog()
   seed.services[0].bufferTimeAfter = 30
   const e = setup(seed)
-  const booking = await e.bookings.create({ key: 'book', stages: [stage] })
+  const booking = await e.bookings.create({ key: 'book', plan: visits([stage]) })
   assert.equal((await e.availability.search(query))[0].startTime, '2032-01-05T10:30:00.000Z')
-  await e.bookings.reschedule({ id: booking.id, revision: booking.revision, key: 'move', stages: [{ ...stage, startTime: '2032-01-05T11:00Z' }] })
+  await e.bookings.reschedule({ id: booking.id, revision: booking.revision, key: 'move', plan: visits([{ ...stage, startTime: '2032-01-05T11:00Z' }]) })
   assert.equal((await e.availability.search(query))[0].startTime, stage.startTime)
-  const denied = setup(seed, { policies: [bookingWindow({ maximumAdvanceMinutes: 60 })] })
+  const denied = setup(seed, { policies: [bookingWindowPolicy({ maximumAdvanceMinutes: 60 })] })
   assert.deepEqual(await denied.availability.search(query), [])
-  await assert.rejects(denied.holds.create({ key: 'x', stages: [stage] }), { code: 'policy_denied' })
+  await assert.rejects(denied.holds.create({ key: 'x', plan: visits([stage]) }), { code: 'policy_denied' })
 })
 
 test('overlapping stages and shifts use actual capacity at touching boundaries', async () => {
   const e = setup()
   const second = { ...stage, resource: 'staff1', startTime: '2032-01-05T09:30Z' }
-  await assert.rejects(e.holds.create({ key: 'conflict', stages: [stage, second] }), { code: 'slot_taken' })
+  await assert.rejects(e.holds.create({ key: 'conflict', plan: visits([stage, second]) }), { code: 'slot_taken' })
   second.startTime = '2032-01-05T10:00Z'
-  const hold = await e.holds.create({ key: 'hold', stages: [stage, second] })
-  await assert.rejects(e.holds.convert({ id: hold.id, revision: hold.revision, key: 'partial', stages: [stage] }), { code: 'hold_mismatch' })
+  const hold = await e.holds.create({ key: 'hold', plan: visits([stage, second]) })
+  await assert.rejects(e.holds.convert({ id: hold.id, revision: hold.revision, key: 'partial', plan: visits([stage]) }), { code: 'hold_mismatch' })
   await e.holds.release({ id: hold.id, revision: hold.revision, key: 'release' })
-  await e.bookings.create({ key: 'full', stages: [stage, second] })
+  await e.bookings.create({ key: 'full', plan: visits([stage, second]) })
   assert.equal((await e.availability.search(query))[0].startTime, '2032-01-05T11:00:00.000Z')
 })
 
@@ -108,29 +109,26 @@ test('intersections, exceptions, flexible durations and per-guest capacity', asy
     ...query, resources: { allOf: ['staff0', 'staff1'] },
   }), [])
   const [offer] = await e.availability.search(query)
-  await e.bookings.create({ key: 'a', stages: [{ ...stage, guestCount: 2, endTime: offer.endTime }] })
+  await e.bookings.create({ key: 'a', plan: visits([{ ...stage, guestCount: 2, endTime: offer.endTime }]) })
   assert.equal((await e.availability.search(query))[0].startTime, offer.endTime)
   await assert.rejects(e.availability.search({
     ...query, range: { from: '2032-01-01', to: '2033-01-01' },
   }), { code: 'invalid_range' })
 })
 
-test('external occupancy is loaded once per range and checked anew on mutation', async () => {
-  let calls = 0
-  const e = setup(catalog(), { externalBusy: async ({ ids }) => {
-    calls++
-    assert.ok(ids.includes('pool'))
-    return [{ resource: 'pool', blockedStart: Date.parse(stage.startTime),
-      blockedEnd: Date.parse(stage.startTime) + 3600000 }]
-  } })
+test('calendar facts are immutable, and their freshness is checked on every decision', async () => {
+  let now = clock()
+  const provider = { code: 'staff', version: 'v1', asOf: now, maxAgeMs: 1000, intervals: [
+    { resource: 'pool', blockedStart: Date.parse(stage.startTime), blockedEnd: Date.parse(stage.startTime) + 3600000 },
+  ] }
+  const e = setup(catalog(), { clock: () => now, providers: [provider] })
+  provider.intervals.length = 0
   const results = await e.availability.search({ ...query, range: { ...query.range, to: '2032-01-12' } })
   assert.equal(results[0].startTime, '2032-01-05T10:00:00.000Z')
-  assert.equal(calls, 1)
-  await assert.rejects(e.bookings.create({ key: 'book', stages: [stage] }), { code: 'slot_taken' })
-  assert.equal(calls, 2)
-  const offline = setup(catalog(), { externalBusy: async () => { throw Error('offline') } })
-  await assert.rejects(offline.availability.search(query), { code: 'calendar_unavailable' })
-  await assert.rejects(offline.holds.create({ key: 'hold', stages: [stage] }), { code: 'calendar_unavailable' })
+  await assert.rejects(e.bookings.create({ key: 'book', plan: visits([stage]) }), { code: 'slot_taken' })
+  now += 1001
+  await assert.rejects(e.availability.search(query), { code: 'calendar_unavailable' })
+  await assert.rejects(e.holds.create({ key: 'hold', plan: results[0].plan }), { code: 'calendar_unavailable' })
 })
 
 test('no schedules cannot be bypassed via a direct command', async () => {
@@ -138,5 +136,5 @@ test('no schedules cannot be bypassed via a direct command', async () => {
   for (const r of seed.resources) r.schedules = []
   const e = setup(seed)
   assert.deepEqual(await e.availability.search(query), [])
-  await assert.rejects(e.bookings.create({ key: 'x', stages: [stage] }), { code: 'outside_schedule' })
+  await assert.rejects(e.bookings.create({ key: 'x', plan: visits([stage]) }), { code: 'outside_schedule' })
 })

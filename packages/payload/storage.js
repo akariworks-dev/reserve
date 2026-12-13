@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
-import { ReservationError, validateCatalog, validateSchedules } from '@reserve/engine'
+import { ReservationError, validateCatalog } from '@reserve/engine'
 
 import { collectionNames } from './collections.js'
-import { syncCatalog } from './sync.js'
+import { createAdmin } from '@reserve/engine/admin'
 
 const serial = new WeakMap()
 const identity = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
@@ -62,11 +62,12 @@ function context(payload, scope, req, layout, names) {
         return claims.flatMap(({ body }) =>
           body.id !== exclude && active(body) && (body.expiresAt === null || body.expiresAt > now)
             ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
+              .map(line => ({ ...line, expiresAt: body.expiresAt }))
             : [])
       }
       const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } })
       return rows.filter(r => r.claimRef !== exclude && (r.expires == null || r.expires > now))
-        .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units }))
+        .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
     },
     async lockCommand(actor, key) {
       // Serialize even the first use of a key, before a command row exists.
@@ -202,22 +203,11 @@ export function createPayloadStorage(payload, {
     serial.set(payload.db, job.then(() => {}, () => {}))
     return job
   }
+  const admin = createAdmin({ transaction })
   return {
     services, resources, busy, claim, transaction,
-    // A trusted host operation. Schedule changes share the writer lock with
-    // checkout. Existing bookings keep their allocation windows.
-    async setSchedules(resourceId, schedules, revision) {
-      schedules = structuredClone(schedules)
-      validateSchedules(schedules)
-      if (!Number.isSafeInteger(revision) || revision < 0) {
-        throw new ReservationError('invalid_schedule')
-      }
-      return transaction(async tx => {
-        await tx.lock([resourceId], [])
-        return tx.replaceSchedules(resourceId, schedules, revision)
-      })
-    },
-    syncCatalog: (input, options) => syncCatalog(transaction, input, options),
+    setSchedules: (resourceId, schedules, revision) => admin.schedules.replace({ resourceId, schedules, revision }),
+    syncCatalog: admin.catalog.apply,
     async seed(catalog) {
       catalog = structuredClone(catalog)
       validateCatalog(catalog)
