@@ -6,7 +6,7 @@ All options are optional — the plugin works with sensible defaults.
 
 ## Booking policies
 
-Set `bookingPolicies: [bookingWindow({ minimumNoticeMinutes: 45 })]` for a lead time on offers, holds, bookings and rescheduling. Import `bookingWindow` from the server entry point. Custom rules have a unique public `code` and a synchronous `allows({ allocations, nowMs, timeZone })` predicate. See [policy behavior](https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/policies.md).
+Set `bookingPolicies: [bookingWindow({ minimumNoticeMinutes: 45 })]` for a lead time on offers, holds, bookings and rescheduling. Import `bookingWindow` from the server entry point. Custom rules have a unique public `code` and a synchronous `allows({ allocations, nowMs, timeZone })` predicate. See [policy behavior](https://github.com/akariworks-dev/reserve/blob/main/docs/policies.md).
 
 ## Full Config Example
 

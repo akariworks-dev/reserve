@@ -19,11 +19,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wojtowicz-artur/reservation-engine.git"
+    "url": "git+https://github.com/akariworks-dev/reserve.git"
   },
-  "homepage": "https://github.com/wojtowicz-artur/reservation-engine#readme",
+  "homepage": "https://github.com/akariworks-dev/reserve#readme",
   "bugs": {
-    "url": "https://github.com/wojtowicz-artur/reservation-engine/issues"
+    "url": "https://github.com/akariworks-dev/reserve/issues"
   },
   "type": "module",
   "exports": {

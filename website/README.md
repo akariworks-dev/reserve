@@ -1,6 +1,6 @@
 # Reservation Engine website
 
-The landing page and documentation use Astro and Starlight. This private project shares the typography, layout, and layered mark of [Regpick](https://github.com/wojtowicz-artur/regpick/tree/main/website). Reserve is element 03 (Re) of the AKARI family. Its calendar and controls use ultramarine (#2345CE). The package and documentation retain the Reservation Engine name.
+The landing page and documentation use Astro and Starlight. This private project shares the typography, layout, and layered mark of [Regpick](https://github.com/akariworks-dev/regpick/tree/main/website). Reserve is element 03 (Re) of the AKARI family. Its calendar and controls use ultramarine (#2345CE). The package and documentation retain the Reservation Engine name.
 
 Run these commands from `website/` with Node 24 and npm. The site reads the engine's package metadata, documentation and pure domain modules from the parent checkout. No Payload server or database is needed.
 

@@ -49,7 +49,7 @@ jobs:
       - run: pnpm test:int
 
   release:
-    if: github.repository == 'wojtowicz-artur/reservation-engine'
+    if: github.repository == 'akariworks-dev/reserve'
     needs: [lint, build, test]
     runs-on: ubuntu-latest
     permissions:

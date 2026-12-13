@@ -3,7 +3,7 @@
 ## Installation
 
 ```bash
-npx skills add wojtowicz-artur/reservation-engine
+npx skills add akariworks-dev/reserve
 ```
 
 ## Included Skills

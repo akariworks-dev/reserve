@@ -9,9 +9,9 @@ export default defineConfig({
   redirects: {
     "/roadmap": "/getting-started/#before-going-live",
     "/development":
-      "https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/development.md",
+      "https://github.com/akariworks-dev/reserve/blob/main/docs/development.md",
     "/releases":
-      "https://github.com/wojtowicz-artur/reservation-engine/blob/main/docs/releases.md",
+      "https://github.com/akariworks-dev/reserve/blob/main/docs/releases.md",
   },
   devToolbar: { enabled: false },
   integrations: [
@@ -27,7 +27,7 @@ export default defineConfig({
         {
           icon: "github",
           label: "GitHub",
-          href: "https://github.com/wojtowicz-artur/reservation-engine",
+          href: "https://github.com/akariworks-dev/reserve",
         },
       ],
       sidebar,
