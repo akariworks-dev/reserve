@@ -151,6 +151,8 @@ export type PlanRequirement = {
   durationMinutes?: number
 } & StepDependency
 export type FindPlans = {
+  /** 'starts' returns the first feasible plan per start instant, before applying limit. */
+  projection?: 'plans' | 'starts'
   steps?: PlanRequirement[]
   range: Search['range']
   notBefore?: string
@@ -213,7 +215,7 @@ const change = ['id', 'revision', 'key'] as const
 const create = ['key', 'plan'] as const
 const routes = {
   availability: {
-    findPlans: ['steps', 'range', 'notBefore', 'constraints', 'limit', 'excludeReservationId'],
+    findPlans: ['steps', 'range', 'notBefore', 'constraints', 'limit', 'excludeReservationId', 'projection'],
     search: [...common, 'range', 'resources', 'alternatives', 'projection', 'notBefore'],
     check: [...common, 'resourceIds', 'startTime', 'endTime'],
     evaluate: ['plan', 'excludeReservationId'],

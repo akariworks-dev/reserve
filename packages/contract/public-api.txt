@@ -231,6 +231,11 @@ export type BookingDefinition = DefinitionRef & {
 };
 export type BookingPolicy = Readonly<{
     code: string;
+    allowsSelection?: (selection: Readonly<{
+        index: number;
+        serviceId: string;
+        resourceIds: readonly string[];
+    }>) => boolean;
     holdUntil?: (firstStartMs: number) => number;
     allows: (context: BookingContext) => boolean;
 }>;
@@ -715,6 +720,7 @@ export type Evaluate = {
     excludeReservationId?: string;
 };
 export type FindPlans = {
+    projection?: 'plans' | 'starts';
     steps?: PlanRequirement[];
     range: Search['range'];
     notBefore?: string;

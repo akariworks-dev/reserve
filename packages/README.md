@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-The 1.1.0-rc.1 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-110) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.2.0-rc.1 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -31,7 +31,7 @@ The engine compiles from `engine/src` in strict TypeScript mode. It imports the 
 
 ## Review a public API change
 
-The [reviewed baseline](./contract/public-api.txt) comes from the eight RC2 archives.
+The [reviewed baseline](./contract/public-api.txt) includes the optional `FindPlans.projection` and `BookingPolicy.allowsSelection` fields for [multi-step planning](./integration.md#find-a-complete-plan).
 `npm test` checks all 11 import paths, JavaScript export names and kinds, TypeScript
 export names and the first-party declarations they reference. The list includes
 experimental packages so changes there also receive review. The [HTTP test](./contract/protocol.test.js)
@@ -199,6 +199,13 @@ port private. The endpoints have no authentication. They do not create sessions.
 | `/livez` | HTTP process responds, independent of PostgreSQL. |
 | `/readyz` | The runtime database check passes. A failure returns 503. |
 | `/metrics` | Prometheus text with transaction outcomes, operation counts and duration sums, pool usage and queue state. A failed queue read returns 503. |
+
+Compare `clinic_planner_candidates_total` (step slots) with
+`clinic_planner_evaluations_total` (complete plans checked). A rise in
+`clinic_planner_budget_exceeded_total` counts searches stopped by the work budget
+(`narrow_range`, HTTP 413 in the engine API). Review team qualifications and the date
+range before increasing the number of alternatives. These process counters carry no
+patient or staff identifiers.
 
 Alert on an increasing `clinic_poll_errors_total`, a stale
 `clinic_last_poll_timestamp_seconds`, or nonzero

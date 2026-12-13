@@ -2,11 +2,11 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-110) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-120) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
-The standalone engine and its seven companion packages share version `1.1.0-rc.1`.
+The standalone engine and its seven companion packages share version `1.2.0-rc.1`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -17,13 +17,13 @@ Install the engine and PostgreSQL adapter in the server application once the RC 
 Use explicit versions to avoid picking up another release.
 
 ```sh
-npm install @akariworks/reserve@1.1.0-rc.1 @akariworks/reserve-postgres@1.1.0-rc.1 pg@8
+npm install @akariworks/reserve@1.2.0-rc.1 @akariworks/reserve-postgres@1.2.0-rc.1 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.1.0-rc.1
+npm install @akariworks/reserve-sdk@1.2.0-rc.1
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -37,7 +37,7 @@ Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.1.0-rc.1.tgz ./vendor/akariworks-reserve-1.1.0-rc.1.tgz ./vendor/akariworks-reserve-postgres-1.1.0-rc.1.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.1.tgz ./vendor/akariworks-reserve-1.2.0-rc.1.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.1.tgz
 ```
 
 ## Choose an entry point
@@ -317,6 +317,7 @@ const offers = await engine.availability.findPlans({
       after: 'visit', minGapMinutes: 0, maxGapMinutes: 15 },
   ],
   constraints: { maxTotalDurationMinutes: 75 },
+  projection: 'starts',
   limit: 5,
 })
 if (offers.length) {
@@ -333,13 +334,51 @@ if (offers.length) {
   Flexible services advertise their minimum duration. `excludeReservationId` requires access
   to a movable booking.
 - Results follow step order, by start time then input preference in `anyOf`. The planner
-  stops after `limit` plans (default 10, maximum 100). It checks capacity on partial plans
-  and runs host policies only on complete plans. Writing repeats the decision under lock.
+  stops after `limit` results (default 10, maximum 100). By default, `projection: 'plans'`
+  includes alternative assignments at the same time. Use `projection: 'starts'` to count
+  distinct start instants instead. The planner keeps the first feasible complete plan at
+  each instant, even if a later combination would finish sooner. A veto leaves other
+  combinations at that instant eligible. Repeated local times during a daylight saving
+  change remain distinct. Show the UTC offset when local labels coincide.
+- Each result still names the actual resources. Hold or book that exact plan. If it is
+  no longer available, refresh the offers. The engine does not rotate staff or substitute
+  a different team during checkout.
 - Limits are 90 days, 16 steps, 16 selected resources across the plan, 100 alternatives per
   step and 132 distinct resources including required pools. A bounded search that exceeds
   its work budget returns `narrow_range` (HTTP 413). Reduce the range or choices and retry.
 - Dependencies supplied by clients guide search only. Put mandatory constraints in a
   server definition as shown in the clinic demo.
+
+### Qualify teams before searching times
+
+Use catalog `serviceAccess` for static service assignments. The planner checks activity,
+service access and capacity for the whole group, including mandatory pools, before
+generating slots. For additional host rules, pass a trusted policy to the engine, plugin
+or request. For example, the following rule limits scans to qualified technicians.
+
+```ts
+const technicians = new Set(['technician', 'backup'])
+const api = reserve.forRequest({
+  scope, principal,
+  policies: [{
+    code: 'scan_skills',
+    allowsSelection: ({ serviceId, resourceIds }) =>
+      serviceId !== 'scan' || resourceIds.some(id => technicians.has(id)),
+    allows: ({ steps }) => steps.every(step => step.guestCount <= 6),
+  }],
+})
+```
+
+`allowsSelection` receives the zero-based step index, service ID and explicit resource
+IDs. Automatically added pools are excluded from that list. Return false only if **every**
+time and completion for that selection must fail. Keep time, allocation and cross-step
+rules in the required `allows` callback. Use a server definition to enforce step order
+when a rule depends on the index. Both callbacks must be pure and synchronous. Load
+trusted data before calling the engine. Clients cannot supply callbacks over HTTP.
+
+The engine checks capacity on partial plans and evaluates `allows` only on complete
+plans. It repeats selection and full-plan checks under lock when creating, moving,
+holding or converting a plan. The work limit still applies to remaining combinations.
 
 ## Define an offering on the server
 
@@ -788,6 +827,17 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.2.0
+
+This release candidate adds two optional fields for [multi-step planning](./integration.md#find-a-complete-plan).
+Upgrade the server before sending `projection` from the SDK. Older servers reject
+unknown fields. Existing requests keep the default plan ordering. The clinic now asks
+for distinct starts. Existing policies keep their full-plan behavior unless you add
+`allowsSelection`. No database or receipt migration is required.
+
+For installations using `@reserve/*`, follow the [package rename and installation
+instructions](./integration.md#install-the-reserve-packages) and update all installed Reserve packages together.
 
 ## Moving to 1.1.0
 

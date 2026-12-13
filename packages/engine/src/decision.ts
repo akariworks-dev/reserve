@@ -1,6 +1,10 @@
 import type { Options, Resource, Busy } from './types.js'
 import type { PlannedLine, Service } from './plan.js'
-import { requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
+import {
+  requireThat,
+  type NormalizedPlan,
+  type NormalizedStep,
+} from '@akariworks/reserve-contracts'
 import type { Occupancy } from './domain/capacity.js'
 import { slotStep } from './domain/time.js'
 import { capacityProfile, unitsFor } from './domain/capacity.js'
@@ -64,7 +68,7 @@ export function decision(
 
   function eligible(
     resource: Resource | undefined,
-    line: PlannedLine,
+    line: Pick<PlannedLine, 'resource' | 'service' | 'role'>,
     service: Service,
   ): resource is Resource {
     if (
@@ -92,6 +96,16 @@ export function decision(
       default:
         return false
     }
+  }
+
+  function eligibleGroup(service: Service, keys: string[], guests: number) {
+    return keys.every((key) => {
+      const resource = resources.get(key)
+      return (
+        eligible(resource, { resource: key, service: service.id }, service) &&
+        resource.quantity >= unitsFor(resource.capacityMode, guests)
+      )
+    })
   }
 
   function allocate(line: PlannedLine) {
@@ -245,5 +259,5 @@ export function decision(
     }
     return null
   }
-  return { day, conflict, evaluate, prepareFixed, allocate }
+  return { day, conflict, evaluate, prepareFixed, allocate, eligibleGroup }
 }

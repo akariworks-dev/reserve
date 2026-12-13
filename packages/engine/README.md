@@ -3,7 +3,7 @@
 TypeScript engine for resource availability, slot holds and bookings. Provide a storage adapter and create a scoped booking API for each request.
 
 ```sh
-npm install @akariworks/reserve@1.1.0-rc.1
+npm install @akariworks/reserve@1.2.0-rc.1
 ```
 
 ```ts

@@ -5,7 +5,7 @@ import { createReserveClient } from '@akariworks/reserve-sdk'
 
 // Independent of the registry shared by the SDK, engine and Payload.
 const protocol = {
-  'availability.findPlans': [200, 'steps range notBefore constraints limit excludeReservationId'],
+  'availability.findPlans': [200, 'steps range notBefore constraints limit excludeReservationId projection'],
   'availability.search': [
     200,
     'serviceId guestCount durationMinutes excludeReservationId range resources alternatives projection notBefore',

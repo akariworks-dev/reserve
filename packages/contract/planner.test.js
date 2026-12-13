@@ -121,6 +121,11 @@ test('plan search preserves both real times on a repeated Warsaw clock hour', as
     range: { from: date, to: '2027-11-01' },
     steps: [second],
   })
+  assert.deepEqual(await api.availability.findPlans({
+    range: { from: date, to: '2027-11-01' },
+    steps: [second],
+    projection: 'starts',
+  }), offers)
   assert.equal(offers[0].startTime, '2027-10-31T00:15:00.000Z')
   assert.equal(offers[4].startTime, '2027-10-31T01:15:00.000Z')
   for (const { plan } of offers)

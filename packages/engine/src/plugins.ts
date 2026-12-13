@@ -68,15 +68,20 @@ export function registry(
   for (const source of sources) {
     for (const [index, policy] of source.policies.entries()) {
       const path = source.prefix + 'policies[' + index + ']'
-      configurationFields(policy, path, ['code', 'allows', 'holdUntil'])
+      configurationFields(policy, path, ['code', 'allows', 'holdUntil', 'allowsSelection'])
       checkPolicy(policy, path, codes, false)
-      const { code, allows, holdUntil } = policy
+      const { code, allows, holdUntil, allowsSelection } = policy
+      setting(
+        allowsSelection === undefined || typeof allowsSelection === 'function',
+        path + '.allowsSelection',
+        'invalid_policy',
+      )
       setting(
         holdUntil === undefined || typeof holdUntil === 'function',
         path + '.holdUntil',
         'invalid_policy',
       )
-      prepared.push(Object.freeze({ code, allows, holdUntil }))
+      prepared.push(Object.freeze({ code, allows, holdUntil, allowsSelection }))
     }
   }
   for (const source of sources) {

@@ -62,6 +62,9 @@ export async function prepareClinic(pool) {
     assert.equal((await hostState(pool)).orders.length, 0)
     const stats = await app.diagnostics()
     assert.deepEqual(stats.writes, { committed: 0, failed: 1 })
+    assert.ok(stats.planner.candidates > 0)
+    assert.ok(stats.planner.evaluations > 0)
+    assert.equal(stats.planner.budgetExceeded, 0)
     assert.equal(stats.outcomes['bookings.confirm.success'].count, 1)
   } finally {
     await broken.close()

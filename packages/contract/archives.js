@@ -32,6 +32,9 @@ try {
     import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
     import type { BookingPlan, Receipt } from '@akariworks/reserve-contracts'
     const client = createReserveClient({ baseURL: '/api' })
+    export const distinct = () => client.availability.findPlans({
+      range: { from: '2032-01-05', to: '2032-01-06' }, projection: 'starts'
+    })
     export async function hold(plan: BookingPlan, key: string, signal: AbortSignal): Promise<Receipt> {
       try {
         return await client.holds.create({ key, plan }, signal)

@@ -39,6 +39,14 @@ export type BookingContext = Readonly<{
 }>
 export type BookingPolicy = Readonly<{
   code: string
+  /** Pure group qualification. Checked before planning and again on full plans. */
+  allowsSelection?: (
+    selection: Readonly<{
+      index: number
+      serviceId: string
+      resourceIds: readonly string[]
+    }>,
+  ) => boolean
   /** Exclusive conversion cutoff for a newly held plan, in epoch milliseconds. */
   holdUntil?: (firstStartMs: number) => number
   allows: (context: BookingContext) => boolean

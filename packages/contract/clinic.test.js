@@ -112,6 +112,7 @@ test('private probes expose only aggregate metrics and fail closed on a database
       await pool.query()
       return {
         writes: { committed: 4, failed: 1 },
+        planner: { candidates: 77, evaluations: 20, budgetExceeded: 1 },
         outcomes: { 'bookings.reschedule.success': { count: 2, totalMs: 125 } },
         queue: {
           pending: 2,
@@ -139,6 +140,9 @@ test('private probes expose only aggregate metrics and fail closed on a database
   const text = await metrics.text()
   assert.match(text, /clinic_writes_total\{outcome="failed"\} 1/)
   assert.match(text, /clinic_oldest_due_seconds 3.5/)
+  assert.match(text, /clinic_planner_candidates_total 77/)
+  assert.match(text, /clinic_planner_evaluations_total 20/)
+  assert.match(text, /clinic_planner_budget_exceeded_total 1/)
   assert.match(
     text,
     /clinic_operation_duration_seconds_sum\{operation="bookings.reschedule",outcome="success"\} 0.125/,

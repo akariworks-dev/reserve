@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.1.0
+## Stan wdrożenia w 1.2.0-rc.1
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -8,7 +8,13 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 
 ### Zakres stabilnego API
 
-Stabilne API 1.1.0 obejmuje rdzeń, kontrakty, SDK i natywny adapter PostgreSQL. [Zasady aktualizacji](../../packages/integration.md#moving-to-110) opisują zakres zgodności i przejście z 1.0.0. Wszystkie pakiety prywatne mają wspólny numer wersji. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+Wszystkie osiem pakietów `@akariworks` ma wspólny numer wersji. [Zasady aktualizacji](../../packages/integration.md#moving-to-120) opisują zmianę nazw i kolejność aktualizacji serwera oraz SDK. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+
+### Wybór terminów w 1.2.0-rc.1
+
+Klinika wywołuje `findPlans` z opcją `projection: 'starts'`. Limit dotyczy wtedy różnych chwil rozpoczęcia. Planer zachowuje pierwszy dopuszczalny plan na daną chwilę. Jeśli reguła odrzuci pierwszy zespół, planer sprawdza następne kombinacje. Dwie identyczne godziny lokalne przy zmianie czasu mogą oznaczać dwa terminy. Domyślna projekcja `plans` nadal zwraca różne warianty obsady.
+
+Przed wyznaczeniem godzin planer sprawdza dostęp zasobów do usługi, ich aktywność i pojemność. Opcjonalna reguła `allowsSelection` może wykluczyć zespół niezależnie od terminu. Reguła `allows` ocenia cały plan. Silnik ponawia obie kontrole przy zapisie pod blokadą. Wstępny filtr ogranicza liczbę kombinacji po odczycie danych. Nie zmniejsza zakresu danych pobieranych z bazy.
 
 Po [audycie](./audit-1.0.md) wprowadzono instalację przez `npm ci` z wersjonowanym plikiem blokady. Pełna kontrola deklaracji TypeScript obejmuje aplikację korzystającą z natywnego PostgreSQL i SDK. Tylko osobny przykład integracji z Payload pomija sprawdzanie typów bibliotek. [Test odtworzenia](../../packages/contract/restore.js) sprawdza spójną kopię schematów `reserve_core` i `clinic` w oddzielnej bazie, w tym dostęp do wizyty, potwierdzenia i kolejność dostaw. Przed wdrożeniem nadal trzeba przećwiczyć przywrócenie całej aplikacji wraz z uprawnieniami.
 

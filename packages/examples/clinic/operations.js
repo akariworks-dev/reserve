@@ -41,11 +41,17 @@ export async function checkClinic(pool, patients = false) {
   if (missing.rowCount) throw Error('Incomplete clinic catalog')
 }
 
-function metrics({ writes, outcomes, queue, pool }, worker) {
+function metrics({ writes, planner, outcomes, queue, pool }, worker) {
   const lines = [
     '# TYPE clinic_writes_total counter',
     `clinic_writes_total{outcome="committed"} ${writes.committed}`,
     `clinic_writes_total{outcome="failed"} ${writes.failed}`,
+    '# TYPE clinic_planner_candidates_total counter',
+    `clinic_planner_candidates_total ${planner.candidates}`,
+    '# TYPE clinic_planner_evaluations_total counter',
+    `clinic_planner_evaluations_total ${planner.evaluations}`,
+    '# TYPE clinic_planner_budget_exceeded_total counter',
+    `clinic_planner_budget_exceeded_total ${planner.budgetExceeded}`,
     '# TYPE clinic_poll_errors_total counter',
     `clinic_poll_errors_total ${worker.errors}`,
     '# TYPE clinic_last_poll_timestamp_seconds gauge',

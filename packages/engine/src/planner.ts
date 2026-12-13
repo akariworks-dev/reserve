@@ -6,6 +6,7 @@ import type { Options, Reader } from './types.js'
 import type { PlannedLine } from './plan.js'
 import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
 import { candidates } from './domain/time.js'
+import { selectionDenial } from './policies.js'
 import { snapshot } from './facts.js'
 import { durationFor, planIntent } from './plan.js'
 import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
@@ -60,7 +61,8 @@ export async function findPlans(
 ): Promise<PlanOffer[]> {
   const { work, spend } = plannerWork(details)
   const { from, to } = validateRange(input.range)
-  const { limit = 10, constraints = {} } = input
+  const { limit = 10, constraints = {}, projection = 'plans' } = input
+  requireThat(projection === 'plans' || projection === 'starts', 'invalid_projection')
   fields(constraints, ['maxTotalDurationMinutes'])
   const maximum = constraints.maxTotalDurationMinutes
   const span = maximum === undefined ? Infinity : minutes(maximum, 1)
@@ -111,10 +113,22 @@ export async function findPlans(
     exclude,
   )
 
-  const lists = specs.map(({ base, service, duration, groups }) => {
+  // Never mutate the graph shared across requests. Filter whole teams, including
+  // mandatory pools for catalog checks, before expanding any time grid.
+  for (const [index, spec] of specs.entries()) {
+    spec.groups = spec.groups.filter(
+      ({ resources, keys }) =>
+        data.eligibleGroup(spec.service, keys, spec.base.guestCount) &&
+        !selectionDenial(options.policies, index, spec.base.serviceId, resources),
+    )
+    if (!spec.groups.length) return []
+  }
+
+  let acceptedStart: number | undefined
+  const lists = specs.map(({ base, service, duration, groups }, index) => {
     function* orderedSlots() {
       let pending: Slot[] = []
-      for (let date = from; date < to; ) {
+      for (let date = from; date < to;) {
         if (beforeCutoff(date, options.timezone, earliest)) {
           date = addDaysToDayKey(date, 1)
           continue
@@ -147,6 +161,9 @@ export async function findPlans(
       }
     }
     return candidateIndex(orderedSlots(), ({ resources, start, end }) => {
+      // The first step is chronological and visited once. Later indexes are
+      // reusable and must retain equal-time choices for other start instants.
+      if (index === 0 && start.getTime() === acceptedStart) return
       const step = {
         ...base,
         resourceIds: resources,
@@ -154,7 +171,7 @@ export async function findPlans(
         ...(service.durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
       }
       const lines = planIntent({ steps: [step] }, services, options)
-      // A policy may require multiple services. Never run one on a partial plan.
+      // Full-plan policies may require multiple services.
       if (data.conflict(lines, services)) return
       return { step, lines, start: start.getTime(), end: end.getTime() }
     })
@@ -182,6 +199,7 @@ export async function findPlans(
         const plan = { steps: path.map((c) => c.step) }
         work.evaluations++
         if (!data.evaluate(lines, services, plan)) {
+          if (projection === 'starts') acceptedStart = start
           results.push({
             plan: bindPlan(options, structuredClone(plan)),
             startTime: new Date(start).toISOString(),
@@ -197,7 +215,9 @@ export async function findPlans(
         }
       }
       path.pop()
-      if (results.length === limit) return index - 1
+      // Unwind only after accepting a complete plan. A veto or conflict must
+      // leave all other alternatives at this same instant available.
+      if (results.length === limit || (index > 0 && acceptedStart === start)) return index - 1
     }
     // An empty window depends only on its parent and the first start (span).
     // Capacity conflicts, definition checks and policy vetoes depend on the

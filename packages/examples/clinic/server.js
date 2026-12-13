@@ -151,6 +151,7 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
         const dates = days(now)
         const day = dates.find((d) => d.from === url.searchParams.get('day')) ?? dates[0]
         const choices = await api.availability.findPlans({
+          projection: 'starts',
           excludeReservationId: current?.id,
           range: { from: day.from, to: day.to },
           limit: 32,

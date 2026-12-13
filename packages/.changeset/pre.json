@@ -11,5 +11,8 @@
     "@akariworks/reserve-sdk": "1.1.0-rc.1",
     "@akariworks/reserve-testing": "1.1.0-rc.1"
   },
-  "changesets": []
+  "changesets": [
+    "akari-reserve",
+    "planner-starts"
+  ]
 }

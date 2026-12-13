@@ -7,7 +7,15 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The clinic now shows one complete plan per start instant. Use [`projection: 'starts'`](/engine-bookings/#find-a-complete-plan) for this view, or omit it to keep alternative assignments. Host policies can reject unqualified teams with `allowsSelection` before the planner generates slots.
+
+[Upgrade from 1.1.0](/engine-migrations/#moving-to-120) without changing the database schema. Update the server before sending the new field from clients.
+
+### Standalone engine 1.1.0-rc.1
+
 The standalone packages now use the `@akariworks` scope. See the [installation and migration guide](/integration/#install-the-reserve-packages) before updating imports.
+
+### Standalone engine 1.1.0
 
 The PostgreSQL adapter saves a booking and its resource allocations in one SQL statement.
 The clinic demo can move a consultation and scan together. A [separate monitoring port](/engine/#monitor-the-clinic) exposes readiness, liveness and Prometheus metrics.

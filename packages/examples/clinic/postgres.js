@@ -30,10 +30,16 @@ export async function provisionClinic(pool) {
 
 export function postgresClinic(pool, clock = Date.now) {
   const outcomes = {}
+  const planner = { candidates: 0, evaluations: 0, budgetExceeded: 0 }
   const writes = { committed: 0, failed: 0 }
   const bind = clinicFactory(clock, {
     observe(event) {
       // Engine labels only. A joined operation can succeed before host commit fails.
+      if (event.query?.kind === 'planner') {
+        planner.candidates += event.query.candidates
+        planner.evaluations += event.query.evaluations
+        if (event.query.stop === 'budget') planner.budgetExceeded++
+      }
       const key = event.kind === 'delivery' ? 'delivery' : event.operation
       const label = key + '.' + event.outcome
       const stats = (outcomes[label] ??= { count: 0, totalMs: 0, maxMs: 0 })
@@ -122,6 +128,7 @@ export function postgresClinic(pool, clock = Date.now) {
       const queue = await reserve.inspectOutbox({ scope, consumer: consumerName })
       return {
         writes: { ...writes },
+        planner: { ...planner },
         outcomes: structuredClone(outcomes),
         queue,
         pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },

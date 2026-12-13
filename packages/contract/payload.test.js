@@ -189,10 +189,11 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     const scope = 'checkout-http'
     await createPayloadStorage(payload, { scope, serialize: !pg }).syncCatalog(catalog())
     await loopback(payload, scope, 'embedded', !pg, async api => {
-      const [offer] = await api.availability.findPlans({ range: query.range, limit: 1, steps: [
+      const [offer, next] = await api.availability.findPlans({ range: query.range, projection: 'starts', limit: 2, steps: [
         { id: 'visit', serviceId: 'visit', resources: query.resources },
         { id: 'scan', serviceId: 'other', resources: { anyOf: ['staff1'] }, after: 'visit', maxGapMinutes: 0 },
       ] })
+      assert.ok(offer.startTime < next.startTime)
       assert.equal(offer.plan.steps.length, 2)
       assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
       const held = await api.holds.create({ plan: offer.plan, key: 'hold' })
