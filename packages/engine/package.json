@@ -1,6 +1,6 @@
 {
   "name": "@reserve/engine",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -26,6 +26,6 @@
     "dist"
   ],
   "dependencies": {
-    "@reserve/contracts": "0.17.0"
+    "@reserve/contracts": "0.18.0"
   }
 }

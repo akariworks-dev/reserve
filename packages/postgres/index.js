@@ -134,13 +134,17 @@ function writer(query) {
         json_build_array('reserve_core.commands', $1::text, $2::text, $3::text)::text, 0))`, principal, key)
     },
     async lock(resources, services, editing = false) {
+      const catalog = !editing && resources.length && services.length ? {} : undefined
+      const columns = catalog ? 'ref, body' : 'ref'
       for (const [kind, ids] of [['resources', resources], ['services', services]]) {
         if (!ids.length) continue
         const mode = editing || kind === 'resources' ? 'UPDATE' : 'SHARE'
-        const result = await query(`SELECT ref FROM reserve_core.catalog
+        const result = await query(`SELECT ${columns} FROM reserve_core.catalog
           WHERE scope=$1 AND kind=$2 AND ref=ANY($3) ORDER BY ref FOR ${mode}`, kind, ids)
         if (result.rowCount !== ids.length) throw new ReservationError('unknown_resource_or_service', 404)
+        if (catalog) catalog[kind] = new Map(result.rows.map(row => [row.ref, row.body]))
       }
+      return catalog
     },
     async insertCatalog(kind, row) {
       const result = await query('INSERT INTO reserve_core.catalog VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',

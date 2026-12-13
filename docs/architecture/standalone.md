@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.17.0
+## Stan wdrożenia w 0.18.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -158,9 +158,11 @@ Każda fizyczna pula musi mieć jedną tożsamość dla blokad i liczenia pojemn
 [Kontrakt magazynu](../../packages/engine/src/storage.ts) wymaga zbiorczych odczytów i serializacji operacji z tym samym kluczem przez `lockCommand`. W SQLite kolejka jednego procesu wystarcza tylko wtedy, gdy obejmuje wszystkie zapisy. W PostgreSQL blokada transakcyjna działa także między procesami.
 
 1. Po autoryzacji zapewnij, że tylko jedna próba dla danego zakresu, wykonawcy i klucza przetwarza komendę w danej chwili. Porównaj znormalizowane wejście, w tym operację, właściciela i oczekiwaną rewizję. Dla identycznego ponowienia zwróć potwierdzenie.
-2. Przy włączonym limicie zablokuj klucz właściciela w danym zakresie. Wyznacz sumę starych i nowych zasobów. Zablokuj je w ustalonej kolejności, potem usługi. Odczytaj ponownie zajęcie i katalog. Jeśli zmiana katalogu rozszerzyła zbiór blokad, przerwij próbę.
+2. Przy włączonym limicie zablokuj klucz właściciela w danym zakresie. Wyznacz sumę starych i nowych zasobów. Zablokuj je w ustalonej kolejności, potem usługi. Odczytaj ponownie rezerwację. Wykorzystaj wiersze katalogu zwrócone przy blokowaniu albo pobierz je ponownie pod blokadą. Jeśli zmiana katalogu rozszerzyła zbiór blokad, przerwij próbę.
 3. Pobierz lokalne dane o zajętości. Ustal jeden czas decyzji i sprawdź świeżość danych, harmonogram, pojemność, reguły i przejście stanu. Przy przeniesieniu pomiń wyłącznie poprzednią wersję bieżącej rezerwacji.
 4. Zapisz zajęcie, alokacje, wynik komendy i zdarzenie w jednej transakcji. Przy błędzie wycofaj całość. Jeśli transakcją zarządza host, przekaż mu błąd i pozostaw zatwierdzenie po jego stronie.
+
+W wersji 0.18.0 `Transaction.lock` może zwrócić `LockedCatalog` z mapami zasobów i usług. W PostgreSQL odczyt danych i założenie blokad odbywają się w tych samych zapytaniach. W Payload na SQLite adapter aktualizuje znacznik blokady zbiorczo i odbiera wiersze przez `RETURNING`. Dane obowiązują tylko w bieżącej operacji. Po zmianie planu silnik sprawdza zajętość wyłącznie proponowanych zasobów. [Pomiary liczby zapytań](../../packages/benchmarks.md#catalog-statements-per-command) obejmują tworzenie, przenoszenie, anulowanie i ponowienie.
 
 ## Jak rozszerzać silnik
 

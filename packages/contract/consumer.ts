@@ -225,3 +225,13 @@ definePlugin({ name: 'bad', policies: [{
   holdUntil: async () => 1,
   allows: () => true,
 }] })
+
+import type { LockedCatalog, Transaction } from '@reserve/engine/storage'
+// Existing adapters can still perform only the lock.
+const legacyLock: Transaction['lock'] = async (): Promise<void> => {}
+const readAndLock: Transaction['lock'] = async (resources, services): Promise<LockedCatalog> => ({
+  resources: new Map(resources.map(id => [id, { id, quantity: 1, capacityMode: 'per-reservation', schedules: [] }])),
+  services: new Map(services.map(id => [id, { id, duration: 60, durationType: 'fixed', requiredResources: [] }])),
+})
+void legacyLock
+void readAndLock

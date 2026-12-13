@@ -174,12 +174,10 @@ export async function importClaims(
     const services = unique(lines.map((line) => line.service))
     if (batch.length) {
       const owners = unique(batch.map((c) => c.actor))
-      if (!dryRun) {
-        if (limit) for (const owner of owners) await tx.lockKey('owner', owner)
-        await tx.lock(resources, services)
-      }
-      const catalog = await tx.resources(resources)
-      const offerings = await tx.services(services)
+      if (!dryRun && limit) for (const owner of owners) await tx.lockKey('owner', owner)
+      const locked = dryRun ? undefined : await tx.lock(resources, services)
+      const catalog = locked?.resources ?? (await tx.resources(resources))
+      const offerings = locked?.services ?? (await tx.services(services))
       requireThat(
         resources.every((k) => catalog.has(k)) && services.every((k) => offerings.has(k)),
         'unknown_resource_or_service',

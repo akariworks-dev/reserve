@@ -15,6 +15,15 @@ export async function verifyStorage(storage) {
       ] }],
     })),
   })
+  // Optional locking reads must agree with the normal scoped reader.
+  await storage.transaction(async tx => {
+    const resources = ['a', 'room']
+    const services = ['consultation']
+    const locked = await tx.lock(resources, services)
+    if (locked === undefined) return
+    assert.deepEqual(locked.resources, await tx.resources(resources))
+    assert.deepEqual(locked.services, await tx.services(services))
+  })
   const model = createReserve({
     storage: () => storage,
     definitions: [{ id: 'checkup', version: 1, steps: [

@@ -2,6 +2,31 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Catalog statements per command
+
+Use a fresh disposable PostgreSQL database named `reserve_contract` on
+`127.0.0.1`. Set `RESERVE_TEST_PG` to its connection URL. The benchmark installs
+the native tables and pushes the Payload schema. Run `npm run benchmark:catalog`
+from `packages/`. Set `RESERVE_CHECK_CATALOG_SQL=1` to assert the 0.18.0 counts.
+
+The fixture books one staff member and a mandatory shared pool, replays the
+same command, moves the booking to noon and cancels it. It counts calls to
+the PostgreSQL client referencing catalog tables, including row locks.
+Each cell shows the count in 0.17.0 followed by the count in 0.18.0.
+
+| Adapter | Create | Replay | Move | Cancel |
+| --- | ---: | ---: | ---: | ---: |
+| Native PostgreSQL | 5 → 3 | 0 → 0 | 5 → 3 | 1 → 1 |
+| Payload, embedded | 7 → 3 | 0 → 0 | 7 → 3 | 2 → 1 |
+| Payload, indexed | 7 → 3 | 0 → 0 | 7 → 3 | 2 → 1 |
+
+Both runs used PostgreSQL 17.12 and Node 24.22.3. To reproduce the baseline,
+copy [the benchmark](./contract/catalog-benchmark.js) into a built 0.17.0
+workspace and run `node contract/catalog-benchmark.js` without the assertion
+flag. A new plan write now needs one lookup to determine the initial lock set
+and two locking reads. These counts exclude receipt, occupancy, quota and
+event queries. They do not measure end-to-end latency.
+
 ## Planning and search in memory
 
 Run `npm run benchmark:planning` from `packages/`. The fixture uses 30 days of identical

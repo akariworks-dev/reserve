@@ -218,3 +218,62 @@ test('a preview cannot authorize a move across a concurrent catalog change', asy
   assert.deepEqual(traces.at(-1).slice(3), ['claim', 'services', 'lock', 'claim', 'services'])
   assert.deepEqual(store.inspect(), before)
 })
+
+test('locked rows replace catalog reads only for this command and only for the proposed resources', async () => {
+  const ranges = []
+  let mode = 'ok'
+  const { api, traces, store } = setup((tx) => ({
+    ...tx,
+    async lock(resources, services) {
+      await tx.lock(resources, services)
+      const seed = catalog()
+      const rows = {
+        resources: new Map(
+          seed.resources.filter((row) => resources.includes(row.id)).map((row) => [row.id, row]),
+        ),
+        services: new Map(
+          seed.services.filter((row) => services.includes(row.id)).map((row) => [row.id, row]),
+        ),
+      }
+      if (mode === 'edited') rows.services.get('visit').bufferTimeAfter = 5
+      if (mode === 'missing') rows.resources.delete('staff1')
+      if (mode === 'disabled') rows.resources.get('staff1').active = false
+      return rows
+    },
+    busy(ids, ...args) {
+      ranges.push(ids)
+      return tx.busy(ids, ...args)
+    },
+  }))
+  const receipt = await api.bookings.create(input)
+  assert.deepEqual(traces.at(-1).slice(3, 7), ['services', 'lock', 'busy', 'ownerClaims'])
+  const move = {
+    ...ref(receipt),
+    key: 'move',
+    plan: visits([{ ...stage, resource: 'staff1' }]),
+  }
+  const state = store.inspect()
+  for (const [change, code] of [
+    ['edited', 'catalog_changed'],
+    ['missing', 'catalog_changed'],
+    ['disabled', 'resource_unavailable'],
+  ]) {
+    mode = change
+    await assert.rejects(api.bookings.reschedule(move), { code })
+    assert.deepEqual(store.inspect(), state)
+  }
+  mode = 'ok'
+  const result = await api.bookings.reschedule(move)
+  assert.equal(result.revision, 2)
+  assert.deepEqual(ranges.at(-1), ['pool', 'staff1'])
+  assert.deepEqual(traces.at(-1).slice(3, 9), [
+    'claim',
+    'services',
+    'lock',
+    'claim',
+    'busy',
+    'ownerClaims',
+  ])
+  assert.deepEqual(await api.bookings.reschedule(move), result)
+  assert.deepEqual(traces.at(-1), ['lockCommand', 'command'])
+})

@@ -27,6 +27,26 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
       scope: scope + '-contract', serialize: !pg, layout,
     })))
+    await t.test(layout + ' locks only scoped catalog rows and rejects incompatible layouts', async () => {
+      const isolated = createPayloadStorage(payload, { scope: scope + '-isolated', layout })
+      const other = catalog()
+      other.resources[0].quantity = 9
+      other.services[0].duration = 45
+      await isolated.seed(other)
+      const read = store => store.transaction(tx => tx.lock(['staff0', 'pool'], ['visit']))
+      const locked = await read(storage)
+      assert.equal(locked.resources.size, 2)
+      assert.equal(locked.resources.get('staff0').quantity, 1)
+      assert.equal(locked.services.get('visit').duration, 60)
+      const second = await read(isolated)
+      assert.equal(second.resources.get('staff0').quantity, 9)
+      assert.equal(second.services.get('visit').duration, 45)
+      const mismatch = createPayloadStorage(payload, { scope, layout: layout === 'indexed' ? 'embedded' : 'indexed' })
+      await assert.rejects(read(mismatch), { code: 'layout_mismatch' })
+      await assert.rejects(storage.transaction(tx => tx.lock(['staff0', 'missing'], ['visit'])), {
+        code: 'unknown_resource_or_service',
+      })
+    })
     if (pg) await testCommandLock(t, payload, layout)
     await t.test(layout + ' stores and moves independent steps and protects capacity', () => testIntentStorage(payload, layout))
     await assert.rejects(storage.setSchedules('staff0', [null], 0), { code: 'invalid_schedule' })

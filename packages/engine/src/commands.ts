@@ -1,6 +1,6 @@
 import { transitionIssue } from './transitions.js'
 import { bindPlan } from './definitions.js'
-import type { Reader, Transaction, Options } from './types.js'
+import type { Reader, Transaction, Options, LockedCatalog } from './types.js'
 import type { BookingView, BookingPlan, MoveInput } from '@reserve/contracts'
 import type { Claim, Transition } from './lifecycle.js'
 import { id, instant, normalizePlan, requireThat, shiftPlan, ReservationError } from './input.js'
@@ -71,21 +71,35 @@ function resolvePlan(command: Change, old?: Claim) {
   return command.startTime ? shiftPlan(old.plan, command.startTime) : old.plan
 }
 
-async function loadChange(reader: Reader, options: Options, command: Change) {
+async function loadChange(
+  reader: Reader,
+  options: Options,
+  command: Change,
+  catalog?: LockedCatalog,
+) {
   const old = await current(reader, command, options)
   const plan = resolvePlan(command, old)
-  const prepared = plan && (await prepare(reader, plan, options, old))
-  return { command, old, prepared, options: prepared?.options ?? options }
+  const prepared = plan && (await prepare(reader, plan, options, old, catalog?.services))
+  return {
+    command,
+    old,
+    prepared,
+    resources: catalog?.resources,
+    options: prepared?.options ?? options,
+  }
 }
 
 type LoadedChange = Awaited<ReturnType<typeof loadChange>>
 
-async function evaluate(reader: Reader, { command, old, prepared, options }: LoadedChange) {
+async function evaluate(
+  reader: Reader,
+  { command, old, prepared, resources, options }: LoadedChange,
+) {
   const { action } = command
   let lines = old?.lines
   let now
   if (prepared) {
-    const result = await assess(reader, prepared, command.claimId)
+    const result = await assess(reader, prepared, command.claimId, resources)
     now = result.now
     if (old) {
       requireThat(action !== 'hold' && action !== 'create')
@@ -137,17 +151,17 @@ export async function previewReschedule(reader: Reader, options: Options, input:
   return { status, expiresAt, plan: bindPlan(prepared.options, prepared.plan) }
 }
 
-// The first read only determines the lock set. Re-read the claim and catalog
-// under those locks before applying the same decision used by a preview.
+// The first read only determines the lock set. Always re-read the claim. Use
+// catalog rows from the locking statements or read them again under the locks.
 async function lockChange(tx: Transaction, options: Options, command: Change) {
   const { old, prepared } = await loadChange(tx, options, command)
   const proposed = prepared?.lines ?? []
   const union = [...(old?.lines ?? []), ...proposed]
-  await tx.lock(
+  const catalog = await tx.lock(
     unique(union.map((line) => line.resource)),
     unique(proposed.map((line) => line.service)),
   )
-  const locked = await loadChange(tx, options, command)
+  const locked = await loadChange(tx, options, command, catalog || undefined)
   if (prepared) {
     requireThat(
       locked.prepared && fingerprint(locked.prepared.lines) === fingerprint(proposed),

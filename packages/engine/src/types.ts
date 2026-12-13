@@ -106,6 +106,11 @@ export interface Reader {
   resources(ids: string[]): Promise<Map<string, Resource>>
   busy(ids: string[], from: number, to: number, now: number, exclude?: string): Promise<Busy[]>
 }
+export type LockedCatalog = {
+  resources: Map<string, Resource>
+  services: Map<string, Service>
+}
+
 export interface Transaction extends Reader {
   /** Serialize first use within a scope and namespace, until transaction end. */
   lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>
@@ -122,7 +127,9 @@ export interface Transaction extends Reader {
   /** Serialize even before a receipt exists. A serial transaction queue may use a no-op. */
   lockCommand(principal: string, key: string): Promise<void>
   command(principal: string, key: string): Promise<CommandRecord | undefined>
-  lock(resources: string[], services: string[], editing?: boolean): Promise<void>
+  /** Lock resources before services. Optionally return all requested rows from the
+   * locking statements. Returning void makes the engine read them under lock. */
+  lock(resources: string[], services: string[], editing?: boolean): Promise<LockedCatalog | void>
   insertCatalog<K extends keyof Catalog>(kind: K, row: Catalog[K][number]): Promise<void>
   updateCatalog<K extends keyof Catalog>(kind: K, row: Catalog[K][number]): Promise<void>
   replaceSchedules(id: string, schedules: Schedule[], revision: number): Promise<number>

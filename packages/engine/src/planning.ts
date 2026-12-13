@@ -1,5 +1,5 @@
 import type { Claim } from './lifecycle.js'
-import type { Reader, Options } from './types.js'
+import type { Reader, Options, LockedCatalog } from './types.js'
 import type { NormalizedPlan } from './input.js'
 import { requireThat } from '@reserve/contracts'
 import { planIntent } from './plan.js'
@@ -8,10 +8,16 @@ import { forPlan } from './definitions.js'
 import { snapshot } from './facts.js'
 
 // Keep the plan and the version that produced its allocations together.
-export async function prepare(reader: Reader, plan: NormalizedPlan, options: Options, old?: Claim) {
+export async function prepare(
+  reader: Reader,
+  plan: NormalizedPlan,
+  options: Options,
+  old?: Claim,
+  services?: LockedCatalog['services'],
+) {
   options = forPlan(options, old, plan)
   const ids = unique(plan.steps.map((step) => step.serviceId))
-  const catalog = await reader.services(ids)
+  const catalog = services ?? (await reader.services(ids))
   ids.forEach((key) => validateService(catalog.get(key), options.maxFlexibleDuration))
   const lines = planIntent(plan, catalog, options)
   const from = Math.min(...lines.map((line) => line.blockedStart))
@@ -24,9 +30,20 @@ export async function assess(
   reader: Reader,
   prepared: Awaited<ReturnType<typeof prepare>>,
   exclude?: string | Claim,
+  locked?: LockedCatalog['resources'],
 ) {
   const { options, plan, catalog, lines, from, to } = prepared
-  const resources = await reader.resources(unique(lines.map((line) => line.resource)))
+  // Moves also lock the old resources. Only the proposed plan needs occupancy.
+  const ids = unique(lines.map((line) => line.resource))
+  const resources = locked
+    ? new Map(
+        ids.map((id) => {
+          const resource = locked.get(id)
+          requireThat(resource, 'catalog_changed', 409)
+          return [id, resource] as const
+        }),
+      )
+    : await reader.resources(ids)
   const data = await snapshot(reader, resources, from, to, options, exclude)
   const issue = data.evaluate(lines, catalog, plan)
   return {

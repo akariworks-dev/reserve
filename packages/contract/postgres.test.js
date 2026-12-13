@@ -55,6 +55,36 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       assert.equal(result.rowCount, 0)
     }
   })
+  await t.test('a waiting checkout uses the service revision returned by the lock', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const request = { scope, principal: 'customer' }
+    const input = { key: 'concurrent-edit', plan: visits([stage]) }
+    const started = Promise.withResolvers()
+    let pending
+    await withPostgresTransaction(pool, async ({ client }) => {
+      await client.query(`UPDATE reserve_core.catalog
+        SET body=jsonb_set(body, '{duration}', '45')
+        WHERE scope=$1 AND kind='services' AND ref='visit'`, [scope])
+      pending = withPostgresTransaction(pool, async host => {
+        await host.client.query("SET LOCAL lock_timeout='5s'")
+        started.resolve((await host.client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid)
+        return createReserve({ storage: host.storage, clock }).forRequest(request).bookings.create(input)
+      })
+      pending.catch(error => started.reject(error))
+      const pid = await started.promise
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await client.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting', [pid])
+        if (rows[0].waiting) return
+        await sleep(10)
+      }
+      assert.fail('checkout did not wait for the service edit')
+    })
+    await assert.rejects(pending, { code: 'catalog_changed' })
+    assert.equal(await storage(scope).transaction(tx => tx.command(request.principal, input.key)), undefined)
+    const retry = await reserve.forRequest(request).bookings.create(input)
+    assert.equal((await storage(scope).claim(retry.id)).lines[0].endTime, '2032-01-05T09:45:00.000Z')
+  })
   await t.test('same key converges and competing plans cannot both occupy a room', async () => {
     const receipts = await Promise.all(Array.from({ length: 8 }, () => api.holds.create(input)))
     for (const row of receipts) assert.deepEqual(row, receipts[0])

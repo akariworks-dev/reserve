@@ -42,6 +42,7 @@ export type {
   ReservationEvent,
   Reader,
   Transaction,
+  LockedCatalog,
   Storage,
   EngineOptions,
   CalendarSnapshot,

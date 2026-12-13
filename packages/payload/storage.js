@@ -24,15 +24,30 @@ function collectionTable(db, slug) {
   return db.tables[db.tableNameMap.get(key) ?? key]
 }
 
-async function lockCatalogRows(payload, req, slug, ids, editing) {
-  const { inArray } = await import('@payloadcms/db-postgres/drizzle')
+// Read the actual locked version on the request connection. A preceding
+// Local API lookup could go stale while waiting for a concurrent editor.
+async function lockCatalogRows(payload, req, slug, scope, layout, ids, exclusive, readBody) {
+  const db = payload.db
+  const table = collectionTable(db, slug)
+  if (!table || !['sqlite', 'postgres'].includes(db.name)) {
+    throw new ReservationError('catalog_lock_unavailable', 503)
+  }
+  const { and, eq, inArray } = db.name === 'sqlite'
+    ? await import('@payloadcms/db-sqlite/drizzle')
+    : await import('@payloadcms/db-postgres/drizzle')
   const tx = await session(payload, req, req.transactionID)
-  const table = collectionTable(payload.db, slug)
-  if (!table) throw new ReservationError('catalog_lock_unavailable', 503)
-  // Order by the database primary key for both writers and catalog edits.
-  const locked = await tx.select({ id: table.id }).from(table)
-    .where(inArray(table.id, ids)).orderBy(table.id).for(editing ? 'update' : 'share')
-  if (locked.length !== ids.length) throw new ReservationError('catalog_changed', 409)
+  const where = and(eq(table.scope, scope), inArray(table.ref, ids))
+  const columns = { ref: table.ref, layout: table.layout, ...(readBody && { body: table.body }) }
+  // PostgreSQL writers use the same primary-key order as catalog edits.
+  // SQLite takes a write lock and returns the rows in a single batch.
+  const rows = db.name === 'postgres'
+    ? await tx.select(columns).from(table).where(where).orderBy(table.id).for(exclusive ? 'update' : 'share')
+    : await tx.update(table).set({ bookingLock: randomUUID() }).where(where).returning(columns)
+  if (rows.some(row => row.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
+  const locked = new Map(rows.map(row => [row.ref, row.body]))
+  if (ids.some(id => !locked.has(id))) throw new ReservationError('unknown_resource_or_service', 404)
+  if (rows.length !== ids.length) throw new ReservationError('catalog_changed', 409)
+  return locked
 }
 
 function context(payload, scope, req, layout, names) {
@@ -179,23 +194,14 @@ function context(payload, scope, req, layout, names) {
     },
     async lock(resources, services, editing = false) {
       // Always acquire resources before services, on the same connection.
-      for (const [collection, ids] of [[names.resources, resources], [names.services, services]]) {
+      const catalog = !editing && resources.length && services.length ? {} : undefined
+      for (const [kind, ids] of [['resources', resources], ['services', services]]) {
         if (!ids.length) continue
-        const docs = await find(collection, { ref: { in: ids } })
-        if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
-        const keys = new Map(docs.map(doc => [doc.ref, doc.id]))
-        if (ids.some(key => !keys.has(key))) throw new ReservationError('unknown_resource_or_service', 404)
-        if (payload.db.name === 'postgres') {
-          await lockCatalogRows(payload, req, collection, ids.map(key => keys.get(key)),
-            editing || collection === names.resources)
-          continue
-        }
-        for (const key of ids) {
-          await payload.db.updateOne({
-            collection, req, id: keys.get(key), data: { bookingLock: randomUUID() }, returning: false,
-          })
-        }
+        const rows = await lockCatalogRows(payload, req, names[kind], scope, layout, ids,
+          editing || kind === 'resources', Boolean(catalog))
+        if (catalog) catalog[kind] = rows
       }
+      return catalog
     },
     async claim(id) { return (await getClaim(id))?.body },
     async command(actor, key) {

@@ -6,6 +6,7 @@ export type {
   OutboxStats,
   DeliveryJob,
   Transaction,
+  LockedCatalog,
   Reader,
   Resource,
   Busy,

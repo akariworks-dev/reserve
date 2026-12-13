@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0170) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0180) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.17.0.tgz ./vendor/reserve-engine-0.17.0.tgz ./vendor/reserve-payload-0.17.0.tgz
+npm install ./vendor/reserve-contracts-0.18.0.tgz ./vendor/reserve-engine-0.18.0.tgz ./vendor/reserve-payload-0.18.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -218,8 +218,9 @@ A matching receipt returns immediately, even after a later command changed
 the booking. A different intent with the same key fails with `key_reused`.
 Use `bookings.get` for the latest state.
 
-For a new command the engine locks the resources and services and reads the
-relevant claim and catalog again. A successful command saves the claim, receipt,
+For a new command the engine locks the resources and services, reads the
+current claim again and checks the plan against the locked catalog. The initial
+service lookup only determines which rows to lock. A successful command saves the claim, receipt,
 event and configured delivery jobs in one transaction. When the transaction
 belongs to the host, propagate failures and let the host commit or roll back.
 Administration and delivery workers have separate server-only entry points.
@@ -743,6 +744,33 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.18.0
+
+Upgrade the eight private packages together. Keep the existing schema, receipts
+and outbox. The HTTP API, SDK and plugin callbacks are unchanged.
+
+The native PostgreSQL adapter and Payload 4 adapters now return catalog data
+from the statements that lock the rows. PostgreSQL still takes resource locks
+before shared service locks. Payload on SQLite updates the lock marker for
+each group in one statement with `RETURNING`. Keep SQLite writers serialized.
+Payload uses the request's Drizzle session for this step. Store the complete
+catalog body in the internal collections and keep transformations out of
+collection read hooks.
+
+Custom adapters can keep returning `Promise<void>` from `Transaction.lock`.
+The engine then reads services and resources under lock as in 0.17.0.
+To opt in, return a `LockedCatalog` from `@reserve/engine/storage` with
+`resources` and `services` maps keyed by ID. Include every requested row from
+the current scope, read while acquiring or holding its lock. Hold the locks
+until commit or rollback. Never reuse rows captured before a lock wait or
+share the maps across commands. Wrappers that explicitly return `Promise<void>`
+can await the lock and discard its result.
+
+The engine still checks the claim revision, rebuilds the plan and verifies
+the allocation fingerprint before reading occupancy. A concurrent service
+edit that changes the intervals aborts the command with `catalog_changed`.
+A receipt replay skips the catalog entirely.
 
 ## Moving to 0.17.0
 
