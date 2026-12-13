@@ -27,8 +27,8 @@ test("the demo releases, confirms, remembers and resets slots locally", async ({
   await button(slot).click();
   await button("Hold slot").click();
   await button("Confirm booking").click();
-  await expect(demo.getByRole("heading")).toHaveText("Booked. Here are the keys.");
-  await expect(demo.getByText("I’ll get the bus.")).toBeVisible();
+  await expect(demo.getByRole("heading")).toHaveText("Room booked.");
+  await expect(demo.getByText("Nigel wants a meeting about this.")).toBeVisible();
   await expect(demo.getByText("409 slot_taken")).toBeHidden();
   await button("Book another").click();
   await expect(button(slot)).toBeDisabled();
@@ -44,7 +44,7 @@ test("the 10:30 hold blocks a competing request until it expires", async ({ page
   await page.goto("/");
   await page.getByRole("link", { name: "Have a go" }).click();
   await expect(page).toHaveURL(/\/#demo$/);
-  const demo = page.getByRole("region", { name: "Track day booking demo" });
+  const demo = page.getByRole("region", { name: "Meeting room booking demo" });
   await expect(demo).toBeInViewport();
   await expect(demo).toBeFocused();
   const slot = demo.getByRole("button", { name: "10:30" });
@@ -53,6 +53,7 @@ test("the 10:30 hold blocks a competing request until it expires", async ({ page
   await demo.getByRole("button", { name: "Hold slot" }).click();
   const conflict = demo.getByRole("link", { name: "409 slot_taken" });
   await expect(conflict).toBeVisible();
+  await expect(demo.getByText("And Nigel?")).toBeVisible();
   await expect(conflict).toHaveAttribute("href", "/slot-holds/#one-slot-two-people");
   await demo.getByRole("button", { name: "Copy hold request" }).click();
   await expect(demo.getByText("Copied!")).toBeVisible();
@@ -81,7 +82,7 @@ test("install and import commands can be copied and documentation is searchable"
   await expect(page.getByText("Copied!")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("reservation-engine/api");
   await page.locator("starlight-theme-select select").selectOption("light");
-  await page.getByRole("link", { name: "Install the plugin" }).click();
+  await page.getByRole("link", { name: "Install for Payload" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.locator("h1")).toHaveText("Getting started");
   await page.locator("[data-open-modal]").click();

@@ -46,7 +46,7 @@ const unsubscribe = source.subscribe(() => {
   if (snapshot.status === 'ready') calendar.replaceEvents(snapshot.events)
   if (snapshot.status === 'error') reportError(snapshot.error)
 })
-await source.load({ date: '2037-01-05', service: 'track-session', resource: 'racing-car' })
+await source.load({ date: '2037-01-05', service: 'meeting', resource: 'boardroom' })
 
 // On teardown
 unsubscribe()

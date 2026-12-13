@@ -21,7 +21,7 @@ The standard appointment mode. The service duration is fixed and always applied.
 
 `endTime` is provided by the caller in the booking request. The service `duration` field is the minimum — a window shorter than `duration` minutes is rejected (`endTime must be at least N minutes after startTime`; documented since the field shipped, enforced since 4.1.2) — and the plugin option `maxFlexibleDuration` (default 1440 minutes) is the maximum (`Flexible bookings cannot exceed N minutes`). An inverted window — `endTime` at or before `startTime` — is rejected on both create and update. The same bounds apply to a `flexible` hold taken through `/api/reserve/hold`. Before the ceiling existed, one request could occupy a resource until 2099. In the admin UI the reservation `endTime` field is editable (not read-only) precisely so flexible bookings can set it; for `fixed`/`full-day` services it is auto-computed and overwritten on save.
 
-Used for open-ended services where the customer specifies how long they need — workspace rentals, recording studios, vehicle bays.
+Used for open-ended services where the customer specifies how long they need — workspace rentals, recording studios, rehearsal rooms.
 
 ```typescript
 { duration: 30, durationType: 'flexible' }
@@ -59,7 +59,7 @@ Used for day-rate resources: hotel rooms, venue hire, equipment daily rental.
 
 ## Multi-Resource Bookings
 
-A racing car is a great deal more useful if you can also get a helmet. Put the car in `resource`, set its `service` and `startTime`, then list the helmet and racing suit in `items`. You get one reservation for the lot.
+You’ve booked the room. The projector, regrettably, has a prior engagement. To book everything together, put the room in `resource`, set its `service` and `startTime`, then list the projector and screen in `items`.
 
 ```typescript
 await payload.create({
@@ -152,7 +152,7 @@ With `quantity: 20`, up to 20 reservations can overlap. The 21st booking for the
 
 Controls how the `quantity` limit is counted. Only relevant when `quantity > 1`.
 
-**`per-reservation` (default):** Each booking occupies one unit, regardless of how many guests it contains. Use this for hotel rooms, parking spaces, equipment units, or any resource where each booking takes one slot.
+**`per-reservation` (default):** Each booking occupies one unit, regardless of how many guests it contains. Use this for hotel rooms, tennis courts, equipment units, or any resource where each booking takes one slot.
 
 ```
 quantity: 5 allows 5 simultaneous bookings

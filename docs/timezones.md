@@ -1,10 +1,10 @@
 # Timezones
 
-At 10:30 in Silverstone it’s already evening at Suzuka. Tell people which circuit’s clock you’re using or somebody’s going to miss a very expensive afternoon.
+The meeting starts at 10:30 in London. In Tokyo it’s already evening. Put the time zone on the invitation and save everyone a lengthy discussion about whose fault it was.
 
 ## Business timezone
 
-Set `timezone` to the circuit’s IANA timezone. It decides when a shift starts, which day `date=YYYY-MM-DD` refers to and where full-day bookings begin and end.
+Set `timezone` to the room’s IANA timezone. It decides when a shift starts, which day `date=YYYY-MM-DD` refers to and where full-day bookings begin and end.
 
 ```typescript
 payloadReserve({
