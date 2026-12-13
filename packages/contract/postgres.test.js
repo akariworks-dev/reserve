@@ -22,6 +22,45 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
+  await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
+    const scope = randomUUID()
+    const store = storage(scope)
+    const claim = {
+      id: 'one', actor: 'owner', revision: 1, status: 'held', expiresAt: 50,
+      lines: ['room', 'staff'].map(resource => ({ resource, blockedStart: 10, blockedEnd: 20, units: 1 })),
+    }
+    const busy = now => store.busy(['room', 'staff'], 0, 100, now)
+    async function save(next) {
+      return withPostgresTransaction(pool, async ({ client, storage }) => {
+        const query = client.query
+        let calls = 0
+        client.query = function (...args) {
+          calls++
+          return query.apply(this, args)
+        }
+        try {
+          await storage(scope).transaction(tx => tx.save(next))
+        } finally {
+          client.query = query
+          assert.equal(calls, 1)
+        }
+      })
+    }
+    await save(claim)
+    assert.equal((await busy(0)).length, 2)
+    assert.deepEqual(await busy(50), [])
+    const moved = {
+      ...claim, revision: 2, status: 'confirmed', expiresAt: null,
+      lines: [{ resource: 'room', blockedStart: 30, blockedEnd: 40, units: 2 }],
+    }
+    await save(moved)
+    await assert.rejects(save({ ...moved, status: 'cancelled' }), { code: 'stale_revision' })
+    await assert.rejects(save({ ...moved, revision: 3, lines: [{ ...moved.lines[0], units: 0 }] }), { code: '23514' })
+    assert.deepEqual(await store.claim(claim.id), moved)
+    assert.deepEqual(await busy(50), [{ ...moved.lines[0], expiresAt: null }])
+    await save({ ...moved, revision: 3, status: 'cancelled' })
+    assert.deepEqual(await busy(0), [])
+  })
   await testPostgresFaults(t, pool)
   const reserve = createReserve({ storage, clock })
   const request = { scope, principal: 'customer' }

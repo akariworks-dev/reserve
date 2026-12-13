@@ -167,7 +167,7 @@ payloadReserve({
 | `staffProvisioning.beforeCreate` | `function` | `undefined` | Stamp tenant/custom fields onto the Resource before create |
 | `getExternalBusy` | `GetExternalBusy` | `undefined` | Resolver folding external busy intervals (calendar sync etc.) into availability — see `README.md` ` External Busy |
 
-> **Vocabularies:** `resourceTypes` (default `['staff', 'equipment', 'room']`) and `leaveTypes` (default `['vacation', 'sick', 'personal', 'closure', 'other']`) customize the option lists for `Resource.resourceType` and `Schedule.exceptions[].type`. See the `staffProvisioning` option above and [Examples](./examples.md).
+> **Vocabularies:** `resourceTypes` (default `['staff', 'equipment', 'room']`) and `leaveTypes` (default `['vacation', 'sick', 'personal', 'closure', 'other']`) customize the option lists for `Resource.resourceType` and `Schedule.exceptions[].type`. See the `staffProvisioning` option above and [Examples](https://github.com/akariworks-dev/reserve/blob/main/docs/examples.md).
 
 ## Internationalization
 

@@ -7,6 +7,13 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The PostgreSQL adapter saves a booking and its resource allocations in one SQL statement.
+The clinic demo can move a consultation and scan together. A [separate monitoring port](/engine/#monitor-the-clinic) exposes readiness, liveness and Prometheus metrics.
+
+[Upgrade from 1.0.0](/engine-migrations/#moving-to-110) without migrating the native schema. The 1.0 API and receipt format are unchanged.
+
+### Standalone engine 1.0.0
+
 The first stable release covers the engine, shared contracts, SDK and native PostgreSQL adapter. The [public API](/integration/#choose-an-entry-point) and 13 HTTP operations match RC2. The build now records SHA-256 checksums for all eight private archives. Payload 4 support remains experimental.
 
 [Upgrade from RC2](/engine-migrations/#moving-to-100) without a native schema migration. [Check compatibility](/engine/#check-a-postgresql-upgrade) with the previous SDK and database before rollout.

@@ -96,30 +96,39 @@ export function clinicServer(clock = Date.now, app = inMemory(clock)) {
       }
       const context = { scope, principal: actor(cookie), timezone, offering: 'diagnostics' }
       const url = new URL(req.url, 'http://localhost')
-      const [, action, token] = url.pathname.split('/')
-      if (req.method === 'GET' && url.pathname === '/') {
+      const [, action, token, revision] = url.pathname.split('/')
+      const changing = action === 'change' && token
+      if (req.method === 'GET' && (url.pathname === '/' || changing)) {
+        const api = app.reserve.forRequest(context)
+        const current = changing ? await api.bookings.get({ id: token }) : undefined
+        if (current && current.status !== 'confirmed')
+          return send(409, page('Nie można zmienić terminu', home))
+        const calendar = current ? '/change/' + current.id : '/'
         const dates = days(now)
         const day = dates.find((d) => d.from === url.searchParams.get('day')) ?? dates[0]
-        const choices = await app.reserve.forRequest(context).availability.findPlans({
+        const choices = await api.availability.findPlans({
+          excludeReservationId: current?.id,
           range: { from: day.from, to: day.to },
           limit: 32,
         })
         const nav = dates
           .map(
             (d) =>
-              `<a href="/?day=${d.from}" ${d === day ? 'aria-current="date"' : ''}>${d.label}</a>`,
+              `<a href="${calendar}?day=${d.from}" ${d === day ? 'aria-current="date"' : ''}>${d.label}</a>`,
           )
           .join('')
         const batch = []
         const slots = choices
           .map(({ plan }) => {
-            const key = randomUUID()
-            batch.push([key, plan])
             const [visit, scan] = plan.steps
+            if (current && visit.startTime === current.plan.steps[0].startTime) return ''
+            const key = randomUUID()
+            // The chosen visit and revision are part of the server-side offer.
+            batch.push([key, current ? { id: current.id, revision: current.revision, plan } : plan])
             return button(
-              '/book/' + key,
+              (current ? '/move/' : '/book/') + key,
               `<b>${time.format(Date.parse(visit.startTime))} – ${time.format(Date.parse(scan.endTime))}</b>
-            <small>lek. ${doctors[visit.resourceIds[0]]}</small>Rezerwuj →`,
+            <small>lek. ${doctors[visit.resourceIds[0]]}</small>${current ? 'Przenieś tutaj' : 'Rezerwuj'} →`,
             )
           })
           .join('')
@@ -127,15 +136,28 @@ export function clinicServer(clock = Date.now, app = inMemory(clock)) {
         return send(
           200,
           page(
-            'Konsultacja i badanie USG',
-            `<p>30 min z lekarzem i 30 min w pracowni USG. Wybierz godzinę, aby zarezerwować obie wizyty.</p>
+            current ? 'Zmień termin wizyty' : 'Konsultacja i badanie USG',
+            `<p>${
+              current
+                ? 'Wybierz nowy termin konsultacji i USG. Dotychczasowy termin pozostaje zarezerwowany do czasu zmiany.'
+                : '30 min z lekarzem i 30 min w pracowni USG. Wybierz godzinę, aby zarezerwować obie wizyty.'
+            }</p>
+            ${current ? `<a href="/visit/${current.id}">Zachowaj obecny termin</a>` : ''}
           <nav aria-label="Wybierz dzień">${nav}</nav><section>${slots || '<p>Brak terminów w wybranym dniu.</p>'}</section>`,
           ),
         )
       }
+      if (req.method === 'POST' && action === 'move' && token) {
+        const move = await offers.get(token)
+        if (!move?.plan) return send(404, page('Oferta wygasła', home))
+        const receipt = await app.write(context, (api) =>
+          api.bookings.reschedule({ ...move, key: 'move-' + token }),
+        )
+        return redirect('/visit/' + receipt.id)
+      }
       if (req.method === 'POST' && action === 'book' && token) {
         const plan = await offers.get(token)
-        if (!plan) return send(404, page('Oferta wygasła', home))
+        if (!plan?.steps) return send(404, page('Oferta wygasła', home))
         const receipt = await app.write(context, async (api) => {
           const held = await api.holds.create({ plan, key: 'hold-' + token })
           const visit = await api.holds.convert({
@@ -155,6 +177,9 @@ export function clinicServer(clock = Date.now, app = inMemory(clock)) {
         const receipt = await app.write(context, async (api) => {
           const visit = await api.bookings.get({ id: token })
           if (visit.status !== 'confirmed') return visit
+          // Pre-1.1 forms had no revision and only ever displayed revision 3.
+          if ((revision ?? '3') !== String(visit.revision))
+            throw new ReservationError('stale_revision', 409)
           return api.bookings.cancel({
             id: visit.id,
             revision: visit.revision,
@@ -174,12 +199,19 @@ export function clinicServer(clock = Date.now, app = inMemory(clock)) {
             `<article><h2>${label.format(Date.parse(doctor.startTime))}</h2>
           <p>${time.format(Date.parse(doctor.startTime))} · Konsultacja · lek. ${doctors[doctor.resourceIds[0]]}</p>
           <p>${time.format(Date.parse(exam.startTime))} · Badanie USG · Pracownia 1</p>
-          ${cancelled ? '' : button('/cancel/' + visit.id, 'Anuluj rezerwację')}</article>${home}`,
+          ${
+            cancelled
+              ? ''
+              : `<div class="actions"><a href="/change/${visit.id}">Zmień termin</a>
+          ${button('/cancel/' + visit.id + '/' + visit.revision, 'Anuluj rezerwację')}</div>`
+          }</article>${home}`,
           ),
         )
       }
       return send(404, page('Oferta wygasła', home))
     } catch (error) {
+      if (error instanceof ReservationError && error.code === 'stale_revision')
+        return send(409, page('Wizyta została już zmieniona', home))
       if (error instanceof ReservationError)
         return send(error.status, page('Termin niedostępny', home))
       console.error('Clinic request failed')

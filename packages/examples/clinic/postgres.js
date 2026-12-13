@@ -1,6 +1,7 @@
 import { Pool } from 'pg'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
 import { catalog, clinicFactory, scope } from './model.js'
+import { checkClinic, operationsServer } from './operations.js'
 import { clinicServer } from './server.js'
 
 const consumerName = 'clinic-inbox'
@@ -128,17 +129,31 @@ if (import.meta.main) {
   if (!connectionString) throw Error('Set RESERVE_CLINIC_PG to a dedicated demo database')
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 })
   pool.on('error', () => console.error('Clinic pool connection lost'))
-  if (process.argv.includes('--setup')) {
+  const setup = process.argv.includes('--setup')
+  const check = process.argv.includes('--check')
+  if (setup || check) {
     try {
-      await provisionClinic(pool)
+      if (setup && check) throw Error('Choose --setup or --check')
+      if (setup) await provisionClinic(pool)
+      await checkClinic(pool)
+      console.log('Clinic database ready')
     } finally {
       await pool.end()
     }
   } else {
     const app = postgresClinic(pool)
-    await app.diagnostics()
+    await checkClinic(pool)
+    const health = { errors: 0, lastSuccess: 0 }
     const server = clinicServer(Date.now, app)
     const port = Number(process.env.PORT ?? 4300)
+    const opsPort = process.env.RESERVE_CLINIC_OPS_PORT
+    const ops = opsPort ? operationsServer(pool, app, health) : undefined
+    if (ops) {
+      const n = Number(opsPort)
+      if (!Number.isInteger(n) || n < 1 || n > 65535 || n === port)
+        throw Error('Use a separate TCP port for RESERVE_CLINIC_OPS_PORT')
+      ops.listen(n, '127.0.0.1')
+    }
     server.listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
     let stopped = false
     let timer
@@ -146,6 +161,7 @@ if (import.meta.main) {
     async function poll() {
       try {
         const result = await app.drain()
+        health.lastSuccess = Date.now()
         if (result.failures.length)
           console.error('Clinic delivery failures', result.failures.length)
         if (Date.now() - lastReport >= 30000) {
@@ -153,6 +169,7 @@ if (import.meta.main) {
           lastReport = Date.now()
         }
       } catch {
+        health.errors++
         console.error('Clinic poll failed')
       }
       if (!stopped)
@@ -165,7 +182,8 @@ if (import.meta.main) {
       if (stopped) return
       stopped = true
       clearTimeout(timer)
-      await Promise.all([worker, new Promise((resolve) => server.close(resolve))])
+      const close = (listener) => new Promise((resolve) => listener.close(resolve))
+      await Promise.all([worker, close(server), ops && close(ops)])
       await pool.end()
     }
     process.once('SIGINT', stop)

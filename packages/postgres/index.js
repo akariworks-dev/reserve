@@ -172,22 +172,30 @@ function writer(query) {
       await query('INSERT INTO reserve_core.commands VALUES ($1,$2,$3,$4)', principal, key, row)
     },
     async save(claim) {
-      const { id, revision, status, expiresAt, lines } = claim
-      if (revision === 1) {
-        await query('INSERT INTO reserve_core.claims VALUES ($1,$2,$3,$4)', id, revision, claim)
-      } else {
-        const result = await query(`UPDATE reserve_core.claims SET revision=$3, body=$4
-          WHERE scope=$1 AND ref=$2 AND revision=$3::bigint - 1`, id, revision, claim)
-        if (!result.rowCount) throw new ReservationError('stale_revision', 409)
-        await query('DELETE FROM reserve_core.allocations WHERE scope=$1 AND claim=$2', id)
-      }
-      if (status !== 'cancelled' && status !== 'released') {
-        await query(`INSERT INTO reserve_core.allocations
-          SELECT $1,$2,resource,"blockedStart","blockedEnd",units,$3::bigint
-          FROM jsonb_to_recordset($4::jsonb)
-          AS line(resource text, "blockedStart" bigint, "blockedEnd" bigint, units bigint)`,
-        id, expiresAt, JSON.stringify(lines))
-      }
+      // Both allocation changes depend on RETURNING. A stale revision yields
+      // no saved row, so it cannot clear or replace another writer's allocation.
+      // Data-modifying CTEs share a snapshot: DELETE sees only the old lines.
+      const insert = claim.revision === 1
+      const save = insert
+        ? 'INSERT INTO reserve_core.claims (scope, ref, revision, body) VALUES ($1,$2,$3,$4)'
+        : `UPDATE reserve_core.claims SET revision=$3, body=$4
+           WHERE scope=$1 AND ref=$2 AND revision=$3::bigint - 1`
+      const remove = insert ? '' : `removed AS (
+        DELETE FROM reserve_core.allocations a USING saved s
+        WHERE a.scope=s.scope AND a.claim=s.ref
+      ),`
+      const result = await query(`WITH saved AS (
+          ${save} RETURNING scope, ref, body
+        ), ${remove} allocated AS (
+          INSERT INTO reserve_core.allocations (scope, claim, resource, low, high, units, expires)
+          SELECT s.scope, s.ref, line.resource, line."blockedStart", line."blockedEnd", line.units,
+            (s.body->>'expiresAt')::bigint
+          FROM saved s CROSS JOIN LATERAL jsonb_to_recordset(s.body->'lines')
+            AS line(resource text, "blockedStart" bigint, "blockedEnd" bigint, units bigint)
+          WHERE s.body->>'status' NOT IN ('cancelled', 'released')
+        )
+        SELECT 1 FROM saved`, claim.id, claim.revision, claim)
+      if (!result.rowCount) throw new ReservationError('stale_revision', 409)
     },
     async enqueue(event) {
       await query('INSERT INTO reserve_core.events VALUES ($1,$2,$3,$4,$5)',

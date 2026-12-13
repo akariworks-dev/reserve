@@ -28,9 +28,11 @@ export async function listen(app, clock = clinicClock) {
   }
 }
 
-export function offer(html, time = '09:00') {
-  const offers = html.matchAll(/action="(\/book\/[^"]+)"><button><b>(\d\d:\d\d)/g)
-  const match = Array.from(offers).find((row) => row[2] === time)
+export function offer(html, time = '09:00', action = 'book') {
+  const offers = html.matchAll(/action="(\/(?:book|move)\/[^"]+)"><button><b>(\d\d:\d\d)/g)
+  const match = Array.from(offers).find(
+    (row) => row[2] === time && row[1].startsWith('/' + action + '/'),
+  )
   assert.ok(match, 'Missing clinic offer at ' + time)
   return match[1]
 }

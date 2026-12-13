@@ -175,4 +175,4 @@ await payload.create({
 
 ## Guest Bookings
 
-Reservations can be made without a customer account. Enable globally with the `allowGuestBooking` plugin option, or per-service via the service's `allowGuestBooking` field (`inherit` / `enabled` / `disabled`). A guest booking captures inline contact details (`guest.name` plus at least one of `guest.email` / `guest.phone`) instead of a `customer`, and the plugin generates a `cancellationToken` for self-service cancellation (delivered via the `afterBookingCreate` hook, never over the API). See [Examples](./examples.md).
+Reservations can be made without a customer account. Enable globally with the `allowGuestBooking` plugin option, or per-service via the service's `allowGuestBooking` field (`inherit` / `enabled` / `disabled`). A guest booking captures inline contact details (`guest.name` plus at least one of `guest.email` / `guest.phone`) instead of a `customer`, and the plugin generates a `cancellationToken` for self-service cancellation (delivered via the `afterBookingCreate` hook, never over the API). See [Examples](https://github.com/akariworks-dev/reserve/blob/main/docs/examples.md).

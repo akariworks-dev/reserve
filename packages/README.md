@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-The stable 1.0.0 API covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-100) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
+The stable 1.1.0 API covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-110) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -96,12 +96,15 @@ From `packages/` run `npm run demo:clinic` and visit `http://127.0.0.1:4300`. Se
 The [clinic](./examples/clinic/server.js) offers a 30-minute consultation followed immediately by
 a 30-minute scan on the next five weekdays, using Europe/Warsaw time. The doctor, office,
 technician and scanner must all be available. The scanner has a ten-minute cleanup buffer.
-Open two separate browser sessions, choose the same offer, then cancel the confirmed visit.
+Open two separate browser sessions and choose the same offer. On the confirmation page,
+**Zmień termin** opens a new calendar. **Przenieś tutaj** moves both steps together.
+If another customer has taken the new slot, the original booking remains in place.
+Reload the visit before cancelling if another tab has moved it.
 The second customer can reserve the released time. Retry keys are scoped to a session and offer.
 
 The default demo uses synthetic data, an in-memory store and a 30-minute cookie.
 Restarting clears in-memory data. The [HTTP tests](./contract/clinic.test.js)
-cover booking, cancellation, session expiry and the offer limit.
+cover booking, rescheduling, stale forms, cancellation, session expiry and the offer limit.
 
 ## Clinic with PostgreSQL
 
@@ -112,6 +115,7 @@ restart the server on `127.0.0.1:4300`.
 
 ```sh
 npm run demo:clinic:postgres -- --setup
+npm run demo:clinic:postgres -- --check
 npm run demo:clinic:postgres
 ```
 
@@ -123,7 +127,7 @@ The example uses a single clinic scope and synthetic visits. It has no
 patient login, identity recovery or external messaging. Use test data only.
 
 The hold, conversion, confirmation and clinic order commit together.
-Cancellation updates the order in its own transaction. An older receipt
+Each reschedule or cancellation updates the order in the same transaction as the booking. An older receipt
 cannot overwrite a later order revision. A worker polls the outbox and
 writes to a local inbox keyed by delivery ID. Stop the process with SIGTERM
 or Ctrl+C to finish the current poll and close the pool.
@@ -137,6 +141,31 @@ delivery. Process counters reset on restart. The queue is read from the database
 See the [clinic load test](./benchmarks.md#clinic-http-and-postgresql).
 
 See [multi-step planning and plugins](./integration.md#find-a-complete-plan) for the corresponding API.
+
+## Monitor the clinic
+
+Use `node examples/clinic/postgres.js --check` with the runtime database role
+after provisioning. It checks table privileges and required catalog IDs without
+creating tables or changing bookings. Startup runs the same check. Test a real
+checkout separately to cover constraints, role policies and delivery.
+
+Set `RESERVE_CLINIC_OPS_PORT=4301` before starting the PostgreSQL host to
+enable a separate listener at `127.0.0.1:4301`. The default is off. Keep this
+port private. The endpoints have no authentication. They do not create sessions.
+
+| GET path | Meaning |
+| --- | --- |
+| `/livez` | HTTP process responds, independent of PostgreSQL. |
+| `/readyz` | The runtime database check passes. A failure returns 503. |
+| `/metrics` | Prometheus text with transaction outcomes, operation counts and duration sums, pool usage and queue state. A failed queue read returns 503. |
+
+Alert on an increasing `clinic_poll_errors_total`, a stale
+`clinic_last_poll_timestamp_seconds`, or nonzero
+`clinic_outbox_jobs{state="dead"}`. The queue states overlap. For example,
+a retry can also be due. Compare `clinic_oldest_due_seconds` with the
+host's delivery target and inspect `clinic_writes_total{outcome="failed"}`
+alongside engine conflicts. Keep a separate alert for missing scrapes.
+The worker timestamp records completed polls, including polls with failed deliveries.
 
 ## Architecture decision
 

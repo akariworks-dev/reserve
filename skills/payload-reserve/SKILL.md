@@ -170,6 +170,6 @@ Load the relevant file when the user's question is about that topic:
 | Plugin hook callbacks + the staff-provisioning user hook | `references/hooks-api.md` |
 | REST endpoints, parameters and responses | `references/rest-api.md` |
 | External UI adapters and host migration | `references/adapters.md` |
-| Real-world examples: salon, hotel, restaurant, staff scheduling, guest bookings, multi-resource, Stripe, email, multi-tenant | `references/examples.md` |
+| Real-world examples: salon, hotel, restaurant, staff scheduling, guest bookings, multi-resource, Stripe, email, multi-tenant | [Payload 3 examples](https://github.com/akariworks-dev/reserve/blob/main/docs/examples.md) |
 | Internationalization: bundled locales, overriding strings, adding a language, Hindi setup | `references/i18n.md` |
 | DB indexes, reconciliation job, capacity/multi-resource race notes | `references/advanced.md` |

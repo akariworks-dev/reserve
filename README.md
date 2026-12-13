@@ -4,10 +4,10 @@ Reserve checks availability, holds capacity during checkout and books multiple r
 
 | Choose a starting point | Installation | Next step |
 | --- | --- | --- |
-| [Standalone TypeScript engine](./packages/README.md) · 1.0.0 | Build the private `@reserve/*` packages with npm in `packages/` | [Connect PostgreSQL or experimental Payload 4](./packages/integration.md) |
+| [Standalone TypeScript engine](./packages/README.md) · 1.1.0 | Build the private `@reserve/*` packages with npm in `packages/` | [Connect PostgreSQL or experimental Payload 4](./packages/integration.md) |
 | [Payload 3 plugin](./docs/getting-started.md) · 5.0.0-rc.1 | Install the [plugin archive](./website/public/releases/reservation-engine-5.0.0-rc.1.tgz) in a Payload 3.86+ app | [Connect your calendar](./docs/adapters.md) |
 
-Keep the two installations separate. Before moving an existing calendar, review the [migration steps](./packages/integration.md#moving-to-100) and [historical import](./packages/integration.md#import-historical-claims). Only one system should accept bookings for the same resources.
+Keep the two installations separate. Before moving an existing calendar, review the [migration steps](./packages/integration.md#moving-to-110) and [historical import](./packages/integration.md#import-historical-claims). Only one system should accept bookings for the same resources.
 
 ## Try the standalone engine
 
@@ -19,7 +19,7 @@ npm ci
 npm run demo:clinic
 ```
 
-Open [the clinic](http://127.0.0.1:4300) in two browser sessions. Book a consultation and scan in one, then check availability in the other. The default demo uses in-memory data. The [PostgreSQL clinic](./packages/README.md#clinic-with-postgresql) keeps visits and sessions across restarts.
+Open [the clinic demo](http://127.0.0.1:4300) in two browser sessions. Book a consultation and scan in one, use **Zmień termin** to move both steps, then check availability in the other. The default demo uses in-memory data. The [PostgreSQL clinic](./packages/README.md#clinic-with-postgresql) keeps visits and sessions across restarts.
 
 ## Documentation
 

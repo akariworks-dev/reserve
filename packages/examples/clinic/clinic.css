@@ -143,3 +143,22 @@ footer {
     margin: 32px 0;
   }
 }
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 24px;
+}
+.actions a {
+  background: #10584e;
+  color: white;
+  padding: 10px 18px;
+  border-radius: 10px;
+  text-decoration: none;
+}
+.actions button {
+  background: white;
+  border-color: #dfcbc9;
+  color: #983d35;
+}

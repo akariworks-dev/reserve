@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-100) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-110) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -14,12 +14,12 @@ From `dist/`, run `sha256sum --check SHA256SUMS` to check the files
 against the build manifest. Keep that manifest with the matching archives.
 
 ```sh
-npm install pg@8.20.0 ./vendor/reserve-contracts-1.0.0.tgz ./vendor/reserve-engine-1.0.0.tgz ./vendor/reserve-postgres-1.0.0.tgz
+npm install pg@8.20.0 ./vendor/reserve-contracts-1.1.0.tgz ./vendor/reserve-engine-1.1.0.tgz ./vendor/reserve-postgres-1.1.0.tgz
 ```
 
 For a browser client, install the matching contracts and SDK archives together.
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental CMS integration uses `reserve-payload-1.0.0.tgz`
+of Payload. The experimental CMS integration uses `reserve-payload-1.1.0.tgz`
 with the contracts and engine archives, Payload 4.0.0-beta.14 and its matching
 SQL adapter. No registry publication or root Payload 3 package is required.
 
@@ -771,6 +771,20 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.1.0
+
+Upgrade the private archives together. The 1.0 public API, HTTP operations,
+receipts and native schema are unchanged. The PostgreSQL adapter now saves
+the claim and replaces its allocations in a single SQL statement. Keep the
+same transaction boundaries, locks and retry keys in custom integrations.
+
+The [clinic demo](./README.md#clinic-with-postgresql) now moves both steps
+of a visit together. Existing 1.0 booking offers and session cookies remain
+usable. A stale cancellation form returns 409 after a move. Reload the visit
+to see the current time. Run the [database check](./README.md#monitor-the-clinic)
+before serving traffic. The optional monitoring port is separate from the
+booking API.
 
 ## Moving to 1.0.0
 

@@ -1,6 +1,6 @@
 # Architektura Reservation Engine
 
-[Samodzielny silnik 1.0.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
+[Samodzielny silnik 1.1.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
 
 [Przegląd końcowy przed 1.0.0](./final-review-1.0.md) opisuje zamrożenie API RC2, próby z pięcioma wersjami SDK i warunki wdrożenia.
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { postgresClinic, provisionClinic } from '../examples/clinic/postgres.js'
+import { checkClinic } from '../examples/clinic/operations.js'
 import { scope } from '../examples/clinic/model.js'
 import { clinicClock, listen, offer } from './clinic-http.js'
 
@@ -29,7 +30,9 @@ export async function prepareClinic(pool) {
     rows: [{ empty }],
   } = await pool.query("SELECT to_regnamespace('clinic') IS NULL AS empty")
   assert.ok(empty, 'Use a fresh disposable database for the clinic restore')
+  await assert.rejects(checkClinic(pool))
   await provisionClinic(pool)
+  await checkClinic(pool)
   const app = postgresClinic(pool, clinicClock)
   // The host rejects the order after all three engine commands succeeded.
   // PostgreSQL's CHECK constraint aborts the real joined transaction.
@@ -64,7 +67,7 @@ export async function prepareClinic(pool) {
   }
 
   const http = await listen(app)
-  let location
+  let location, move
   try {
     assert.equal((await http.request(choice, other.cookie, 'POST')).status, 404)
     const responses = await Promise.all(
@@ -83,6 +86,8 @@ export async function prepareClinic(pool) {
       allocations: 4,
       deliveries: 3,
     })
+    const calendar = await http.request(location.replace('/visit/', '/change/'), customer.cookie)
+    move = offer(calendar.html, '10:30', 'move')
     const stats = await app.diagnostics()
     assert.equal(stats.outcomes['bookings.confirm.replay'].count, 1)
     assert.equal(stats.outcomes['holds.create.conflict'].count, 1)
@@ -118,6 +123,7 @@ export async function prepareClinic(pool) {
   assert.equal(queue.retrying, 1)
   assert.equal(queue.blocked, 2)
   return async (destination) => {
+    await checkClinic(destination)
     assert.deepEqual(await hostState(destination), state)
     let now = clinicClock()
     const clock = () => now
@@ -133,18 +139,27 @@ export async function prepareClinic(pool) {
       const view = await server.request(location, customer.cookie)
       assert.match(view.html, /Rezerwacja potwierdzona/)
       now += 10000
-      const cancel = view.html.match(/action="(\/cancel\/[^"]+)"/)[1]
+      const reschedule = () => server.request(move, customer.cookie, 'POST')
+      assert.equal((await reschedule()).location, location)
+      const moved = await server.request(location, customer.cookie)
+      assert.match(moved.html, /10:30 · Konsultacja/)
+      assert.match(moved.html, /11:00 · Badanie USG/)
+      const order = (await hostState(destination)).orders[0]
+      assert.equal(Number(order.revision), 4)
+      assert.equal(order.status, 'confirmed')
+      const cancel = moved.html.match(/action="(\/cancel\/[^"]+)"/)[1]
       assert.equal((await server.request(cancel, customer.cookie, 'POST')).location, location)
       assert.equal((await replay()).location, location)
+      assert.equal((await reschedule()).location, location)
       assert.match((await server.request(location, customer.cookie)).html, /Rezerwacja anulowana/)
       assert.deepEqual(await counts(destination), {
         claims: 1,
-        commands: 4,
-        events: 4,
+        commands: 5,
+        events: 5,
         allocations: 0,
-        deliveries: 4,
+        deliveries: 5,
       })
-      for (const revision of [1, 2, 3, 4]) {
+      for (const revision of [1, 2, 3, 4, 5]) {
         const batch = await recovered.drain()
         assert.deepEqual(batch.failures, [])
         assert.equal(batch.delivered, 1)
@@ -152,8 +167,8 @@ export async function prepareClinic(pool) {
       }
       const restored = await hostState(destination)
       assert.equal(restored.orders[0].status, 'cancelled')
-      assert.equal(Number(restored.orders[0].revision), 4)
-      assert.deepEqual(restored.inbox.map((row) => Number(row.revision)).sort(), [1, 2, 3, 4])
+      assert.equal(Number(restored.orders[0].revision), 5)
+      assert.deepEqual(restored.inbox.map((row) => Number(row.revision)).sort(), [1, 2, 3, 4, 5])
       assert.equal((await recovered.diagnostics()).queue.pending, 0)
       assert.equal((await server.request(competing, other.cookie, 'POST')).status, 303)
       now += 1800000

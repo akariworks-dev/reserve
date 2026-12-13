@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.0.0
+## Stan wdrożenia w 1.1.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -8,11 +8,17 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 
 ### Zakres stabilnego API
 
-Stabilne API 1.0.0 obejmuje rdzeń, kontrakty, SDK i natywny adapter PostgreSQL. [Zasady aktualizacji](../../packages/integration.md#moving-to-100) opisują zakres zgodności i przejście z RC2. Wszystkie pakiety prywatne mają wspólny numer wersji. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+Stabilne API 1.1.0 obejmuje rdzeń, kontrakty, SDK i natywny adapter PostgreSQL. [Zasady aktualizacji](../../packages/integration.md#moving-to-110) opisują zakres zgodności i przejście z 1.0.0. Wszystkie pakiety prywatne mają wspólny numer wersji. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
 
 Po [audycie](./audit-1.0.md) wprowadzono instalację przez `npm ci` z wersjonowanym plikiem blokady. Pełna kontrola deklaracji TypeScript obejmuje aplikację korzystającą z natywnego PostgreSQL i SDK. Tylko osobny przykład integracji z Payload pomija sprawdzanie typów bibliotek. [Test odtworzenia](../../packages/contract/restore.js) sprawdza spójną kopię schematów `reserve_core` i `clinic` w oddzielnej bazie, w tym dostęp do wizyty, potwierdzenia i kolejność dostaw. Przed wdrożeniem nadal trzeba przećwiczyć przywrócenie całej aplikacji wraz z uprawnieniami.
 
+### Zapis zajętości w 1.1.0
+
+[Natywny adapter](../../packages/postgres/index.js) zapisuje rezerwację i jej przydziały jedną instrukcją SQL. Operacje na przydziałach odwołują się do wiersza zwróconego przez `RETURNING`. Konflikt rewizji nie zwraca wiersza i nie usuwa zajętości. Wspólny obraz danych w PostgreSQL pozwala usunąć poprzednie przydziały bez naruszania nowych. Blokady, zapis potwierdzenia i kolejka zdarzeń pozostają w tej samej transakcji.
+
 ### Klinika z PostgreSQL
+
+Klinika jest przykładową aplikacją samodzielnego silnika. [Pierwsza wersja](https://github.com/akariworks-dev/reserve/commit/ac228f55625cfe2cec72e0664f12ab9c63c38c33) powstała w 0.7.0. [RC2](https://github.com/akariworks-dev/reserve/commit/7f71719ce2a696e1e9305637183dfcae3c3329ac) dodało PostgreSQL. Od 1.1.0 zmiana terminu przenosi konsultację razem z badaniem. Oferta zawiera po stronie serwera numer rewizji wizyty. Po zmianie terminu starszy formularz anulowania traci ważność. [Kontrola gotowości i metryki](../../packages/README.md#monitor-the-clinic) działają na oddzielnym porcie lokalnym.
 
 [Przykładowa aplikacja](../../packages/README.md#clinic-with-postgresql) zapisuje wizytę i zamówienie kliniki w jednej transakcji. Powtórzenie zakupu po anulowaniu zwraca pierwotne potwierdzenie. Warunek na numer rewizji chroni zamówienie przed zmianą statusu na wcześniejszy. Sesja identyfikuje użytkownika przez skrót losowego identyfikatora z ciasteczka. Dostęp wygasa po 30 minutach.
 

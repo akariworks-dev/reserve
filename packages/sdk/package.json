@@ -1,6 +1,6 @@
 {
   "name": "@reserve/sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     }
   },
   "dependencies": {
-    "@reserve/contracts": "1.0.0"
+    "@reserve/contracts": "1.1.0"
   },
   "license": "MIT",
   "files": [
