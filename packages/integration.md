@@ -13,7 +13,7 @@ Use the [package list](./README.md#package-boundaries) to update the adapters an
 
 ### npm release candidate
 
-After the RC is approved on npm, install the engine and PostgreSQL adapter in the server application.
+Install the engine and PostgreSQL adapter in the server application once the RC is available on npm. For unpublished builds, use the local archives below.
 Use explicit versions to avoid picking up another release.
 
 ```sh
