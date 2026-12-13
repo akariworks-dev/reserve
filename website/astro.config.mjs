@@ -20,7 +20,8 @@ export default defineConfig({
         { icon: "github", label: "GitHub", href: "https://github.com/wojtowicz-artur/reservation-engine" },
       ],
       sidebar: [
-        { label: "Start here", items: ["getting-started", "adapters", "examples"] },
+        { label: "Standalone engine", items: ["engine", "integration"] },
+        { label: "Payload 3 plugin", items: ["getting-started", "adapters", "examples"] },
         {
           label: "Booking flows",
           items: ["booking-features", "slot-holds", "booking-commands", "policies", "status-machine", "staff-scheduling"],

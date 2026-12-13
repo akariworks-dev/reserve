@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-Edit guides in [the repository docs](../docs/). On startup the site converts top-level Markdown guides to Starlight pages, adjusts internal links and removes GitHub navigation. Restart the dev server to pick up guide changes.
+Edit guides in [the repository docs](../docs/). On startup the site converts top-level Markdown guides to Starlight pages, adjusts internal links and removes GitHub navigation. The standalone guides come from `packages/README.md` and `packages/integration.md`. The site reads the standalone version from `packages/engine/package.json` and pins the separate Payload 3 download in `src/data/release.ts`. Restart the dev server to pick up guide changes.
 
 ## Check the static site
 

@@ -1,7 +1,7 @@
 ---
 import DefaultHero from "@astrojs/starlight/components/Hero.astro";
 import { Icon } from "@astrojs/starlight/components";
-import { version } from "../data/release";
+import { engineVersion, version } from "../data/release";
 import CalendarStack from "./CalendarStack.astro";
 import InstallCommand from "./InstallCommand.astro";
 import Features from "./Features.astro";
@@ -18,12 +18,15 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
       <div>
         <div class="index mono"><img src="/favicon.svg" width="34" alt=""/> AKARI Elements <span>/</span> <b>03 Re</b></div>
         <h1 id="_top" data-page-title tabindex="-1"><img src="/reserve.svg" alt="Reserve"/></h1>
-        <p>Reservation Engine for Payload CMS. Find open slots, hold a time and prevent double bookings.</p>
+        <p>A TypeScript reservation engine for PostgreSQL and Payload CMS. Find open slots, hold a time and prevent double bookings.</p>
         <div class="actions">
           <a class="start" href="#demo">Try the demo <span aria-hidden="true">↓</span></a>
-          <a class="install" href="/getting-started/">Install for Payload <span aria-hidden="true">→</span></a>
+          <a class="install" href="/engine/">Engine v{engineVersion} <span aria-hidden="true">→</span></a>
         </div>
-        <div class="guides"><a href="/changelog/">What’s new in v{version} <span aria-hidden="true">↗</span></a></div>
+        <div class="guides">
+          <a href="/changelog/">What’s new in v{engineVersion} <span aria-hidden="true">↗</span></a>
+          <a href="/getting-started/">Install for Payload <span aria-hidden="true">→</span></a>
+        </div>
       </div>
       <figure>
         <button id="stack" aria-label="Toggle exploded view of the calendar" aria-pressed="true"><CalendarStack/></button>
@@ -32,7 +35,10 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
     </section>
     <Examples />
     <section class="wrap setup">
-      <h2>Install for Payload 3</h2>
+      <h2>Payload 3 plugin · v{version}</h2>
+      <div class="guides" style="margin: 1rem 0">
+        <a href="/integration/">Using PostgreSQL or Payload 4? Build the standalone packages →</a>
+      </div>
       <InstallCommand />
     </section>
     <section class="wrap questions">
@@ -48,7 +54,7 @@ const github = "https://github.com/wojtowicz-artur/reservation-engine";
       </nav>
       <a class="roadmap" href="/roadmap/">Road to 5.0</a>
       <a class="related" href="https://regpick.vercel.app/">Regpick <Icon name="external" size=".85rem" /></a>
-      <a class="shortcut" href="/getting-started/">Docs</a>
+      <a class="shortcut" href="/engine/">Docs</a>
       <a class="shortcut" href={github}>GitHub</a>
     </footer>
   </div>

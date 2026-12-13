@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { archive, version } from "../src/data/release";
+import { archive, engineVersion, version } from "../src/data/release";
 
 test("the demo releases, confirms, remembers and resets slots locally", async ({ page }) => {
   const requests: string[] = [];
@@ -116,7 +116,7 @@ test("small screens retain navigation, demo and readable content", async ({ page
 
 test("the changelog links to a checked release and the roadmap", async ({ page, request }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: `What’s new in v${version}` }).click();
+  await page.getByRole("link", { name: `What’s new in v${engineVersion}` }).click();
   await expect(page.locator("h1")).toHaveText("Changelog");
   await expect(page.getByRole("link", { name: "Download the plugin" })).toHaveAttribute("href", archive);
   const file = await request.get(archive);
@@ -180,4 +180,35 @@ test("example links work on small screens and the calendar folds", async ({ page
     await expect(page.locator("#panel-" + id)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   }
+});
+
+test("the collapsed tile covers only day 14", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.locator("#toggle").click();
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:900});
+    const cell = await page.locator('[data-day="14"]').boundingBox();
+    const tile = await page.locator('#stack .face').boundingBox();
+    for (const key of ["x","y","width","height"] as const) {
+      expect(Math.abs(cell![key] - tile![key])).toBeLessThan(0.1);
+    }
+    await expect(page.locator('#stack .edge').first()).toHaveCSS("transform", "matrix(1, 0, 0, 0, 0, 0)");
+  }
+});
+
+test("engine documentation and Payload 3 downloads use their own versions", async ({page}) => {
+  await page.goto("/");
+  await expect(page.locator(".brand .version")).toContainText(engineVersion);
+  await expect(page.locator(".setup h2")).toContainText(version);
+  await page.locator(".intro .install").click();
+  await expect(page.locator("h1")).toContainText(engineVersion);
+  await page.goto("/integration/");
+  await expect(page.locator("h1")).toContainText(engineVersion);
+  await expect(page.locator("main")).toContainText("reserve-engine-" + engineVersion + ".tgz");
+  await page.goto("/getting-started/");
+  await expect(page.locator(".brand .version")).toContainText(version);
+  await page.goto("/changelog/");
+  await expect(page.locator("main")).toContainText("Standalone engine " + engineVersion);
+  await expect(page.locator("main")).toContainText("Payload 3 plugin " + version);
 });

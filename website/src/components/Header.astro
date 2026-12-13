@@ -1,13 +1,14 @@
 ---
-import { version } from "../data/release";
+import { engineVersion, version } from "../data/release";
 import Search from "@astrojs/starlight/components/Search.astro";
 import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
 import { Icon } from "@astrojs/starlight/components";
 
 const { hasSidebar, siteTitleHref, siteTitle } = Astro.locals.starlightRoute;
+const standalone = ["/", "/engine/", "/integration/", "/changelog/"].includes(Astro.url.pathname);
 const links = [
-  ["Docs", "/getting-started/"],
+  ["Docs", "/engine/"],
   ...(!hasSidebar ? [["Demos", "/#demo"]] : []),
   ["REST API", "/rest-api/"],
   ["Configuration", "/configuration/"],
@@ -19,7 +20,7 @@ const links = [
   <a class="brand" href={siteTitleHref} translate="no">
     {hasSidebar ? <><img src="/favicon.svg" width="27" height="27" alt="" />{siteTitle}</> :
       <img class="akari" src="/akari.svg" width="118" alt="AKARI — Reservation Engine" />}
-    <span class="version">v{version}</span>
+    <span class="version">{standalone ? `Engine v${engineVersion}` : `Payload 3 · v${version}`}</span>
   </a>
   <nav aria-label={siteTitle} class="links">
     {links.map(([label, url]) => (
