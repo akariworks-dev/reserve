@@ -29,7 +29,7 @@ try {
     }
     const files = new Set(archive.files.map(f => f.path))
     const required = ['index.js', 'index.d.ts', 'LICENSE']
-    if (name === 'engine') required.push('dist/domain/reservationPlan.js', 'dist/domain/bookingPolicies.d.ts')
+    if (name === 'engine') required.push('dist/plan.js', 'dist/domain/bookingPolicies.d.ts')
     if (!required.every(file => files.has(file))) throw Error('Incomplete archive ' + name)
     console.log(archive.filename, archive.integrity)
   }

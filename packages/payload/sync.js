@@ -1,11 +1,19 @@
 import { isDeepStrictEqual } from 'node:util'
-import { ReservationError, validateCatalog } from '@reserve/engine'
+import { capacityConflicts, ReservationError, validateCatalog } from '@reserve/engine'
 
 const kinds = ['resources', 'services']
 
+export class CatalogCapacityError extends ReservationError {
+  constructor(conflicts) {
+    super('capacity_conflict', 409)
+    this.conflicts = conflicts
+  }
+}
+
 // Input is a patch of complete catalog rows. Never infer deletion from absence.
 // A schedule is independently versioned and is initialized only on insert.
-export async function syncCatalog(transaction, input) {
+export async function syncCatalog(transaction, input, { onCapacityConflict = 'reject' } = {}) {
+  if (!['reject', 'preserve'].includes(onCapacityConflict)) throw new ReservationError('invalid_capacity_policy')
   const patch = structuredClone(input)
   validateCatalog(patch)
   for (const kind of kinds) patch[kind].sort((a, b) => a.id < b.id ? -1 : 1)
@@ -26,6 +34,21 @@ export async function syncCatalog(transaction, input) {
       const existing = await read(kind, [...new Set([...incoming, ...references[kind]])])
       if (references[kind].some(id => !incoming.has(id) && !existing.has(id))) {
         throw new ReservationError('unknown_catalog_reference', 409)
+      }
+      if (kind === 'resources') {
+        const changes = patch.resources.filter(row => {
+          const old = existing.get(row.id)
+          return old && (row.quantity < old.quantity || row.capacityMode !== old.capacityMode)
+        })
+        if (changes.length) {
+          const now = Date.now()
+          const busy = await tx.busy(changes.map(r => r.id), now, 8640000000000000, now)
+          const conflicts = capacityConflicts(changes, busy, now)
+          if (conflicts.length) {
+            if (onCapacityConflict === 'reject') throw new CatalogCapacityError(conflicts)
+            result.conflicts = conflicts
+          }
+        }
       }
       for (const row of patch[kind]) {
         const previous = existing.get(row.id)

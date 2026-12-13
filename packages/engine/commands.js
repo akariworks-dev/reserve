@@ -1,127 +1,137 @@
-import { unitsFor } from './dist/domain/capacity.js'
-import { fields, id, normalize, plan, requireThat, snapshot, unique, validateService } from './rules.js'
+import { entries, fields, id, instant, normalizeIntent, requireThat, shiftIntent } from './dist/input.js'
+import { nextState, requireTransition } from './dist/lifecycle.js'
+import { fingerprint, moveShape, planIntent } from './dist/plan.js'
+import { snapshot, unique, validateService } from './rules.js'
 
-const transitions = {
-  confirm: ['pending', 'confirmed'],
-  cancel: ['pending', 'confirmed', 'cancelled'],
-  release: ['held', 'released'],
-  reschedule: ['pending', 'confirmed'],
-  convert: ['held', 'pending'],
+function parse(action, input, preview) {
+  const creating = action === 'create' || action === 'hold'
+  const planned = creating || action === 'reschedule' || action === 'convert'
+  fields(input, [...(preview ? [] : ['key']), ...(creating ? [] : ['id', 'revision']),
+    ...(planned ? ['stages', 'steps'] : []), ...(action === 'reschedule' ? ['startTime'] : [])])
+  const key = preview ? undefined : id(input.key)
+  const claimId = creating ? undefined : id(input.id)
+  const revision = creating ? undefined : input.revision
+  if (!creating) requireThat(Number.isSafeInteger(revision) && revision > 0)
+
+  const explicit = input.steps !== undefined || input.stages !== undefined
+  const startTime = input.startTime === undefined ? undefined : instant(input.startTime)
+  requireThat(!explicit || !startTime)
+  requireThat(!planned || explicit || startTime || action === 'convert')
+  const plan = explicit ? normalizeIntent(input) : undefined
+  // The key describes the client's request, independent of later catalog/claim changes.
+  const body = plan?.version === 1 ? plan.stages : plan ?? (startTime && { startTime })
+  const intent = JSON.stringify([action, claimId, revision, body])
+  return { action, claimId, revision, key, plan, startTime, intent }
 }
 
-// JSON stores can reorder object keys. Compare canonical tuples, including buffers.
-function fingerprint(lines) {
-  return JSON.stringify(lines.map(l => [l.service, l.resource, l.guestCount, l.startTime,
-    l.endTime, l.blockedStart, l.blockedEnd]))
+async function replay(tx, actor, command) {
+  const row = await tx.command(actor, command.key)
+  if (!row) return
+  requireThat(row.intent === command.intent, 'key_reused', 409)
+  return row.receipt
 }
 
-function replay(command, intent) {
-  if (!command) return
-  requireThat(command.intent === intent, 'key_reused', 409)
-  return command.receipt
-}
-
-async function current(tx, claimId, actor, revision, action) {
-  if (!claimId) return
-  const claim = await tx.claim(claimId)
+async function current(reader, command, actor) {
+  if (!command.claimId) return
+  const claim = await reader.claim(command.claimId)
   requireThat(claim && claim.actor === actor, 'not_found', 404)
-  requireThat(claim.revision === revision, 'stale_revision', 409)
-  const allowed = transitions[action]
-  requireThat((action === 'reschedule' ? allowed : allowed.slice(0, -1)).includes(claim.status),
-    'invalid_transition', 409)
+  requireThat(claim.revision === command.revision, 'stale_revision', 409)
   return claim
 }
 
-async function prepare(tx, stages, options) {
-  if (!stages) return []
-  const ids = unique(stages.map(s => s.service))
-  const services = await tx.services(ids)
-  ids.forEach(key => validateService(services.get(key)))
-  return plan(stages, services, options)
+function resolveIntent(command, old) {
+  if (command.plan) return command.plan
+  if (command.action !== 'convert' && !command.startTime) return
+  // Historical claims only have occupied lines. Never infer the customer's choices from those.
+  requireThat(old.intent, 'plan_required', 409)
+  return command.startTime ? shiftIntent(old.intent, command.startTime) : old.intent
+}
+
+async function prepare(reader, intent, options) {
+  const ids = unique(entries(intent).map(row => row.service))
+  const catalog = await reader.services(ids)
+  ids.forEach(key => validateService(catalog.get(key)))
+  return { catalog, lines: planIntent(intent, catalog, options) }
+}
+
+async function evaluate(reader, command, options, old, intent, prepared, now) {
+  const { action } = command
+  if (old) requireTransition(old, action, now, options)
+  let lines = old?.lines
+  if (intent) {
+    const { catalog, lines: proposed } = prepared
+    if (action === 'convert') {
+      requireThat(fingerprint(old.lines) === fingerprint(proposed), 'hold_mismatch', 409)
+    }
+    const ids = unique(proposed.map(line => line.resource))
+    const resources = await reader.resources(ids)
+    const start = Math.min(...proposed.map(line => line.blockedStart))
+    const end = Math.max(...proposed.map(line => line.blockedEnd))
+    requireThat(end - start <= 93 * 86400000, 'plan_too_long')
+    const data = await snapshot(reader, resources, start, end, now, options, command.claimId)
+    const error = data.evaluate(proposed, catalog)
+    requireThat(!error, error, error === 'policy_denied' ? 422 : 409)
+    lines = proposed.map(data.allocate)
+    if (command.startTime) {
+      requireThat(moveShape(old.lines, catalog) === moveShape(lines, catalog), 'catalog_changed', 409)
+    }
+    if (action === 'convert') {
+      requireThat(fingerprint(old.lines, true) === fingerprint(lines, true), 'hold_mismatch', 409)
+    }
+  }
+
+  // An external calendar read can cross an expiry or notice boundary.
+  const decidedAt = options.clock()
+  if (old && decidedAt !== now) requireTransition(old, action, decidedAt, options)
+  const next = nextState(action, old, lines, decidedAt, options)
+  if (old) {
+    for (const policy of options.transitionPolicies) {
+      const decision = policy({
+        action, nowMs: decidedAt, claim: structuredClone(old), proposed: structuredClone(next),
+      })
+      if (decision instanceof Promise) void decision.catch(() => {})
+      requireThat(decision === true, 'transition_denied', 403)
+    }
+  }
+  return next
+}
+
+export async function previewReschedule(reader, options, input) {
+  const command = parse('reschedule', input, true)
+  const old = await current(reader, command, options.actor)
+  const intent = resolveIntent(command, old)
+  const prepared = await prepare(reader, intent, options)
+  return evaluate(reader, command, options, old, intent, prepared, options.clock())
 }
 
 export async function execute(store, options, action, input) {
   const { actor, clock } = options
-  const key = id(input?.key)
-  const creating = action === 'create' || action === 'hold'
-  const withStages = creating || action === 'reschedule' || action === 'convert'
-  fields(input, ['key', ...(creating ? [] : ['id', 'revision']), ...(withStages ? ['stages'] : [])])
-  const claimId = creating ? undefined : id(input.id)
-  const revision = creating ? undefined : input.revision
-  if (!creating) requireThat(Number.isSafeInteger(revision) && revision > 0)
-  const stages = withStages ? normalize(input.stages) : undefined
-  const intent = JSON.stringify([action, claimId, revision, stages])
+  const command = parse(action, input, false)
+  const { key, claimId, revision } = command
   return store.transaction(async tx => {
     await tx.lockCommand?.(actor, key)
-    const prior = replay(await tx.command(actor, key), intent)
+    const prior = await replay(tx, actor, command)
     if (prior) return prior
-    const before = await current(tx, claimId, actor, revision, action)
-    const proposed = await prepare(tx, stages, options)
-    const union = [...(before?.lines ?? []), ...proposed]
+    const before = await current(tx, command, actor)
+    const intent = resolveIntent(command, before)
+    const proposed = intent && await prepare(tx, intent, options)
+    const union = [...(before?.lines ?? []), ...(proposed?.lines ?? [])]
     const ids = unique(union.map(line => line.resource))
-    const services = unique(proposed.map(line => line.service))
+    const services = unique((proposed?.lines ?? []).map(line => line.service))
     await tx.lock(ids, services)
-    const repeated = replay(await tx.command(actor, key), intent)
+    const repeated = await replay(tx, actor, command)
     if (repeated) return repeated
-    const old = await current(tx, claimId, actor, revision, action)
+    const old = await current(tx, command, actor)
     const now = clock()
-    // Decide against the locked revision. Host policies can veto a change,
-    // but cannot grant ownership, revive a hold or mutate the saved plan.
-    if (old) {
-      for (const policy of options.transitionPolicies) {
-        const decision = policy({ action, nowMs: now, claim: structuredClone(old) })
-        if (decision instanceof Promise) void decision.catch(() => {})
-        requireThat(decision === true, 'transition_denied', 403)
-      }
+    const actual = intent && await prepare(tx, intent, options)
+    if (actual) {
+      requireThat(fingerprint(actual.lines) === fingerprint(proposed.lines), 'catalog_changed', 409)
     }
-    if (action === 'confirm' || (action === 'reschedule' && !options.allowExpiredReschedule)) {
-      requireThat(old.expiresAt === null || old.expiresAt > now, 'pending_expired', 409)
-    }
-    if (action === 'cancel' && options.cancellationNoticeMinutes > 0) {
-      requireThat(old.lines.every(line => Date.parse(line.startTime) - now >=
-        options.cancellationNoticeMinutes * 60000), 'notice_required', 409)
-    }
-    if (action === 'convert') {
-      requireThat(old.expiresAt > now && fingerprint(old.lines) === fingerprint(proposed), 'hold_mismatch', 409)
-    }
-    let lines = old?.lines
-    if (stages) {
-      // Re-plan under the catalog locks. A changed resource set needs a fresh attempt.
-      const catalog = await tx.services(services)
-      services.forEach(k => validateService(catalog.get(k)))
-      const actual = plan(stages, catalog, options)
-      requireThat(fingerprint(actual) === fingerprint(proposed), 'catalog_changed', 409)
-      const resources = await tx.resources(ids)
-      const start = Math.min(...actual.map(line => line.blockedStart))
-      const end = Math.max(...actual.map(line => line.blockedEnd))
-      requireThat(end - start <= 93 * 86400000, 'plan_too_long')
-      const data = await snapshot(tx, resources, start, end, now, options, claimId)
-      const error = data.evaluate(actual, catalog)
-      requireThat(!error, error, error === 'policy_denied' ? 422 : 409)
-      lines = actual.map(line => ({
-        ...line, units: unitsFor(resources.get(line.resource).capacityMode, line.guestCount),
-      }))
-      if (action === 'convert') {
-        requireThat(old.expiresAt > clock() && lines.every((l, i) => old.lines[i].units === l.units),
-          'hold_mismatch', 409)
-      }
-    }
-    const status = action === 'hold' ? 'held' : action === 'create' ? 'pending' :
-      action === 'reschedule' ? (options.rescheduleStatus === 'pending' ? 'pending' : old.status)
-        : transitions[action].at(-1)
-    // Persist the occupancy cutoff on both the claim and its indexed allocations.
-    const expiresAt = status === 'held' ? clock() + options.holdMs :
-      status === 'pending' && options.pendingUntil === 'start'
-        ? Math.min(...lines.map(line => Date.parse(line.startTime))) : null
-    if (status === 'pending' && expiresAt !== null) {
-      requireThat(expiresAt > clock(), 'pending_expired', 409)
-    }
-    const receipt = {
-      id: claimId ?? options.newId(), revision: (revision ?? 0) + 1, status,
-      expiresAt,
-    }
-    await tx.save({ ...receipt, actor, lines })
-    await tx.record(actor, key, { intent, receipt })
+    const { status, expiresAt, lines } = await evaluate(tx, command, options, old, intent, actual, now)
+    const receipt = { id: claimId ?? options.newId(), revision: (revision ?? 0) + 1, status, expiresAt }
+    const saved = intent ?? old?.intent
+    await tx.save({ ...receipt, actor, lines, ...(saved ? { intent: saved } : {}) })
+    await tx.record(actor, key, { intent: command.intent, receipt })
     await tx.enqueue({ ...receipt, eventId: options.newId(), action, occurredAt: now })
     return receipt
   })

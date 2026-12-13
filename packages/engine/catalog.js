@@ -56,7 +56,13 @@ export function validateCatalog(input) {
         validateServiceShape(row)
         requireThat(unique(row.requiredResources).length === row.requiredResources.length, 'duplicate_resource')
       } else {
-        fields(row, ['id', 'active', 'catalogRevision', 'services', 'quantity', 'capacityMode', 'schedules', 'scheduleRevision'])
+        fields(row, ['id', 'active', 'catalogRevision', 'services', 'quantity', 'capacityMode',
+          'schedules', 'scheduleRevision', 'role', 'scheduleMode', 'serviceAccess'])
+        if (row.role !== undefined) id(row.role)
+        requireThat(row.scheduleMode === undefined ||
+          ['optional', 'required', 'capacity-only'].includes(row.scheduleMode), 'invalid_schedule_mode')
+        requireThat(row.serviceAccess === undefined ||
+          ['all', 'selected', 'none'].includes(row.serviceAccess), 'invalid_service_access')
         requireThat(Number.isSafeInteger(row.quantity) && row.quantity > 0 &&
           ['per-guest', 'per-reservation'].includes(row.capacityMode) && Array.isArray(row.schedules) &&
           (row.services === undefined || Array.isArray(row.services)), 'invalid_resource')

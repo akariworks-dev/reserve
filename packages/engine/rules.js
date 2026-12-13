@@ -1,65 +1,13 @@
 import { slotStep } from './dist/domain/time.js'
 import { capacityProfile, unitsFor } from './dist/domain/capacity.js'
-import { deniedBy } from './dist/domain/bookingPolicies.js'
-import { planReservation, InvalidPlan } from './dist/domain/reservationPlan.js'
+import { deniedBy } from './dist/policies.js'
+import { planIntent, stageKey } from './dist/plan.js'
+import { id, requireThat, ReservationError } from './dist/input.js'
 import { resolveResourceDay } from './dist/domain/schedule.js'
-import { resourceOffersService } from './dist/domain/resource.js'
-import { getDayKeyInTimezone, isValidDayKey } from './dist/utilities/timezoneUtils.js'
+import { getDayKeyInTimezone } from './dist/utilities/timezoneUtils.js'
 
-export class ReservationError extends Error {
-  constructor(code, status = 400) {
-    super(code)
-    this.code = code
-    this.status = status
-  }
-}
-
-export function requireThat(value, code = 'invalid_input', status = 400) {
-  if (!value) throw new ReservationError(code, status)
-}
-
-export function id(value) {
-  requireThat(typeof value === 'string' && value.length > 0 && value.length <= 128)
-  return value
-}
-
-export function fields(value, allowed) {
-  requireThat(value && typeof value === 'object' && !Array.isArray(value))
-  requireThat(Object.keys(value).every(key => allowed.includes(key)), 'unknown_field')
-}
-
-export function instant(value) {
-  requireThat(typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
-    isValidDayKey(value.slice(0, 10)) && Number.isFinite(Date.parse(value)), 'invalid_time')
-  return new Date(value).toISOString()
-}
-
-export function normalize(stages) {
-  requireThat(Array.isArray(stages) && stages.length > 0 && stages.length <= 16)
-  return stages.map(stage => {
-    fields(stage, ['service', 'resource', 'guestCount', 'startTime', 'endTime', 'durationMinutes'])
-    const { guestCount = 1, durationMinutes } = stage
-    requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
-    return {
-      service: id(stage.service), resource: id(stage.resource), guestCount,
-      startTime: instant(stage.startTime),
-      ...(stage.endTime === undefined ? {} : { endTime: instant(stage.endTime) }),
-      ...(durationMinutes === undefined ? {} : { durationMinutes }),
-    }
-  })
-}
-
-export function durationFor(service, minutes, options) {
-  if (minutes === undefined) return service.duration
-  const limits = service.durationOverride
-  requireThat(options.allowDurationOverride === true && service.durationType === 'fixed' && limits,
-    'duration_forbidden', 403)
-  requireThat(Number.isSafeInteger(minutes) && Number.isSafeInteger(limits.min) &&
-    Number.isSafeInteger(limits.max) && limits.min >= 1 && limits.max <= 1440 &&
-    minutes >= limits.min && minutes <= limits.max, 'invalid_duration')
-  return minutes
-}
+export { fields, id, instant, normalize, requireThat, ReservationError } from './dist/input.js'
+export { durationFor } from './dist/plan.js'
 
 export const unique = values => [...new Set(values)].sort()
 
@@ -89,36 +37,7 @@ export function validateServiceShape(service) {
 }
 
 export function plan(stages, services, options) {
-  const seen = new Set()
-  for (const stage of stages) {
-    const key = JSON.stringify([stage.resource, stage.startTime])
-    requireThat(!seen.has(key), 'invalid_plan')
-    seen.add(key)
-    requireThat(services.get(stage.service)?.durationType !== 'flexible' || stage.endTime, 'invalid_plan')
-  }
-  let lines
-  try {
-    lines = planReservation(stages[0], stages.slice(1), services, {
-      ...options,
-      durationFor: (stage, service) => durationFor(service, stage.durationMinutes, options),
-    }).lines
-  } catch (error) {
-    if (error instanceof InvalidPlan) throw new ReservationError('invalid_plan')
-    throw error
-  }
-  for (const stage of stages) {
-    if (stage.endTime === undefined) continue
-    const actual = lines.find(l => l.resource === stage.resource && l.startTime === stage.startTime)
-    requireThat(actual?.endTime === stage.endTime, 'end_time_mismatch')
-  }
-  return lines.map(line => {
-    const service = services.get(line.service)
-    return {
-      ...line,
-      blockedStart: Date.parse(line.startTime) - (service.bufferTimeBefore ?? 0) * 60000,
-      blockedEnd: Date.parse(line.endTime) + (service.bufferTimeAfter ?? 0) * 60000,
-    }
-  })
+  return planIntent({ version: 1, stages }, services, options)
 }
 
 // Lifetime: one query, or one locked transaction attempt. Never stored in a client.
@@ -168,14 +87,38 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
   function day(key, date) {
     const cache = days.get(key)
     if (!cache.has(date)) {
-      cache.set(date, resolveResourceDay(resources.get(key).schedules, date, options.timezone, clockTimes))
+      const { scheduleMode, schedules } = resources.get(key)
+      const hours = scheduleMode === 'capacity-only'
+        ? { constrained: false, windows: [] }
+        : resolveResourceDay(schedules, date, options.timezone, clockTimes)
+      if (scheduleMode === 'required') hours.constrained = true
+      cache.set(date, hours)
     }
     return cache.get(date)
   }
 
   function eligible(resource, line, service) {
-    return resource && resource.active !== false &&
-      resourceOffersService(resource, line.service, service.requiredResources, line.resource)
+    if (!resource || resource.active === false || (line.role !== undefined && resource.role !== line.role)) {
+      return false
+    }
+    const offered = resource.services ?? []
+    switch (resource.serviceAccess) {
+      case 'none': return false
+      case 'all': return true
+      case 'selected': return offered.includes(line.service)
+      case undefined:
+        // Existing catalogs allow an unassigned resource or a required pool.
+        return !offered.length || offered.includes(line.service) || service.requiredResources.includes(line.resource)
+      default: return false
+    }
+  }
+
+  function allocate(line) {
+    const resource = resources.get(line.resource)
+    return {
+      ...line, units: unitsFor(resource.capacityMode, line.guestCount),
+      ...(resource.role === undefined ? {} : { role: resource.role }),
+    }
   }
 
   function past(start) {
@@ -198,6 +141,7 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
     }
     const before = Date.parse(lines[0].startTime) - lines[0].blockedStart
     const after = lines[0].blockedEnd - Date.parse(lines[0].endTime)
+    const template = options.policies.length ? lines.map(allocate) : []
     return ({ start, end }) => {
       if (past(start.getTime())) return false
       if (occupied.length) {
@@ -210,9 +154,10 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
       if (!options.policies.length) return true
       const startTime = start.toISOString()
       const endTime = end.toISOString()
-      const stages = lines.map(({ resource, service, guestCount }) =>
-        ({ resource, service, guestCount, startTime, endTime }))
-      return !deniedBy(options.policies, stages, options.timezone, now)
+      const blockedStart = start.getTime() - before
+      const blockedEnd = end.getTime() + after
+      const allocations = template.map(line => ({ ...line, startTime, endTime, blockedStart, blockedEnd }))
+      return !deniedBy(options.policies, allocations, options.timezone, now)
     }
   }
 
@@ -229,7 +174,7 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
       const start = new Date(line.startTime)
       if (past(start.getTime())) return 'past'
       const hours = day(line.resource, getDayKeyInTimezone(start, options.timezone))
-      const stage = JSON.stringify([line.service, line.startTime, line.endTime, line.guestCount])
+      const stage = stageKey(line)
       // The first instant of the intersection is the latest shift start.
       // Capacity-only pools contribute no anchor, even when they are listed first.
       const window = scheduled.get(stage) ?? { anchor: -Infinity, start, line, service }
@@ -268,8 +213,10 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
         if (entries.some(e => peak(e.blockedStart, e.blockedEnd) > quantity)) return 'slot_taken'
       }
     }
-    if (deniedBy(options.policies, lines, options.timezone, now)) return 'policy_denied'
+    if (options.policies.length && deniedBy(options.policies, lines.map(allocate), options.timezone, now)) {
+      return 'policy_denied'
+    }
     return null
   }
-  return { day, evaluate, prepareFixed }
+  return { day, evaluate, prepareFixed, allocate }
 }

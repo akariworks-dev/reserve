@@ -14,7 +14,10 @@
     "noEmitOnError": true
   },
   "include": [
-    "../../src/domain/**/*.ts",
-    "../../src/contracts.ts"
+    "../../src/domain/bookingPolicies.ts",
+    "../../src/domain/capacity.ts",
+    "../../src/domain/schedule.ts",
+    "../../src/domain/time.ts",
+    "../../src/utilities/flexibleWindow.ts"
   ]
 }

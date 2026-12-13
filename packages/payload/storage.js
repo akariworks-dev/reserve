@@ -217,7 +217,7 @@ export function createPayloadStorage(payload, {
         return tx.replaceSchedules(resourceId, schedules, revision)
       })
     },
-    syncCatalog: input => syncCatalog(transaction, input),
+    syncCatalog: (input, options) => syncCatalog(transaction, input, options),
     async seed(catalog) {
       catalog = structuredClone(catalog)
       validateCatalog(catalog)
