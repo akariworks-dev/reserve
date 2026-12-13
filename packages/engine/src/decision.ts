@@ -1,11 +1,10 @@
 import type { Options, Resource, Busy } from './types.js'
 import type { PlannedLine, Service } from './plan.js'
-import type { NormalizedPlan, NormalizedStep } from './input.js'
+import { requireThat, type NormalizedPlan, type NormalizedStep } from '@reserve/contracts'
 import type { Occupancy } from './domain/capacity.js'
 import { slotStep } from './domain/time.js'
 import { capacityProfile, unitsFor } from './domain/capacity.js'
 import { deniedBy } from './policies.js'
-import { requireThat } from './input.js'
 import { resolveResourceDay } from './domain/schedule.js'
 import { getDayKeyInTimezone } from './utilities/timezoneUtils.js'
 

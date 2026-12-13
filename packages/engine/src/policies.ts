@@ -1,6 +1,6 @@
 import { allowsPolicy } from './domain/bookingPolicies.js'
 import type { Allocation } from './plan.js'
-import type { NormalizedStep } from './input.js'
+import type { NormalizedStep } from '@reserve/contracts'
 import type { BookingPolicy } from './extensions.js'
 
 // Resolve implicit ends before policies run, including on exact checks and direct writes.

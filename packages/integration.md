@@ -20,6 +20,22 @@ of Payload. The experimental CMS integration uses `reserve-payload-1.0.0-rc.2.tg
 with the contracts and engine archives, Payload 4.0.0-beta.14 and its matching
 SQL adapter. No registry publication or root Payload 3 package is required.
 
+## Choose an entry point
+
+| Host task | Entry point |
+| --- | --- |
+| Call the HTTP API from a browser | `createReserveClient` from `@reserve/sdk`. Import runtime validators and `ReservationError` from `@reserve/contracts`. HTTP errors use the SDK's `ReserveApiError`. |
+| Configure the server once | `createReserve({ storage, ...options })` from `@reserve/engine`. Pass a function that opens storage for an authorized scope. |
+| Join a host transaction | Compile `createReserveFactory(options)` once. Pass the transaction's storage function to the returned factory inside each [PostgreSQL callback](./README.md#native-postgresql). |
+| Use a single store with an explicit actor | `createReservationEngine({ storage, actor })` accepts a storage instance. Use the higher-level factories for offerings, plugins and the outbox. |
+| Edit the catalog | Call `reserve.forAdmin` after checking the grant for this scope. Use `@reserve/engine/admin` for `CatalogCapacityError`. |
+| Write a plugin or adapter | Use `@reserve/engine/extensions` for plugins and `@reserve/engine/storage` for adapter types. |
+
+In the examples, `createReserve` takes a storage factory while `importClaims`
+and `verifyStorage` take a store for one scope. Derive the scope, principal
+and grants from trusted server state. Keep transaction-bound instances inside
+their callback.
+
 ## Register storage once
 
 When the host already owns HTTP routes and authorization, register only
@@ -107,6 +123,7 @@ Run this server-side with the same definitions and rules as the booking applicat
 Obtain the grant from the host's authorization decision for the selected scope.
 
 ```ts
+if (!canEditCatalog) throw new Error('Forbidden')
 const { catalog } = reserve.forAdmin({
   scope: organizationId, grants: { manageCatalog: canEditCatalog },
 })

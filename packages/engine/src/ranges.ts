@@ -3,9 +3,7 @@ import type { Reader, Options } from './types.js'
 import { current, type snapshot } from './facts.js'
 import { intersectIntervals } from './utilities/slotUtils.js'
 import { isValidDayKey } from './utilities/timezoneUtils.js'
-import { fields, id, requireThat } from './rules.js'
-
-export { selections } from './requirements.js'
+import { fields, id, requireThat } from '@reserve/contracts'
 
 export async function exclusion(reader: Reader, options: Options, value?: string) {
   if (value === undefined) return

@@ -1,4 +1,11 @@
-import { mapOperations, type Engine, type Operation, type Receipt } from '@reserve/contracts'
+import {
+  id,
+  mapOperations,
+  requireThat,
+  type Engine,
+  type Operation,
+  type Receipt,
+} from '@reserve/contracts'
 import {
   getBooking,
   previewReschedule,
@@ -11,7 +18,6 @@ import { observeOperation, type OperationDetails, type ReserveObserver } from '.
 import { scheduleDeliveries } from './outbox.js'
 import { findPlans } from './planner.js'
 import { check, evaluate, search } from './search.js'
-import { id, requireThat } from './rules.js'
 import type { Options, Reader, Storage } from './types.js'
 
 // A keyed method must enter the command path. Queries only receive a Reader.

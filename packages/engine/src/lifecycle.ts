@@ -1,10 +1,8 @@
-import { requireThat } from './input.js'
-import type { NormalizedPlan } from './input.js'
+import { requireThat, type NormalizedPlan, type Receipt } from '@reserve/contracts'
 import type { BookingPolicy, Transition } from './extensions.js'
 export type { Transition } from './extensions.js'
 import { HoldCutoffFailure, runPolicy } from './domain/bookingPolicies.js'
 import type { Allocation } from './plan.js'
-import type { Receipt } from '@reserve/contracts'
 
 export type Claim = Receipt & {
   actor: string

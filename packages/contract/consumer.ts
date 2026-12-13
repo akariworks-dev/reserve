@@ -13,7 +13,10 @@ const slots = await engine.availability.search({
 })
 slots[0]?.startTime.toUpperCase()
 
-import { createReserveClient } from '@reserve/sdk'
+import { createReserveClient, type Receipt } from '@reserve/sdk'
+import * as browser from '@reserve/sdk'
+// @ts-expect-error the SDK only re-exports types from contracts
+void browser.operations
 const [day] = await createReserveClient().availability.search({
   serviceId: 'a', range: { from: '2032-01-01', to: '2032-01-02' },
   alternatives: [{ id: 'group', resources: ['b', 'c'] }], projection: 'summary',
@@ -51,7 +54,7 @@ summary.slotCount.toFixed()
 void summary.plan
 // @ts-expect-error previews cannot receive idempotency keys
 await sdk.bookings.previewReschedule({ id: 'visit', revision: 1, startTime: '2032-01-05T10:00Z', key: 'preview' }, signal)
-const visit = await sdk.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
+const visit: Receipt = await sdk.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
 const move = { id: visit.id, revision: visit.revision, startTime: '2032-01-05T10:00Z' }
 const preview = await sdk.bookings.previewReschedule(move)
 preview.plan.steps[0]?.id.toUpperCase()
@@ -61,7 +64,7 @@ await typed.bookings.reschedule({ ...move, plan: { steps }, key: 'mixed' })
 // @ts-expect-error flat stages are not part of a booking plan
 await typed.bookings.create({ key: 'mixed', steps, stages: [] })
 
-import { createReserve } from '@reserve/engine'
+import { createReserve, createReserveFactory } from '@reserve/engine'
 const reserve = createReserve({ storage: () => storage, policies: [
   { code: 'small_group', allows: ({ steps }) => steps.every(s => s.guestCount <= 6) },
 ] })
@@ -70,7 +73,13 @@ const plan = slots[0].plan
 await session.availability.evaluate({ plan })
 await sdk.availability.evaluate({ plan })
 await sdk.bookings.get({ id: visit.id })
-await reserve.forAdmin({ scope: 'org', grants: { manageCatalog: true } }).catalog.apply({ services: [], resources: [] })
+declare const canEditCatalog: boolean
+// @ts-expect-error the host must verify its permission before binding the admin API
+reserve.forAdmin({ scope: 'org', grants: { manageCatalog: canEditCatalog } })
+if (canEditCatalog) {
+  const admin = reserve.forAdmin({ scope: 'org', grants: { manageCatalog: canEditCatalog } })
+  await admin.catalog.apply({ services: [], resources: [] })
+}
 
 import { Pool } from 'pg'
 import { createPostgresStorage, withPostgresTransaction } from '@reserve/postgres'
@@ -80,7 +89,14 @@ import type { Storage } from '@reserve/engine/storage'
 const pool = new Pool()
 const postgres: Storage = createPostgresStorage(pool, { scope: 'contract' })
 await verifyStorage(postgres)
-await withPostgresTransaction(pool, ({ storage }) => storage('contract').claim('id'))
+const bind = createReserveFactory({ rules: { slotStepMinutes: 15 } })
+// @ts-expect-error a preselected store cannot resolve the host's scope
+bind(postgres)
+await withPostgresTransaction(pool, async ({ storage }) => {
+  const api = bind(storage).forRequest({ scope: 'contract', principal: 'customer' })
+  await api.bookings.create({ plan, key: 'checkout' })
+  return storage('contract').claim('id')
+})
 createEventDispatcher([{ name: 'email', deliver(event, { deliveryId }) {
   console.log(event.principal, deliveryId)
 } }])

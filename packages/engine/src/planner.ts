@@ -7,17 +7,10 @@ import type { PlannedLine } from './plan.js'
 import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
 import { candidates } from './domain/time.js'
 import { snapshot } from './facts.js'
-import { planIntent } from './plan.js'
+import { durationFor, planIntent } from './plan.js'
 import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
-import {
-  durationFor,
-  fields,
-  instant,
-  required,
-  requireThat,
-  unique,
-  validateService,
-} from './rules.js'
+import { fields, instant, requireThat } from '@reserve/contracts'
+import { required, unique, validateService } from './rules.js'
 import { addDaysToDayKey, combineDayKeyAndTime } from './utilities/timezoneUtils.js'
 
 type Candidate = { step: NormalizedStep; start: number; end: number; lines: PlannedLine[] }

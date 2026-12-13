@@ -29,6 +29,21 @@ npm run benchmark
 
 The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eight private archives and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
 
+## Review a public API change
+
+The [reviewed baseline](./contract/public-api.txt) comes from the eight RC2 archives.
+`npm test` checks all 11 import paths, JavaScript export names and kinds, TypeScript
+export names and the first-party declarations they reference. The list includes
+experimental packages so changes there also receive review. The [HTTP test](./contract/protocol.test.js)
+keeps the expected operations, fields and success codes separate from the shared registry.
+
+To inspect a change, run `npm run build` and
+`node contract/public-api.js > /tmp/reserve-api.txt`, then
+`diff -u contract/public-api.txt /tmp/reserve-api.txt`. Review the diff before
+updating the baseline. TypeScript printer changes can also produce a diff.
+Keep an old consumer and run the [upgrade check](#check-a-postgresql-upgrade)
+for behavior that declarations cannot describe.
+
 ## Check a PostgreSQL upgrade
 
 From `packages/`, build the workspace and point [the upgrade check](./contract/upgrade.js)
@@ -46,6 +61,14 @@ This checks runtime export names and kinds, route paths and success codes,
 receipt replay, planner results, delivery of existing jobs and a return to
 the older code after a new write. The data checks exercise native PostgreSQL.
 Test host migrations and backup restoration separately.
+
+To check an older SDK against the current experimental Payload handlers,
+run `node contract/upgrade-http.js /path/to/previous-install` from this
+directory. Pass multiple trusted installation directories to check several
+versions. The [HTTP rehearsal](./contract/upgrade-http.js) calls all 13
+operations over loopback, replays writes with the current SDK and checks
+a missing booking. It uses in-memory SQLite by default. If `RESERVE_TEST_PG`
+is set, use a separate empty local test database for Payload schema push.
 
 ## Rehearse a PostgreSQL restore
 
@@ -217,16 +240,17 @@ Use `@reserve/postgres` with `pg` 8, `@reserve/engine` and `@reserve/contracts` 
 
 ```ts
 import { Pool } from 'pg'
-import { createReserve } from '@reserve/engine'
+import { createReserveFactory } from '@reserve/engine'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
 
 const pool = new Pool()
 await installPostgres(pool) // Provision the reserve_core schema once with a migration role.
-const reserve = createReserve({ storage: scope => createPostgresStorage(pool, { scope }) })
+const bind = createReserveFactory({ rules: { slotStepMinutes: 15 } })
+const reserve = bind(scope => createPostgresStorage(pool, { scope }))
 await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog)
 
 await withPostgresTransaction(pool, async ({ client, storage }) => {
-  const api = createReserve({ storage }).forRequest({ scope, principal, timezone })
+  const api = bind(storage).forRequest({ scope, principal, timezone })
   const receipt = await api.bookings.create({ plan, key })
   await persistOrder(client, receipt)
 })

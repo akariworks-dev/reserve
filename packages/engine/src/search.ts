@@ -12,24 +12,17 @@ import type {
   Offer,
   DaySummary,
 } from '@reserve/contracts'
-import { beforeCutoff, commonHours, exclusion, selections, validateRange } from './ranges.js'
+import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
+import { selections } from './requirements.js'
 import { candidates } from './domain/time.js'
 import {
   addDaysToDayKey,
   combineDayKeyAndTime,
   getDayKeyInTimezone,
 } from './utilities/timezoneUtils.js'
-import {
-  durationFor,
-  id,
-  instant,
-  required,
-  requireThat,
-  unique,
-  validateService,
-} from './rules.js'
-import { normalizePlan } from './input.js'
-import { planIntent } from './plan.js'
+import { id, instant, requireThat, normalizePlan } from '@reserve/contracts'
+import { required, unique, validateService } from './rules.js'
+import { durationFor, planIntent } from './plan.js'
 import { snapshot } from './facts.js'
 import { assess, prepare } from './planning.js'
 

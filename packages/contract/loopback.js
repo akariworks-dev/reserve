@@ -26,8 +26,8 @@ export async function loopback(payload, scope, layout, serialize, measure, plugi
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   try {
-    const api = createReserveClient({ baseURL: 'http://127.0.0.1:' + server.address().port + '/api' })
-    return await measure(api)
+    const baseURL = 'http://127.0.0.1:' + server.address().port + '/api'
+    return await measure(createReserveClient({ baseURL }), baseURL)
   } finally {
     server.close()
     await once(server, 'close')

@@ -1,5 +1,6 @@
 import type { PlanRequirement, Search } from '@reserve/contracts'
-import { fields, id, requireThat, unique } from './rules.js'
+import { fields, id, requireThat } from '@reserve/contracts'
+import { unique } from './rules.js'
 
 export const maxPlannerResources = 132
 

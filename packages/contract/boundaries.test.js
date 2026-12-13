@@ -1,13 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { resolve, sep } from 'node:path'
 import ts from 'typescript'
+import { root, manifest, workspaces, program, workspaceOf, publicApi } from './public-api.js'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
-const manifest = (name) => JSON.parse(readFileSync(resolve(root, name, 'package.json'), 'utf8'))
-const { workspaces } = manifest('.')
 const allowed = {
   engine: ['@reserve/contracts', 'node:util'],
   contracts: [],
@@ -55,7 +52,7 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
       assert.ok(fileName.startsWith('.'), file + ' imports ' + fileName)
       const dep = resolve(file, '..', fileName)
       assert.match(dep.slice(rootDir.length + 1),
-        /^(?:(?:domain|utilities)\/[^/]+|input|plan|policies|rules|requirements)\.js$/, file)
+        /^(?:(?:domain|utilities)\/[^/]+|plan|policies|rules|requirements)\.js$/, file)
       check(dep)
     }
   }
@@ -65,30 +62,25 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
 test('all public entry points type-check their own declarations, including transitive types', () => {
   // Only the experimental Payload consumer builds with skipLibCheck for Payload's optional admin dependencies.
   // Check our published declarations independently, without skipping any of them.
-  const entries = workspaces.flatMap((name) =>
-    Object.values(manifest(name).exports).map(({ types }) => resolve(root, name, types)),
-  )
-  const program = ts.createProgram(entries, {
-    module: ts.ModuleKind.NodeNext,
-    target: ts.ScriptTarget.ES2022,
-    strict: true,
-    noEmit: true,
-  })
   const checked = new Set()
   const diagnostics = []
   for (const source of program.getSourceFiles()) {
-    const [workspace] = relative(root, source.fileName).split(sep)
-    if (!workspaces.includes(workspace)) continue
+    if (!workspaces.includes(workspaceOf(source))) continue
     checked.add(resolve(source.fileName))
     diagnostics.push(
       ...program.getSyntacticDiagnostics(source),
       ...program.getSemanticDiagnostics(source),
     )
   }
-  for (const entry of entries) assert.ok(checked.has(entry), 'Unchecked ' + entry)
+  for (const entry of program.getRootFileNames()) assert.ok(checked.has(entry), 'Unchecked ' + entry)
   assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
     getCanonicalFileName: (name) => name,
     getCurrentDirectory: () => root,
     getNewLine: () => '\n',
   }))
+})
+
+test('public imports, runtime exports and first-party declarations match the reviewed API', async () => {
+  const expected = readFileSync(new URL('./public-api.txt', import.meta.url), 'utf8')
+  assert.deepEqual((await publicApi()).split('\n'), expected.replaceAll('\r\n', '\n').split('\n'))
 })

@@ -8,7 +8,8 @@ import type {
 import type { Claim } from './lifecycle.js'
 import type { PlannedLine } from './plan.js'
 import type { Options } from './types.js'
-import { fields, id, requireThat, unique } from './rules.js'
+import { fields, id, requireThat } from '@reserve/contracts'
+import { unique } from './rules.js'
 import { minutes, requirements, startBounds } from './requirements.js'
 
 type DefinitionStep = {

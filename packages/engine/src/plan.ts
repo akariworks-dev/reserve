@@ -1,6 +1,6 @@
 import { computeEndTime } from './domain/time.js'
 import { flexibleWindowProblem } from './utilities/flexibleWindow.js'
-import { requireThat, type NormalizedPlan, type NormalizedStep } from './input.js'
+import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@reserve/contracts'
 
 export interface Service {
   catalogRevision?: number
@@ -111,6 +111,19 @@ export function fingerprint(lines: (PlannedLine & { units?: number })[], withUni
       )
       .sort(),
   )
+}
+
+export function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPlan {
+  const delta = Date.parse(startTime) - Math.min(...plan.steps.map((s) => Date.parse(s.startTime)))
+  const shift = (at: string) => instant(new Date(Date.parse(at) + delta).toISOString())
+  return {
+    ...plan,
+    steps: plan.steps.map((step) => ({
+      ...step,
+      startTime: shift(step.startTime),
+      ...(step.endTime ? { endTime: shift(step.endTime) } : {}),
+    })),
+  }
 }
 
 // A time-only move must not silently change the team, duration or buffer rules.
