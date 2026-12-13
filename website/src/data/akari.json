@@ -1,0 +1,39 @@
+{
+  "slug": "reserve",
+  "links": [
+    [
+      "Docs",
+      "/guides/"
+    ],
+    [
+      "REST API",
+      "/rest-api/"
+    ],
+    [
+      "Configuration",
+      "/configuration/"
+    ],
+    [
+      "Changelog",
+      "/changelog/"
+    ]
+  ],
+  "demo": [
+    "Demos",
+    "/#demo"
+  ],
+  "extra": [
+    [
+      "UI adapters",
+      "/adapters/"
+    ],
+    [
+      "Booking policies",
+      "/policies/"
+    ],
+    [
+      "Standalone engine",
+      "/engine/"
+    ]
+  ]
+}
