@@ -6,9 +6,9 @@ await syncDocs();
 
 export default defineConfig({
   site: process.env.AKARI_DOCS ? "https://akariworks.dev" : process.env.SITE_URL,
-  base: process.env.AKARI_DOCS ? "/reserve/docs/" : "/",
+  base: process.env.AKARI_DOCS ? "/reserve/" : "/",
   redirects: {
-    "/roadmap": process.env.AKARI_DOCS ? "/reserve/docs/getting-started/#before-going-live" : "/getting-started/#before-going-live",
+    "/roadmap": process.env.AKARI_DOCS ? "/reserve/getting-started/#before-going-live" : "/getting-started/#before-going-live",
     "/development":
       "https://github.com/akariworks-dev/reserve/blob/main/docs/development.md",
     "/releases":

@@ -21,7 +21,7 @@
     "type": "git",
     "url": "git+https://github.com/akariworks-dev/reserve.git"
   },
-  "homepage": "https://akariworks.dev/reserve/docs/",
+  "homepage": "https://akariworks.dev/reserve/",
   "bugs": {
     "url": "https://github.com/akariworks-dev/reserve/issues"
   },

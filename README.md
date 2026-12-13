@@ -23,7 +23,7 @@ Open [the clinic demo](http://127.0.0.1:4300) in two browser sessions. Book a co
 
 ## Documentation
 
-[Reserve documentation](https://akariworks.dev/reserve/docs/) · [Standalone engine](https://akariworks.dev/reserve/docs/engine/) · [Payload 3](https://akariworks.dev/reserve/docs/getting-started/)
+[Reserve documentation](https://akariworks.dev/reserve/) · [Standalone engine](https://akariworks.dev/reserve/engine/) · [Payload 3](https://akariworks.dev/reserve/getting-started/)
 
 - [Guide index](./docs/README.md) covers both installation paths and the Payload 3 reference.
 - [Architecture](./docs/architecture/README.md) explains the module boundaries and transaction model in Polish.
