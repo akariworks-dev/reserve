@@ -1,7 +1,8 @@
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
 import { requireThat } from '@reserve/contracts'
 import type { Claim } from './lifecycle.js'
-import { requireTransition } from './lifecycle.js'
+import { transitionIssue } from './transitions.js'
+import { nextState, requireTransition } from './lifecycle.js'
 import { activeVisits } from './quota.js'
 import { decision } from './decision.js'
 
@@ -98,7 +99,10 @@ export async function snapshot(
   const now = decisionTime(options)
   if (typeof exclude === 'object') requireTransition(exclude, 'reschedule', now, options)
   const ownerLimitReached = limit !== undefined && activeVisits(claims, now, excludedId) >= limit
-  for (const requirement of options.definition?.requiredCalendars ?? []) {
+  for (const requirement of [
+    ...options.requiredCalendars,
+    ...(options.definition?.requiredCalendars ?? []),
+  ]) {
     const source = options.providers.find((p) => p.code === requirement.code)
     requireThat(
       source && now - source.asOf <= requirement.maxAgeMs && source.coverage !== undefined,
@@ -118,5 +122,23 @@ export async function snapshot(
       }
     }
   }
-  return { now, ...decision(resources, rows, now, options, ownerLimitReached) }
+  const checks = decision(resources, rows, now, options, ownerLimitReached)
+  // Excluding an existing visit means searching for a replacement. Run move
+  // policies only on a complete proposal. Commands use their own locked claim.
+  const moving =
+    typeof exclude === 'object' &&
+    options.transitionPolicies.some((p) => !p.actions || p.actions.includes('reschedule'))
+      ? exclude
+      : undefined
+  return {
+    now,
+    ...checks,
+    checkMove: !!moving,
+    evaluate(...args: Parameters<typeof checks.evaluate>) {
+      const issue = checks.evaluate(...args)
+      if (issue || !moving) return issue
+      const proposed = nextState('reschedule', moving, args[0].map(checks.allocate), now, options)
+      return transitionIssue(options.transitionPolicies, 'reschedule', now, moving, proposed)
+    },
+  }
 }

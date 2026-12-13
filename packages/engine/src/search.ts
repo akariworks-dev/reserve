@@ -150,7 +150,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
     }
     let accepts: ((slot: Slot) => boolean) | undefined
     function available(slot: Slot, sameDay: boolean) {
-      if (service.durationType !== 'fixed' || !sameDay) {
+      if (data.checkMove || service.durationType !== 'fixed' || !sameDay) {
         const plan = planSlot(slot)
         return !data.evaluate(planIntent(plan, services, options), services, plan)
       }

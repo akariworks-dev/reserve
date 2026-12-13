@@ -1,3 +1,4 @@
+import { transitionIssue } from './transitions.js'
 import type { OperationDetails } from './observability.js'
 import { scheduleDeliveries } from './outbox.js'
 import { forPlan, bindPlan } from './definitions.js'
@@ -111,15 +112,11 @@ async function evaluate(
   requireThat(lines)
   const next = nextState(action, old, lines, now, options)
   if (old && action !== 'hold' && action !== 'create') {
-    for (const policy of options.transitionPolicies) {
-      const decision: unknown = policy({
-        action,
-        nowMs: now,
-        claim: structuredClone(old),
-        proposed: structuredClone(next),
-      })
-      if (decision instanceof Promise) void decision.catch(() => {})
-      requireThat(decision === true, 'transition_denied', 403)
+    const issue = transitionIssue(options.transitionPolicies, action, now, old, next)
+    if (issue) {
+      const error = new ReservationError(issue.reason, 403)
+      if (issue.policy) Object.defineProperty(error, 'cause', { value: { policy: issue.policy } })
+      throw error
     }
   }
   return { ...next, now }

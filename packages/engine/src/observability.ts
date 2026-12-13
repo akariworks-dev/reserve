@@ -1,6 +1,5 @@
 import { ReservationError, type Operation } from '@reserve/contracts'
 import { PolicyFailure } from './domain/bookingPolicies.js'
-import type { BookingPolicy } from './policies.js'
 
 // Only engine-defined labels leave this boundary. In particular a custom adapter
 // can throw a ReservationError with arbitrary text in its code or cause.
@@ -86,16 +85,16 @@ function safely<T>(read: () => T, fallback: T): T {
   }
 }
 
-function failure(error: unknown, policies: readonly BookingPolicy[]): Rejection {
+function failure(error: unknown, policies: readonly { code?: string }[]): Rejection {
   if (error instanceof PolicyFailure) {
     return { outcome: 'error', reason: 'policy_failure', policy: error.policy }
   }
   if (!(error instanceof ReservationError)) return { outcome: 'error', reason: 'internal_error' }
   const result = rejection(error.code, error.status)
-  if (result.reason === 'policy_denied') {
+  if (result.reason === 'policy_denied' || result.reason === 'transition_denied') {
     const policy = (error.cause as { policy?: unknown } | undefined)?.policy
     const match = policies.find((p) => p.code === policy)
-    if (match) result.policy = match.code
+    if (match?.code) result.policy = match.code
   }
   return result
 }
@@ -106,7 +105,7 @@ export function observeOperation(
   observe: ReserveObserver,
   operation: Operation,
   joined: boolean,
-  policies: readonly BookingPolicy[],
+  policies: readonly { code?: string }[],
   run: Handler,
 ): Handler {
   return async (input) => {

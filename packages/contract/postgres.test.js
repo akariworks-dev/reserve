@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Pool } from 'pg'
-import { createReserve } from '@reserve/engine'
+import { createReserve, ownerQuota } from '@reserve/engine'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
@@ -77,7 +77,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
     const request = {scope, principal: 'patient'}
-    const limited = storage => createReserve({storage, clock, rules: {maxActivePerOwner: 3}})
+    const limited = storage => createReserve({storage, clock, plugins: [ownerQuota({maxActive: 3})]})
     const book = (api, hour, resource) => api.bookings.create({
       key: hour + resource,
       plan: visits([{ service: 'other', resource, startTime: '2032-01-05T' + hour + ':00Z' }]),

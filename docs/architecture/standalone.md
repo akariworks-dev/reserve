@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.11.0
+## Stan wdrożenia w 0.12.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -176,6 +176,12 @@ const groupSize: BookingPolicy = {
 Reguła dostaje znormalizowane etapy z uzupełnionymi wartościami domyślnymi i wyliczone alokacje. [Test spójności](../../packages/contract/architecture.test.js) porównuje dane przekazane regule podczas wyszukiwania, obliczania podsumowania, oceny i zapisu tej samej oferty.
 
 [Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS przy obsłudze kolejki przez `reserve.drainOutbox` lub przy ręcznym wywołaniu `reserve.dispatch`. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja odpowiada za harmonogram uruchomień i retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
+
+### Limity i zmiany rezerwacji
+
+Wtyczka deklaruje ograniczenia w `constraints`. [Łączenie ustawień](../../packages/engine/src/constraints.ts) wybiera najniższy limit aktywnych wizyt klienta, najdłuższe wymagane wyprzedzenie dla każdej czynności i najkrótszy dopuszczalny wiek danych z danego kalendarza. Wymagania oferty obowiązują równocześnie. Silnik nadal odpowiada za blokady i odczyt stanu w transakcji. Dzięki temu dwie równoczesne próby rezerwacji u różnych pracowników podlegają temu samemu limitowi klienta.
+
+[Reguła zmiany](../../packages/engine/src/transitions.ts) może wskazać czynności w `actions`. Każda reguła dostaje kopię dotychczasowej rezerwacji i proponowanego stanu. Przy wyszukiwaniu z `excludeReservationId` silnik sprawdza reguły `reschedule` dla kompletnej propozycji. Podgląd i zapis wykonują ocenę ponownie, bo do tego czasu dostępność mogła się zmienić. [Testy kontraktu](../../packages/contract/plugins.test.js) sprawdzają też działanie podczas awarii kalendarza.
 
 ### Kolejka doręczeń
 

@@ -1,7 +1,9 @@
 import type { BookingPolicy } from '../policies.js'
 
-export function preparePolicies(policies: readonly BookingPolicy[]): readonly BookingPolicy[] {
-  const codes = new Set<string>()
+export function preparePolicies(
+  policies: readonly BookingPolicy[],
+  codes: Set<string>,
+): readonly BookingPolicy[] {
   return Object.freeze(
     policies.map(({ allows, code, holdUntil }) => {
       if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(code) || codes.has(code)) {

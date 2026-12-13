@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0110) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0120) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.11.0.tgz ./vendor/reserve-engine-0.11.0.tgz ./vendor/reserve-payload-0.11.0.tgz
+npm install ./vendor/reserve-contracts-0.12.0.tgz ./vendor/reserve-engine-0.12.0.tgz ./vendor/reserve-payload-0.12.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -332,7 +332,7 @@ const reserve = createReserve({
 if (reserve.dispatch) await reserve.dispatch({ scope, event: committedEvent, signal })
 ```
 
-A `ReservePlugin` groups named policies, transition policies and event consumers.
+A `ReservePlugin` groups constraints, named policies, transition policies and event consumers.
 Configure trusted code at startup. Duplicate plugin names, consumer names and policy
 codes are rejected. The Payload HTTP adapter also takes `plugins`. Workers should create
 their own reserve instance with the same consumer configuration. `dispatch` is undefined
@@ -345,6 +345,48 @@ shared secret and a constant-time comparison. Deduplicate the signed `deliveryId
 It matches the `Idempotency-Key` header and stays stable across retries for a given
 scope, event and consumer. Redirects, timeouts (default five seconds) and non-2xx
 responses fail delivery. The host schedules retries. The dispatcher records acknowledgments.
+
+### Combine business rules
+
+```ts
+import { createReserve, ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from '@reserve/engine'
+
+const reserve = createReserve({
+  storage,
+  plugins: [
+    ownerQuota({ maxActive: 3 }),
+    cancellationWindow({ hours: 24 }),
+    rescheduleWindow({ hours: 2 }),
+    requireCalendar({ code: 'crm', maxAgeMs: 60_000 }),
+    {
+      name: 'clinic',
+      transitionPolicies: [{
+        code: 'same_staff',
+        actions: ['reschedule'],
+        allows: ({ claim, proposed }) =>
+          proposed.lines.every(line => claim.lines.some(old => old.resource === line.resource)),
+      }],
+    },
+  ],
+})
+```
+
+Supply the CRM snapshot in `forRequest({ scope, principal, providers })`. Missing,
+stale or insufficient coverage blocks availability and allocation. Cancellation
+and hold release still work without the snapshot, subject to their own rules.
+
+A plugin can declare `constraints` directly. Across plugins and host `rules`, the
+lowest `maxActivePerOwner` and the highest `cancellationNoticeMinutes` and
+`rescheduleNoticeMinutes` win independently. For `requiredCalendars` the smallest
+`maxAgeMs` wins per code. Offering requirements also apply. The engine reads
+occupancy and locks the owner during writes. Pass the effective owner limit to
+`importClaims` separately when importing historical claims.
+
+A named transition rule can select `confirm`, `cancel`, `release`, `convert` or
+`reschedule`. Omit `actions` to cover all five. Use unique static codes across
+booking and transition rules. Keep callbacks synchronous and free of side effects.
+Return a boolean and use the supplied `nowMs` for time comparisons. A veto reports
+`transition_denied`. The host observer can identify the rule by code.
 
 ## Poll queued deliveries
 
@@ -554,6 +596,15 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.12.0
+
+Upgrade the private archives together. No database changes are required.
+Existing host rules and anonymous transition callbacks remain supported.
+With `excludeReservationId`, availability now runs reschedule rules on each
+complete candidate. Review callback cost and remove any I/O before upgrading.
+Callbacks that throw or return a promise abort the operation. Preview and write
+still evaluate the current proposal independently.
 
 ## Moving to 0.11.0
 

@@ -1,3 +1,5 @@
+import type { Constraints, CalendarRequirement } from './constraints.js'
+import type { CompiledTransition, TransitionRule } from './transitions.js'
 import type { ReserveObserver } from './observability.js'
 import type { BookingPolicy } from './policies.js'
 import type { Service } from './plan.js'
@@ -134,7 +136,7 @@ export interface Storage extends Reader {
 export type EngineOptions = {
   /** Best effort, after an engine operation or durable delivery attempt settles. */
   observe?: ReserveObserver
-  transitionPolicies?: readonly TransitionPolicy[]
+  transitionPolicies?: readonly (TransitionPolicy | TransitionRule)[]
   maxActivePerOwner?: number
   slotStepMinutes?: number
   allowOffGrid?: boolean
@@ -204,18 +206,26 @@ export type EventConsumer = {
 export type Options = Required<
   Omit<
     EngineOptions,
-    'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'
+    | 'transitionPolicies'
+    | 'observe'
+    | 'externalBusy'
+    | 'storage'
+    | 'slotStepMinutes'
+    | 'maxActivePerOwner'
   >
 > &
   Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+    transitionPolicies: readonly CompiledTransition[]
+    requiredCalendars: readonly CalendarRequirement[]
     outbox?: { scope: string; targets: readonly string[] }
     offering?: Offering
     definition?: CompiledDefinition
   }
 export interface ReservePlugin {
+  constraints?: Constraints
   name: string
   policies?: readonly BookingPolicy[]
-  transitionPolicies?: readonly TransitionPolicy[]
+  transitionPolicies?: readonly (TransitionPolicy | TransitionRule)[]
   consumers?: readonly EventConsumer[]
 }
 export type ReserveOptions = Pick<

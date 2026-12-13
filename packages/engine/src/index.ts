@@ -10,7 +10,6 @@ import { findPlans } from './planner.js'
 import type { EngineOptions, ReserveOptions, Reserve, Options } from './types.js'
 import type { Engine } from '@reserve/contracts'
 import type { Action, CommandInput } from './commands.js'
-import { preparePolicies } from './domain/bookingPolicies.js'
 import { validateTimezone } from './utilities/timezoneUtils.js'
 import { execute, previewReschedule, getBooking } from './commands.js'
 import { id, requireThat } from './rules.js'
@@ -18,7 +17,10 @@ import { check, evaluate, search } from './search.js'
 import { operations } from '@reserve/contracts'
 import { calendarFacts } from './facts.js'
 import { createAdmin } from './admin.js'
-import { configure } from './plugins.js'
+export type { TransitionRule } from './transitions.js'
+export type { Constraints, CalendarRequirement } from './constraints.js'
+export { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from './constraints.js'
+import { configure, registry } from './plugins.js'
 
 export type {
   DeliveryState,
@@ -89,6 +91,7 @@ function engine(
   }: EngineOptions,
   offering?: Offering,
   outbox?: Options['outbox'],
+  extensions?: Pick<ReturnType<typeof configure>, 'calendars' | 'defaults'>,
 ): Engine {
   requireThat(
     maxActivePerOwner === undefined ||
@@ -101,10 +104,7 @@ function engine(
       (Number.isSafeInteger(slotStepMinutes) && slotStepMinutes > 0 && slotStepMinutes <= 1440),
     'invalid_slot_step',
   )
-  requireThat(
-    Array.isArray(transitionPolicies) && transitionPolicies.every((p) => typeof p === 'function'),
-    'invalid_transition_policy',
-  )
+  const rules = registry(policies, transitionPolicies, extensions?.defaults)
   requireThat(
     ['start', 'end'].includes(pendingUntil) && ['preserve', 'pending'].includes(rescheduleStatus),
   )
@@ -128,11 +128,11 @@ function engine(
     slotStepMinutes,
     allowOffGrid: allowOffGrid === true,
     allowExpiredReschedule: allowExpiredReschedule === true,
-    transitionPolicies: [...transitionPolicies],
+    ...rules,
+    requiredCalendars: extensions?.calendars ?? [],
     actor: id(actor),
     clock,
     timezone,
-    policies: preparePolicies(policies),
     newId,
     principal: id(principal),
     providers: calendarFacts(providers),
@@ -160,6 +160,7 @@ function engine(
     },
     holds: { create: command('hold'), release: command('release'), convert: command('convert') },
   }
+  const diagnostics = [...rules.policies, ...rules.transitionPolicies]
   for (const { group, name, operation, validate } of operations) {
     const methods = handlers[group as keyof Engine] as Record<
       string,
@@ -172,7 +173,7 @@ function engine(
       return handle(input, details)
     }
     methods[name] = observe
-      ? observeOperation(observe, operation, storage.joined === true, options.policies, run)
+      ? observeOperation(observe, operation, storage.joined === true, diagnostics, run)
       : (input) => run(input)
   }
   return handlers
@@ -184,9 +185,8 @@ export function createReserve(config: ReserveOptions): Reserve {
 
 // Request-bound adapters compile the registry once and inject a fresh transaction per request.
 export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
-  const { clock, newId, observe, rules = {} } = config
-  const { policies: defaults, transitions, consumers } = configure(config)
-  const settings = { ...rules }
+  const { clock, newId, observe } = config
+  const { consumers, settings, ...extensions } = configure(config)
   const delivery = { ...config.delivery }
   const targets = outboxTargets(config.outbox)
   const select = definitions(config.definitions)
@@ -225,14 +225,15 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
             observe,
             timezone,
             providers,
-            policies: [...defaults, ...policies],
-            transitionPolicies: [...transitions, ...transitionPolicies],
+            policies,
+            transitionPolicies,
             allowDurationOverride: grants.allowDurationOverride === true,
             allowOffGrid: grants.allowOffGrid === true,
             allowExpiredReschedule: grants.allowExpiredReschedule === true,
           },
           select(offering),
           targets && { scope, targets },
+          extensions,
         )
       },
       forAdmin({ scope, grants }) {
