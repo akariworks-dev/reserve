@@ -62,8 +62,8 @@ Serve `website/dist/` at the root of a static origin. Set `SITE_URL` to the publ
 
 ## Cloudflare Workers Builds
 
-Connect main with root directory `website` and Node 24. Build with
-`npm run check && npm run build:worker` and deploy with
+Connect main with root directory `website` and Node 24. Set `SKIP_DEPENDENCY_INSTALL=1` to avoid selecting pnpm from the parent repository. Build with
+`npm ci && npm run check && npm run build:worker` and deploy with
 `npx wrangler@4.173.1 deploy`. The Worker serves only /reserve/docs
 and its descendants. The product page is maintained separately.
 Use the regular build for local root-based previews.
