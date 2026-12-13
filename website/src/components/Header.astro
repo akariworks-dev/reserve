@@ -1,5 +1,6 @@
 ---
 import { engineVersion, version } from "../data/release";
+import Products from "./Products.astro";
 import Search from "@astrojs/starlight/components/Search.astro";
 import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
@@ -18,11 +19,14 @@ const links = [
 ---
 
 <div class="topbar grid-joints">
-  <a class="brand" href={siteTitleHref} translate="no">
-    {hasSidebar ? <><img src="/favicon.svg" width="27" height="27" alt="" />{siteTitle}</> :
-      <img class="akari" src="/akari.svg" width="118" alt="AKARI — Reservation Engine" />}
-    {pathname !== "/guides/" && <span class="version">{standalone ? `Engine v${engineVersion}` : `Payload 3 · v${version}`}</span>}
-  </a>
+  <div class="identity">
+    <Products current="reserve" />
+    <a class="brand" href={siteTitleHref} translate="no">
+      {hasSidebar ? <><img src="/favicon.svg" width="27" height="27" alt="" />Reserve</> :
+        <img class="akari" src="/akari.svg" width="118" alt="AKARI — Reserve" />}
+      {pathname !== "/guides/" && <span class="version">{standalone ? `Engine v${engineVersion}` : `Payload 3 · v${version}`}</span>}
+    </a>
+  </div>
   <nav aria-label={siteTitle} class="links">
     {links.map(([label, url]) => (
       <a href={url} aria-current={pathname === url ? "page" : undefined}>
@@ -62,6 +66,7 @@ const links = [
 </script>
 
 <style>
+  .identity { display: flex; align-items: center; gap: .65rem; white-space: nowrap; }
   .topbar, .links, .tools, .social, a, button {
     display: flex;
     align-items: center;
@@ -159,12 +164,12 @@ const links = [
     }
   }
   button, #navigation:popover-open { display: none; }
-  @media (max-width: 81rem) {
+  @media (max-width: 86rem) {
     .version { display: none; }
     .tools { gap: .85rem; }
     .social { padding-right: .9rem; }
   }
-  @media (max-width: 67rem) {
+  @media (max-width: 76rem) {
     .links { display: none; }
     .topbar { gap: 0.75rem; }
     .tools { gap: 0.9rem; }
@@ -203,7 +208,9 @@ const links = [
     :global([data-has-hero]) .topbar { padding-inline: .85rem; }
     .tools { gap: .55rem; }
   }
-  @media (max-width: 22rem) {
+  @media (max-width: 24rem) {
+    .identity { gap: .35rem; }
+    .brand img:not(.akari) { display: none; }
     .brand { gap: .3rem; font-size: .99rem; }
     .tools { gap: .25rem; }
   }
