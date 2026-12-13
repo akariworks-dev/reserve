@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createReservationEngine } from '@reserve/engine'
+import { memoryStorage } from '@reserve/testing'
+import { catalog, clock, query } from './fixtures.js'
+
+test('fixed alternatives match exact checks, including vetoes, buffered pools and both DST shifts', async () => {
+  const seed = catalog(4)
+  Object.assign(seed.services[0], {
+    durationOverride: { min: 30, max: 60 }, bufferTimeBefore: 10, bufferTimeAfter: 5,
+  })
+  const [a, b, inactive, wrongService, pool] = seed.resources
+  inactive.active = false
+  wrongService.services = ['other']
+  pool.capacityMode = 'per-guest'
+  pool.quantity = 2
+  pool.services = ['other'] // required pools need not offer the service directly
+  const alternatives = [
+    { id: 'a', resources: [pool.id, a.id] }, { id: 'b', resources: [b.id] },
+    { id: 'c', resources: [inactive.id] }, { id: 'd', resources: [wrongService.id] },
+  ]
+  for (const [from, to, midnight, hours] of [
+    ['2027-03-28', '2027-03-30', '2027-03-27T23:00Z', 5],
+    ['2027-10-31', '2027-11-02', '2027-10-30T22:00Z', 7],
+  ]) {
+    for (const resource of seed.resources) {
+      resource.schedules = [{ scheduleType: 'manual', manualSlots: [{
+        date: from, startTime: resource === pool ? '00:10' : '00:00', endTime: '06:00',
+      }] }]
+    }
+    const at = minute => Date.parse(midnight) + minute * 60000
+    const iso = minute => new Date(at(minute)).toISOString()
+    const { availability } = createReservationEngine({
+      storage: memoryStorage(seed), timezone: 'Europe/Warsaw', actor: 'owner',
+      clock: () => at(10), pendingUntil: 'start', allowDurationOverride: true, slotStepMinutes: 20,
+      externalBusy: async () => [{ resource: pool.id, blockedStart: at(89), blockedEnd: at(119) }],
+      policies: [{ code: 'staff', allows: ({ allocations }) =>
+        allocations.length === 2 && (allocations[0].resource !== a.id || allocations[0].startTime !== iso(30)) }],
+    })
+    const common = { serviceId: 'visit', guestCount: 2, durationMinutes: 45 }
+    const input = { ...common, alternatives, range: { from, to } }
+    const expected = []
+    for (let minute = 10; minute < hours * 60; minute += 20) {
+      const startTime = iso(minute)
+      for (const { id, resources } of alternatives) {
+        const check = await availability.check({ ...common, resourceIds: resources, startTime })
+        if (check.available) expected.push({ date: from, alternativeId: id, resources, startTime, endTime: check.endTime })
+      }
+    }
+    assert.equal(expected[0].alternativeId, 'b')
+    assert.equal(expected[0].startTime, iso(30))
+    assert.equal(expected[1].startTime, iso(130))
+    assert.deepEqual(await availability.search(input), expected)
+    assert.deepEqual(await availability.search({ ...input, guestCount: 3 }), [])
+    assert.deepEqual(await availability.search({ ...input, projection: 'first' }), expected.slice(0, 1))
+    assert.deepEqual(await availability.search({ ...input, projection: 'resources' }), expected.slice(0, 2))
+    assert.deepEqual(await availability.search({ ...input, projection: 'days' }), [{ date: from }])
+    const starts = new Set(expected.slice(1).map(s => s.startTime))
+    assert.deepEqual(await availability.search({ ...input, notBefore: iso(31), projection: 'summary' }), [
+      { date: from, slotCount: starts.size, firstAvailableAt: iso(130) },
+      { date: new Date(Date.parse(from) + 86400000).toISOString().slice(0, 10), slotCount: 0, firstAvailableAt: null },
+    ])
+  }
+})
+
+test('fixed searches never reuse booked capacity or policy decisions from another query', async () => {
+  const storage = memoryStorage(catalog())
+  const options = { storage, actor: 'owner', clock }
+  const api = createReservationEngine(options)
+  const [first] = await api.availability.search(query)
+  const booked = await api.bookings.create({ key: 'a', stages: [
+    { service: 'visit', resource: 'staff0', startTime: first.startTime },
+  ] })
+  const summary = { ...query, projection: 'summary' }
+  assert.equal((await api.availability.search(summary))[0].firstAvailableAt, first.endTime)
+  assert.equal((await api.availability.search({ ...summary, excludeReservationId: booked.id }))[0].firstAvailableAt,
+    first.startTime)
+  const veto = createReservationEngine({ ...options, policies: [{ code: 'no', allows: () => false }] })
+  assert.equal((await veto.availability.search(summary))[0].slotCount, 0)
+  assert.equal((await api.availability.search(summary))[0].slotCount, 25)
+})

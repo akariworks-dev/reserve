@@ -1,6 +1,6 @@
 {
   "name": "@reserve/payload",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "0.2.1"
+    "@reserve/engine": "0.2.2"
   },
   "peerDependencies": {
     "payload": "^4.0.0-beta.14",

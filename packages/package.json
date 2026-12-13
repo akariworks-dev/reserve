@@ -18,6 +18,7 @@
     "pack:local": "npm run check && node pack-local.js",
     "benchmark": "npm run build && node contract/benchmark.js",
     "benchmark:layouts": "npm run build && node contract/layout-benchmark.js",
+    "benchmark:availability": "npm run build && node contract/availability-benchmark.js",
     "benchmark:postgres": "npm run build && node contract/postgres-benchmark.js"
   },
   "devDependencies": {

@@ -174,6 +174,41 @@ confirmation always fails. Switching options does not rewrite existing
 claims. Backfill pending cutoffs and indexed allocation expiries together
 before enabling this rule on existing data.
 
+### Comparing availability between releases
+
+Fixed-duration searches reuse the planner's simultaneous allocations once per
+selection. The intersection of shifts supplies the grid and duration bounds.
+Only the request snapshot reuses schedule conversions and capacity profiles.
+Each candidate still has to pass capacity and host policies before it can
+contribute to the result. Summary counts distinct accepted instants, including
+both occurrences of a repeated local time. Checks and writes evaluate the full
+plan independently, as do flexible, full-day and cross-date fallback searches.
+
+To compare against 0.2.1, install its engine and adapter tarballs together in
+a separate directory with Payload 4.0.0-beta.14. Run from `packages/` with a
+fresh disposable local PostgreSQL database. The harness pushes the schema and
+creates scoped data. Only use a trusted installation as the baseline.
+
+```sh
+export RESERVE_TEST_PG=postgres://postgres:password@127.0.0.1:5432/reserve_contract
+export RESERVE_BASELINE=/path/to/baseline/node_modules/@reserve/payload
+RESERVE_CSV=timings.csv RESERVE_MAX_P95_RATIO=1 npm run benchmark:availability
+```
+
+This runs both embedded handlers through loopback HTTP using the same SDK,
+Payload instance and database. The Warsaw fixture uses four staff, one required
+room, a policy and a one-hour booking on alternate days. It compares single
+and four-person searches on open and busy days and 7/18-day summaries at
+concurrency 1 and 8. Each case warms up 16 calls per version, alternates the
+order over four rounds of 40 timed calls and checks all responses against
+the baseline, including offer order. The reported p50 and p95 use nearest rank.
+Throughput excludes assertions and setup. The benchmark excludes the host
+application, authentication, payment and writes.
+
+The optional CSV path must be new. The optional ratio sets a failure threshold
+for candidate/baseline p95 on the eight-client empty team day and 18-day
+calendar only. Repeat on an idle machine before drawing conclusions.
+
 ### PostgreSQL concurrency benchmark
 
 Use the same disposable database requirements as the PostgreSQL contract.

@@ -157,12 +157,56 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
     profiles.set(key, capacityProfile(grouped.get(key)))
     days.set(key, new Map())
   }
+  const clockTimes = new Map()
   function day(key, date) {
     const cache = days.get(key)
     if (!cache.has(date)) {
-      cache.set(date, resolveResourceDay(resources.get(key).schedules, date, options.timezone))
+      cache.set(date, resolveResourceDay(resources.get(key).schedules, date, options.timezone, clockTimes))
     }
     return cache.get(date)
+  }
+
+  function eligible(resource, line, service) {
+    return resource && resource.active !== false &&
+      resourceOffersService(resource, line.service, service.requiredResources, line.resource)
+  }
+
+  function past(start) {
+    return start < now || (options.pendingUntil === 'start' && start === now)
+  }
+
+  // Only for fixed candidates generated on the intersection of all shifts.
+  // The planner has already expanded mandatory pools and deduplicated the
+  // simultaneous allocations. Only occupied capacity and policies vary by time.
+  function prepareFixed(lines, service) {
+    const occupied = []
+    for (const line of lines) {
+      const resource = resources.get(line.resource)
+      if (!eligible(resource, line, service)) return () => false
+      const spare = resource.quantity - unitsFor(resource.capacityMode, line.guestCount)
+      if (spare < 0) return () => false
+      if (grouped.get(line.resource).length) {
+        occupied.push({ peak: profiles.get(line.resource), spare })
+      }
+    }
+    const before = Date.parse(lines[0].startTime) - lines[0].blockedStart
+    const after = lines[0].blockedEnd - Date.parse(lines[0].endTime)
+    return ({ start, end }) => {
+      if (past(start.getTime())) return false
+      if (occupied.length) {
+        const from = before ? new Date(start.getTime() - before) : start
+        const to = after ? new Date(end.getTime() + after) : end
+        for (const { peak, spare } of occupied) {
+          if (peak(from, to) > spare) return false
+        }
+      }
+      if (!options.policies.length) return true
+      const startTime = start.toISOString()
+      const endTime = end.toISOString()
+      const stages = lines.map(({ resource, service, guestCount }) =>
+        ({ resource, service, guestCount, startTime, endTime }))
+      return !deniedBy(options.policies, stages, options.timezone, now)
+    }
   }
 
   // Check each stage at its own boundaries, including simultaneous sibling claims.
@@ -172,12 +216,11 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
     for (const line of lines) {
       const resource = resources.get(line.resource)
       const service = services.get(line.service)
-      if (!resource || resource.active === false ||
-          !resourceOffersService(resource, line.service, service.requiredResources, line.resource)) {
+      if (!eligible(resource, line, service)) {
         return 'resource_unavailable'
       }
       const start = new Date(line.startTime)
-      if (start.getTime() < now || (options.pendingUntil === 'start' && start.getTime() === now)) return 'past'
+      if (past(start.getTime())) return 'past'
       const hours = day(line.resource, getDayKeyInTimezone(start, options.timezone))
       const stage = JSON.stringify([line.service, line.startTime, line.endTime, line.guestCount])
       // The first instant of the intersection is the latest shift start.
@@ -221,5 +264,5 @@ export async function snapshot(reader, resources, from, to, now, options, exclud
     if (deniedBy(options.policies, lines, options.timezone, now)) return 'policy_denied'
     return null
   }
-  return { day, evaluate }
+  return { day, evaluate, prepareFixed }
 }
