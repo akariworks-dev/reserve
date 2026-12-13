@@ -28,14 +28,14 @@ test("the demo releases, confirms, remembers and resets slots locally", async ({
   await button("Hold slot").click();
   await button("Confirm booking").click();
   await expect(demo.getByRole("heading")).toHaveText("Room booked.");
-  const queue = demo.getByText("Print queue · ssdfg.pdf × 47");
-  await expect(queue).toBeVisible();
+  const confirmation = demo.getByText("It nods. Somehow.");
+  await expect(confirmation).toBeVisible();
   await expect(demo.getByRole("timer")).toBeHidden();
   await expect(demo.getByText("409 slot_taken")).toBeHidden();
   await button("Book another").click();
   await expect(button(slot)).toBeDisabled();
   await button("Hold slot").click();
-  await expect(queue).toBeHidden();
+  await expect(confirmation).toBeHidden();
   await expect(demo.getByRole("timer")).toBeVisible();
   await button("Reset demo").click();
   await demo.locator(".days button").nth(4).click();
@@ -58,7 +58,7 @@ test("the 10:30 hold blocks a competing request until it expires", async ({ page
   await demo.getByRole("button", { name: "Hold slot" }).click();
   const conflict = demo.getByRole("link", { name: "409 slot_taken" });
   await expect(conflict).toBeVisible();
-  await expect(demo.getByText("Office printer ·")).toBeVisible();
+  await expect(demo.getByText("Second request ·")).toBeVisible();
   await expect(conflict).toHaveAttribute("href", "/slot-holds/#one-slot-two-people");
   await demo.getByRole("button", { name: "Copy hold request" }).click();
   await expect(demo.getByText("Copied!")).toBeVisible();

@@ -42,9 +42,9 @@ import { Icon } from "@astrojs/starlight/components";
           </svg>
           <h2 tabindex="-1"></h2>
           <p class="when"></p>
-          <p class="rival">Office printer · <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
+          <p class="rival">Second request · <a href="/slot-holds/#one-slot-two-people"><code>409 slot_taken</code></a></p>
           <p class="timer" role="timer"></p>
-          <p class="queue" hidden>Print queue · ssdfg.pdf × 47</p>
+          <p class="confirmation" hidden>It nods. Somehow.</p>
           <div class="request">
             <CopyCommand label="Copy hold request"><span class="snippet"></span></CopyCommand>
           </div>
@@ -168,7 +168,7 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("pick").hidden = true;
         byClass("summary").hidden = false;
         button("release").hidden = button("confirm").hidden = false;
-        button("again").hidden = byClass("queue").hidden = true;
+        button("again").hidden = byClass("confirmation").hidden = true;
         byClass("timer").hidden = false;
         heading.textContent = time(new Date(start)) + " is on hold.";
         // Check the same start again from the other customer’s perspective.
@@ -192,7 +192,7 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("request").hidden = byClass("rival").hidden = true;
         heading.textContent = "Room booked.";
         byClass("timer").hidden = true;
-        byClass("queue").hidden = false;
+        byClass("confirmation").hidden = false;
         button("release").hidden = button("confirm").hidden = true;
         button("again").hidden = false;
         heading.focus({ preventScroll: true });
@@ -317,7 +317,7 @@ import { Icon } from "@astrojs/starlight/components";
     font: .73rem/1.5 var(--sl-font-mono);
   }
   .receipt:has(.request:not([hidden])) > svg { display: none; }
-  .timer, .queue { font: .8rem var(--sl-font-mono); color: var(--muted); }
+  .timer, .confirmation { font: .8rem var(--sl-font-mono); color: var(--muted); }
   .again { margin-inline: auto; }
   [hidden] { display: none; }
   @media (max-width: 50rem) {
