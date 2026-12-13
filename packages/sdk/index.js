@@ -17,7 +17,8 @@ export function createReserveClient({ baseURL = '/api', fetch: send = globalThis
     })
     if (!response.ok) {
       const body = await response.json().catch(() => null)
-      throw new ReserveApiError(response.status, body?.error ?? 'request_failed')
+      const code = typeof body?.error === 'string' ? body.error : 'request_failed'
+      throw new ReserveApiError(response.status, code)
     }
     return response.json()
   })

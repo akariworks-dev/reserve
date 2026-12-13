@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
@@ -60,4 +60,35 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
     }
   }
   for (const name of ['decision','definitions','quota','lifecycle']) check(resolve(rootDir,name+'.js'))
+})
+
+test('all public entry points type-check their own declarations, including transitive types', () => {
+  // The consumer builds with skipLibCheck for Payload's optional admin dependencies.
+  // Check our published declarations independently, without skipping any of them.
+  const entries = workspaces.flatMap((name) =>
+    Object.values(manifest(name).exports).map(({ types }) => resolve(root, name, types)),
+  )
+  const program = ts.createProgram(entries, {
+    module: ts.ModuleKind.NodeNext,
+    target: ts.ScriptTarget.ES2022,
+    strict: true,
+    noEmit: true,
+  })
+  const checked = new Set()
+  const diagnostics = []
+  for (const source of program.getSourceFiles()) {
+    const [workspace] = relative(root, source.fileName).split(sep)
+    if (!workspaces.includes(workspace)) continue
+    checked.add(resolve(source.fileName))
+    diagnostics.push(
+      ...program.getSyntacticDiagnostics(source),
+      ...program.getSemanticDiagnostics(source),
+    )
+  }
+  for (const entry of entries) assert.ok(checked.has(entry), 'Unchecked ' + entry)
+  assert.equal(diagnostics.length, 0, ts.formatDiagnostics(diagnostics, {
+    getCanonicalFileName: (name) => name,
+    getCurrentDirectory: () => root,
+    getNewLine: () => '\n',
+  }))
 })

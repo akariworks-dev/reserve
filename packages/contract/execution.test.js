@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { operations } from '@reserve/contracts'
 import { createReserve } from '@reserve/engine'
 import { reservationPlugin } from '@reserve/payload'
-import { createReserveClient } from '@reserve/sdk'
+import { createReserveClient, ReserveApiError } from '@reserve/sdk'
 import { memoryStorage } from '@reserve/testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
@@ -276,4 +276,27 @@ test('locked rows replace catalog reads only for this command and only for the p
   ])
   assert.deepEqual(await api.bookings.reschedule(move), result)
   assert.deepEqual(traces.at(-1), ['lockCommand', 'command'])
+})
+
+test('SDK errors keep the HTTP status and a string code even for nonstandard responses', async () => {
+  for (const [body, code] of [
+    [{ error: 'slot_taken' }, 'slot_taken'],
+    [{ error: { message: 'proxy failure' } }, 'request_failed'],
+    [{ error: 429 }, 'request_failed'],
+    [{ error: false }, 'request_failed'],
+    [null, 'request_failed'],
+    ['<html>Bad gateway</html>', 'request_failed'],
+  ]) {
+    const client = createReserveClient({
+      fetch: async () =>
+        new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 409 }),
+    })
+    await assert.rejects(client.bookings.create(input), (error) => {
+      assert.ok(error instanceof ReserveApiError)
+      assert.equal(error.status, 409)
+      assert.equal(error.code, code)
+      assert.equal(error.message, code)
+      return true
+    })
+  }
 })

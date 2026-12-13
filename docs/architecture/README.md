@@ -2,6 +2,8 @@
 
 [Samodzielny silnik 0.19.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
 
+[Audyt przed 1.0.0](./audit-1.0.md) obejmuje zgodność API, wyniki prób aktualizacji i warunki wdrożenia.
+
 ## Materiały historyczne
 
 Poniższe analizy dotyczą wcześniejszych wersji. Wyniki pomiarów odnoszą się do opisanych w nich konfiguracji.

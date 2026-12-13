@@ -206,6 +206,11 @@ adapter checks the request fields before calling `authorize`. Each call that
 reaches the engine goes through its own validation and, if enabled, produces
 one operation observation. The SDK sends one request per call.
 
+For an unsuccessful HTTP response the SDK throws `ReserveApiError`. Its
+`status` is the HTTP status. Its `code` is the server's string `error` field
+or `request_failed` if that field is missing, has a different type, or the
+body is not JSON. Network and abort errors propagate from `fetch`.
+
 | Operation | Execution |
 | --- | --- |
 | `availability.search`, `findPlans`, `check` and `evaluate` | Read current data. An offer does not reserve capacity. |

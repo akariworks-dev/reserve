@@ -1,0 +1,196 @@
+// Run with a trusted, unpacked previous release and a disposable local PostgreSQL database.
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Pool } from 'pg'
+import { createReserve } from '@reserve/engine'
+import { createPostgresStorage, installPostgres } from '@reserve/postgres'
+import { operations } from '@reserve/contracts'
+import { catalog, clock, query, stage, visits } from './fixtures.js'
+
+const previous = process.argv[2]
+assert.ok(previous, 'Pass the previous release directory containing node_modules/@reserve')
+const connectionString = process.env.RESERVE_TEST_PG
+const target = new URL(connectionString || 'about:blank')
+assert.ok(
+  ['postgres:', 'postgresql:'].includes(target.protocol) &&
+    target.hostname === '127.0.0.1' &&
+    target.pathname === '/reserve_contract' &&
+    !target.search,
+  'Set RESERVE_TEST_PG to a disposable local reserve_contract database',
+)
+const manifest = (dir) => JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8'))
+const base = resolve(previous, 'node_modules/@reserve')
+const version = manifest(resolve(base, 'engine')).version
+const modules = new Map()
+let exportsChecked = 0
+const packages = readdirSync(base)
+assert.deepEqual(new Set(packages), new Set(manifest('.').workspaces), 'Check both package lists')
+for (const name of packages) {
+  const dir = resolve(base, name)
+  const pkg = manifest(dir)
+  assert.equal(pkg.name, '@reserve/' + name)
+  assert.equal(pkg.version, version)
+  for (const [path, entry] of Object.entries(pkg.exports)) {
+    const specifier = pkg.name + path.slice(1)
+    const old = await import(pathToFileURL(resolve(dir, entry.default)))
+    const current = await import(specifier)
+    assert.notEqual(current, old, 'Expected a separate installation of ' + specifier)
+    for (const key of Object.keys(old)) {
+      assert.ok(Object.hasOwn(current, key), specifier + ' is missing ' + key)
+      assert.equal(typeof current[key], typeof old[key], specifier + ' export ' + key)
+      exportsChecked++
+    }
+    modules.set(specifier, old)
+  }
+}
+const routes = (list) =>
+  list.map(({ operation, path, success }) => [operation, path, success]).sort()
+assert.deepEqual(routes(operations), routes(modules.get('@reserve/contracts').operations))
+console.log(
+  version,
+  modules.size,
+  'entry points,',
+  exportsChecked,
+  'runtime exports,',
+  operations.length,
+  'routes',
+)
+
+const pool = new Pool({ connectionString })
+const before = modules.get('@reserve/postgres')
+const oldEngine = modules.get('@reserve/engine')
+const scope = randomUUID()
+const request = { scope, principal: 'customer' }
+const delivered = []
+function bind(factory, adapter) {
+  return factory({
+    clock,
+    storage: (scope) => adapter(pool, { scope }),
+    policies: [
+      { code: 'size', allows: ({ steps }) => steps.every((step) => step.guestCount <= 2) },
+    ],
+    outbox: ['mail'],
+    plugins: [
+      {
+        name: 'notifications',
+        consumers: [
+          {
+            name: 'mail',
+            deliver(event, { deliveryId }) {
+              delivered.push([event.eventId, deliveryId])
+            },
+          },
+        ],
+      },
+    ],
+  })
+}
+async function comparePlans(previous, current, activeId) {
+  let checks = 0
+  let nonempty = 0
+  for (const exclude of [false, true]) {
+    for (const count of [1, 2, 3, 4]) {
+      const resources = { anyOf: Array.from({ length: count }, (_, i) => 'staff' + i) }
+      for (const guestCount of [1, 2, 3]) {
+        const steps = [{ id: 'one', serviceId: 'visit', resources, guestCount }]
+        if (!exclude) steps.push({ id: 'two', serviceId: 'other', resources, maxGapMinutes: 30 })
+        for (const limit of [1, 5]) {
+          for (let hour = 8; hour < 18; hour++) {
+            const input = {
+              range: query.range,
+              steps,
+              limit,
+              notBefore: '2032-01-05T' + String(hour).padStart(2, '0') + ':00:00.000Z',
+              ...(exclude ? { excludeReservationId: activeId } : {}),
+            }
+            const expected = await previous.availability.findPlans(structuredClone(input))
+            const actual = await current.availability.findPlans(input)
+            assert.deepEqual(actual, expected, JSON.stringify(input))
+            checks++
+            if (expected.length) nonempty++
+          }
+        }
+      }
+    }
+  }
+  assert.ok(nonempty > 0 && nonempty < checks)
+  console.log(version, checks, 'planner comparisons,', nonempty, 'nonempty')
+}
+
+async function snapshot() {
+  const rows = {}
+  for (const table of ['claims', 'commands', 'events', 'deliveries', 'allocations', 'catalog']) {
+    rows[table] = (
+      await pool.query(
+        'SELECT * FROM reserve_core.' + table + ' AS r WHERE scope=$1 ORDER BY to_jsonb(r)',
+        [scope],
+      )
+    ).rows
+  }
+  return rows
+}
+try {
+  await before.installPostgres(pool)
+  const old = bind(oldEngine.createReserve, before.createPostgresStorage)
+  await old.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog(4))
+  const api = old.forRequest(request)
+  const receipts = []
+  async function write(group, method, data) {
+    const input = { ...data, key: 'command-' + receipts.length }
+    const result = await api[group][method](input)
+    receipts.push({ group, method, input, result })
+    return { id: result.id, revision: result.revision }
+  }
+  const plan = visits([stage])
+  await write('holds', 'release', await write('holds', 'create', { plan }))
+  const bought = await write('holds', 'convert', await write('holds', 'create', { plan }))
+  const confirmed = await write('bookings', 'confirm', bought)
+  const moved = await write('bookings', 'reschedule', {
+    ...confirmed,
+    startTime: '2032-01-05T11:00Z',
+  })
+  await write('bookings', 'cancel', moved)
+  const active = await write('bookings', 'create', { plan })
+  const original = await snapshot()
+  assert.equal(original.commands.length, receipts.length)
+  assert.equal(original.events.length, receipts.length)
+  assert.equal(original.deliveries.length, receipts.length)
+
+  await installPostgres(pool)
+  const upgraded = bind(createReserve, createPostgresStorage)
+  const next = upgraded.forRequest(request)
+  for (const { group, method, input, result } of receipts) {
+    assert.deepEqual(await next[group][method](input), result)
+  }
+  await comparePlans(api, next, active.id)
+  assert.deepEqual(await snapshot(), original)
+  const change = { ...active, key: 'new-confirm' }
+  const receipt = await next.bookings.confirm(change)
+  // Reopen with the previous code, including its adapter, after a new write.
+  const rollback = bind(oldEngine.createReserve, before.createPostgresStorage).forRequest(request)
+  assert.deepEqual(await rollback.bookings.confirm(change), receipt)
+  assert.equal((await rollback.bookings.get({ id: active.id })).status, 'confirmed')
+  const events = (await snapshot()).events
+  assert.equal(events.length, receipts.length + 1)
+  for (let i = 0; i < events.length; i++) {
+    const report = await upgraded.drainOutbox({ scope })
+    assert.deepEqual(report.failures, [])
+    if (!report.delivered) break
+  }
+  assert.equal(delivered.length, events.length)
+  assert.deepEqual(new Set(delivered.map(([id]) => id)), new Set(events.map((row) => row.event_id)))
+  assert.equal(new Set(delivered.map(([, key]) => key)).size, events.length)
+  assert.equal((await old.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+  console.log(
+    version,
+    receipts.length,
+    'replays, one rollback replay,',
+    delivered.length,
+    'deliveries',
+  )
+} finally {
+  await pool.end()
+}

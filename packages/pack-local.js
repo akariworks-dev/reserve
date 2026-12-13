@@ -31,7 +31,10 @@ try {
       throw Error('Unexpected npm pack result for ' + name)
     }
     const files = new Set(archive.files.map(f => f.path))
-    const required = compiled ? ['dist/index.js', 'dist/index.d.ts', 'LICENSE'] : ['index.js', 'index.d.ts', 'LICENSE']
+    const required = ['LICENSE']
+    for (const { types, default: entry } of Object.values(manifest.exports)) {
+      required.push(types.replace(/^\.\//, ''), entry.replace(/^\.\//, ''))
+    }
     if (name === 'engine') required.push('dist/plan.js', 'dist/domain/bookingPolicies.d.ts')
     if (!required.every(file => files.has(file))) throw Error('Incomplete archive ' + name)
     console.log(archive.filename, archive.integrity)

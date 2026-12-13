@@ -29,6 +29,24 @@ npm run benchmark
 
 The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eight private archives and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
 
+## Check a PostgreSQL upgrade
+
+From `packages/`, build the workspace and point [the upgrade check](./contract/upgrade.js)
+at a separate trusted installation of the previous release. Install all eight
+archives together under its `node_modules/@reserve` with their peers, including
+Payload. The check loads code from both installations. Give each run a fresh
+local database, since the older adapter creates its schema first.
+
+```sh
+npm run build
+RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract node contract/upgrade.js /path/to/previous-install
+```
+
+This checks runtime export names and kinds, route paths and success codes,
+receipt replay, planner results, delivery of existing jobs and a return to
+the older code after a new write. The data checks exercise native PostgreSQL.
+Test host migrations and backup restoration separately.
+
 ## Clinic demo
 
 From `packages/` run `npm run demo:clinic` and visit `http://127.0.0.1:4300`. Set `PORT` to change the port.
