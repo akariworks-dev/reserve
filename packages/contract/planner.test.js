@@ -95,7 +95,10 @@ test('planner rejects invalid graphs and work exhaustion explicitly', async () =
     [{ ...first, role: 'provider' }],
   ])
     await assert.rejects(api.availability.findPlans({ range, steps }), { status: 400 })
-  const dense = setup(catalog(), { rules: { slotStepMinutes: 1 } })
+  const dense = setup(catalog(), {
+    rules: { slotStepMinutes: 1 },
+    policies: [{ code: 'closed', allows: () => false }],
+  })
   await assert.rejects(
     dense.api.availability.findPlans({
       range: { from: range.from, to: '2032-04-01' },
@@ -168,4 +171,44 @@ test('signed webhook uses committed events only and a stable key on retry', asyn
     'sha256=' + createHmac('sha256', secret).update(one.body).digest('hex'),
   )
   assert.throws(() => webhooks({ endpoint: 'http://example.test/events', secret }), /HTTPS/)
+})
+
+test('a dense quarter returns its ordered prefix from one snapshot within the work budget', async () => {
+  const reads = []
+  const { api } = setup(
+    { ...catalog(), onRead: (name) => reads.push(name) },
+    {
+      rules: { slotStepMinutes: 1 },
+    },
+  )
+  const input = {
+    range: { from: range.from, to: '2032-04-01' },
+    steps: [first, { ...second, maxGapMinutes: 0 }],
+    limit: 4,
+  }
+  const plans = await api.availability.findPlans(input)
+  assert.deepEqual(reads, ['services', 'resources', 'busy'])
+  assert.deepEqual(
+    plans.map((o) => o.plan.steps[0].resourceIds[0]),
+    ['staff1', 'staff0', 'staff1', 'staff0'],
+  )
+  assert.deepEqual(plans, await api.availability.findPlans({ ...input, range }))
+  for (const { plan } of plans)
+    assert.deepEqual(await api.availability.evaluate({ plan }), { available: true })
+})
+
+test('backtracking reuses earlier choices and crosses dates without losing the next window', async () => {
+  const { api } = setup(catalog(), { rules: { slotStepMinutes: 60 } })
+  const steps = [first, { ...second, minGapMinutes: 16 * 60, maxGapMinutes: 16 * 60 }]
+  const input = { range: { from: range.from, to: '2032-01-08' }, steps, limit: 10 }
+  const offers = await api.availability.findPlans(input)
+  assert.deepEqual(
+    offers.map((o) => o.startTime),
+    [5, 5, 6, 6].map((d) => '2032-01-0' + d + 'T16:00:00.000Z'),
+  )
+  assert.deepEqual(
+    offers.map((o) => o.plan.steps[1].startTime),
+    [6, 6, 7, 7].map((d) => '2032-01-0' + d + 'T09:00:00.000Z'),
+  )
+  assert.deepEqual(await api.availability.findPlans({ ...input, limit: 3 }), offers.slice(0, 3))
 })

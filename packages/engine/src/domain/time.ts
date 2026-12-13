@@ -39,13 +39,22 @@ export function* candidates(
   duration: number,
   timeZone: string,
   stepMinutes?: number,
+  earliest = -Infinity,
 ) {
   const step = slotStep(duration, stepMinutes)
   if (durationType !== 'full-day' && (!Number.isFinite(step) || step * 60_000 < 1)) {
     throw new RangeError('Service duration must be positive')
   }
   for (const range of ranges) {
-    for (let start = range.start; start < range.end; start = addMinutes(start, step)) {
+    if (range.end.getTime() <= earliest) continue
+    let initial = range.start
+    if (initial.getTime() < earliest) {
+      if (durationType === 'full-day') continue
+      // Advance by whole grid steps, including across a repeated wall hour.
+      const skip = Math.ceil((earliest - initial.getTime()) / (step * 60_000))
+      initial = addMinutes(initial, skip * step)
+    }
+    for (let start = initial; start < range.end; start = addMinutes(start, step)) {
       const { endTime: end } = computeEndTime({
         durationType,
         serviceDuration: duration,

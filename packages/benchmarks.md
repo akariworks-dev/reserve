@@ -2,6 +2,25 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Planning and search in memory
+
+Run `npm run benchmark:planning` from `packages/`. The fixture uses 30 days of identical
+09:00–17:00 shifts, a shared pool and no bookings. Search considers 100 staff.
+Planning selects five offers with two sequential one-hour steps and 20 choices per
+step. Each case warms up twice and reports the median of 11 calls.
+
+| Scenario | 0.12.0 | 0.13.0 |
+| --- | ---: | ---: |
+| First available | 3.53 ms | 1.20 ms |
+| First available after a cutoff on day 30 | 39.37 ms | 0.87 ms |
+| Daily summaries | 40.39 ms | 11.15 ms |
+| Five two-step plans | 253.92 ms | 1.80 ms |
+
+Both runs used the same script and Node 24.22.3 in one cloud workspace. To repeat the
+baseline, copy `contract/planning-benchmark.js` into a built 0.12.0 workspace.
+This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
+Sparse calendars and restrictive policies may require scanning the entire range.
+
 ## Comparing availability between releases
 
 Fixed-duration searches reuse the planner's simultaneous allocations once per

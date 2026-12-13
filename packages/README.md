@@ -4,9 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-Version 0.12.0 adds [shared limits and named transition rules](./integration.md#register-plugins).
-Read the
-[migration notes](./integration.md#moving-to-0120) before switching writers.
+Version 0.13.0 speeds up [multi-step planning](./integration.md#find-a-complete-plan) and availability searches. Read the [migration notes](./integration.md#moving-to-0130) before switching writers.
 
 | Package | Responsibility |
 | --- | --- |

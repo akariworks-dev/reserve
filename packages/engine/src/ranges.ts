@@ -26,6 +26,14 @@ export function validateRange(range: Search['range']) {
   return { from, to }
 }
 
+// Even a skipped wall date can only shift a local instant by one UTC offset.
+export function beforeCutoff(date: string, timezone: string, earliest: number) {
+  return (
+    earliest !== -Infinity &&
+    Date.parse(date) + (timezone === 'UTC' ? 1 : 2) * 86_400_000 <= earliest
+  )
+}
+
 export function commonHours(
   data: Awaited<ReturnType<typeof snapshot>>,
   keys: string[],

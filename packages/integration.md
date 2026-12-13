@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0120) · [Import](#import-historical-claims)
+[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-0130) · [Import](#import-historical-claims)
 
 ## Install the private packages
 
@@ -11,7 +11,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.12.0.tgz ./vendor/reserve-engine-0.12.0.tgz ./vendor/reserve-payload-0.12.0.tgz
+npm install ./vendor/reserve-contracts-0.13.0.tgz ./vendor/reserve-engine-0.13.0.tgz ./vendor/reserve-payload-0.13.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -596,6 +596,17 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 0.13.0
+
+Upgrade the private archives together. The public API and database schema are unchanged.
+`findPlans` now expands candidates in daily batches from one snapshot. A broad query
+may return the requested number of offers where earlier versions hit the work budget.
+Keep handling `narrow_range` for searches that still exceed the budget.
+
+`first` skips alternatives that cannot improve the earliest result. `summary` skips
+identical shifts when every start has already been counted. Keep policy callbacks
+free of side effects because the number of evaluations depends on the query.
 
 ## Moving to 0.12.0
 

@@ -11,7 +11,7 @@ import type {
   Offer,
   DaySummary,
 } from '@reserve/contracts'
-import { commonHours, exclusion, selections, validateRange } from './ranges.js'
+import { beforeCutoff, commonHours, exclusion, selections, validateRange } from './ranges.js'
 import { candidates } from './domain/time.js'
 import {
   addDaysToDayKey,
@@ -165,30 +165,51 @@ export async function search(reader: Reader, options: Options, input: Search) {
   const result: (Offer | DaySummary | { date: string })[] = []
   const found = new Set()
   for (let date = from; date < to; date = addDaysToDayKey(date, 1)) {
+    if (beforeCutoff(date, options.timezone, earliest)) {
+      if (projection === 'summary') result.push({ date, slotCount: 0, firstAvailableAt: null })
+      continue
+    }
     const offers: Offer[] = []
-    const starts = new Set()
+    const starts = new Set<number>()
+    // Summary counts distinct starts. Once every grid point in a shift was
+    // accepted, an identical shift on another resource cannot add a start.
+    const covered = new Set<string>()
     let first = Infinity
     const localDates = new Map<number, string>()
     for (const { selection, keys, available, planSlot } of selectionsByGroup) {
+      if (projection === 'first' && first <= earliest) break
       if (projection === 'resources' && found.has(selection)) continue
       const ranges = commonHours(data, keys, date)
       // A schedule-free pool adds no constraints. A completely unscheduled
       // resource has no advertised hours.
+      if (!ranges.length || (projection === 'first' && ranges[0].start.getTime() >= first)) continue
+      const shift =
+        projection === 'summary' && ranges.length === 1
+          ? ranges[0].start.getTime() + '/' + ranges[0].end.getTime()
+          : undefined
+      if (shift && covered.has(shift)) continue
+      let complete = true
       for (const slot of candidates(
         ranges,
         service.durationType,
         duration,
         options.timezone,
         options.slotStepMinutes,
+        earliest,
       )) {
         const time = slot.start.getTime()
-        if (time < earliest || starts.has(time)) continue
+        if (projection === 'first' && time >= first) break
+        if (starts.has(time)) continue
         // A missing local date or a midnight gap can resolve to an adjacent
         // day. Use the full evaluator in that case, just as an exact check does.
         if (service.durationType === 'fixed' && !localDates.has(time)) {
           localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
         }
-        if (!available(slot, localDates.get(time) === date)) continue
+        if (!available(slot, localDates.get(time) === date)) {
+          complete = false
+          continue
+        }
+        if (projection === 'first') first = time
         if (projection === 'summary') {
           starts.add(time)
           first = Math.min(first, time)
@@ -209,6 +230,7 @@ export async function search(reader: Reader, options: Options, input: Search) {
         if (projection !== 'slots') break
         requireThat(result.length + offers.length <= 50000, 'narrow_range', 413)
       }
+      if (shift && complete) covered.add(shift)
       if (projection === 'days' && result.at(-1)?.date === date) break
     }
     if (projection === 'summary') {

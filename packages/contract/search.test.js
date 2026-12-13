@@ -83,3 +83,31 @@ test('fixed searches never reuse booked capacity or policy decisions from anothe
   assert.equal((await veto.availability.search(summary))[0].slotCount, 0)
   assert.equal((await api.availability.search(summary))[0].slotCount, 25)
 })
+
+test('cutoffs keep the original grid, empty summary days and alternative priority', async () => {
+  const { availability } = createReservationEngine({
+    storage: memoryStorage(catalog(3)),
+    actor: 'user',
+    clock,
+    policies: [
+      {
+        code: 'later',
+        allows: ({ steps }) =>
+          steps[0].resourceIds[0] !== 'staff0' || steps[0].startTime.slice(11, 16) !== '09:15',
+      },
+    ],
+  })
+  const input = {
+    ...query,
+    resources: { anyOf: ['staff0', 'staff2', 'staff1'] },
+    range: { from: query.range.from, to: '2032-01-07' },
+    notBefore: '2032-01-06T09:00:00.001Z',
+  }
+  const all = await availability.search(input)
+  assert.deepEqual(all[0].resources, ['staff2'])
+  assert.deepEqual(await availability.search({ ...input, projection: 'first' }), all.slice(0, 1))
+  assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+    { date: '2032-01-05', slotCount: 0, firstAvailableAt: null },
+    { date: '2032-01-06', slotCount: 28, firstAvailableAt: '2032-01-06T09:15:00.000Z' },
+  ])
+})

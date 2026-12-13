@@ -6,7 +6,7 @@ import { minutes, requirements, startBounds } from './requirements.js'
 import { candidates } from './domain/time.js'
 import { snapshot } from './facts.js'
 import { planIntent } from './plan.js'
-import { commonHours, exclusion, validateRange } from './ranges.js'
+import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
 import {
   durationFor,
   fields,
@@ -29,6 +29,32 @@ function lowerBound(rows: Candidate[], start: number) {
     else hi = mid
   }
   return lo
+}
+
+type Slot = { resources: string[]; start: Date; end: Date }
+
+// Backtracking reuses the accepted prefix of each step. Leave the first
+// out-of-window slot in the cursor for the next dependency window.
+function candidateIndex(source: Iterator<Slot>, evaluate: (slot: Slot) => Candidate | undefined) {
+  const rows: Candidate[] = []
+  let next: IteratorResult<Slot> | undefined
+  return function* between(first: number, last: number) {
+    if (first > last) return
+    for (let i = lowerBound(rows, first); i < rows.length; i++) {
+      if (rows[i].start > last) return
+      yield rows[i]
+    }
+    next ??= source.next()
+    while (!next.done && next.value.start.getTime() <= last) {
+      const row = evaluate(next.value)
+      next = undefined
+      if (row) {
+        rows.push(row)
+        if (row.start >= first) yield row
+      }
+      next = source.next()
+    }
+  }
 }
 
 export async function findPlans(
@@ -95,48 +121,61 @@ export async function findPlans(
     budget -= cost
     requireThat(budget >= 0, 'narrow_range', 413)
   }
-  const lists: Candidate[][] = []
-  for (const { base, service, duration, groups } of specs) {
-    const rows: Candidate[] = []
-    for (let date = from; date < to; date = addDaysToDayKey(date, 1)) {
-      for (const { resources, keys } of groups) {
-        spend(keys.length)
-        const ranges = commonHours(data, keys, date)
-        for (const { start, end } of candidates(
-          ranges,
-          service.durationType,
-          duration,
-          options.timezone,
-          options.slotStepMinutes,
-        )) {
-          spend(keys.length)
-          if (start.getTime() < earliest || end.getTime() - start.getTime() > span) continue
-          const step = {
-            ...base,
-            resourceIds: resources,
-            startTime: start.toISOString(),
-            ...(service.durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
-          }
-          const lines = planIntent({ steps: [step] }, services, options)
-          // A policy may require multiple services. Never run one on a partial plan.
-          if (!data.conflict(lines, services))
-            rows.push({ step, lines, start: start.getTime(), end: end.getTime() })
+  const lists = specs.map(({ base, service, duration, groups }) => {
+    function* orderedSlots() {
+      let pending: Slot[] = []
+      for (let date = from; date < to; ) {
+        if (beforeCutoff(date, options.timezone, earliest)) {
+          date = addDaysToDayKey(date, 1)
+          continue
         }
+        for (const { resources, keys } of groups) {
+          spend(keys.length)
+          const ranges = commonHours(data, keys, date)
+          for (const { start, end } of candidates(
+            ranges,
+            service.durationType,
+            duration,
+            options.timezone,
+            options.slotStepMinutes,
+            earliest,
+          )) {
+            spend(keys.length)
+            if (end.getTime() - start.getTime() <= span) pending.push({ resources, start, end })
+          }
+        }
+        date = addDaysToDayKey(date, 1)
+        // UTC offsets are smaller than a day. Keep a tail across local dates
+        // so even skipped dates cannot reorder instants or equal-time choices.
+        const boundary =
+          date === to ? Infinity : Date.parse(date) - (options.timezone === 'UTC' ? 0 : 86_400_000)
+        pending.sort((a, b) => a.start.getTime() - b.start.getTime())
+        let i = 0
+        while (i < pending.length && pending[i].start.getTime() < boundary) yield pending[i++]
+        pending = pending.slice(i)
       }
     }
-    if (!rows.length) return []
-    lists.push(rows.sort((a, b) => a.start - b.start))
-  }
+    return candidateIndex(orderedSlots(), ({ resources, start, end }) => {
+      const step = {
+        ...base,
+        resourceIds: resources,
+        startTime: start.toISOString(),
+        ...(service.durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
+      }
+      const lines = planIntent({ steps: [step] }, services, options)
+      // A policy may require multiple services. Never run one on a partial plan.
+      if (data.conflict(lines, services)) return
+      return { step, lines, start: start.getTime(), end: end.getTime() }
+    })
+  })
 
   const results: PlanOffer[] = []
   const path: Candidate[] = []
   function join(index: number, latestEnd: number) {
     const { first, last } = startBounds(specs[index], path)
-    const rows = lists[index]
-    for (let i = lowerBound(rows, first); i < rows.length && rows[i].start <= last; i++) {
-      const row = rows[i]
+    const until = index ? Math.min(last, path[0].start + span - 1) : last
+    for (const row of lists[index](first, until)) {
       const start = index ? path[0].start : row.start
-      if (row.start >= start + span) break
       const end = Math.max(latestEnd, row.end)
       spend(1)
       if (end > start + span || (definition && !definition.fits(index, row.start, row.end, path)))
