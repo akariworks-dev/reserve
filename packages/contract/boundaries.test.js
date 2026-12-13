@@ -6,11 +6,11 @@ import ts from 'typescript'
 import { root, manifest, workspaces, program, workspaceOf, publicApi } from './public-api.js'
 
 const allowed = {
-  engine: ['@reserve/contracts', 'node:util'],
+  engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
-  sdk: ['@reserve/contracts'],
-  'plugin-booking-window': ['@reserve/engine/extensions'],
-  'plugin-webhooks': ['@reserve/engine/extensions', 'node:crypto'],
+  sdk: ['@akariworks/reserve-contracts'],
+  'plugin-booking-window': ['@akariworks/reserve/extensions'],
+  'plugin-webhooks': ['@akariworks/reserve/extensions', 'node:crypto'],
 }
 
 test('standalone imports respect package boundaries, declared dependencies and public exports', () => {
@@ -30,9 +30,10 @@ test('standalone imports respect package boundaries, declared dependencies and p
     }
     for (const dep of imports) {
       if (allowed[name]) assert.ok(allowed[name].includes(dep), name + ' imports ' + dep)
-      if (!dep.startsWith('@reserve/')) continue
-      const [, other, ...rest] = dep.split('/')
-      assert.ok(workspaces.includes(other))
+      if (!dep.startsWith('@akariworks/')) continue
+      const [scope, part, ...rest] = dep.split('/')
+      const other = workspaces.find(dir => manifest(dir).name === scope + '/' + part)
+      assert.ok(other, dep)
       const target = manifest(other)
       assert.equal(pkg.dependencies[target.name], target.version)
       assert.ok(target.exports[['.', ...rest].join('/')], 'private import ' + dep)
@@ -48,7 +49,7 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
     visited.add(file)
     const source = readFileSync(file, 'utf8')
     for (const {fileName} of ts.preProcessFile(source, true, true).importedFiles) {
-      if (fileName === '@reserve/contracts') continue
+      if (fileName === '@akariworks/reserve-contracts') continue
       assert.ok(fileName.startsWith('.'), file + ' imports ' + fileName)
       const dep = resolve(file, '..', fileName)
       assert.match(dep.slice(rootDir.length + 1),

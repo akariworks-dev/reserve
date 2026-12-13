@@ -1,9 +1,9 @@
-import type { Catalog, EngineOptions, RequestContext, ReserveOptions, Rules, Schedule, Storage } from '@reserve/engine'
-import type { Admin } from '@reserve/engine/admin'
-import type { Operation } from '@reserve/contracts'
+import type { Catalog, EngineOptions, RequestContext, ReserveOptions, Rules, Schedule, Storage } from '@akariworks/reserve'
+import type { Admin } from '@akariworks/reserve/admin'
+import type { Operation } from '@akariworks/reserve-contracts'
 import type { CollectionConfig, Config, Payload, PayloadRequest } from 'payload'
-export { CatalogCapacityError } from '@reserve/engine/admin'
-export type { Operation } from '@reserve/contracts'
+export { CatalogCapacityError } from '@akariworks/reserve/admin'
+export type { Operation } from '@akariworks/reserve-contracts'
 export type Principal = RequestContext
 export type Options = { collectionPrefix?: string; layout?: 'indexed' | 'embedded'; serialize?: boolean }
 export declare function reservationCollections(options?: Pick<Options, 'collectionPrefix'>): CollectionConfig[]

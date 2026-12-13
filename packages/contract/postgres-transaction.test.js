@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import test from 'node:test'
-import { withPostgresTransaction } from '@reserve/postgres'
+import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 
 function fixture(run) {
   const commands = []

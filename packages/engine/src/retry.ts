@@ -1,8 +1,8 @@
-import { requireThat } from '@reserve/contracts'
+import { requireThat } from '@akariworks/reserve-contracts'
 import type { DeliveryJob, DeliveryState, ReserveOptions } from './types.js'
 
 // A worker and a plugin can resolve different copies of the engine.
-const permanent = Symbol.for('@reserve/engine/PermanentDeliveryError')
+const permanent = Symbol.for('@akariworks/reserve/PermanentDeliveryError')
 
 export class PermanentDeliveryError extends Error {
   readonly [permanent] = true

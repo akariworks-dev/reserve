@@ -141,7 +141,7 @@ creates scoped data. Only use a trusted installation as the baseline.
 
 ```sh
 export RESERVE_TEST_PG=postgres://postgres:password@127.0.0.1:5432/reserve_contract
-export RESERVE_BASELINE=/path/to/baseline/node_modules/@reserve/payload
+export RESERVE_BASELINE=/path/to/baseline/node_modules/@akariworks/reserve-payload
 RESERVE_CSV=timings.csv RESERVE_MAX_P95_RATIO=1 npm run benchmark:availability
 ```
 

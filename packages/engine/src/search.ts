@@ -11,7 +11,7 @@ import type {
   SearchResult,
   Offer,
   DaySummary,
-} from '@reserve/contracts'
+} from '@akariworks/reserve-contracts'
 import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
 import { selections } from './requirements.js'
 import { candidates } from './domain/time.js'
@@ -20,7 +20,7 @@ import {
   combineDayKeyAndTime,
   getDayKeyInTimezone,
 } from './utilities/timezoneUtils.js'
-import { id, instant, requireThat, normalizePlan } from '@reserve/contracts'
+import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-contracts'
 import { required, unique, validateService } from './rules.js'
 import { durationFor, planIntent } from './plan.js'
 import { snapshot } from './facts.js'

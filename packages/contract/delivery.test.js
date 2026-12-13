@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReserve } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReserve } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 async function setup(consumers) {

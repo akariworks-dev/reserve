@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { createAdmin } from '@reserve/engine/admin'
-import { createReservationEngine, createReserve } from '@reserve/engine'
+import { createAdmin } from '@akariworks/reserve/admin'
+import { createReservationEngine, createReserve } from '@akariworks/reserve'
 
 // Use a fresh, empty scope. The caller supplies the adapter and owns teardown.
 export async function verifyStorage(storage) {

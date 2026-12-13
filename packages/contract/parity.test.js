@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, ReservationError } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReservationEngine, ReservationError } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog } from './fixtures.js'
 
 const dates = [

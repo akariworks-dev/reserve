@@ -1,4 +1,4 @@
-import { id, requireThat } from '@reserve/contracts'
+import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {
   DeliveryJob,
   Options,

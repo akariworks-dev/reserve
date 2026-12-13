@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, validateCatalog, validateSchedules } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReservationEngine, validateCatalog, validateSchedules } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 test('every flexible stage requires its own end and duplicates never depend on position', async () => {

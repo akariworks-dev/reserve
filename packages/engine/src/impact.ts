@@ -1,5 +1,5 @@
 import { capacityProfile, type Occupancy } from './domain/capacity.js'
-import { requireThat } from '@reserve/contracts'
+import { requireThat } from '@akariworks/reserve-contracts'
 
 export type CapacityConflict = { resource: string; quantity: number; peak: number }
 type Busy = { resource: string; blockedStart: number; blockedEnd: number; units: number }

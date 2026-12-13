@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReservationEngine } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, visits } from './fixtures.js'
 
 test('fixed alternatives match exact checks, including vetoes, buffered pools and both DST shifts', async () => {

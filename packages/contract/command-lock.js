@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createPayloadRequest, initTransaction, commitTransaction, killTransaction } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
-import { createReservationEngine } from '@reserve/engine'
-import { createPayloadStorage } from '@reserve/payload'
+import { createReservationEngine } from '@akariworks/reserve'
+import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 async function waitForLock(payload, pid) {

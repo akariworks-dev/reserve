@@ -2,37 +2,54 @@
 
 Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
 
-[Setup](#install-the-private-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-110) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-110) · [Import](#import-historical-claims)
 
-## Install the private packages
+## Install the Reserve packages
 
-From this repository's `packages/` directory, run `npm ci` and
-`npm run pack:local`. Copy the matching archives from `dist/` to a
-vendor directory in your application and install them together.
-The build writes `dist/SHA256SUMS` for the current set of archives.
-From `dist/`, run `sha256sum --check SHA256SUMS` to check the files
-against the build manifest. Keep that manifest with the matching archives.
+The standalone engine and its seven companion packages share version `1.1.0-rc.1`.
+The engine was previously called `@reserve/engine`. Update imports to
+`@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
+Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
+
+### npm release candidate
+
+After the RC is approved on npm, install the engine and PostgreSQL adapter in the server application.
+Use explicit versions to avoid picking up another release.
 
 ```sh
-npm install pg@8.20.0 ./vendor/reserve-contracts-1.1.0.tgz ./vendor/reserve-engine-1.1.0.tgz ./vendor/reserve-postgres-1.1.0.tgz
+npm install @akariworks/reserve@1.1.0-rc.1 @akariworks/reserve-postgres@1.1.0-rc.1 pg@8
 ```
 
-For a browser client, install the matching contracts and SDK archives together.
+For a browser application, install just the SDK. It pulls in the matching contracts.
+
+```sh
+npm install @akariworks/reserve-sdk@1.1.0-rc.1
+```
+
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental CMS integration uses `reserve-payload-1.1.0.tgz`
-with the contracts and engine archives, Payload 4.0.0-beta.14 and its matching
-SQL adapter. No registry publication or root Payload 3 package is required.
+of Payload. The experimental `@akariworks/reserve-payload` adapter targets Payload
+4.0.0-beta.14 with a matching database adapter. The Payload 3 plugin has a separate installation.
+
+### Build from source
+
+In this repository's `packages/` directory, run `npm ci` and `npm run pack:local`.
+Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
+Copy the matching archives into the application's `vendor/` directory.
+
+```sh
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.1.0-rc.1.tgz ./vendor/akariworks-reserve-1.1.0-rc.1.tgz ./vendor/akariworks-reserve-postgres-1.1.0-rc.1.tgz
+```
 
 ## Choose an entry point
 
 | Host task | Entry point |
 | --- | --- |
-| Call the HTTP API from a browser | `createReserveClient` from `@reserve/sdk`. Import runtime validators and `ReservationError` from `@reserve/contracts`. HTTP errors use the SDK's `ReserveApiError`. |
-| Configure the server once | `createReserve({ storage, ...options })` from `@reserve/engine`. Pass a function that opens storage for an authorized scope. |
+| Call the HTTP API from a browser | `createReserveClient` from `@akariworks/reserve-sdk`. Import runtime validators and `ReservationError` from `@akariworks/reserve-contracts`. HTTP errors use the SDK's `ReserveApiError`. |
+| Configure the server once | `createReserve({ storage, ...options })` from `@akariworks/reserve`. Pass a function that opens storage for an authorized scope. |
 | Join a host transaction | Compile `createReserveFactory(options)` once. Pass the transaction's storage function to the returned factory inside each [PostgreSQL callback](./README.md#native-postgresql). |
 | Use a single store with an explicit actor | `createReservationEngine({ storage, actor })` accepts a storage instance. Use the higher-level factories for offerings, plugins and the outbox. |
-| Edit the catalog | Call `reserve.forAdmin` after checking the grant for this scope. Use `@reserve/engine/admin` for `CatalogCapacityError`. |
-| Write a plugin or adapter | Use `@reserve/engine/extensions` for plugins and `@reserve/engine/storage` for adapter types. |
+| Edit the catalog | Call `reserve.forAdmin` after checking the grant for this scope. Use `@akariworks/reserve/admin` for `CatalogCapacityError`. |
+| Write a plugin or adapter | Use `@akariworks/reserve/extensions` for plugins and `@akariworks/reserve/storage` for adapter types. |
 
 In the examples, `createReserve` takes a storage factory while `importClaims`
 and `verifyStorage` take a store for one scope. Derive the scope, principal
@@ -46,7 +63,7 @@ the collections in Payload. This avoids duplicate endpoints and lets an
 older plugin continue to own its original collections during a rehearsal.
 
 ```ts
-import { createPayloadStorage, reservationCollections } from '@reserve/payload'
+import { createPayloadStorage, reservationCollections } from '@akariworks/reserve-payload'
 
 const namespace = { collectionPrefix: 'calendar-v2' }
 const collections = reservationCollections(namespace) // append to config.collections
@@ -163,7 +180,7 @@ Booking operations always read the live catalog.
 ## Bind checkout and policies
 
 ```ts
-import { createReserve } from '@reserve/engine'
+import { createReserve } from '@akariworks/reserve'
 
 const reserve = createReserve({
   storage: scope => createPayloadStorage(payload, { ...namespace, scope, serialize: useSQLite }),
@@ -221,7 +238,7 @@ await admin.schedules.replace({ resourceId: 'worker-17', schedules, revision: 0 
 
 ## How operations run
 
-`@reserve/contracts` defines the 13 operations, their allowed top-level fields,
+`@akariworks/reserve-contracts` defines the 13 operations, their allowed top-level fields,
 POST paths and HTTP success codes. The engine and the fetch client build
 their method groups from this registry using `mapOperations`. The Payload 4
 adapter checks the request fields before calling `authorize`. Each call that
@@ -330,8 +347,8 @@ Use a versioned `BookingDefinition` for mandatory product rules. The clinic demo
 [contract tests](./contract/definitions.test.js) exercise the entire lifecycle.
 
 ```ts
-import { createReserve, type BookingDefinition } from '@reserve/engine'
-import { bookingWindow } from '@reserve/plugin-booking-window'
+import { createReserve, type BookingDefinition } from '@akariworks/reserve'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
 
 const diagnostics: BookingDefinition = {
   id: 'diagnostics',
@@ -415,8 +432,8 @@ All writers must use the same limit, including
 ## Register plugins
 
 ```ts
-import { bookingWindow } from '@reserve/plugin-booking-window'
-import { webhooks } from '@reserve/plugin-webhooks'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { webhooks } from '@akariworks/reserve-webhooks'
 
 const reserve = createReserve({
   storage,
@@ -446,8 +463,8 @@ responses fail delivery. The host schedules retries. The dispatcher records ackn
 ### Combine business rules
 
 ```ts
-import { createReserve } from '@reserve/engine'
-import { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from '@reserve/engine/extensions'
+import { createReserve } from '@akariworks/reserve'
+import { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from '@akariworks/reserve/extensions'
 
 const reserve = createReserve({
   storage,
@@ -488,13 +505,13 @@ Return a boolean and use the supplied `nowMs` for time comparisons. A veto repor
 
 ## Write a plugin
 
-Import the extension API from `@reserve/engine/extensions`. A plugin runs as trusted
+Import the extension API from `@akariworks/reserve/extensions`. A plugin runs as trusted
 host code. Keep the synchronous rules free of network calls, database access and
 side effects. The engine can run them repeatedly while searching and under locks
 during a write. Use an event consumer for work that needs I/O after commit.
 
 ```ts
-import { definePlugin } from '@reserve/engine/extensions'
+import { definePlugin } from '@akariworks/reserve/extensions'
 
 export const clinicRules = definePlugin({
   name: 'clinic-rules',
@@ -599,7 +616,7 @@ const worker = createReserve({
 const stopped = await worker.listDeadLetters({ scope, consumer: 'crm', limit: 25 })
 ```
 
-A consumer can throw `PermanentDeliveryError` from `@reserve/engine` to stop immediately.
+A consumer can throw `PermanentDeliveryError` from `@akariworks/reserve` to stop immediately.
 The webhook plugin does this for HTTP 4xx except 408, 425 and 429. Network failures,
 timeouts and 5xx responses remain retryable. The budget counts failures recorded under
 the active lease. Aborted sends and worker crashes do not consume it. A successful
@@ -656,7 +673,7 @@ and reuse the observer across requests.
 
 ```ts
 import { metrics } from '@opentelemetry/api'
-import { createReserve, createReserveMetrics, type ReserveObserver } from '@reserve/engine'
+import { createReserve, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
 
 const record = createReserveMetrics(metrics.getMeter('reservations'))
 const observe: ReserveObserver = event => {
@@ -788,10 +805,10 @@ booking API.
 
 ## Moving to 1.0.0
 
-The stable API covers `@reserve/contracts`, `@reserve/sdk`, `@reserve/engine`
-(including `/admin`, `/storage` and `/extensions`) and `@reserve/postgres`.
+The stable API covers `@akariworks/reserve-contracts`, `@akariworks/reserve-sdk`, `@akariworks/reserve`
+(including `/admin`, `/storage` and `/extensions`) and `@akariworks/reserve-postgres`.
 Use the [public entry points](./integration.md#choose-an-entry-point). Internal modules under
-`dist` may move. All eight packages stay private. The Payload 4 adapter
+`dist` may move. Keep all eight packages on the same release. The Payload 4 adapter
 continues to use beta CMS APIs and remains experimental.
 
 From RC2, replace the installed archives together and regenerate the host
@@ -826,7 +843,7 @@ deduplication records across restores.
 
 ## Moving to 1.0.0-rc.1
 
-Upgrade all installed `@reserve/*` packages together. From 0.19.0 the database
+Upgrade all installed `@akariworks/reserve*` packages together. From 0.19.0 the database
 schema, receipt format and 13 HTTP operations are unchanged. Keep your existing
 scope, principal and idempotency keys during cutover. The SDK now uses the
 string `request_failed` for malformed error bodies and preserves the HTTP status.
@@ -872,7 +889,7 @@ collection read hooks.
 
 Custom adapters can keep returning `Promise<void>` from `Transaction.lock`.
 The engine then reads services and resources under lock as in 0.17.0.
-To opt in, return a `LockedCatalog` from `@reserve/engine/storage` with
+To opt in, return a `LockedCatalog` from `@akariworks/reserve/storage` with
 `resources` and `services` maps keyed by ID. Include every requested row from
 the current scope, read while acquiring or holding its lock. Hold the locks
 until commit or rollback. Never reuse rows captured before a lock wait or
@@ -906,7 +923,7 @@ and queued deliveries. The SDK and HTTP operations are unchanged.
 ## Moving to 0.16.0
 
 Upgrade the private archives together. The engine and SDK now use
-`mapOperations` from `@reserve/contracts` 0.16.0. Existing method signatures,
+`mapOperations` from `@akariworks/reserve-contracts` 0.16.0. Existing method signatures,
 HTTP paths, request bodies, response codes and storage schema are unchanged.
 Keep existing receipts and outbox jobs. Their identities and ordering are
 preserved. A successful preview still requires a separate reschedule command
@@ -981,7 +998,7 @@ queries. Install the matching `@payloadcms/db-sqlite` or `@payloadcms/db-postgre
 peer in the host.
 
 Custom adapters implement `Transaction.outboxStats(consumer, now)` returning
-`OutboxStats` from `@reserve/engine/storage`. Compute the five counts above and
+`OutboxStats` from `@akariworks/reserve/storage`. Compute the five counts above and
 `earliestDueAt`, the minimum non-null deadline in epoch milliseconds, or null if
 there is none. The engine calculates the overdue interval. Run `verifyStorage`
 in an empty scope to check retries, leases, ordering and isolation. The observer
@@ -1030,7 +1047,7 @@ Upgrade the eight private workspaces together. Rehearse on an isolated database 
 
 Upgrade the matching packages together. From 0.4.0 the database format is unchanged.
 Replace the engine's `bookingWindow` import with `bookingWindowPolicy` from
-`@reserve/plugin-booking-window` when using `policies`, or use the plugin above.
+`@akariworks/reserve-booking-window` when using `policies`, or use the plugin above.
 Add `availability.findPlans` to the host's HTTP authorization policy and verify access
 to all step resources. Use package exports for server imports. Internal file paths changed.
 
@@ -1056,7 +1073,7 @@ including rooms, actual elapsed times, capacity units and original buffers.
 Do not infer missing intervals from current prices, defaults or schedules.
 
 ```ts
-import { importClaims, type HistoricalClaim } from '@reserve/engine'
+import { importClaims, type HistoricalClaim } from '@akariworks/reserve'
 
 const claims: HistoricalClaim[] = [{
   id: 'legacy-42', actor: 'owner-42', status: 'confirmed',

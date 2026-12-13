@@ -1,6 +1,6 @@
 import { computeEndTime } from './domain/time.js'
 import { flexibleWindowProblem } from './utilities/flexibleWindow.js'
-import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@reserve/contracts'
+import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
 
 export interface Service {
   catalogRevision?: number

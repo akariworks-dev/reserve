@@ -1,5 +1,5 @@
-import type { Engine, Search, SearchResult } from '@reserve/contracts'
-export type * from '@reserve/contracts'
+import type { Engine, Search, SearchResult } from '@akariworks/reserve-contracts'
+export type * from '@akariworks/reserve-contracts'
 type Client = {
   [G in keyof Engine]: {
     [M in keyof Engine[G]]: M extends 'search'

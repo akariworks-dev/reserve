@@ -6,9 +6,9 @@ import {
   createReservationEngine,
   createReserve,
   createReserveFactory,
-} from '@reserve/engine'
-import { reservationPlugin } from '@reserve/payload'
-import { memoryStorage } from '@reserve/testing'
+} from '@akariworks/reserve'
+import { reservationPlugin } from '@akariworks/reserve-payload'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const { range } = query

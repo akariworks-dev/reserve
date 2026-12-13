@@ -1,8 +1,7 @@
 {
-  "name": "@reserve/payload",
-  "version": "1.1.0",
-  "private": true,
-  "description": "Experimental Payload 4 adapter for the standalone reservation engine",
+  "name": "@akariworks/reserve-payload",
+  "version": "1.1.0-rc.1",
+  "description": "Experimental Payload CMS 4 adapter and HTTP handlers for Reserve.",
   "type": "module",
   "exports": {
     ".": {
@@ -11,8 +10,8 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "1.1.0",
-    "@reserve/contracts": "1.1.0"
+    "@akariworks/reserve": "1.1.0-rc.1",
+    "@akariworks/reserve-contracts": "1.1.0-rc.1"
   },
   "peerDependencies": {
     "payload": "^4.0.0-beta.14",
@@ -31,5 +30,25 @@
   "files": [
     "*.js",
     "*.d.ts"
-  ]
+  ],
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/payload"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "payload"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

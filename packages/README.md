@@ -1,21 +1,21 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The workspace packages are private. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The release candidate uses `@akariworks/reserve` and companion packages. For a source build, run `npm ci` in the repository’s `packages/` directory. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
 
 ## Package boundaries
 
-The stable 1.1.0 API covers the engine, shared contracts, SDK and native PostgreSQL. All eight private archives share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-110) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@reserve/engine/extensions`](./integration.md#write-a-plugin).
+The 1.1.0-rc.1 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-110) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
-| `@reserve/contracts` | Browser-safe protocol, plan validation and operation registry |
-| `@reserve/engine` | Decisions, transactions, lifecycle and administrative operations |
-| `@reserve/sdk` | Fetch client using only contracts |
-| `@reserve/payload` | Experimental Payload 4 storage and HTTP |
-| `@reserve/postgres` | Direct PostgreSQL storage and transaction integration |
-| `@reserve/testing` | Memory adapter and shared storage contract |
-| `@reserve/plugin-booking-window` | Minimum notice and rolling booking horizon |
-| `@reserve/plugin-webhooks` | Signed HTTPS delivery of committed events |
+| `@akariworks/reserve-contracts` | Browser-safe protocol, plan validation and operation registry |
+| `@akariworks/reserve` | Decisions, transactions, lifecycle and administrative operations |
+| `@akariworks/reserve-sdk` | Fetch client using only contracts |
+| `@akariworks/reserve-payload` | Experimental Payload 4 storage and HTTP |
+| `@akariworks/reserve-postgres` | Direct PostgreSQL storage and transaction integration |
+| `@akariworks/reserve-testing` | Memory adapter and shared storage contract |
+| `@akariworks/reserve-booking-window` | Minimum notice and rolling booking horizon |
+| `@akariworks/reserve-webhooks` | Signed HTTPS delivery of committed events |
 
 ## Running the workspace
 
@@ -48,7 +48,7 @@ for behavior that declarations cannot describe.
 
 From `packages/`, build the workspace and point [the upgrade check](./contract/upgrade.js)
 at a separate trusted installation of the previous release. Install all eight
-archives together under its `node_modules/@reserve` with their peers, including
+archives together under `node_modules/@akariworks` (or `node_modules/@reserve` for pre-migration builds) with their peers, including
 Payload. The check loads code from both installations. Give each run a fresh
 local database, since the older adapter creates its schema first.
 
@@ -221,8 +221,8 @@ Use one server-generated principal per authenticated actor or guest session. The
 ## Standalone example
 
 ```js
-import { createReserve } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReserve } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 
 const storage = memoryStorage({
   services: [{ id: 'visit', durationType: 'fixed', duration: 60, requiredResources: ['room'] }],
@@ -306,12 +306,12 @@ The limits are 90 calendar days, 100 alternative resources or 16 simultaneous re
 
 ## Native PostgreSQL
 
-Use `@reserve/postgres` with `pg` 8, `@reserve/engine` and `@reserve/contracts` for a deployment independent of Payload.
+Use `@akariworks/reserve-postgres` with `pg` 8, `@akariworks/reserve` and `@akariworks/reserve-contracts` for a deployment independent of Payload.
 
 ```ts
 import { Pool } from 'pg'
-import { createReserveFactory } from '@reserve/engine'
-import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
+import { createReserveFactory } from '@akariworks/reserve'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
 
 const pool = new Pool()
 await installPostgres(pool) // Provision the reserve_core schema once with a migration role.
@@ -329,8 +329,8 @@ await withPostgresTransaction(pool, async ({ client, storage }) => {
 The callback owns one checkout. Use the supplied client for application SQL. Leave commit,
 rollback and connection release to the adapter. Keep scope names stable and use the same
 backend for every writer of a physical pool. Native tables and Payload collections are distinct.
-For a custom adapter implement the interfaces from `@reserve/engine/storage` and run
-`verifyStorage(emptyDisposableStore)` from `@reserve/testing` against a fresh scope.
+For a custom adapter implement the interfaces from `@akariworks/reserve/storage` and run
+`verifyStorage(emptyDisposableStore)` from `@akariworks/reserve-testing` against a fresh scope.
 
 ## Payload 4 integration
 
@@ -339,7 +339,7 @@ Test CMS upgrades with the matching SQL adapter before moving live traffic.
 Only the Payload consumer fixture skips third-party declaration checks.
 
 ```ts
-import { reservationPlugin, createPayloadStorage } from '@reserve/payload'
+import { reservationPlugin, createPayloadStorage } from '@akariworks/reserve-payload'
 
 // Add to the Payload plugins array. authorizeReservation is supplied by the host.
 const plugin = reservationPlugin({
@@ -358,7 +358,7 @@ await store.setSchedules('anna', validatedSchedules, 0)
 
 The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, principal, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, custom quotas and guest session identity in the host. To act for another owner, staff need an explicit verified `owner` and `grants.actForOwner` from the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. See the [integration guide](./integration.md) for delegated ownership, immutable calendar snapshots and the event dispatcher.
 
-The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@reserve/sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host schedules `reserve.drainOutbox` for explicitly queued targets or runs a manual worker, and manages retention. The [dispatcher](./integration.md#consume-committed-events) tracks each consumer separately. Receivers deduplicate by delivery ID.
+The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@akariworks/reserve-sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host schedules `reserve.drainOutbox` for explicitly queued targets or runs a manual worker, and manages retention. The [dispatcher](./integration.md#consume-committed-events) tracks each consumer separately. Receivers deduplicate by delivery ID.
 
 ### Checkout in a host transaction
 
@@ -366,8 +366,8 @@ The workspace tests target Payload 4.0.0-beta.14. A server checkout can share
 one active SQL transaction with CRM updates, consent records and the outbox.
 
 ```js
-import { createReserve } from '@reserve/engine'
-import { createPayloadStorage } from '@reserve/payload'
+import { createReserve } from '@akariworks/reserve'
+import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { createPayloadRequest, initTransaction, commitTransaction, killTransaction } from 'payload'
 
 const req = await createPayloadRequest({ payload })

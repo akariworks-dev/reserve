@@ -1,17 +1,17 @@
 // Run with a trusted, unpacked previous release and a disposable local PostgreSQL database.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Pool } from 'pg'
-import { createReserve } from '@reserve/engine'
-import { createPostgresStorage, installPostgres } from '@reserve/postgres'
-import { operations } from '@reserve/contracts'
+import { createReserve } from '@akariworks/reserve'
+import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
+import { operations } from '@akariworks/reserve-contracts'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const previous = process.argv[2]
-assert.ok(previous, 'Pass the previous release directory containing node_modules/@reserve')
+assert.ok(previous, 'Pass the previous release directory with the previous Reserve packages')
 const connectionString = process.env.RESERVE_TEST_PG
 const target = new URL(connectionString || 'about:blank')
 assert.ok(
@@ -22,19 +22,19 @@ assert.ok(
   'Set RESERVE_TEST_PG to a disposable local reserve_contract database',
 )
 const manifest = (dir) => JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8'))
-const base = resolve(previous, 'node_modules/@reserve')
-const version = manifest(resolve(base, 'engine')).version
+const base = resolve(previous, 'node_modules')
+const legacy = !existsSync(resolve(base, '@akariworks/reserve/package.json'))
+const installed = name => legacy ? '@reserve/' + name : manifest(name).name
+const version = manifest(resolve(base, installed('engine'))).version
 const modules = new Map()
 let exportsChecked = 0
-const packages = readdirSync(base)
-assert.deepEqual(new Set(packages), new Set(manifest('.').workspaces), 'Check both package lists')
-for (const name of packages) {
-  const dir = resolve(base, name)
+for (const name of manifest('.').workspaces) {
+  const dir = resolve(base, installed(name))
   const pkg = manifest(dir)
-  assert.equal(pkg.name, '@reserve/' + name)
+  assert.equal(pkg.name, installed(name))
   assert.equal(pkg.version, version)
   for (const [path, entry] of Object.entries(pkg.exports)) {
-    const specifier = pkg.name + path.slice(1)
+    const specifier = manifest(name).name + path.slice(1)
     const old = await import(pathToFileURL(resolve(dir, entry.default)))
     const current = await import(specifier)
     assert.notEqual(current, old, 'Expected a separate installation of ' + specifier)
@@ -48,7 +48,7 @@ for (const name of packages) {
 }
 const routes = (list) =>
   list.map(({ operation, path, success }) => [operation, path, success]).sort()
-assert.deepEqual(routes(operations), routes(modules.get('@reserve/contracts').operations))
+assert.deepEqual(routes(operations), routes(modules.get('@akariworks/reserve-contracts').operations))
 console.log(
   version,
   modules.size,
@@ -60,8 +60,8 @@ console.log(
 )
 
 const pool = new Pool({ connectionString })
-const before = modules.get('@reserve/postgres')
-const oldEngine = modules.get('@reserve/engine')
+const before = modules.get('@akariworks/reserve-postgres')
+const oldEngine = modules.get('@akariworks/reserve')
 const scope = randomUUID()
 const request = { scope, principal: 'customer' }
 const delivered = []

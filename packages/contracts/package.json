@@ -1,7 +1,6 @@
 {
-  "name": "@reserve/contracts",
-  "version": "1.1.0",
-  "private": true,
+  "name": "@akariworks/reserve-contracts",
+  "version": "1.1.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
@@ -12,5 +11,26 @@
   "license": "MIT",
   "files": [
     "dist"
-  ]
+  ],
+  "description": "Shared request, receipt and operation types for Reserve.",
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/contracts"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "contracts"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

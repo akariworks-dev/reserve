@@ -1,7 +1,6 @@
 {
-  "name": "@reserve/postgres",
-  "version": "1.1.0",
-  "private": true,
+  "name": "@akariworks/reserve-postgres",
+  "version": "1.1.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
@@ -10,7 +9,7 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "1.1.0",
+    "@akariworks/reserve": "1.1.0-rc.1",
     "@types/pg": "^8.20.0"
   },
   "license": "MIT",
@@ -20,5 +19,26 @@
   ],
   "peerDependencies": {
     "pg": "^8.0.0"
+  },
+  "description": "Native PostgreSQL storage and transaction adapter for Reserve.",
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/postgres"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "postgres"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

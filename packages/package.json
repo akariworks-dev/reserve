@@ -31,15 +31,19 @@
     "benchmark:writes": "npm run build && node contract/write-benchmark.js",
     "benchmark:soak": "npm run build && node contract/soak.js",
     "benchmark:catalog": "npm run build && node contract/catalog-benchmark.js",
-    "benchmark:postgres": "npm run build && node contract/postgres-benchmark.js"
+    "benchmark:postgres": "npm run build && node contract/postgres-benchmark.js",
+    "changeset": "changeset",
+    "version:packages": "changeset version",
+    "stage:rc": "node stage.mjs"
   },
   "devDependencies": {
+    "@changesets/cli": "^2.31.1",
     "@payloadcms/db-postgres": "4.0.0-beta.14",
     "@payloadcms/db-sqlite": "4.0.0-beta.14",
     "@types/node": "^22.19.0",
     "graphql": "^16.8.1",
     "payload": "4.0.0-beta.14",
-    "typescript": "5.9.3",
-    "pg": "8.20.0"
+    "pg": "8.20.0",
+    "typescript": "5.9.3"
   }
 }

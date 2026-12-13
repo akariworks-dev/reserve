@@ -2,7 +2,7 @@ import type { HistoricalClaim, Busy, Resource, Storage, Transaction } from './ty
 import { activeVisits } from './quota.js'
 import type { Claim } from './lifecycle.js'
 import { capacityProfile } from './domain/capacity.js'
-import { fields, id, instant, requireThat } from '@reserve/contracts'
+import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
 
 function positive(n: number) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { operations } from '@reserve/contracts'
-import { createReserveClient } from '@reserve/sdk'
+import { operations } from '@akariworks/reserve-contracts'
+import { createReserveClient } from '@akariworks/reserve-sdk'
 
 // Independent of the registry shared by the SDK, engine and Payload.
 const protocol = {

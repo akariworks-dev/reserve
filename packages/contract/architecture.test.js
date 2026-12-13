@@ -1,10 +1,10 @@
-import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
+import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createEventDispatcher, createReserve } from '@reserve/engine'
-import { operations } from '@reserve/contracts'
-import { createReserveClient } from '@reserve/sdk'
-import { memoryStorage, verifyStorage } from '@reserve/testing'
+import { createEventDispatcher, createReserve } from '@akariworks/reserve'
+import { operations } from '@akariworks/reserve-contracts'
+import { createReserveClient } from '@akariworks/reserve-sdk'
+import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const identity = { scope: 'alpha', principal: 'customer' }

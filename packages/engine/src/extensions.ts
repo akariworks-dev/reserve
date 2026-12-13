@@ -1,4 +1,4 @@
-import type { NormalizedStep, DefinitionRef, Receipt } from '@reserve/contracts'
+import type { NormalizedStep, DefinitionRef, Receipt } from '@akariworks/reserve-contracts'
 import { configure } from './plugins.js'
 
 export { ConfigurationError } from './configuration.js'

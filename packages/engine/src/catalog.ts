@@ -1,7 +1,7 @@
 import type { Schedule } from './utilities/scheduleUtils.js'
 import type { Catalog } from './types.js'
 import { isValidDayKey } from './utilities/timezoneUtils.js'
-import { fields, id, instant, requireThat } from '@reserve/contracts'
+import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'
 import { unique, validateServiceShape } from './rules.js'
 
 const days = new Set(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])

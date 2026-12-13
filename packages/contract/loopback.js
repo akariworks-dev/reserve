@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { reservationPlugin } from '@reserve/payload'
-import { createReserveClient } from '@reserve/sdk'
+import { reservationPlugin } from '@akariworks/reserve-payload'
+import { createReserveClient } from '@akariworks/reserve-sdk'
 
 export async function loopback(payload, scope, layout, serialize, measure, plugin = reservationPlugin) {
   const config = plugin({

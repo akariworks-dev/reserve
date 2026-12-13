@@ -1,4 +1,5 @@
 // Exercise the public exports outside the workspace without CMS dependencies.
+import { archiveName } from '../release.mjs'
 import { execFileSync } from 'node:child_process'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,8 +12,8 @@ try {
   const archives = async (names) =>
     Promise.all(
       names.map(async (name) => {
-        const { version } = JSON.parse(await readFile(name + '/package.json', 'utf8'))
-        return resolve('dist', 'reserve-' + name + '-' + version + '.tgz')
+        const pkg = JSON.parse(await readFile(name + '/package.json', 'utf8'))
+        return resolve('dist', archiveName(pkg))
       }),
     )
   const install = [
@@ -28,8 +29,8 @@ try {
   await writeFile(
     join(cwd, 'browser.ts'),
     `
-    import { createReserveClient, ReserveApiError } from '@reserve/sdk'
-    import type { BookingPlan, Receipt } from '@reserve/contracts'
+    import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
+    import type { BookingPlan, Receipt } from '@akariworks/reserve-contracts'
     const client = createReserveClient({ baseURL: '/api' })
     export async function hold(plan: BookingPlan, key: string, signal: AbortSignal): Promise<Receipt> {
       try {
@@ -60,9 +61,9 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict'
-    import { createReserveClient } from '@reserve/sdk'
+    import { createReserveClient } from '@akariworks/reserve-sdk'
     assert.equal(typeof createReserveClient().availability.findPlans, 'function')
-    await assert.rejects(import('@reserve/engine'), { code: 'ERR_MODULE_NOT_FOUND' })
+    await assert.rejects(import('@akariworks/reserve'), { code: 'ERR_MODULE_NOT_FOUND' })
   `,
   ])
   run([
@@ -74,11 +75,11 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict'
-    import { createReserve, createReserveMetrics } from '@reserve/engine'
+    import { createReserve, createReserveMetrics } from '@akariworks/reserve'
     assert.equal(typeof createReserveMetrics, 'function')
-    import { memoryStorage, verifyStorage } from '@reserve/testing'
-    import { bookingWindow } from '@reserve/plugin-booking-window'
-    import { webhooks } from '@reserve/plugin-webhooks'
+    import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
+    import { bookingWindow } from '@akariworks/reserve-booking-window'
+    import { webhooks } from '@akariworks/reserve-webhooks'
     const store = memoryStorage({ resources: [], services: [] })
     const reserve = createReserve({ storage: () => store, plugins: [
       bookingWindow({ minimumNoticeMinutes: 10 }),
@@ -91,21 +92,21 @@ try {
     assert.deepEqual(await reserve.drainOutbox({scope: 'test'}), {delivered:0,skipped:0,failures:[]})
     await verifyStorage(store)
     await assert.rejects(import('payload'), { code: 'ERR_MODULE_NOT_FOUND' })
-    await assert.rejects(import('@reserve/engine/dist/plan.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
+    await assert.rejects(import('@akariworks/reserve/dist/plan.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
   `,
   ])
   // The host and the webhook plugin may have separate physical engine installations.
-  const modules = join(cwd, 'node_modules', '@reserve')
+  const modules = join(cwd, 'node_modules', '@akariworks')
   await cp(
-    join(modules, 'engine'),
-    join(modules, 'plugin-webhooks', 'node_modules', '@reserve', 'engine'),
+    join(modules, 'reserve'),
+    join(modules, 'reserve-webhooks', 'node_modules', '@akariworks', 'reserve'),
     { recursive: true },
   )
   await cp('contract/fixtures.js', join(cwd, 'fixtures.js'))
   await writeFile(
     join(cwd, 'extension.ts'),
     `
-    import { definePlugin, type ReservePlugin } from '@reserve/engine/extensions'
+    import { definePlugin, type ReservePlugin } from '@akariworks/reserve/extensions'
     export const clinic: ReservePlugin = definePlugin({
       name: 'clinic',
       policies: [{ code: 'size', allows: ({ steps }) => steps.every(s => s.guestCount <= 2) }],
@@ -128,9 +129,9 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict'
-    import { createReserve, PermanentDeliveryError } from '@reserve/engine'
-    import { memoryStorage } from '@reserve/testing'
-    import { webhooks } from '@reserve/plugin-webhooks'
+    import { createReserve, PermanentDeliveryError } from '@akariworks/reserve'
+    import { memoryStorage } from '@akariworks/reserve-testing'
+    import { webhooks } from '@akariworks/reserve-webhooks'
     import { catalog, clock, stage, visits } from './fixtures.js'
     import { clinic } from './extension.js'
     const scope = 'test'

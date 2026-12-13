@@ -1,8 +1,8 @@
-import { bookingWindowPolicy } from '@reserve/plugin-booking-window'
+import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReservationEngine } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 function setup(seed = catalog(), options = {}) {

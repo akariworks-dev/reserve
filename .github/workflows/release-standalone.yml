@@ -1,0 +1,62 @@
+name: Stage Reserve RC
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact engine RC version to stage for npm review
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency: reserve-stage
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Require the selected version
+        env:
+          EXPECTED: ${{ inputs.version }}
+        run: test "$(node -p "require('./engine/package.json').version")" = "$EXPECTED"
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run pack:local
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-reserve
+          path: |
+            packages/dist/akariworks-*.tgz
+            packages/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 2
+  stage:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-reserve
+          path: packages/dist
+      - run: npm install --global npm@12.2.3
+      - run: npm run stage:rc
+        working-directory: packages

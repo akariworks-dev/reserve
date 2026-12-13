@@ -1,4 +1,4 @@
-import type { DefinitionRef } from '@reserve/contracts'
+import type { DefinitionRef } from '@akariworks/reserve-contracts'
 import type { Catalog, Reader } from './types.js'
 import { validateCatalog } from './catalog.js'
 import { maxPlannerResources } from './requirements.js'

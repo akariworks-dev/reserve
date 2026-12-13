@@ -1,4 +1,5 @@
-// Build installable, private tarballs without publishing a registry release.
+// Build the same tarballs used for consumer tests and registry staging.
+import { archiveName, names } from './release.mjs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile, copyFile, cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
@@ -19,13 +20,13 @@ try {
     if (
       !version ||
       pkg.version !== version ||
-      pkg.private !== true ||
-      pkg.name !== '@reserve/' + name
+      pkg.private || pkg.publishConfig?.access !== 'public' ||
+      pkg.name !== names[name]
     ) {
-      throw Error('Expected matching private @reserve packages in ' + name)
+      throw Error('Expected matching public AKARI packages in ' + name)
     }
     for (const [dependency, target] of Object.entries(pkg.dependencies ?? {})) {
-      if (dependency.startsWith('@reserve/') && target !== version) {
+      if (dependency.startsWith('@akariworks/') && target !== version) {
         throw Error(name + ' must depend on ' + dependency + '@' + version)
       }
     }
@@ -41,6 +42,7 @@ try {
         await copyFile(join(name, file), join(target, file))
       }
     }
+    await copyFile(join(name, 'README.md'), join(target, 'README.md'))
     await copyFile('../LICENSE', join(target, 'LICENSE'))
     if (compiled) await cp(join(name, 'dist'), join(target, 'dist'), { recursive: true })
     const report = JSON.parse(
@@ -63,13 +65,13 @@ try {
     if (
       archives.length !== 1 ||
       archive?.name !== manifest.name ||
-      archive.filename !== 'reserve-' + name + '-' + version + '.tgz' ||
+      archive.filename !== archiveName(manifest) ||
       !Array.isArray(archive.files)
     ) {
       throw Error('Unexpected npm pack result for ' + name)
     }
     const files = new Set(archive.files.map((f) => f.path))
-    const required = ['LICENSE']
+    const required = ['LICENSE', 'README.md']
     for (const { types, default: entry } of Object.values(manifest.exports)) {
       required.push(types.replace(/^\.\//, ''), entry.replace(/^\.\//, ''))
     }

@@ -1,5 +1,5 @@
 import type { Service } from './plan.js'
-import { id, requireThat, ReservationError } from '@reserve/contracts'
+import { id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 
 export const unique = (values: string[]) => [...new Set(values)].sort()
 

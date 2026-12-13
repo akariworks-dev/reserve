@@ -11,7 +11,7 @@ import { inspectOutbox, outboxTargets, recovery } from './outbox.js'
 import { definitions, type Offering } from './definitions.js'
 export type { BookingDefinition } from './definitions.js'
 import type { EngineOptions, ReserveOptions, Reserve, Options } from './types.js'
-import { id, requireThat, type Engine } from '@reserve/contracts'
+import { id, requireThat, type Engine } from '@akariworks/reserve-contracts'
 import { validateTimezone } from './utilities/timezoneUtils.js'
 import { calendarFacts } from './facts.js'
 import { createAdmin } from './admin.js'
@@ -63,7 +63,7 @@ export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { capacityConflicts } from './impact.js'
 export { effectiveStatus } from './lifecycle.js'
-export * from '@reserve/contracts'
+export * from '@akariworks/reserve-contracts'
 
 export function createReservationEngine(input: EngineOptions): Engine {
   return engine(input)

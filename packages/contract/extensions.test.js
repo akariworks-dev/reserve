@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ConfigurationError, createReserve, createReserveFactory } from '@reserve/engine'
-import { definePlugin, PermanentDeliveryError } from '@reserve/engine/extensions'
-import { memoryStorage } from '@reserve/testing'
+import { ConfigurationError, createReserve, createReserveFactory } from '@akariworks/reserve'
+import { definePlugin, PermanentDeliveryError } from '@akariworks/reserve/extensions'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const identity = { scope: 'clinic', principal: 'customer' }

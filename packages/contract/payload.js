@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { buildConfig, getPayload } from 'payload'
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
-import { reservationPlugin } from '@reserve/payload'
+import { reservationPlugin } from '@akariworks/reserve-payload'
 
 export const pg = process.env.RESERVE_TEST_PG
 export async function start(extraCollections = []) {

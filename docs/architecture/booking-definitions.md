@@ -6,7 +6,7 @@ Stan po wdrożeniu opisuje [architektura standalone 0.8.0](./standalone.md). Pon
 
 ## Decyzja, którą rekomenduję
 
-Wydzielić **wersjonowaną definicję rezerwacji po stronie serwera** i stosować ją w całym cyklu życia. Zacząć wewnątrz `@reserve/engine`. Zostawić jedną bibliotekę, wspólną transakcję z aplikacją i jawnie rejestrowane wtyczki.
+Wydzielić **wersjonowaną definicję rezerwacji po stronie serwera** i stosować ją w całym cyklu życia. Zacząć wewnątrz `@akariworks/reserve`. Zostawić jedną bibliotekę, wspólną transakcję z aplikacją i jawnie rejestrowane wtyczki.
 
 Dziś katalog opisuje usługę i zasoby. Plan opisuje konkretny wybór. Brakuje miejsca na wymaganie „ten produkt składa się z konsultacji i badania, które musi rozpocząć się w ciągu 15 minut od końca konsultacji”. Można je zapisać osobno w zapytaniu planera i w polityce aplikacji. Po zmianie limitu trzeba pamiętać o obu miejscach, także gdy klient przenosi wizytę sprzed zmiany.
 
@@ -106,9 +106,9 @@ Na rewizji `ac228f5` po zbudowaniu pakietów (`cd packages && npm run build`) ur
 
 ```js
 import assert from 'node:assert/strict'
-import { createReserve, importClaims } from '@reserve/engine'
-import { bookingWindow } from '@reserve/plugin-booking-window'
-import { memoryStorage } from '@reserve/testing'
+import { createReserve, importClaims } from '@akariworks/reserve'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './contract/fixtures.js'
 
 const identity = { scope: 'clinic', principal: 'patient' }

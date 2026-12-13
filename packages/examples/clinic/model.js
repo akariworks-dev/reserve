@@ -1,5 +1,5 @@
-import { createReserveFactory } from '@reserve/engine'
-import { bookingWindow } from '@reserve/plugin-booking-window'
+import { createReserveFactory } from '@akariworks/reserve'
+import { bookingWindow } from '@akariworks/reserve-booking-window'
 
 export const scope = 'clinic'
 export const doctors = { anna: 'Anna Nowak', jan: 'Jan Lis' }

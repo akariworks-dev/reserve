@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
-import { ReservationError, validateCatalog } from '@reserve/engine'
+import { ReservationError, validateCatalog } from '@akariworks/reserve'
 
 import { collectionNames } from './collections.js'
-import { createAdmin } from '@reserve/engine/admin'
+import { createAdmin } from '@akariworks/reserve/admin'
 
 const serial = new WeakMap()
 const identity = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')

@@ -4,11 +4,11 @@ import type {
   PlanRequirement,
   Selection,
   StepDependency,
-} from '@reserve/contracts'
+} from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
 import type { PlannedLine } from './plan.js'
 import type { Options } from './types.js'
-import { fields, id, requireThat } from '@reserve/contracts'
+import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
 import { minutes, requirements, startBounds } from './requirements.js'
 

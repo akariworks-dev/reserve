@@ -1,224 +1,8 @@
-@reserve/contracts
-JS ReservationError:function fields:function id:function instant:function mapOperations:function normalizePlan:function operations:object requireThat:function
-TS BookingPlan BookingStep BookingView Change Check CheckResult Convert Create DaySummary Decision DefinitionRef Engine Evaluate FindPlans MoveInput MovePreview NormalizedPlan NormalizedStep Offer Operation PlanOffer PlanRequirement Receipt ReservationError Search SearchResult Selection StepDependency fields id instant mapOperations normalizePlan operations requireThat
-
-@reserve/contracts declarations
-export declare class ReservationError extends Error {
-    readonly code: string;
-    readonly status: number;
-    constructor(code: string, status?: number);
-}
-export declare const operations: readonly Readonly<{
-    group: string;
-    name: string;
-    operation: Operation;
-    path: string;
-    success: 201 | 200;
-    validate(input: unknown): void;
-}>[];
-export declare function fields(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown>;
-export declare function id(value: unknown): string;
-export declare function instant(value: unknown): string;
-export declare function mapOperations<T>(bind: (route: (typeof operations)[number]) => T): {
-    [G in keyof Engine]: {
-        [M in keyof Engine[G]]: T;
-    };
-};
-export declare function normalizePlan(input: BookingPlan): NormalizedPlan;
-export declare function requireThat(value: unknown, code?: string, status?: number): asserts value;
-export interface Engine {
-    availability: {
-        findPlans(input: FindPlans): Promise<PlanOffer[]>;
-        search<T extends Search>(input: T): Promise<SearchResult<T>>;
-        check(input: Check): Promise<CheckResult>;
-        evaluate(input: Evaluate): Promise<Decision>;
-    };
-    bookings: {
-        get(input: {
-            id: string;
-        }): Promise<BookingView>;
-        create(input: Create): Promise<Receipt>;
-        confirm(input: Change): Promise<Receipt>;
-        cancel(input: Change): Promise<Receipt>;
-        previewReschedule(input: MoveInput): Promise<MovePreview>;
-        reschedule(input: MoveInput & {
-            key: string;
-        }): Promise<Receipt>;
-    };
-    holds: {
-        create(input: Create): Promise<Receipt>;
-        convert(input: Convert): Promise<Receipt>;
-        release(input: Change): Promise<Receipt>;
-    };
-}
-export type BookingPlan = {
-    steps: BookingStep[];
-    definition?: DefinitionRef;
-};
-export type BookingStep = {
-    id: string;
-    serviceId: string;
-    resourceIds: string[];
-    startTime: string;
-    endTime?: string;
-    durationMinutes?: number;
-    guestCount?: number;
-};
-export type BookingView = Omit<Receipt, 'status'> & {
-    status: 'pending' | 'confirmed' | 'cancelled' | 'expired';
-    plan: BookingPlan | null;
-};
-export type Change = {
-    id: string;
-    revision: number;
-    key: string;
-};
-export type Check = RequestOptions & {
-    resourceIds: string[];
-    startTime: string;
-    endTime?: string;
-};
-export type CheckResult = {
-    available: true;
-    startTime: string;
-    endTime: string;
-} | {
-    available: false;
-    reason: string;
-};
-export type Convert = Change & {
-    plan?: BookingPlan;
-};
-export type Create = {
-    key: string;
-    plan: BookingPlan;
-};
-export type DaySummary = {
-    date: string;
-    slotCount: number;
-    firstAvailableAt: string | null;
-};
-export type Decision = {
-    available: true;
-} | {
-    available: false;
-    reason: string;
-};
-export type DefinitionRef = {
-    id: string;
-    version: number;
-};
-export type Evaluate = {
-    plan: BookingPlan;
-    excludeReservationId?: string;
-};
-export type FindPlans = {
-    steps?: PlanRequirement[];
-    range: Search['range'];
-    notBefore?: string;
-    constraints?: {
-        maxTotalDurationMinutes?: number;
-    };
-    limit?: number;
-    excludeReservationId?: string;
-};
-export type MoveInput = Omit<Change, 'key'> & ({
-    plan: BookingPlan;
-    startTime?: never;
-} | {
-    startTime: string;
-    plan?: never;
-});
-export type MovePreview = Pick<Receipt, 'status' | 'expiresAt'> & {
-    plan: BookingPlan;
-};
-export type NormalizedPlan = {
-    steps: NormalizedStep[];
-    definition?: DefinitionRef;
-};
-export type NormalizedStep = BookingStep & {
-    guestCount: number;
-};
-export type Offer = {
-    plan: BookingPlan;
-    date: string;
-    startTime: string;
-    endTime: string;
-    resources: string[];
-    alternativeId?: string;
-};
-export type Operation = {
-    [G in keyof Engine]: `${G}.${keyof Engine[G] & string}`;
-}[keyof Engine];
-export type PlanOffer = {
-    plan: BookingPlan;
-    startTime: string;
-    endTime: string;
-};
-export type PlanRequirement = {
-    id: string;
-    serviceId: string;
-    resources: Selection;
-    guestCount?: number;
-    durationMinutes?: number;
-} & StepDependency;
-export type Receipt = {
-    id: string;
-    revision: number;
-    status: 'pending' | 'confirmed' | 'cancelled' | 'held' | 'released';
-    expiresAt: number | null;
-};
-export type Search = RequestOptions & {
-    range: {
-        from: string;
-        to: string;
-    };
-    notBefore?: string;
-    projection?: 'days' | 'first' | 'slots' | 'resources' | 'summary';
-} & ({
-    resources: Selection;
-    alternatives?: never;
-} | {
-    alternatives: Array<{
-        id: string;
-        resources: string[];
-    }>;
-    resources?: never;
-});
-export type SearchResult<T extends Search> = Array<'projection' extends keyof T ? Row<T['projection']> : Offer>;
-export type Selection = {
-    anyOf: string[];
-    allOf?: never;
-} | {
-    allOf: string[];
-    anyOf?: never;
-};
-export type StepDependency = {
-    after?: string;
-    minGapMinutes?: number;
-    maxGapMinutes?: number;
-    parallelWith?: never;
-} | {
-    parallelWith: string;
-    after?: never;
-    minGapMinutes?: never;
-    maxGapMinutes?: never;
-};
-interface RequestOptions {
-    serviceId: string;
-    guestCount?: number;
-    durationMinutes?: number;
-    excludeReservationId?: string;
-}
-type Row<P> = P extends 'days' ? {
-    date: string;
-} : P extends 'summary' ? DaySummary : Offer;
-
-@reserve/engine
+@akariworks/reserve
 JS ConfigurationError:function PermanentDeliveryError:function ReservationError:function cancellationWindow:function capacityConflicts:function createEventDispatcher:function createReservationEngine:function createReserve:function createReserveFactory:function createReserveMetrics:function effectiveStatus:function fields:function id:function importClaims:function instant:function mapOperations:function normalizePlan:function operations:object ownerQuota:function requireCalendar:function requireThat:function rescheduleWindow:function validateCatalog:function validateSchedules:function
 TS Allocation BookingDefinition BookingPlan BookingPolicy BookingStep BookingView Busy CalendarRequirement CalendarSnapshot CapacityConflict Catalog CatalogIssue Change Check CheckResult Claim CommandRecord ConfigurationError Constraints Convert Create DaySummary DeadLetter Decision DefinitionRef DeliveryJob DeliveryState DrainOptions Engine EngineOptions Evaluate EventConsumer FindPlans HistoricalClaim LockedCatalog MoveInput MovePreview NormalizedPlan NormalizedStep Offer Operation OutboxHealth OutboxReport OutboxStats PermanentDeliveryError PlanOffer PlanRequirement QueryWork Reader Receipt RequestContext ReservationError ReservationEvent Reserve ReserveObservation ReserveObserver ReserveOptions ReservePlugin Resource Rules Schedule Search SearchResult Selection Service StepDependency Storage Transaction TransitionPolicy TransitionRule cancellationWindow capacityConflicts createEventDispatcher createReservationEngine createReserve createReserveFactory createReserveMetrics effectiveStatus fields id importClaims instant mapOperations normalizePlan operations ownerQuota requireCalendar requireThat rescheduleWindow validateCatalog validateSchedules
 
-@reserve/engine declarations
+@akariworks/reserve declarations
 declare const conflicts: readonly [
     "slot_taken",
     "owner_limit",
@@ -805,23 +589,238 @@ type SearchWork = Counts & {
 };
 type WorkerOptions = Pick<ReserveOptions, 'storage' | 'clock' | 'delivery' | 'observe'>;
 
-@reserve/engine/admin
-JS CatalogCapacityError:function createAdmin:function
-TS Admin CatalogCapacityError createAdmin
+@akariworks/reserve-booking-window
+JS bookingWindow:function bookingWindowPolicy:function
+TS bookingWindow bookingWindowPolicy
 
-@reserve/engine/extensions
-JS ConfigurationError:function PermanentDeliveryError:function cancellationWindow:function definePlugin:function ownerQuota:function requireCalendar:function rescheduleWindow:function
-TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicyStep ReservationEvent ReservePlugin Transition TransitionContext TransitionPolicy TransitionRule cancellationWindow definePlugin ownerQuota requireCalendar rescheduleWindow
+@akariworks/reserve-booking-window declarations
+export declare function bookingWindow(options: Parameters<typeof bookingWindowPolicy>[0]): ReservePlugin;
+export declare function bookingWindowPolicy({ maximumAdvanceMinutes, minimumNoticeMinutes, }: {
+    maximumAdvanceMinutes?: number;
+    minimumNoticeMinutes?: number;
+}): BookingPolicy;
 
-@reserve/engine/storage
-JS ReservationError:function
-TS Busy Catalog Claim CommandRecord DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction
+@akariworks/reserve-contracts
+JS ReservationError:function fields:function id:function instant:function mapOperations:function normalizePlan:function operations:object requireThat:function
+TS BookingPlan BookingStep BookingView Change Check CheckResult Convert Create DaySummary Decision DefinitionRef Engine Evaluate FindPlans MoveInput MovePreview NormalizedPlan NormalizedStep Offer Operation PlanOffer PlanRequirement Receipt ReservationError Search SearchResult Selection StepDependency fields id instant mapOperations normalizePlan operations requireThat
 
-@reserve/payload
+@akariworks/reserve-contracts declarations
+export declare class ReservationError extends Error {
+    readonly code: string;
+    readonly status: number;
+    constructor(code: string, status?: number);
+}
+export declare const operations: readonly Readonly<{
+    group: string;
+    name: string;
+    operation: Operation;
+    path: string;
+    success: 201 | 200;
+    validate(input: unknown): void;
+}>[];
+export declare function fields(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown>;
+export declare function id(value: unknown): string;
+export declare function instant(value: unknown): string;
+export declare function mapOperations<T>(bind: (route: (typeof operations)[number]) => T): {
+    [G in keyof Engine]: {
+        [M in keyof Engine[G]]: T;
+    };
+};
+export declare function normalizePlan(input: BookingPlan): NormalizedPlan;
+export declare function requireThat(value: unknown, code?: string, status?: number): asserts value;
+export interface Engine {
+    availability: {
+        findPlans(input: FindPlans): Promise<PlanOffer[]>;
+        search<T extends Search>(input: T): Promise<SearchResult<T>>;
+        check(input: Check): Promise<CheckResult>;
+        evaluate(input: Evaluate): Promise<Decision>;
+    };
+    bookings: {
+        get(input: {
+            id: string;
+        }): Promise<BookingView>;
+        create(input: Create): Promise<Receipt>;
+        confirm(input: Change): Promise<Receipt>;
+        cancel(input: Change): Promise<Receipt>;
+        previewReschedule(input: MoveInput): Promise<MovePreview>;
+        reschedule(input: MoveInput & {
+            key: string;
+        }): Promise<Receipt>;
+    };
+    holds: {
+        create(input: Create): Promise<Receipt>;
+        convert(input: Convert): Promise<Receipt>;
+        release(input: Change): Promise<Receipt>;
+    };
+}
+export type BookingPlan = {
+    steps: BookingStep[];
+    definition?: DefinitionRef;
+};
+export type BookingStep = {
+    id: string;
+    serviceId: string;
+    resourceIds: string[];
+    startTime: string;
+    endTime?: string;
+    durationMinutes?: number;
+    guestCount?: number;
+};
+export type BookingView = Omit<Receipt, 'status'> & {
+    status: 'pending' | 'confirmed' | 'cancelled' | 'expired';
+    plan: BookingPlan | null;
+};
+export type Change = {
+    id: string;
+    revision: number;
+    key: string;
+};
+export type Check = RequestOptions & {
+    resourceIds: string[];
+    startTime: string;
+    endTime?: string;
+};
+export type CheckResult = {
+    available: true;
+    startTime: string;
+    endTime: string;
+} | {
+    available: false;
+    reason: string;
+};
+export type Convert = Change & {
+    plan?: BookingPlan;
+};
+export type Create = {
+    key: string;
+    plan: BookingPlan;
+};
+export type DaySummary = {
+    date: string;
+    slotCount: number;
+    firstAvailableAt: string | null;
+};
+export type Decision = {
+    available: true;
+} | {
+    available: false;
+    reason: string;
+};
+export type DefinitionRef = {
+    id: string;
+    version: number;
+};
+export type Evaluate = {
+    plan: BookingPlan;
+    excludeReservationId?: string;
+};
+export type FindPlans = {
+    steps?: PlanRequirement[];
+    range: Search['range'];
+    notBefore?: string;
+    constraints?: {
+        maxTotalDurationMinutes?: number;
+    };
+    limit?: number;
+    excludeReservationId?: string;
+};
+export type MoveInput = Omit<Change, 'key'> & ({
+    plan: BookingPlan;
+    startTime?: never;
+} | {
+    startTime: string;
+    plan?: never;
+});
+export type MovePreview = Pick<Receipt, 'status' | 'expiresAt'> & {
+    plan: BookingPlan;
+};
+export type NormalizedPlan = {
+    steps: NormalizedStep[];
+    definition?: DefinitionRef;
+};
+export type NormalizedStep = BookingStep & {
+    guestCount: number;
+};
+export type Offer = {
+    plan: BookingPlan;
+    date: string;
+    startTime: string;
+    endTime: string;
+    resources: string[];
+    alternativeId?: string;
+};
+export type Operation = {
+    [G in keyof Engine]: `${G}.${keyof Engine[G] & string}`;
+}[keyof Engine];
+export type PlanOffer = {
+    plan: BookingPlan;
+    startTime: string;
+    endTime: string;
+};
+export type PlanRequirement = {
+    id: string;
+    serviceId: string;
+    resources: Selection;
+    guestCount?: number;
+    durationMinutes?: number;
+} & StepDependency;
+export type Receipt = {
+    id: string;
+    revision: number;
+    status: 'pending' | 'confirmed' | 'cancelled' | 'held' | 'released';
+    expiresAt: number | null;
+};
+export type Search = RequestOptions & {
+    range: {
+        from: string;
+        to: string;
+    };
+    notBefore?: string;
+    projection?: 'days' | 'first' | 'slots' | 'resources' | 'summary';
+} & ({
+    resources: Selection;
+    alternatives?: never;
+} | {
+    alternatives: Array<{
+        id: string;
+        resources: string[];
+    }>;
+    resources?: never;
+});
+export type SearchResult<T extends Search> = Array<'projection' extends keyof T ? Row<T['projection']> : Offer>;
+export type Selection = {
+    anyOf: string[];
+    allOf?: never;
+} | {
+    allOf: string[];
+    anyOf?: never;
+};
+export type StepDependency = {
+    after?: string;
+    minGapMinutes?: number;
+    maxGapMinutes?: number;
+    parallelWith?: never;
+} | {
+    parallelWith: string;
+    after?: never;
+    minGapMinutes?: never;
+    maxGapMinutes?: never;
+};
+interface RequestOptions {
+    serviceId: string;
+    guestCount?: number;
+    durationMinutes?: number;
+    excludeReservationId?: string;
+}
+type Row<P> = P extends 'days' ? {
+    date: string;
+} : P extends 'summary' ? DaySummary : Offer;
+
+@akariworks/reserve-payload
 JS CatalogCapacityError:function createPayloadStorage:function reservationCollections:function reservationPlugin:function
 TS CatalogCapacityError Operation Options Principal createPayloadStorage reservationCollections reservationPlugin
 
-@reserve/payload declarations
+@akariworks/reserve-payload declarations
 export declare function createPayloadStorage(payload: Payload, options: Options & {
     scope: string;
     req?: PayloadRequest;
@@ -841,36 +840,11 @@ export type Options = {
 };
 export type Principal = RequestContext;
 
-@reserve/plugin-booking-window
-JS bookingWindow:function bookingWindowPolicy:function
-TS bookingWindow bookingWindowPolicy
-
-@reserve/plugin-booking-window declarations
-export declare function bookingWindow(options: Parameters<typeof bookingWindowPolicy>[0]): ReservePlugin;
-export declare function bookingWindowPolicy({ maximumAdvanceMinutes, minimumNoticeMinutes, }: {
-    maximumAdvanceMinutes?: number;
-    minimumNoticeMinutes?: number;
-}): BookingPolicy;
-
-@reserve/plugin-webhooks
-JS webhooks:function
-TS WebhookOptions webhooks
-
-@reserve/plugin-webhooks declarations
-export declare function webhooks({ name, endpoint, secret, timeoutMs, fetch: send, }: WebhookOptions): ReservePlugin;
-export interface WebhookOptions {
-    name?: string;
-    endpoint: string;
-    secret: string;
-    timeoutMs?: number;
-    fetch?: typeof globalThis.fetch;
-}
-
-@reserve/postgres
+@akariworks/reserve-postgres
 JS createPostgresStorage:function installPostgres:function withPostgresTransaction:function
 TS createPostgresStorage installPostgres withPostgresTransaction
 
-@reserve/postgres declarations
+@akariworks/reserve-postgres declarations
 export declare function createPostgresStorage(pool: Pool, options: {
     scope: string;
 }): Storage;
@@ -880,11 +854,11 @@ export declare function withPostgresTransaction<T>(pool: Pool, work: (context: {
     storage(scope: string): Storage;
 }) => Promise<T>): Promise<T>;
 
-@reserve/sdk
+@akariworks/reserve-sdk
 JS ReserveApiError:function createReserveClient:function
 TS BookingPlan BookingStep BookingView Change Check CheckResult Convert Create DaySummary Decision DefinitionRef Engine Evaluate FindPlans MoveInput MovePreview NormalizedPlan NormalizedStep Offer Operation PlanOffer PlanRequirement Receipt ReservationError ReserveApiError Search SearchResult Selection StepDependency createReserveClient fields id instant mapOperations normalizePlan operations requireThat
 
-@reserve/sdk declarations
+@akariworks/reserve-sdk declarations
 export declare class ReserveApiError extends Error {
     status: number;
     code: string;
@@ -900,11 +874,11 @@ type Client = {
     };
 };
 
-@reserve/testing
+@akariworks/reserve-testing
 JS memoryStorage:function verifyStorage:function
 TS memoryStorage verifyStorage
 
-@reserve/testing declarations
+@akariworks/reserve-testing declarations
 export declare function memoryStorage(seed: Catalog & {
     beforeEnqueue?: (event: ReservationEvent) => void | Promise<void>;
     onRead?: (name: string) => void;
@@ -917,3 +891,29 @@ export declare function memoryStorage(seed: Catalog & {
     };
 };
 export declare function verifyStorage(storage: Storage): Promise<void>;
+
+@akariworks/reserve-webhooks
+JS webhooks:function
+TS WebhookOptions webhooks
+
+@akariworks/reserve-webhooks declarations
+export declare function webhooks({ name, endpoint, secret, timeoutMs, fetch: send, }: WebhookOptions): ReservePlugin;
+export interface WebhookOptions {
+    name?: string;
+    endpoint: string;
+    secret: string;
+    timeoutMs?: number;
+    fetch?: typeof globalThis.fetch;
+}
+
+@akariworks/reserve/admin
+JS CatalogCapacityError:function createAdmin:function
+TS Admin CatalogCapacityError createAdmin
+
+@akariworks/reserve/extensions
+JS ConfigurationError:function PermanentDeliveryError:function cancellationWindow:function definePlugin:function ownerQuota:function requireCalendar:function rescheduleWindow:function
+TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicyStep ReservationEvent ReservePlugin Transition TransitionContext TransitionPolicy TransitionRule cancellationWindow definePlugin ownerQuota requireCalendar rescheduleWindow
+
+@akariworks/reserve/storage
+JS ReservationError:function
+TS Busy Catalog Claim CommandRecord DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction

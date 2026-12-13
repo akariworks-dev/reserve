@@ -1,5 +1,5 @@
 import type { QueryWork } from './queryWork.js'
-import { ReservationError, type Operation } from '@reserve/contracts'
+import { ReservationError, type Operation } from '@akariworks/reserve-contracts'
 import { HoldCutoffFailure, PolicyFailure } from './domain/bookingPolicies.js'
 
 // Only engine-defined labels leave this boundary. In particular a custom adapter

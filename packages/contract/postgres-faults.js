@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { createReserve } from '@reserve/engine'
-import { createPostgresStorage, withPostgresTransaction } from '@reserve/postgres'
+import { createReserve } from '@akariworks/reserve'
+import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 // Only called by postgres.test.js after it checks the disposable local URL.

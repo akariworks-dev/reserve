@@ -7,6 +7,8 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The standalone packages now use the `@akariworks` scope. See the [installation and migration guide](/integration/#install-the-reserve-packages) before updating imports.
+
 The PostgreSQL adapter saves a booking and its resource allocations in one SQL statement.
 The clinic demo can move a consultation and scan together. A [separate monitoring port](/engine/#monitor-the-clinic) exposes readiness, liveness and Prometheus metrics.
 
@@ -44,15 +46,15 @@ Booking and rescheduling now reuse catalog rows returned by locking statements. 
 
 ### Standalone engine 0.17.0
 
-[Write a plugin](/engine-delivery/#write-a-plugin) with `definePlugin` and the read-only contexts from `@reserve/engine/extensions`. Configuration errors identify the field to correct. A failed hold cutoff rolls back the transaction. Webhook workers recognize permanent errors across separate installations of the engine.
+[Write a plugin](/engine-delivery/#write-a-plugin) with `definePlugin` and the read-only contexts from `@akariworks/reserve/extensions`. Configuration errors identify the field to correct. A failed hold cutoff rolls back the transaction. Webhook workers recognize permanent errors across separate installations of the engine.
 
-[Build the private packages](/integration/#install-the-private-packages) together and review the [migration notes](/engine-migrations/#moving-to-0170). The database schema is unchanged.
+[Build the packages](/integration/#build-from-source) together and review the [migration notes](/engine-migrations/#moving-to-0170). The database schema is unchanged.
 
 ### Standalone engine 0.16.0
 
 The engine and SDK now share one [operation registry](/engine-bookings/#how-operations-run). All booking and hold commands use the same transaction and replay logic. A reschedule preview and the final move use the same checks, with fresh data on write.
 
-[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0160) before switching writers.
+[Build the packages](/integration/#build-from-source) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0160) before switching writers.
 
 ### Standalone engine 0.15.0
 

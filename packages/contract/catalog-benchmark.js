@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
-import { createReserve } from '@reserve/engine'
-import { createPayloadStorage } from '@reserve/payload'
-import { createPostgresStorage, installPostgres } from '@reserve/postgres'
+import { createReserve } from '@akariworks/reserve'
+import { createPayloadStorage } from '@akariworks/reserve-payload'
+import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { pg, start } from './payload.js'
 

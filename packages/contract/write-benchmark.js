@@ -2,7 +2,7 @@
 // touch but never overlap, even in the scenario with just one shared room.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createPayloadStorage } from '@reserve/payload'
+import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog } from './fixtures.js'
 import { loopback } from './loopback.js'
 import { pg, start } from './payload.js'

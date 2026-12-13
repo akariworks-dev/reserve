@@ -1,0 +1,11 @@
+export const names = {
+  "contracts": "@akariworks/reserve-contracts",
+  "engine": "@akariworks/reserve",
+  "sdk": "@akariworks/reserve-sdk",
+  "postgres": "@akariworks/reserve-postgres",
+  "payload": "@akariworks/reserve-payload",
+  "testing": "@akariworks/reserve-testing",
+  "plugin-booking-window": "@akariworks/reserve-booking-window",
+  "plugin-webhooks": "@akariworks/reserve-webhooks"
+}
+export const archiveName = pkg => pkg.name.slice(1).replace('/', '-') + '-' + pkg.version + '.tgz'

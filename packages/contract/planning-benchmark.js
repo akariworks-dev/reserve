@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { createReserve } from '@reserve/engine'
-import { memoryStorage } from '@reserve/testing'
+import { createReserve } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage } from './fixtures.js'
 
 const store = memoryStorage(catalog(100))
