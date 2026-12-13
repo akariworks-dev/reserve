@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md). For the Payload 3 plug
 
 ## Install the Reserve packages
 
-The standalone engine and its seven companion packages share version `1.2.0-rc.1`.
+The standalone engine and its seven companion packages share version `1.2.0-rc.2`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -17,13 +17,13 @@ Install the engine and PostgreSQL adapter in the server application once the RC 
 Use explicit versions to avoid picking up another release.
 
 ```sh
-npm install @akariworks/reserve@1.2.0-rc.1 @akariworks/reserve-postgres@1.2.0-rc.1 pg@8
+npm install @akariworks/reserve@1.2.0-rc.2 @akariworks/reserve-postgres@1.2.0-rc.2 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.2.0-rc.1
+npm install @akariworks/reserve-sdk@1.2.0-rc.2
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -37,7 +37,7 @@ Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.1.tgz ./vendor/akariworks-reserve-1.2.0-rc.1.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.1.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.2.tgz ./vendor/akariworks-reserve-1.2.0-rc.2.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.2.tgz
 ```
 
 ## Choose an entry point
@@ -340,9 +340,9 @@ if (offers.length) {
   each instant, even if a later combination would finish sooner. A veto leaves other
   combinations at that instant eligible. Repeated local times during a daylight saving
   change remain distinct. Show the UTC offset when local labels coincide.
-- Each result still names the actual resources. Hold or book that exact plan. If it is
-  no longer available, refresh the offers. The engine does not rotate staff or substitute
-  a different team during checkout.
+- Each result names the actual resources. By default a hold or booking must use that exact
+  plan. Only send `autoAssign` if the customer accepts any eligible person at that step
+  of the server offering. Otherwise refresh the offers when the plan becomes unavailable.
 - Limits are 90 days, 16 steps, 16 selected resources across the plan, 100 alternatives per
   step and 132 distinct resources including required pools. A bounded search that exceeds
   its work budget returns `narrow_range` (HTTP 413). Reduce the range or choices and retry.
@@ -444,6 +444,66 @@ actual service ends, excluding resource buffers. Omit `steps` to generate candid
 from the definition or pass a complete set of additional search filters. All plan writes,
 including direct creates, must satisfy the server definition. A mismatch returns
 `definition_mismatch`. Single-service search and check can only match single-step products.
+
+### Delegate one step at checkout
+
+An offering can let a customer choose between a named person and any eligible person.
+Set `assignment` on an `anyOf` step in a **new version** of the server definition.
+Choose one strategy per eligible step. Keep `allOf` teams and required equipment fixed.
+
+```ts
+const reserve = createReserve({
+  storage,
+  definitions: [{
+    id: 'consultation', version: 2,
+    steps: [{
+      key: 'doctor', serviceId: 'visit',
+      resources: { anyOf: ['anna', 'jan', 'ola'] },
+      assignment: 'least-loaded',
+    }],
+  }],
+})
+const api = reserve.forRequest({ scope, principal, offering: 'consultation', timezone: 'Europe/Warsaw' })
+const [offer] = await api.availability.findPlans({ range, projection: 'starts' })
+if (offer) {
+  const receipt = await api.bookings.create({
+    key: checkoutKey, plan: offer.plan,
+    ...(customerAcceptsAnyDoctor ? { autoAssign: 'doctor' } : {}),
+  })
+  const booked = await api.bookings.get({ id: receipt.id })
+  // Display booked.plan to show the actual assignee.
+}
+```
+
+`autoAssign` is the server step key. It delegates exactly one step in `bookings.create`
+or `holds.create`. Use the versioned plan returned by the server. A narrower search
+filter does not constrain the assignment pool. The entire `anyOf` list in the offering
+is eligible, subject to catalog and policy checks. Omit the field for a specific person.
+Clients cannot choose the strategy. A missing definition reference, unconfigured step
+or unknown key cannot authorize substitution.
+
+| Strategy | Order of attempts |
+| --- | --- |
+| `round-robin` | Start at the number of active allocations across the listed resources modulo the list length, then wrap in definition order. |
+| `least-loaded` | Try the smallest sum of occupied time multiplied by units first. Ties follow definition order. |
+
+Both strategies use the step's start date in the request time zone. Bind the same business
+time zone on all writers. Count internal allocations in the same scope that overlap the day,
+including named assignments, other services, active holds and buffers. Clip durations to
+that day. Cancellation, release, expiry and moves change the next calculation. External
+calendar blocks constrain feasibility only. Unequal schedules and skipped candidates can
+produce uneven totals. Neither strategy tracks lifetime assignments or shift utilization.
+
+The transaction locks the candidates and all other required resources in stable order before
+reading occupancy. Keep the pool small to limit contention. A plan can involve up to 132
+distinct locked resources for automatic assignment. The engine checks each full alternative
+at the original times. A veto or conflict advances to the next person. Policy exceptions
+abort the write. If all fail, the first ranked rejection is returned.
+
+Repeat the **same request** on retry, including the original plan, `autoAssign` and key.
+For an automatic hold, call `holds.convert({ id, revision, key })` with its receipt and a new
+key. Omit the preview plan so conversion uses the held person. A conversion or reschedule
+never runs assignment again. Receipts retain their existing shape.
 
 ### Time, external data and visit limits
 
@@ -830,8 +890,10 @@ the booking path. Aggregation cost grows with the pending queue.
 
 ## Moving to 1.2.0
 
-This release candidate adds two optional fields for [multi-step planning](./integration.md#find-a-complete-plan).
-Upgrade the server before sending `projection` from the SDK. Older servers reject
+RC2 adds optional [assignment at checkout](./integration.md#define-an-offering-on-the-server)
+to RC1's [multi-step planning](./integration.md#find-a-complete-plan). Deploy the upgraded
+engine and versioned definitions on all writers before sending `autoAssign` from the SDK.
+Upgrade pre-RC1 servers before sending `projection` to `findPlans`. Older servers reject
 unknown fields. Existing requests keep the default plan ordering. The clinic now asks
 for distinct starts. Existing policies keep their full-plan behavior unless you add
 `allowsSelection`. No database or receipt migration is required.

@@ -13,6 +13,7 @@
   },
   "changesets": [
     "akari-reserve",
-    "planner-starts"
+    "planner-starts",
+    "team-assignment"
   ]
 }

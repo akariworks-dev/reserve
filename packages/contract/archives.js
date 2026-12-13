@@ -35,6 +35,8 @@ try {
     export const distinct = () => client.availability.findPlans({
       range: { from: '2032-01-05', to: '2032-01-06' }, projection: 'starts'
     })
+    export const assign = (plan: BookingPlan) =>
+      client.bookings.create({ key: 'auto', plan, autoAssign: 'doctor' })
     export async function hold(plan: BookingPlan, key: string, signal: AbortSignal): Promise<Receipt> {
       try {
         return await client.holds.create({ key, plan }, signal)

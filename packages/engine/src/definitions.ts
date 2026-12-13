@@ -16,6 +16,7 @@ type DefinitionStep = {
   key: string
   serviceId: string
   resources: Selection
+  assignment?: 'round-robin' | 'least-loaded'
 } & StepDependency
 export type BookingDefinition = DefinitionRef & {
   steps: DefinitionStep[]
@@ -36,15 +37,26 @@ function compile(input: BookingDefinition) {
       'key',
       'serviceId',
       'resources',
+      'assignment',
       'after',
       'parallelWith',
       'minGapMinutes',
       'maxGapMinutes',
     ])
-    const { key, ...rest } = step
+    const { key, assignment, ...rest } = step
+    if (assignment !== undefined) {
+      requireThat(
+        (assignment === 'round-robin' || assignment === 'least-loaded') &&
+          Array.isArray(step.resources?.anyOf),
+        'invalid_assignment',
+      )
+    }
     return { ...rest, id: key }
   })
-  const graph = requirements(template)
+  const graph = requirements(template).map((spec, i) => ({
+    ...spec,
+    assignment: steps[i].assignment,
+  }))
   const span =
     maxTotalDurationMinutes === undefined ? Infinity : minutes(maxTotalDurationMinutes, 1)
   requireThat(Array.isArray(requiredCalendars), 'invalid_calendar_requirement')

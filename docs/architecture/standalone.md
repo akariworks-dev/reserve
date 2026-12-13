@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.2.0-rc.1
+## Stan wdrożenia w 1.2.0-rc.2
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -9,6 +9,14 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 ### Zakres stabilnego API
 
 Wszystkie osiem pakietów `@akariworks` ma wspólny numer wersji. [Zasady aktualizacji](../../packages/integration.md#moving-to-120) opisują zmianę nazw i kolejność aktualizacji serwera oraz SDK. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+
+### Przydział wykonawcy w 1.2.0-rc.2
+
+Definicja oferty określa strategię przydziału dla etapu `anyOf`. Klient może podać jego klucz w `autoAssign` podczas tworzenia rezerwacji lub blokady. Wybiera wtedy dowolną uprawnioną osobę z całego etapu oferty. Bez tego pola silnik zachowuje wskazaną osobę. Klinika pokazuje nazwisko lekarza i zachowuje ten wybór.
+
+Silnik blokuje kandydatów i pozostałe zasoby przed odczytem obciążenia. Strategia `round-robin` wyznacza początek kolejki z liczby aktywnych przydziałów w lokalnym dniu rozpoczęcia etapu. Strategia `least-loaded` porównuje zajęty czas w tym dniu pomnożony przez liczbę jednostek. Uwzględnia bufory oraz aktywne blokady. Dane pochodzą z istniejących przydziałów w danym zakresie. Nie ma osobnego licznika. Większa pula zwiększa ryzyko oczekiwania na blokady.
+
+Dla każdej próby obowiązuje pełna ocena planu. Godziny, pozostałe etapy i obowiązkowe zasoby pozostają bez zmian. Ponowienie tej samej komendy odtwarza potwierdzenie. Zamiana blokady w rezerwację zachowuje przydział. [Testy przydziału](../../packages/contract/assignment.test.js) sprawdzają także anulowanie, wygaśnięcie blokady i granice lokalnego dnia.
 
 ### Wybór terminów w 1.2.0-rc.1
 

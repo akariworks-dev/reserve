@@ -3,7 +3,7 @@
 In-memory storage and storage contract checks for Reserve tests. Use disposable in-memory data in tests. Production deployments require durable storage.
 
 ```sh
-npm install -D @akariworks/reserve-testing@1.2.0-rc.1
+npm install -D @akariworks/reserve-testing@1.2.0-rc.2
 ```
 
 ```ts

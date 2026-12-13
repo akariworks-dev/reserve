@@ -4,7 +4,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 
 ## Package boundaries
 
-The 1.2.0-rc.1 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.2.0-rc.2 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -31,7 +31,7 @@ The engine compiles from `engine/src` in strict TypeScript mode. It imports the 
 
 ## Review a public API change
 
-The [reviewed baseline](./contract/public-api.txt) includes the optional `FindPlans.projection` and `BookingPolicy.allowsSelection` fields for [multi-step planning](./integration.md#find-a-complete-plan).
+The [reviewed baseline](./contract/public-api.txt) covers [multi-step planning](./integration.md#find-a-complete-plan) and the optional `assignment` and `autoAssign` fields for [server offerings](./integration.md#define-an-offering-on-the-server).
 `npm test` checks all 11 import paths, JavaScript export names and kinds, TypeScript
 export names and the first-party declarations they reference. The list includes
 experimental packages so changes there also receive review. The [HTTP test](./contract/protocol.test.js)

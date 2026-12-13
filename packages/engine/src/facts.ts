@@ -89,11 +89,20 @@ export async function snapshot(
   to: number,
   options: Options,
   exclude?: string | Claim,
+  loadWindow?: { from: number; to: number },
 ) {
   const ids = [...resources.keys()]
   const excludedId = typeof exclude === 'string' ? exclude : exclude?.id
   const readAt = decisionTime(options)
-  const busy = await reader.busy(ids, from, to, readAt, excludedId)
+  // Only internal occupancy contributes to the assignment score. External
+  // calendars still need coverage only for the actual plan and its buffers.
+  const busy = await reader.busy(
+    ids,
+    loadWindow ? Math.min(from, loadWindow.from) : from,
+    loadWindow ? Math.max(to, loadWindow.to) : to,
+    readAt,
+    excludedId,
+  )
   const limit = options.maxActivePerOwner
   const claims = limit ? await reader.ownerClaims(options.actor, readAt) : []
   const now = decisionTime(options)
@@ -110,7 +119,8 @@ export async function snapshot(
       503,
     )
   }
-  const rows = busy.filter((row) => row.expiresAt == null || row.expiresAt > now)
+  const active = busy.filter((row) => row.expiresAt == null || row.expiresAt > now)
+  const rows = loadWindow ? [...active] : active
   for (const { asOf, maxAgeMs, intervals, coverage } of options.providers) {
     if (coverage && coverage !== 'complete') {
       requireThat(coverage.from <= from && coverage.to >= to, 'calendar_unavailable', 503)
@@ -133,6 +143,7 @@ export async function snapshot(
   return {
     now,
     ...checks,
+    internal: active,
     checkMove: !!moving,
     evaluate(...args: Parameters<typeof checks.evaluate>) {
       const issue = checks.evaluate(...args)

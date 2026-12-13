@@ -207,6 +207,29 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       assert.equal(current.revision, receipt.revision + 1)
     })
   })
+  await t.test('SDK delegates a single step and converts the stored hold without replacing its assignee', async () => {
+    const scope = 'automatic-http'
+    const storage = createPayloadStorage(payload, { scope, serialize: !pg })
+    await storage.syncCatalog(catalog())
+    const configure = options => reservationPlugin({
+      ...options,
+      definitions: [{ id: 'appointment', version: 1, steps: [
+        { key: 'doctor', serviceId: 'other', resources: query.resources, assignment: 'least-loaded' },
+      ] }],
+      authorize: () => ({ scope, principal: 'customer', offering: 'appointment' }),
+    })
+    await loopback(payload, scope, 'embedded', !pg, async api => {
+      const [offer] = await api.availability.findPlans({ range: query.range, limit: 1 })
+      const input = { plan: offer.plan, autoAssign: 'doctor', key: 'first' }
+      await api.bookings.create(input)
+      await assert.rejects(api.holds.create({ plan: offer.plan, key: 'named' }), { code: 'slot_taken' })
+      const hold = await api.holds.create({ ...input, key: 'second' })
+      const booking = await api.holds.convert({ id: hold.id, revision: hold.revision, key: 'buy' })
+      const saved = await api.bookings.get({ id: booking.id })
+      assert.deepEqual(saved.plan.steps[0].resourceIds, ['staff1'])
+      assert.equal(saved.plan.steps[0].startTime, offer.startTime)
+    }, configure)
+  })
   await t.test('server offering is enforced through the SDK even without a prior search', async () => {
     const scope = 'definitions-http'
     const storage = createPayloadStorage(payload, { scope, serialize: !pg })

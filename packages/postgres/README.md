@@ -3,7 +3,7 @@
 Native PostgreSQL storage and transaction adapter for Reserve. Provide a pg Pool and a storage scope. Review the schema setup and transaction guide before deployment.
 
 ```sh
-npm install @akariworks/reserve-postgres@1.2.0-rc.1 pg@8
+npm install @akariworks/reserve-postgres@1.2.0-rc.2 pg@8
 ```
 
 ```ts

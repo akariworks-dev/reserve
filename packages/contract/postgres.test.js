@@ -61,6 +61,59 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     await save({ ...moved, revision: 3, status: 'cancelled' })
     assert.deepEqual(await busy(0), [])
   })
+  await t.test('automatic assignment serializes the whole team, including rollback and concurrent retries', async () => {
+    for (const assignment of ['round-robin', 'least-loaded']) {
+      const scope = randomUUID()
+      const request = { scope, principal: 'customer', offering: 'service' }
+      const definitions = [{
+        id: 'service', version: 1,
+        steps: [{ key: 'doctor', serviceId: 'other', resources: query.resources, assignment }],
+      }]
+      const bind = storage => createReserve({ storage, clock, definitions })
+      await bind(storage).forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+      const api = bind(storage).forRequest(request)
+      const [offer] = await api.availability.findPlans({ range: query.range, limit: 1 })
+      const command = { key: 'automatic', plan: offer.plan, autoAssign: 'doctor' }
+      await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
+        const joined = bind(storage).forRequest(request)
+        const receipt = await joined.bookings.create(command)
+        assert.deepEqual((await joined.bookings.get({ id: receipt.id })).plan.steps[0].resourceIds, ['staff0'])
+        throw Error('host rollback')
+      }), /host rollback/)
+      const first = await api.bookings.create(command)
+      assert.deepEqual((await api.bookings.get({ id: first.id })).plan.steps[0].resourceIds, ['staff0'])
+      const next = { ...command, key: 'second' }
+      const results = await Promise.all(Array.from({ length: 8 }, () => api.bookings.create(next)))
+      for (const receipt of results) assert.deepEqual(receipt, results[0])
+      assert.deepEqual((await api.bookings.get({ id: results[0].id })).plan.steps[0].resourceIds, ['staff1'])
+      const later = { ...command, plan: { ...offer.plan,
+        steps: [{ ...offer.plan.steps[0], startTime: '2032-01-05T11:00Z', endTime: '2032-01-05T12:00Z' }],
+      } }
+      const attempts = await Promise.allSettled(Array.from({ length: 6 }, (_, i) =>
+        bind(storage).forRequest(request).bookings.create({ ...later, key: 'concurrent' + i })))
+      const saved = attempts.filter(r => r.status === 'fulfilled')
+      assert.equal(saved.length, 2)
+      for (const result of attempts.filter(r => r.status === 'rejected')) assert.equal(result.reason.code, 'slot_taken')
+      const plans = await Promise.all(saved.map(r => api.bookings.get({ id: r.value.id })))
+      assert.deepEqual(plans.map(b => b.plan.steps[0].resourceIds[0]).sort(), ['staff0','staff1'])
+      // Every person is free for all four times. Only the locked workload
+      // read can distribute these requests across independent SQL sessions.
+      const independent = await Promise.all([12, 13, 14, 15].map(hour =>
+        bind(storage).forRequest(request).bookings.create({
+          ...command, key: 'independent' + hour,
+          plan: { ...offer.plan, steps: [{
+            ...offer.plan.steps[0], startTime: '2032-01-05T' + hour + ':00Z',
+            endTime: '2032-01-05T' + (hour + 1) + ':00Z',
+          }] },
+        })))
+      const assigned = await Promise.all(independent.map(({ id }) => api.bookings.get({ id })))
+      assert.deepEqual(assigned.map(b => b.plan.steps[0].resourceIds[0]).sort(), ['staff0', 'staff0', 'staff1', 'staff1'])
+      for (const table of ['claims', 'commands', 'allocations', 'events']) {
+        const result = await pool.query('SELECT 1 FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
+        assert.equal(result.rowCount, 8)
+      }
+    }
+  })
   await testPostgresFaults(t, pool)
   const reserve = createReserve({ storage, clock })
   const request = { scope, principal: 'customer' }

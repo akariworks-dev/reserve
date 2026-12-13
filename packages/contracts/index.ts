@@ -176,7 +176,12 @@ export type SearchResult<T extends Search> = Array<
 >
 export type Evaluate = { plan: BookingPlan; excludeReservationId?: string }
 export type Decision = { available: true } | { available: false; reason: string }
-export type Create = { key: string; plan: BookingPlan }
+export type Create = {
+  key: string
+  plan: BookingPlan
+  /** Consent to substitute one person at this server-defined step key. */
+  autoAssign?: string
+}
 export type Change = { id: string; revision: number; key: string }
 export type Convert = Change & { plan?: BookingPlan }
 export type MoveInput = Omit<Change, 'key'> &
@@ -212,7 +217,7 @@ type Routes = {
 }
 const common = ['serviceId', 'guestCount', 'durationMinutes', 'excludeReservationId'] as const
 const change = ['id', 'revision', 'key'] as const
-const create = ['key', 'plan'] as const
+const create = ['key', 'plan', 'autoAssign'] as const
 const routes = {
   availability: {
     findPlans: ['steps', 'range', 'notBefore', 'constraints', 'limit', 'excludeReservationId', 'projection'],

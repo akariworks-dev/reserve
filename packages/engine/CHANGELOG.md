@@ -1,5 +1,16 @@
 # @akariworks/reserve
 
+## 1.2.0-rc.2
+
+### Minor Changes
+
+- Allow bookings and holds to delegate one offering step to daily round-robin or least-loaded assignment under transaction locks.
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve-contracts@1.2.0-rc.2
+
 ## 1.2.0-rc.1
 
 ### Minor Changes

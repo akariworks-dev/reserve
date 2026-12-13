@@ -546,6 +546,7 @@ type DefinitionStep = {
     key: string;
     serviceId: string;
     resources: Selection;
+    assignment?: 'round-robin' | 'least-loaded';
 } & StepDependency;
 type DeliveryOutcome = 'delivered' | 'skipped' | 'deferred' | 'lease_lost' | 'failed';
 type Dispatch = {
@@ -699,6 +700,7 @@ export type Convert = Change & {
 export type Create = {
     key: string;
     plan: BookingPlan;
+    autoAssign?: string;
 };
 export type DaySummary = {
     date: string;
