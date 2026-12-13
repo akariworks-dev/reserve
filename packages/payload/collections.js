@@ -35,6 +35,12 @@ export function reservationCollections({ collectionPrefix } = {}) {
     ]),
     collection(names.commands, [identity(), json()]),
     collection(names.events, [identity(), json()]),
-    collection(names.deliveries, [identity(), json()]),
+    collection(names.deliveries, [
+      identity(), json(),
+      { name: 'consumerRef', type: 'text', index: true },
+      { name: 'queueRef', type: 'text', index: true },
+      { name: 'jobRevision', type: 'number', index: true },
+      { name: 'dueAt', type: 'number', index: true },
+    ]),
   ]
 }

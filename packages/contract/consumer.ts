@@ -12,7 +12,7 @@ slots[0]?.startTime.toUpperCase()
 import { reservationPlugin, reservationCollections, createPayloadStorage } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 reservationPlugin({
-  collectionPrefix: 'calendar-v2', slotStepMinutes: 15, pendingUntil: 'start', rescheduleStatus: 'pending',
+  collectionPrefix: 'calendar-v2', outbox: ['crm'], slotStepMinutes: 15, pendingUntil: 'start', rescheduleStatus: 'pending',
   authorize: () => ({ scope: 'org', principal: 'customer', transitionPolicies: [
     ({ claim, action, nowMs }) => action !== 'reschedule' || claim.lines.every(l => Date.parse(l.startTime) > nowMs),
   ] }),
@@ -110,7 +110,7 @@ const definition: BookingDefinition = {
 }
 const configured = createReserve({
   storage: () => storage, definitions:[definition], rules:{maxActivePerOwner:3},
-  delivery:{leaseMs:15000,retryMs:1000},
+  outbox: ['crm'], delivery:{leaseMs:15000,retryMs:1000},
 })
 const checkup = configured.forRequest({
   scope:'clinic', principal:'patient', offering:'checkup',
@@ -119,3 +119,17 @@ const checkup = configured.forRequest({
 const [{plan: chosen}] = await checkup.availability.findPlans({range:{from:'2032-01-05',to:'2032-01-06'}})
 chosen.definition?.version.toFixed()
 await sdk.holds.create({plan:chosen,key:'checkup'})
+
+const notifications = createReserve({
+  storage: () => storage,
+  plugins: [{ name: 'notifications', consumers: [{
+    name: 'crm', async deliver(event, {deliveryId}) { console.log(event.eventId, deliveryId) },
+  }] }],
+})
+if (notifications.drainOutbox) {
+  const report = await notifications.drainOutbox({scope:'clinic',limit:10})
+  report.delivered.toFixed()
+  report.failures[0]?.consumer.toUpperCase()
+}
+// @ts-expect-error outbox polling is never a browser operation
+await sdk.drainOutbox({scope:'clinic'})

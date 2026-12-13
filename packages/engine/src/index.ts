@@ -1,3 +1,5 @@
+import { createDeliveryWorker } from './events.js'
+import { outboxTargets } from './outbox.js'
 import { definitions, type Offering } from './definitions.js'
 export type { BookingDefinition } from './definitions.js'
 import { findPlans } from './planner.js'
@@ -16,6 +18,9 @@ import { configure } from './plugins.js'
 
 export type {
   DeliveryState,
+  DeliveryJob,
+  DrainOptions,
+  OutboxReport,
   Resource,
   Catalog,
   Busy,
@@ -40,8 +45,7 @@ export type { CapacityConflict } from './impact.js'
 export type { Claim, TransitionPolicy } from './lifecycle.js'
 export type { Schedule } from './utilities/scheduleUtils.js'
 
-import { createEventDispatcher } from './events.js'
-export { createEventDispatcher }
+export { createEventDispatcher } from './events.js'
 export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { capacityConflicts } from './impact.js'
@@ -76,6 +80,7 @@ function engine(
     maxActivePerOwner,
   }: EngineOptions,
   offering?: Offering,
+  outbox?: Options['outbox'],
 ): Engine {
   requireThat(
     maxActivePerOwner === undefined ||
@@ -107,6 +112,7 @@ function engine(
   )
   const options: Options = {
     offering,
+    outbox,
     maxActivePerOwner,
     allowDurationOverride,
     pendingUntil,
@@ -170,13 +176,12 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
   const { policies: defaults, transitions, consumers } = configure(config)
   const settings = { ...rules }
   const delivery = { ...config.delivery }
+  const targets = outboxTargets(config.outbox)
   const select = definitions(config.definitions)
   return (storage: ReserveOptions['storage']): Reserve => {
     requireThat(typeof storage === 'function', 'invalid_storage_factory')
     return {
-      dispatch: consumers.length
-        ? createEventDispatcher(consumers, { storage, clock, delivery })
-        : undefined,
+      ...(consumers.length ? createDeliveryWorker(consumers, { storage, clock, delivery }) : {}),
       forRequest({
         scope,
         principal,
@@ -210,6 +215,7 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
             allowExpiredReschedule: grants.allowExpiredReschedule === true,
           },
           select(offering),
+          targets && { scope, targets },
         )
       },
       forAdmin({ scope, grants }) {

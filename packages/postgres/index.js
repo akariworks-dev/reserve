@@ -17,6 +17,12 @@ export async function installPostgres(pool) {
       scope text NOT NULL, key text NOT NULL, body jsonb NOT NULL,
       PRIMARY KEY (scope, key)
     );
+    CREATE INDEX IF NOT EXISTS deliveries_head ON reserve_core.deliveries (
+      scope, (body->'job'->>'consumer'), (body->'job'->>'claimId'), ((body->'job'->>'revision')::bigint)
+    ) WHERE body ? 'job';
+    CREATE INDEX IF NOT EXISTS deliveries_due ON reserve_core.deliveries (
+      scope, ((body->'job'->>'dueAt')::bigint), key
+    ) WHERE body ? 'job';
     CREATE TABLE IF NOT EXISTS reserve_core.allocations (
       scope text NOT NULL, claim text NOT NULL, resource text NOT NULL, low bigint NOT NULL,
       high bigint NOT NULL, units bigint NOT NULL, expires bigint,
@@ -76,6 +82,19 @@ function writer(query) {
     async lockKey(kind, key) {
       await query(`SELECT pg_advisory_xact_lock(hashtextextended(
         json_build_array('reserve_core.keys', $1::text, $2::text, $3::text)::text, 0))`, kind, key)
+    },
+    async queueHead(consumer, claimId) {
+      const { rows } = await query(`SELECT body->'job' AS job FROM reserve_core.deliveries
+        WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=$2 AND body->'job'->>'claimId'=$3
+        ORDER BY (body->'job'->>'revision')::bigint LIMIT 1`, consumer, claimId)
+      return rows[0]?.job
+    },
+    async dueDeliveries(names, now, limit) {
+      const { rows } = await query(`SELECT body->'job' AS job FROM reserve_core.deliveries
+        WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=ANY($2)
+          AND (body->'job'->>'dueAt')::bigint <= $3
+        ORDER BY (body->'job'->>'dueAt')::bigint, key LIMIT $4`, names, now, limit)
+      return rows.map(row => row.job)
     },
     async event(id) {
       return (await query('SELECT body FROM reserve_core.events WHERE scope=$1 AND event_id=$2', id)).rows[0]?.body

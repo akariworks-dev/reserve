@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 0.8.0
+## Stan wdrożenia w 0.9.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -175,7 +175,15 @@ const groupSize: BookingPolicy = {
 
 Reguła dostaje znormalizowane etapy z uzupełnionymi wartościami domyślnymi i wyliczone alokacje. [Test spójności](../../packages/contract/architecture.test.js) porównuje dane przekazane regule podczas wyszukiwania, obliczania podsumowania, oceny i zapisu tej samej oferty.
 
-[Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS po wywołaniu `reserve.dispatch` w procesie obsługującym outbox. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja zleca ponowienia, porządkuje rewizje i odpowiada za retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
+[Rejestracja wtyczek](../../packages/engine/src/plugins.ts) sprawdza ich nazwy i łączy reguły oraz odbiorców. [`@reserve/plugin-booking-window`](../../packages/plugin-booking-window/index.ts) pilnuje wyprzedzenia i horyzontu rezerwacji. [`@reserve/plugin-webhooks`](../../packages/plugin-webhooks/index.ts) podpisuje komunikaty HMAC-SHA256 i wysyła je przez HTTPS przy obsłudze kolejki przez `reserve.drainOutbox` lub przy ręcznym wywołaniu `reserve.dispatch`. [Dispatcher](../../packages/engine/src/events.ts) zapisuje dzierżawę, termin ponowienia i potwierdzenie osobno dla każdego odbiorcy. Aplikacja odpowiada za harmonogram uruchomień i retencję. Po awarii między wysyłką i potwierdzeniem odbiorca może dostać ten sam komunikat ponownie.
+
+### Kolejka doręczeń
+
+Przy konfiguracji `createReserve({ storage, outbox: ['crm', 'mail'] })` silnik zapisuje w transakcji rezerwacji po jednym zadaniu dla każdego odbiorcy. Konfiguracja dotyczy nowych zdarzeń. Włączenie kolejki nie powoduje ponownego wysłania historii. Aplikacja może uruchomić [proces obsługi kolejki](../../packages/integration.md#poll-queued-deliveries) w oparciu o `reserve.drainOutbox({ scope, limit: 25 })`. Każde wywołanie pobiera jedną partię. Wynik zawiera liczbę doręczonych i pominiętych zadań oraz listę błędów.
+
+[Kolejka](../../packages/engine/src/outbox.ts) utrzymuje kolejność rewizji osobno dla każdej rezerwacji i każdego odbiorcy. Dla pary rezerwacja–odbiorca tylko pierwsze oczekujące zadanie ma termin wykonania. Zapis kolejnej rewizji i potwierdzenie poprzedniej korzystają z tej samej blokady. Po potwierdzeniu silnik wyznacza termin kolejnej rewizji w tej samej transakcji. Dzięki temu awaria CRM podczas potwierdzania rezerwacji nie wstrzyma e-maila o jej anulowaniu. CRM po odzyskaniu sprawności dostanie obie zmiany po kolei.
+
+[Testy kolejki](../../packages/contract/outbox.test.js) sprawdzają równoległy odczyt, przejęcie dzierżawy i izolację zakresów. [Instrukcja migracji 0.9.0](../../packages/integration.md#moving-to-090) opisuje indeksy i zmiany w adapterach.
 
 ## Weryfikacja i wdrożenie
 

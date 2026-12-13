@@ -3,7 +3,7 @@ import { visits } from './fixtures.js'
 import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReservationEngine } from '@reserve/engine'
+import { createReservationEngine, createReserve } from '@reserve/engine'
 import { importClaims } from '@reserve/engine'
 import { historical } from './fixtures.js'
 import { createPayloadStorage, reservationCollections, reservationPlugin } from '@reserve/payload'
@@ -197,7 +197,7 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       ],
     }
     const configure = options => reservationPlugin({
-      ...options, definitions: [definition],
+      ...options, definitions: [definition], outbox: ['crm'],
       authorize: () => ({scope, principal:'customer',offering:definition.id}),
     })
     await loopback(payload, scope, 'embedded', !pg, async api => {
@@ -210,6 +210,12 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       await assert.rejects(api.bookings.reschedule({id,revision,key:'move',plan:bad}),{code:'definition_mismatch'})
       assert.deepEqual((await api.bookings.get({id})).plan,offer.plan)
     },configure)
+    const sent = []
+    const worker = createReserve({ storage: () => storage, plugins: [
+      {name:'notification',consumers:[{name:'crm',deliver(event){sent.push(event.action)}}]},
+    ] })
+    assert.deepEqual(await worker.drainOutbox({scope}),{delivered:1,skipped:0,failures:[]})
+    assert.deepEqual(sent,['create'])
   })
   const client = user => createReserveClient({
     fetch: async (url, init) => {

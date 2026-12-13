@@ -55,6 +55,7 @@ try {
     const api = reserve.forRequest({ principal: 'guest', scope: 'test' })
     assert.equal(typeof api.availability.findPlans, 'function')
     assert.equal(typeof reserve.dispatch, 'function')
+    assert.deepEqual(await reserve.drainOutbox({scope: 'test'}), {delivered:0,skipped:0,failures:[]})
     await verifyStorage(store)
     await assert.rejects(import('payload'), { code: 'ERR_MODULE_NOT_FOUND' })
     await assert.rejects(import('@reserve/engine/dist/plan.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })

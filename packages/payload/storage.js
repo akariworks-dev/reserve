@@ -87,6 +87,21 @@ function context(payload, scope, req, layout, names) {
       const lockKey = JSON.stringify([names.claims, scope, kind, key])
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`)
     },
+    async queueHead(consumer, claimId) {
+      const { docs } = await payload.find({
+        ...local, collection: names.deliveries, limit: 1, sort: 'jobRevision',
+        where: { scope: equals(scope), queueRef: equals(identity(consumer, claimId)) },
+      })
+      return docs[0]?.body.job
+    },
+    async dueDeliveries(consumers, now, limit) {
+      const { docs } = await payload.find({
+        ...local, collection: names.deliveries, limit, sort: ['dueAt', 'identity'],
+        where: { scope: equals(scope), consumerRef: { in: consumers.map(name => identity(name)) },
+          dueAt: { less_than_equal: now } },
+      })
+      return docs.map(doc => doc.body.job)
+    },
     async event(id) {
       return (await one(names.events, identity(scope, id)))?.body
     },
@@ -96,8 +111,16 @@ function context(payload, scope, req, layout, names) {
     async setDelivery(key, body) {
       const hash = identity(scope, key)
       const row = await one(names.deliveries, hash)
-      if (row) await payload.update({ ...local, collection: names.deliveries, id: row.id, data: { body } })
-      else await create(names.deliveries, { identity: hash, body })
+      const { job } = body
+      const data = {
+        body,
+        consumerRef: job ? identity(job.consumer) : null,
+        queueRef: job ? identity(job.consumer, job.claimId) : null,
+        jobRevision: job?.revision ?? null,
+        dueAt: job?.dueAt ?? null,
+      }
+      if (row) await payload.update({ ...local, collection: names.deliveries, id: row.id, data })
+      else await create(names.deliveries, { identity: hash, ...data })
     },
     async lockCommand(actor, key) {
       // Serialize even the first use of a key, before a command row exists.

@@ -7,7 +7,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-contracts-0.8.0.tgz ./vendor/reserve-engine-0.8.0.tgz ./vendor/reserve-payload-0.8.0.tgz
+npm install ./vendor/reserve-contracts-0.9.0.tgz ./vendor/reserve-engine-0.9.0.tgz ./vendor/reserve-payload-0.9.0.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -342,9 +342,64 @@ It matches the `Idempotency-Key` header and stays stable across retries for a gi
 scope, event and consumer. Redirects, timeouts (default five seconds) and non-2xx
 responses fail delivery. The host schedules retries. The dispatcher records acknowledgments.
 
+## Poll queued deliveries
+
+Enable scheduling explicitly on each writer with the names of the consumers that should
+receive new events. The HTTP adapter accepts the same `outbox` option in
+`reservationPlugin`. The process writing bookings does not need the consumers' code or
+credentials.
+
+```ts
+// Server handling bookings
+const writer = createReserve({ storage, outbox: ['crm'] })
+const api = writer.forRequest({ scope, principal })
+await api.bookings.create({ key: checkoutKey, plan })
+
+// Worker using the same scope and database, outside the checkout
+const worker = createReserve({
+  storage,
+  delivery: { leaseMs: 30_000, retryMs: 15_000 },
+  plugins: [webhooks({ name: 'crm', endpoint: webhookURL, secret: webhookSecret })],
+})
+
+async function poll(scope: string, signal: AbortSignal) {
+  if (!worker.drainOutbox) throw new Error('No consumers configured')
+  const result = await worker.drainOutbox({ scope, limit: 25, signal })
+  for (const { eventId, consumer, error } of result.failures) {
+    logDeliveryFailure(eventId, consumer, error)
+  }
+  return result
+}
+```
+
+Call `poll` periodically from a trusted process or scheduler. The engine starts no timer
+and exposes no SDK or HTTP endpoint for this operation. Use independently committed
+transactions. For SQLite run a single serialized writer in the same process as the worker.
+
+- The booking transaction writes the event and one delivery job per configured name.
+  Without `outbox` only the event is written. Enabling or changing the list leaves all
+  earlier events and jobs unchanged. Keep a handler available until its backlog clears.
+- A poll reads at most `limit` due jobs (default 25, range 1–100) for the installed consumers
+  in one scope. It attempts them sequentially outside database locks. Each poll sees only
+  the first unfinished revision for a given booking and consumer. Further revisions become
+  eligible on later polls. An unavailable CRM holds up only its own stream for that booking.
+- `delivered` counts acknowledgments and `skipped` counts candidates claimed, deferred or
+  completed by another worker. Inspect `failures` even if the call resolved. Each failed
+  send is retried by a subsequent poll after `retryMs`. Use a positive delay in production.
+  A failed batch read or an aborted signal rejects the call. Canceling a poll preserves
+  acknowledgments for completed sends. A poll returning no jobs can mean work is leased
+  or waiting for a retry.
+- A lease can be taken over after `leaseMs`. A stale worker cannot acknowledge a new
+  lease. The receiver must still deduplicate `deliveryId` when a send succeeds just
+  before a crash. Retain the event while any job is pending. The host manages retention.
+- Manual `dispatch` and polling share the same delivery journal. A manual attempt for a
+  queued successor fails with `prior_delivery_pending` until the predecessor succeeds.
+  Use one dispatch strategy for each subscription. Manual dispatch targets all installed
+  consumers, including those outside the writer's queue configuration.
+
 ## Consume committed events
 
-A host worker polls committed outbox rows in revision order per booking and acknowledges
+For manual delivery a host worker polls committed events in revision order per booking and acknowledges
 the row only after `reserve.dispatch({ scope, event, signal })` succeeds. Use independent
 storage in the worker. Dispatch rejects a joined checkout. It loads the committed event
 by ID from the selected scope and uses a separate durable record for each
@@ -356,13 +411,32 @@ Configure `delivery: { leaseMs: 30_000, retryMs: 0 }` on `createReserve` to chan
 Set a lease longer than the consumer timeout. A concurrent worker gets `delivery_in_progress`
 during an active lease. After a failed attempt, `retry_later` blocks early retries. A stale
 worker cannot overwrite a newer lease. No external calls run inside the delivery transaction.
-The host schedules retries, orders events, and manages retention for outbox and delivery rows.
+In manual mode the host schedules retries, orders events, and manages retention.
 Keep acknowledgments for at least as long as events can replay. Keep consumer names stable.
 A crash after sending and before acknowledging can still cause duplicates. Receivers must
 deduplicate `deliveryId`.
 
 The low-level `createEventDispatcher(consumers)` remains stateless for hosts with their own
 journal. Supply `{ storage, clock, delivery }` as a second argument to enable durable delivery.
+
+## Moving to 0.9.0
+
+Upgrade the matching packages together and apply storage changes before enabling any queue.
+Existing 0.8.0 delivery records remain valid. There is no automatic replay of old events.
+
+- Native PostgreSQL users run `installPostgres(pool)` to install partial indexes on pending
+  jobs in the existing deliveries table. Schedule index creation during a maintenance
+  window on a large installation.
+- Generate and apply the Payload migration for the nullable indexed fields `consumerRef`,
+  `queueRef`, `jobRevision` and `dueAt` in each deliveries collection.
+- Custom adapters implement `queueHead`, `dueDeliveries` and the `outbox` namespace for
+  `lockKey`. Store the entire `DeliveryState` on replacement and clear secondary indexes
+  when a job is acknowledged. A null `dueAt` blocks a later revision. Include blocked
+  revisions in `queueHead` and exclude them from `dueDeliveries`. Run `verifyStorage` against
+  a fresh scope before switching writers.
+- Deploy consumers first. Enable the target names consistently on every writer, and keep
+  the existing worker for any outstanding pre-cutover events. Switching back requires
+  draining active jobs or reconciling them explicitly.
 
 ## Moving to 0.8.0
 

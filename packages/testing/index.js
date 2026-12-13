@@ -43,6 +43,15 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
           lock: async () => {},
           lockCommand: async () => {},
           lockKey: async () => {},
+          queueHead: async (consumer, claimId) => copy([...draft.deliveries.values()]
+            .map(row => row.job)
+            .filter(job => job?.consumer === consumer && job.claimId === claimId)
+            .sort((a,b) => a.revision - b.revision)[0]),
+          dueDeliveries: async (names, now, limit) => copy([...draft.deliveries.values()]
+            .map(row => row.job)
+            .filter(job => job && names.includes(job.consumer) && job.dueAt !== null && job.dueAt <= now)
+            .sort((a,b) => a.dueAt - b.dueAt)
+            .slice(0,limit)),
           event: async id => copy(draft.events.find(e => e.eventId === id)),
           delivery: async key => copy(draft.deliveries.get(key)),
           setDelivery: async (key, state) => { draft.deliveries.set(key, copy(state)) },

@@ -83,4 +83,61 @@ export async function verifyStorage(storage) {
   const converted = await patient.holds.convert({ id: hold.id, revision: 1, key: 'buy' })
   await patient.bookings.cancel({id: hold.id, revision: converted.revision, key:'free'})
   assert.equal((await patient.availability.evaluate({ plan: inputs[0].plan })).available, true)
+
+  await verifyOutbox(storage, scope, clock, inputs[0].plan)
+}
+
+// One worker can be unavailable across multiple revisions. Other consumers and
+// claims keep moving, including when a new worker takes over after a restart.
+async function verifyOutbox(storage, scope, clock, plan) {
+  let now = clock()
+  const config = {storage: () => storage, clock: () => now}
+  const outbox = ['mail', 'calendar']
+  const context = {scope, principal:'queue-owner'}
+  const writer = createReserve({...config, outbox}).forRequest(context)
+  const sent = {mail: [], calendar: []}
+  const consumers = outbox.map(name => ({
+    name, deliver(event) {
+      sent[name].push(event.revision)
+      if (name === 'calendar' && sent.calendar.length === 1) throw Error('offline')
+    },
+  }))
+  const worker = () => createReserve({
+    ...config, delivery:{retryMs:500}, plugins:[{name:'delivery',consumers}],
+  })
+  const drain = () => worker().drainOutbox({scope})
+  const empty = {delivered:0,skipped:0,failures:[]}
+  assert.deepEqual(await drain(), empty)
+  const input = {key:'queue-book',plan}
+  const failed = createReserve({
+    ...config, outbox, storage: () => ({
+      ...storage,
+      transaction: work => storage.transaction(tx => work({
+        ...tx, setDelivery:async (key, state) => {
+          await tx.setDelivery(key, state)
+          throw Error('queue error')
+        },
+      })),
+    }),
+  }).forRequest(context)
+  await assert.rejects(failed.bookings.create(input),/queue error/)
+  assert.deepEqual(await drain(), empty)
+  assert.equal(await storage.transaction(tx=>tx.command(context.principal,input.key)),undefined)
+  const booking = await writer.bookings.create(input)
+  assert.deepEqual(await writer.bookings.create(input),booking)
+  await writer.bookings.confirm({id:booking.id,revision:1,key:'confirm'})
+  await writer.bookings.cancel({id:booking.id,revision:2,key:'cancel'})
+  const result = await drain()
+  assert.equal(result.delivered,1)
+  assert.equal(result.failures.length,1)
+  assert.equal(result.failures[0].consumer,'calendar')
+  assert.match(result.failures[0].error.message,/offline/)
+  assert.equal((await drain()).delivered,1)
+  assert.equal((await drain()).delivered,1)
+  assert.deepEqual(await drain(),empty)
+  assert.deepEqual(sent,{mail:[1,2,3],calendar:[1]})
+  now += 500
+  for (let i=0; i<3; i++) assert.equal((await drain()).delivered,1)
+  assert.deepEqual(await drain(),empty)
+  assert.deepEqual(sent,{mail:[1,2,3],calendar:[1,1,2,3]})
 }

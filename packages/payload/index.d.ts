@@ -13,7 +13,7 @@ export declare function createPayloadStorage(payload: Payload, options: Options 
     seed(catalog: Catalog): Promise<void>
     setSchedules(resourceId: string, schedules: Schedule[], revision: number): Promise<number>
   }
-export declare function reservationPlugin(options: Options & Rules & Pick<ReserveOptions, 'plugins' | 'definitions'> & Pick<EngineOptions, 'policies' | 'transitionPolicies'> & {
+export declare function reservationPlugin(options: Options & Rules & Pick<ReserveOptions, 'plugins' | 'definitions' | 'outbox'> & Pick<EngineOptions, 'policies' | 'transitionPolicies'> & {
   authorize(req: PayloadRequest, operation: Operation, input: unknown):
     Principal | null | Promise<Principal | null>
 }): (config: Config) => Config

@@ -47,10 +47,25 @@ export type ReservationEvent = Receipt & {
   action: string
   occurredAt: number
 }
+export type DeliveryJob = {
+  claimId: string
+  eventId: string
+  revision: number
+  consumer: string
+  /** Only the first outstanding revision of a claim/consumer pair is schedulable. */
+  dueAt: number | null
+}
+export type OutboxReport = {
+  delivered: number
+  skipped: number
+  failures: { eventId: string; consumer: string; error: unknown }[]
+}
+export type DrainOptions = { scope: string; limit?: number; signal?: AbortSignal }
 export type DeliveryState =
+  | { status: 'queued'; job: DeliveryJob }
   | { status: 'delivered'; deliveredAt: number }
-  | { status: 'leased'; token: string; until: number }
-  | { status: 'retry'; after: number }
+  | { status: 'leased'; token: string; until: number; job?: DeliveryJob }
+  | { status: 'retry'; after: number; job?: DeliveryJob }
 export interface Reader {
   /** All potentially active visits, rechecked against the final decision time. */
   ownerClaims(actor: string, now: number): Promise<Claim[]>
@@ -61,7 +76,11 @@ export interface Reader {
 }
 export interface Transaction extends Reader {
   /** Serialize first use within a scope and namespace, until transaction end. */
-  lockKey(kind: 'owner' | 'delivery', key: string): Promise<void>
+  lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>
+  /** Earliest outstanding revision for this consumer and claim, including blocked jobs. */
+  queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>
+  /** Return at most limit jobs ordered by dueAt, ignoring null deadlines and other consumers. */
+  dueDeliveries(consumers: string[], now: number, limit: number): Promise<DeliveryJob[]>
   event(eventId: string): Promise<ReservationEvent | undefined>
   delivery(key: string): Promise<DeliveryState | undefined>
   setDelivery(key: string, state: DeliveryState): Promise<void>
@@ -152,6 +171,7 @@ export type Options = Required<
   Omit<EngineOptions, 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'>
 > &
   Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+    outbox?: { scope: string; targets: readonly string[] }
     offering?: Offering
     definition?: CompiledDefinition
   }
@@ -166,12 +186,16 @@ export type ReserveOptions = Pick<
   'clock' | 'newId' | 'policies' | 'transitionPolicies'
 > & {
   definitions?: readonly BookingDefinition[]
+  /** Explicit consumer names for new writes. No targets means manual dispatch only. */
+  outbox?: readonly string[]
   delivery?: { leaseMs?: number; retryMs?: number }
   plugins?: readonly ReservePlugin[]
   rules?: Rules
   storage(scope: string): Storage
 }
 export interface Reserve {
+  /** Poll a single batch of committed, eligible delivery jobs. No background timer. */
+  drainOutbox?: (input: DrainOptions) => Promise<OutboxReport>
   dispatch?: (input: {
     scope: string
     event: ReservationEvent

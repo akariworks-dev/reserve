@@ -1,3 +1,4 @@
+import { scheduleDeliveries } from './outbox.js'
 import { forPlan, bindPlan } from './definitions.js'
 import type { Reader, Storage, Options } from './types.js'
 import type { BookingView, BookingPlan, MoveInput, NormalizedPlan } from '@reserve/contracts'
@@ -188,7 +189,9 @@ export async function execute(
       ...(bindings ? { bindings } : {}),
     })
     await tx.record(principal, key, { intent, receipt })
-    await tx.enqueue({ ...receipt, principal, eventId: options.newId(), action, occurredAt: now })
+    const event = { ...receipt, principal, eventId: id(options.newId()), action, occurredAt: now }
+    await tx.enqueue(event)
+    if (options.outbox) await scheduleDeliveries(tx, options.outbox, event)
     return receipt
   })
 }

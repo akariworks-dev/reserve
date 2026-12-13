@@ -33,17 +33,17 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await assert.rejects(admin.schedules.replace({ resourceId: 'staff0', schedules, revision: 0 }), { code: 'stale_schedule' })
   const [offer] = await api.availability.search(query)
   const input = { plan: offer.plan, key: 'checkout' }
-  await t.test('host rollback includes the receipt, allocation and event', async () => {
+  await t.test('host rollback includes the receipt, allocation, event and queued deliveries', async () => {
     let bound
     await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
-      bound = createReserve({ storage, clock }).forRequest(request)
+      bound = createReserve({ storage, clock, outbox: ['crm'] }).forRequest(request)
       const held = await bound.holds.create(input)
       assert.equal((await bound.availability.evaluate({ plan: input.plan })).available, false)
       assert.equal(held.status, 'held')
       throw Error('host rollback')
     }), /host rollback/)
     await assert.rejects(bound.availability.search(query), { code: 'transaction_lost' })
-    for (const table of ['claims', 'commands', 'allocations', 'events']) {
+    for (const table of ['claims', 'commands', 'allocations', 'events', 'deliveries']) {
       const result = await pool.query('SELECT * FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
       assert.equal(result.rowCount, 0)
     }
@@ -102,6 +102,46 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       const result = await pool.query('SELECT * FROM reserve_core.'+table+' WHERE scope=$1', [scope])
       assert.equal(result.rowCount,3)
     }
+  })
+  await t.test('an acknowledgment waits for a concurrent append before promoting the next revision', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const request = {scope, principal:'customer'}
+    const writer = storage => createReserve({ storage, clock, outbox:['crm'] }).forRequest(request)
+    const {id} = await writer(storage).bookings.create({key:'book',plan:visits([stage])})
+    const started = Promise.withResolvers()
+    const finish = Promise.withResolvers()
+    const sent = []
+    const worker = createReserve({storage,clock,plugins:[{name:'notify',consumers:[{
+      name:'crm', async deliver(event) {
+        sent.push(event.revision)
+        started.resolve()
+        await finish.promise
+      },
+    }]}]})
+    const pending = worker.drainOutbox({scope})
+    pending.then(result => started.reject(result.failures[0]?.error), started.reject)
+    try {
+      await started.promise
+      await withPostgresTransaction(pool, async host => {
+        await writer(host.storage).bookings.confirm({id,revision:1,key:'confirm'})
+        const {rows:[{pid}]} = await host.client.query('SELECT pg_backend_pid() AS pid')
+        finish.resolve()
+        for (let i=0; i<100; i++) {
+          const {rowCount} = await pool.query(
+            "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
+          if (rowCount) return
+          await sleep(10)
+        }
+        assert.fail('acknowledgment missed the pending append')
+      })
+    } finally {
+      finish.resolve()
+    }
+    assert.equal((await pending).delivered,1)
+    assert.equal((await worker.drainOutbox({scope})).delivered,1)
+    assert.equal((await worker.drainOutbox({scope})).delivered,0)
+    assert.deepEqual(sent,[1,2])
   })
   await t.test('1000 simultaneous attempts and 100 replays leave one booking, receipt and event', async () => {
     const scope = randomUUID()

@@ -2,6 +2,7 @@ export { ReservationError } from '@reserve/contracts'
 export type {
   Storage,
   DeliveryState,
+  DeliveryJob,
   Transaction,
   Reader,
   Resource,
