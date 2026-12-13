@@ -50,6 +50,7 @@ export type Claim = Receipt & { actor: string; lines: Allocation[] }
 export type HistoricalClaim = Pick<Claim, 'id' | 'actor' | 'lines'> & {
   status: 'pending' | 'confirmed' | 'cancelled'
 }
+export declare function validateSchedules(schedules: Schedule[]): void
 export declare function validateCatalog(input: Catalog): void
 export declare function importClaims(storage: Storage, input: {
   claims: HistoricalClaim[]
@@ -66,6 +67,8 @@ export interface Reader {
   busy(ids: string[], from: number, to: number, now: number, exclude?: string): Promise<Busy[]>
 }
 export interface Transaction extends Reader {
+  /** Required for concurrent writers unless transactions already serialize commands. */
+  lockCommand?(actor: string, key: string): Promise<void>
   command(actor: string, key: string): Promise<CommandRecord | undefined>
   lock(resources: string[], services: string[]): Promise<void>
   save(claim: Claim): Promise<void>

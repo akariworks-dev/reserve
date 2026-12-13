@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
-import { ReservationError } from '@reserve/engine'
+import { ReservationError, validateCatalog, validateSchedules } from '@reserve/engine'
 
 import { collectionNames } from './collections.js'
 import { syncCatalog } from './sync.js'
@@ -19,14 +19,14 @@ async function session(payload, req, expected) {
   return payload.db.sessions[id].db
 }
 
-async function lockServices(payload, req, slug, ids, editing) {
+async function lockCatalogRows(payload, req, slug, ids, editing) {
   const { inArray } = await import('@payloadcms/db-postgres/drizzle')
   const db = payload.db
   const tx = await session(payload, req, req.transactionID)
   const key = slug.replaceAll('-', '_')
   const table = db.tables[db.tableNameMap.get(key) ?? key]
-  if (!table) throw new ReservationError('service_lock_unavailable', 503)
-  // All service locks use the same order, including exclusive catalog updates.
+  if (!table) throw new ReservationError('catalog_lock_unavailable', 503)
+  // Order by the database primary key for both writers and catalog edits.
   const locked = await tx.select({ id: table.id }).from(table)
     .where(inArray(table.id, ids)).orderBy(table.id).for(editing ? 'update' : 'share')
   if (locked.length !== ids.length) throw new ReservationError('catalog_changed', 409)
@@ -68,16 +68,26 @@ function context(payload, scope, req, layout, names) {
       return rows.filter(r => r.claimRef !== exclude && (r.expires == null || r.expires > now))
         .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units }))
     },
+    async lockCommand(actor, key) {
+      // Serialize even the first use of a key, before a command row exists.
+      // Under READ COMMITTED the subsequent receipt query gets a fresh snapshot.
+      if (payload.db.name !== 'postgres') return
+      const { sql } = await import('@payloadcms/db-postgres/drizzle')
+      const tx = await session(payload, req, req.transactionID)
+      const lockKey = JSON.stringify([names.commands, scope, actor, key])
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`)
+    },
     async lock(resources, services, editing = false) {
-      // Lock in domain ID order, sequentially on a single transaction.
+      // Always acquire resources before services, on the same connection.
       for (const [collection, ids] of [[names.resources, resources], [names.services, services]]) {
         if (!ids.length) continue
         const docs = await find(collection, { ref: { in: ids } })
         if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
         const keys = new Map(docs.map(doc => [doc.ref, doc.id]))
         if (ids.some(key => !keys.has(key))) throw new ReservationError('unknown_resource_or_service', 404)
-        if (collection === names.services && payload.db.name === 'postgres') {
-          await lockServices(payload, req, collection, ids.map(key => keys.get(key)), editing)
+        if (payload.db.name === 'postgres') {
+          await lockCatalogRows(payload, req, collection, ids.map(key => keys.get(key)),
+            editing || collection === names.resources)
           continue
         }
         for (const key of ids) {
@@ -197,7 +207,9 @@ export function createPayloadStorage(payload, {
     // A trusted host operation. Schedule changes share the writer lock with
     // checkout. Existing bookings keep their allocation windows.
     async setSchedules(resourceId, schedules, revision) {
-      if (!Array.isArray(schedules) || !Number.isSafeInteger(revision) || revision < 0) {
+      schedules = structuredClone(schedules)
+      validateSchedules(schedules)
+      if (!Number.isSafeInteger(revision) || revision < 0) {
         throw new ReservationError('invalid_schedule')
       }
       return transaction(async tx => {
@@ -207,6 +219,8 @@ export function createPayloadStorage(payload, {
     },
     syncCatalog: input => syncCatalog(transaction, input),
     async seed(catalog) {
+      catalog = structuredClone(catalog)
+      validateCatalog(catalog)
       return transaction(async tx => {
         for (const kind of ['services', 'resources']) {
           for (const row of catalog[kind]) await tx.insertCatalog(kind, row)

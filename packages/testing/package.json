@@ -1,6 +1,6 @@
 {
   "name": "@reserve/testing",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     }
   },
   "dependencies": {
-    "@reserve/engine": "0.2.2"
+    "@reserve/engine": "0.2.3"
   },
   "license": "MIT",
   "files": [

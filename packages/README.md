@@ -22,7 +22,7 @@ Search, booking, rescheduling and holds call the same planner and decision code.
 
 Queries are advisory. A write starts or joins a storage transaction and locks the union of old and proposed resources in stable order, followed by services. It checks revision, catalog, occupancy and policies again under lock. A move excludes its own previous allocations. Conversion replaces the held claim and requires the complete unexpired plan. The claim, idempotency record and event commit together. On rollback none of them survive.
 
-Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. On simultaneous writes to unrelated resources with the same key, the unique command constraint can abort one caller. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
+Use one server-generated principal per authenticated actor or guest session. The actor owns the claim, including after conversion. The actor and tenant must be stable across retries. The same key and normalized intent return the original receipt. A different intent with that key is rejected. PostgreSQL uses a transaction-scoped advisory lock on the command namespace, scope, actor and key before the first receipt read. Use READ COMMITTED and the same protocol on every writer. For a multi-command checkout, use one plan when possible or acquire locks across the checkout in a consistent order. After a deadlock or serialization failure, the host must roll back and retry the whole transaction. Retry the original request with that same key after a transient or ambiguous transport failure. A new intent needs a new key.
 
 ## Standalone example
 
@@ -156,7 +156,7 @@ ended or replaced transactions. Without a request, each command owns its
 transaction. The plugin joins an active request transaction and rethrows
 errors to the owner. For SQLite, serialize the entire host checkout.
 
-PostgreSQL locks selected resources exclusively, then uses ordered service
+PostgreSQL locks selected resource rows in primary-key order with `FOR UPDATE`, then uses ordered service
 row locks with `FOR SHARE`. Separate workers can book the same service while
 catalog edits wait. Shared resources such as rooms still serialize. Keep
 the matching PostgreSQL adapter installed. Its Drizzle session registry

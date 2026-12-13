@@ -7,7 +7,7 @@ From this repository's `packages/` directory, run `npm install` and
 vendor directory in your application and install them together.
 
 ```sh
-npm install ./vendor/reserve-engine-0.2.2.tgz ./vendor/reserve-payload-0.2.2.tgz
+npm install ./vendor/reserve-engine-0.2.3.tgz ./vendor/reserve-payload-0.2.3.tgz
 ```
 
 The optional SDK and testing packages use the same version. The engine
@@ -161,3 +161,18 @@ zero records. Compare occupancy and day summaries, including DST changes
 and shared rooms. Freeze old writers, reconcile deltas, switch both paths
 together and retain a rollback copy. Never run two independent writers for
 the same physical resources.
+
+## Upgrading from 0.2.2
+
+All writers for a scope must use the same command locking protocol. On
+PostgreSQL use READ COMMITTED. In a shared checkout, acquire command locks
+before resource locks and keep a consistent order across host operations.
+The lock is released at commit or rollback. SQLite still requires a single
+serialized writer, including the host transaction. A receipt replay covers
+one command. Keep a separate key for the host checkout and provider events.
+
+Validate incoming hours with `validateSchedules` before updating the catalog.
+Use zero-padded HH:mm intervals with a later end on the same day. Date-only
+fields accept real calendar dates and absolute ISO timestamps. Each flexible
+stage must provide its own end. A duplicate resource at the same instant in
+a legacy stages request is rejected regardless of its position.

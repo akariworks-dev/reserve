@@ -8,6 +8,7 @@ import { createPayloadStorage, reservationCollections } from '@reserve/payload'
 import { createReserveClient } from '@reserve/sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
 import { pg, start } from './payload.js'
+import { testCommandLock } from './command-lock.js'
 
 test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
@@ -19,6 +20,8 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    if (pg) await testCommandLock(t, payload, layout)
+    await assert.rejects(storage.setSchedules('staff0', [null], 0), { code: 'invalid_schedule' })
     await t.test(layout + ' independent collection names, catalog sync and historical import', async () => {
       const modern = createPayloadStorage(payload, { scope, layout, collectionPrefix, serialize: !pg })
       const patch = catalog()

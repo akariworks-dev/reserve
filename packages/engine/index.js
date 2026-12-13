@@ -4,7 +4,7 @@ import { execute } from './commands.js'
 import { id, requireThat } from './rules.js'
 import { check, search } from './search.js'
 
-export { validateCatalog } from './catalog.js'
+export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { ReservationError } from './rules.js'
 export { bookingWindow } from './dist/domain/bookingPolicies.js'

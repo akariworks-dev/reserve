@@ -52,6 +52,7 @@ export async function execute(store, options, action, input) {
   const stages = withStages ? normalize(input.stages) : undefined
   const intent = JSON.stringify([action, claimId, revision, stages])
   return store.transaction(async tx => {
+    await tx.lockCommand?.(actor, key)
     const prior = replay(await tx.command(actor, key), intent)
     if (prior) return prior
     const before = await current(tx, claimId, actor, revision, action)

@@ -89,6 +89,13 @@ export function validateServiceShape(service) {
 }
 
 export function plan(stages, services, options) {
+  const seen = new Set()
+  for (const stage of stages) {
+    const key = JSON.stringify([stage.resource, stage.startTime])
+    requireThat(!seen.has(key), 'invalid_plan')
+    seen.add(key)
+    requireThat(services.get(stage.service)?.durationType !== 'flexible' || stage.endTime, 'invalid_plan')
+  }
   let lines
   try {
     lines = planReservation(stages[0], stages.slice(1), services, {
