@@ -162,3 +162,73 @@ footer {
   border-color: #dfcbc9;
   color: #983d35;
 }
+.account,
+.visits {
+  display: flex;
+  gap: 16px;
+}
+.account {
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.account button {
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+.login {
+  padding: 28px;
+}
+.login h2 {
+  margin: 0;
+}
+.login input,
+.login button {
+  display: block;
+  font: inherit;
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  margin: 8px 0 16px;
+}
+.login input {
+  border: 1px solid #799a93;
+}
+.login button {
+  text-align: center;
+  font-weight: 600;
+}
+.login small,
+.visit small {
+  color: #476461;
+}
+.visits {
+  flex-direction: column;
+  max-width: 620px;
+  margin-top: 28px;
+}
+.visit {
+  display: grid;
+  gap: 6px;
+  background: white;
+  border: 1px solid #cbdcd7;
+  padding: 22px;
+  border-radius: 15px;
+  text-decoration: none;
+}
+.visit:hover {
+  border-color: #10665c;
+}
+@media (max-width: 680px) {
+  header:has(.account) {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .account {
+    gap: 12px;
+  }
+  .login {
+    padding: 18px;
+  }
+}

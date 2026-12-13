@@ -2,6 +2,7 @@ import { Pool } from 'pg'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@reserve/postgres'
 import { catalog, clinicFactory, scope } from './model.js'
 import { checkClinic, operationsServer } from './operations.js'
+import { newPatient, patientPortal, patientTLS, provisionPatients } from './patients.js'
 import { clinicServer } from './server.js'
 
 const consumerName = 'clinic-inbox'
@@ -54,7 +55,8 @@ export function postgresClinic(pool, clock = Date.now) {
   const reserve = bind((scope) => createPostgresStorage(pool, { scope }))
   return {
     reserve,
-    async open(actor, now, create) {
+    async open(actor, now, create, authenticated = false) {
+      let patient
       if (create) {
         await pool.query('DELETE FROM clinic.sessions WHERE expires <= $1', [now])
         await pool.query('INSERT INTO clinic.sessions(actor,expires) VALUES($1,$2)', [
@@ -62,13 +64,17 @@ export function postgresClinic(pool, clock = Date.now) {
           now + 1800000,
         ])
       } else {
-        const { rowCount } = await pool.query(
-          'SELECT 1 FROM clinic.sessions WHERE actor=$1 AND expires>$2',
+        const { rows } = await pool.query(
+          authenticated
+            ? 'SELECT patient FROM clinic.sessions WHERE actor=$1 AND expires>$2 AND patient IS NOT NULL'
+            : 'SELECT 1 FROM clinic.sessions WHERE actor=$1 AND expires>$2',
           [actor, now],
         )
-        if (!rowCount) return
+        if (!rows.length) return
+        patient = rows[0].patient
       }
       return {
+        patient,
         async save(batch) {
           // A single row update retains offers from concurrent browser tabs.
           await pool.query(
@@ -131,30 +137,42 @@ if (import.meta.main) {
   pool.on('error', () => console.error('Clinic pool connection lost'))
   const setup = process.argv.includes('--setup')
   const check = process.argv.includes('--check')
-  if (setup || check) {
+  const issue = process.argv.includes('--new-patient')
+  const patients = process.argv.includes('--patients') || issue
+  if (setup || check || issue) {
     try {
-      if (setup && check) throw Error('Choose --setup or --check')
-      if (setup) await provisionClinic(pool)
-      await checkClinic(pool)
-      console.log('Clinic database ready')
+      if ([setup, check, issue].filter(Boolean).length > 1)
+        throw Error('Choose --setup, --check or --new-patient')
+      if (setup) {
+        await provisionClinic(pool)
+        if (patients) await provisionPatients(pool)
+      }
+      await checkClinic(pool, patients)
+      if (issue) console.log(await newPatient(pool))
+      else console.log('Clinic database ready')
     } finally {
       await pool.end()
     }
   } else {
     const app = postgresClinic(pool)
-    await checkClinic(pool)
+    const portal = patients ? patientPortal(pool, patientTLS(process.env)) : undefined
+    if (!patients && (process.env.RESERVE_CLINIC_TLS_CERT || process.env.RESERVE_CLINIC_TLS_KEY))
+      throw Error('Use --patients to start the HTTPS portal')
+    await checkClinic(pool, patients)
     const health = { errors: 0, lastSuccess: 0 }
-    const server = clinicServer(Date.now, app)
+    const server = clinicServer(Date.now, app, portal)
     const port = Number(process.env.PORT ?? 4300)
     const opsPort = process.env.RESERVE_CLINIC_OPS_PORT
-    const ops = opsPort ? operationsServer(pool, app, health) : undefined
+    const ops = opsPort ? operationsServer(pool, app, health, patients) : undefined
     if (ops) {
       const n = Number(opsPort)
       if (!Number.isInteger(n) || n < 1 || n > 65535 || n === port)
         throw Error('Use a separate TCP port for RESERVE_CLINIC_OPS_PORT')
       ops.listen(n, '127.0.0.1')
     }
-    server.listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
+    server.listen(port, '127.0.0.1', () =>
+      console.log((patients ? 'https' : 'http') + '://127.0.0.1:' + port),
+    )
     let stopped = false
     let timer
     let lastReport = 0

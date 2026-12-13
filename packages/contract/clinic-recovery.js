@@ -3,6 +3,7 @@ import { postgresClinic, provisionClinic } from '../examples/clinic/postgres.js'
 import { checkClinic } from '../examples/clinic/operations.js'
 import { scope } from '../examples/clinic/model.js'
 import { clinicClock, listen, offer } from './clinic-http.js'
+import { preparePatients } from './clinic-patients.js'
 
 async function counts(pool) {
   const result = {}
@@ -113,6 +114,7 @@ export async function prepareClinic(pool) {
   )
   const report = await fault.drain()
   assert.equal(report.failures[0].error, lost)
+  const recoverPatients = await preparePatients(pool)
   const state = await hostState(pool)
   assert.equal(state.inbox.length, 1)
   assert.equal(state.orders[0].status, 'confirmed')
@@ -178,5 +180,6 @@ export async function prepareClinic(pool) {
     } finally {
       await server.close()
     }
+    await recoverPatients(destination)
   }
 }

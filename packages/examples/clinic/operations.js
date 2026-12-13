@@ -17,15 +17,20 @@ const required = Object.entries(catalog()).flatMap(([kind, rows]) =>
   rows.map(({ id }) => ({ kind, ref: id })),
 )
 
-export async function checkClinic(pool) {
+export async function checkClinic(pool, patients = false) {
   const { rows } = await pool.query({
     text: `SELECT name, privilege FROM jsonb_each($1::jsonb) AS tables(name, permissions)
       CROSS JOIN LATERAL jsonb_array_elements_text(permissions) AS p(privilege)
       WHERE NOT has_table_privilege(name, privilege)`,
-    values: [JSON.stringify(grants)],
+    values: [JSON.stringify(patients ? { ...grants, 'clinic.patients': ['SELECT'] } : grants)],
     query_timeout: 3000,
   })
   if (rows.length) throw Error('Missing ' + rows[0].privilege + ' on ' + rows[0].name)
+  if (patients)
+    await pool.query({
+      text: 'SELECT s.patient,p.digest FROM clinic.sessions s JOIN clinic.patients p ON p.id=s.patient LIMIT 0',
+      query_timeout: 3000,
+    })
   const missing = await pool.query({
     text: `SELECT r.kind, r.ref FROM jsonb_to_recordset($2::jsonb) AS r(kind text, ref text)
       WHERE NOT EXISTS (SELECT 1 FROM reserve_core.catalog c
@@ -69,7 +74,7 @@ function metrics({ writes, outcomes, queue, pool }, worker) {
 }
 
 // A separate loopback listener. No visitor cookies, request input or raw errors.
-export function operationsServer(pool, app, worker) {
+export function operationsServer(pool, app, worker, patients = false) {
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     const send = (status, body) =>
@@ -80,7 +85,7 @@ export function operationsServer(pool, app, worker) {
     if (req.url === '/livez') return send(200, 'ok\n')
     try {
       if (req.url === '/readyz') {
-        await checkClinic(pool)
+        await checkClinic(pool, patients)
         return send(200, 'ready\n')
       }
       if (req.url === '/metrics') return send(200, metrics(await app.diagnostics(), worker))

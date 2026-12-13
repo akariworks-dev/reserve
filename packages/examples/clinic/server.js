@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { ReservationError } from '@reserve/engine'
@@ -55,11 +56,11 @@ function days(now) {
   return result
 }
 
-function page(title, content) {
+function render(title, content, signedIn) {
   return `<!doctype html><html lang="pl"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${title} · Klinika Parkowa</title><style>${style}</style></head>
-    <body><header><strong><span>✚</span> Klinika Parkowa</strong><small>Rezerwacje · Demo</small></header>
+    <body><header><strong><span>✚</span> Klinika Parkowa</strong>${signedIn ? `<div class="account"><a href="/">Kalendarz</a><a href="/visits">Moje wizyty</a>${button('/logout', 'Wyloguj się')}</div>` : '<small>Rezerwacje · Demo</small>'}</header>
     <main><p class="eyebrow">Diagnostyka &nbsp; / &nbsp; Warszawa</p><h1>${title}</h1>
     ${content}</main><footer>Dane przykładowe · Czas lokalny w Warszawie · Sesja trwa 30 minut</footer></body></html>`
 }
@@ -72,8 +73,11 @@ const home = '<a href="/">Wróć do kalendarza</a>'
 // submits an opaque offer ID. Reloads and retries keep the same command keys.
 const actor = (cookie) => createHash('sha256').update(cookie).digest('hex')
 
-export function clinicServer(clock = Date.now, app = inMemory(clock)) {
-  return createServer(async (req, res) => {
+export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
+  const handler = async (req, res) => {
+    let signedIn = false
+    const page = (title, content) => render(title, content, signedIn)
+    res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader(
       'Content-Security-Policy',
@@ -84,18 +88,58 @@ export function clinicServer(clock = Date.now, app = inMemory(clock)) {
     const redirect = (location) => res.writeHead(303, { Location: location }).end()
     try {
       const now = clock()
-      let cookie = req.headers.cookie?.match(/(?:^|; *)clinic=([a-f0-9-]{36})(?:;|$)/)?.[1]
-      let offers = cookie && (await app.open(actor(cookie), now, false))
-      if (!offers) {
-        cookie = randomUUID()
-        offers = await app.open(actor(cookie), now, true)
-        res.setHeader(
-          'Set-Cookie',
-          'clinic=' + cookie + '; Path=/; Max-Age=1800; HttpOnly; SameSite=Strict',
+      const url = new URL(req.url, 'http://localhost')
+      let offers, principal
+      if (portal) {
+        const session = await portal.session({ req, res, url, now, app, send, page, redirect })
+        if (res.writableEnded) return
+        offers = session.offers
+        principal = session.principal
+        signedIn = true
+      } else {
+        let cookie = req.headers.cookie?.match(/(?:^|; *)clinic=([a-f0-9-]{36})(?:;|$)/)?.[1]
+        offers = cookie && (await app.open(actor(cookie), now, false))
+        if (!offers) {
+          cookie = randomUUID()
+          offers = await app.open(actor(cookie), now, true)
+          res.setHeader(
+            'Set-Cookie',
+            'clinic=' + cookie + '; Path=/; Max-Age=1800; HttpOnly; SameSite=Strict',
+          )
+        }
+        principal = actor(cookie)
+      }
+      const context = { scope, principal, timezone, offering: 'diagnostics' }
+      if (portal && req.method === 'GET' && url.pathname === '/visits') {
+        const value = url.searchParams.get('page') ?? '1'
+        if (!/^[1-9]\d{0,5}$/.test(value)) return send(400, page('Nieprawidłowa strona', home))
+        const number = Number(value)
+        const { entries, more } = await portal.visits(
+          context,
+          app.reserve.forRequest(context),
+          (number - 1) * 8,
+        )
+        const cards = entries
+          .map((visit) => {
+            const [doctor, exam] = visit.plan.steps
+            const start = Date.parse(doctor.startTime)
+            const status = visit.status === 'cancelled' ? 'Anulowana' : 'Potwierdzona'
+            return `<a class="visit" href="/visit/${visit.id}"><small>${status}</small>
+            <b>${label.format(start)} ${date.format(start).slice(0, 4)} · ${time.format(start)} – ${time.format(Date.parse(exam.endTime))}</b>
+            Konsultacja i USG · lek. ${doctors[doctor.resourceIds[0]]}</a>`
+          })
+          .join('')
+        return send(
+          200,
+          page(
+            'Moje wizyty',
+            `<div class="actions"><a href="/">Umów wizytę</a></div>
+          <div class="visits">${cards || '<p>Brak wizyt do wyświetlenia.</p>'}</div>
+          <div class="actions">${number > 1 ? `<a href="/visits?page=${number - 1}">Poprzednia strona</a>` : ''}
+          ${more ? `<a href="/visits?page=${number + 1}">Następna strona</a>` : ''}</div>`,
+          ),
         )
       }
-      const context = { scope, principal: actor(cookie), timezone, offering: 'diagnostics' }
-      const url = new URL(req.url, 'http://localhost')
       const [, action, token, revision] = url.pathname.split('/')
       const changing = action === 'change' && token
       if (req.method === 'GET' && (url.pathname === '/' || changing)) {
@@ -217,7 +261,8 @@ export function clinicServer(clock = Date.now, app = inMemory(clock)) {
       console.error('Clinic request failed')
       return send(500, page('Nie udało się dokończyć operacji', home))
     }
-  })
+  }
+  return portal ? createSecureServer(portal.tls, handler) : createServer(handler)
 }
 
 if (import.meta.main) {

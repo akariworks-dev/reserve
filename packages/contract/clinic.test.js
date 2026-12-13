@@ -152,3 +152,10 @@ test('private probes expose only aggregate metrics and fail closed on a database
     assert.equal(await response.text(), 'unavailable\n')
   }
 })
+
+test('the patient portal refuses to start without a TLS certificate and private key', async () => {
+  const { patientTLS, patientPortal } = await import('../examples/clinic/patients.js')
+  for (const env of [{}, { RESERVE_CLINIC_TLS_KEY: 'key' }, { RESERVE_CLINIC_TLS_CERT: 'cert' }])
+    assert.throws(() => patientTLS(env), /RESERVE_CLINIC_TLS_CERT/)
+  assert.throws(() => patientPortal({}, {}), /HTTPS/)
+})

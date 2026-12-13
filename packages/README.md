@@ -73,7 +73,7 @@ is set, use a separate empty local test database for Payload schema push.
 ## Rehearse a PostgreSQL restore
 
 Use a fresh disposable local PostgreSQL 17 cluster. Provide a role that can
-create databases and matching `pg_dump` and `pg_restore` binaries on `PATH`.
+create databases, matching `pg_dump` and `pg_restore` binaries, and OpenSSL on `PATH`.
 Build once, then run [the restore test](./contract/restore.js) from `packages/`.
 
 ```sh
@@ -86,7 +86,9 @@ restores them into a temporary database on the same cluster. It checks all six
 engine tables for the native fixture. The [clinic recovery test](./contract/clinic-recovery.js)
 also reopens browser sessions, replays checkout, protects occupied capacity,
 cancels the visit and retries an interrupted delivery without duplicating the
-inbox entry. An intentional failed order produces one HTTP 500 before backup.
+inbox entry. The [patient test](./contract/clinic-patients.js) uses a temporary
+certificate and a key issued before backup to verify login, isolation, expiry
+and logout over HTTPS after restore. An intentional failed order produces one HTTP 500 before backup.
 The test removes its temporary database and retains the source fixtures.
 Rehearse the host's own restore, roles and permissions separately.
 
@@ -110,7 +112,7 @@ cover booking, rescheduling, stale forms, cancellation, session expiry and the o
 
 Use a dedicated local demo database and set `RESERVE_CLINIC_PG` to its
 connection URL. From `packages/` after `npm ci`, run the first command once
-to provision the schemas and example catalog. Use the second to start or
+to provision the schemas and example catalog. The second checks the database. Use the third to start or
 restart the server on `127.0.0.1:4300`.
 
 ```sh
@@ -123,8 +125,9 @@ The [PostgreSQL host](./examples/clinic/postgres.js) uses the same HTML forms
 as the in-memory demo. It stores a hash of the session cookie and up to 256
 recent offers per session. A valid cookie survives a restart. Expired sessions
 lose access after 30 minutes and are removed when a new session opens.
-The example uses a single clinic scope and synthetic visits. It has no
-patient login, identity recovery or external messaging. Use test data only.
+The default guest mode loses access on expiry. The optional [patient portal](#patient-portal-over-https)
+supports signing in again. Both modes use synthetic data in the same clinic
+scope with no external messaging.
 
 The hold, conversion, confirmation and clinic order commit together.
 Each reschedule or cancellation updates the order in the same transaction as the booking. An older receipt
@@ -141,6 +144,44 @@ delivery. Process counters reset on restart. The queue is read from the database
 See the [clinic load test](./benchmarks.md#clinic-http-and-postgresql).
 
 See [multi-step planning and plugins](./integration.md#find-a-complete-plan) for the corresponding API.
+
+## Patient portal over HTTPS
+
+From `packages/` after `npm run build`, set `RESERVE_CLINIC_PG` as above.
+Provision the demo with a setup role, then issue one random access key per
+test account in a private terminal. Keep keys out of logs and version control.
+
+```sh
+node examples/clinic/postgres.js --setup --patients
+node examples/clinic/postgres.js --new-patient
+```
+
+The optional setup adds `clinic.patients`, a nullable foreign key on
+`clinic.sessions` and an order index. Guest sessions and the engine schema
+stay unchanged. The runtime role also needs SELECT on `clinic.patients`.
+Issuing keys requires INSERT. Use a locally trusted certificate with an
+IP SAN for `127.0.0.1`. Set both variables to file paths outside this repo.
+
+```sh
+export RESERVE_CLINIC_TLS_CERT=/path/to/clinic.pem
+export RESERVE_CLINIC_TLS_KEY=/path/to/clinic-key.pem
+node examples/clinic/postgres.js --check --patients
+node examples/clinic/postgres.js --patients
+```
+
+Visit `https://127.0.0.1:4300/login` and enter the key. **Moje wizyty** lists
+this account's visits, including cancellations. Choose **Umów wizytę** to book.
+Signing out invalidates this browser session. Signing back in with the same
+key restores access, even after 30 minutes or a restart. Earlier guest visits
+stay with their original sessions. To run the guest host, unset both TLS
+variables and omit `--patients`.
+
+The [portal](./examples/clinic/patients.js) checks the loopback host and POST
+origin and rotates the Secure, HttpOnly, SameSite=Strict cookie on login.
+It stores hashes of random keys and session tokens. The reusable key grants
+full access to the test account. This example has no identity verification,
+lost-key recovery or production abuse controls. Use only on loopback with
+synthetic data. The separate monitoring listener still uses HTTP.
 
 ## Monitor the clinic
 
