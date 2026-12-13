@@ -11,7 +11,7 @@ import { archive, version } from "../../data/release";
 
 ### Keep your calendar
 
-FullCalendar? Something you built in a shed in 2014? Keep it. [Ask the server what it supports](/adapters/#discover-server-features) with `api.capabilities()`. Then [map the slots](/adapters/#connect-a-third-party-calendar) to your own events. If you skip ahead to Friday while Thursday is still loading, Friday wins.
+Use FullCalendar or your own calendar component. [Ask the server what it supports](/adapters/#discover-server-features) with `api.capabilities()`. Then [map the slots](/adapters/#connect-a-third-party-calendar) to your own events. If you switch days while a request is loading, the adapter ignores the old response.
 
 ### Make the rules once
 
@@ -21,8 +21,4 @@ Need two hours’ notice to set up the room? Add a [booking window](/policies/).
 
 The package name changed to `@wojtowicz-artur/reservation-engine`. Your server still calls `payloadReserve()`. [Remove the old calendar imports](/adapters/#upgrading-from-4x) and regenerate your Payload import map. Before switching writers, check [transactions](/concurrency/) and [migrations](https://github.com/wojtowicz-artur/payload-reserve/blob/main/migrations/README.md).
 
-## Earlier builds
-
-**5.0.0-rc.0** was an internal build. It introduced [retry-safe checkout](/booking-commands/), [multi-stage holds](/slot-holds/#hold-an-itinerary) and [reservation revisions](/reliability/).
-
-The [older 4.x entries](https://github.com/wojtowicz-artur/payload-reserve/blob/main/CHANGELOG.md) cover the original plugin. This download targets Payload 3. The [standalone workspace for Payload 4](https://github.com/wojtowicz-artur/payload-reserve/tree/main/packages) is separate.
+This download targets Payload 3. The [standalone workspace for Payload 4](https://github.com/wojtowicz-artur/payload-reserve/tree/main/packages) is separate.

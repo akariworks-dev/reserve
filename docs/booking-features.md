@@ -59,7 +59,7 @@ Used for day-rate resources: hotel rooms, venue hire, equipment daily rental.
 
 ## Multi-Resource Bookings
 
-You’ve booked the room. The projector, regrettably, has a prior engagement. To book everything together, put the room in `resource`, set its `service` and `startTime`, then list the projector and screen in `items`.
+To book a room, a projector and a screen together, put the room in `resource`, set its `service` and `startTime`, then list the projector and screen in `items`.
 
 ```typescript
 await payload.create({

@@ -1,6 +1,6 @@
 # Booking policies
 
-Two hours’ notice to arrange eight chairs? Fair enough. Set `minimumNoticeMinutes` to `120`. At 08:31 the 10:30 slot is already off the table, even if someone saved the link yesterday.
+To require two hours’ notice, set `minimumNoticeMinutes` to `120`. At 08:31, customers can no longer book the 10:30 slot for that day.
 
 Here’s a 30-day booking window with two hours’ notice and a limit of two people for private lessons. The rules run synchronously on the server. Leave out `bookingPolicies` to skip these checks.
 
