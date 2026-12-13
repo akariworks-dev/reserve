@@ -1,0 +1,54 @@
+---
+import BookingDemo from "./BookingDemo.astro";
+import Scenarios from "./Scenarios.astro";
+
+const examples = [
+  ["demo", "Hold", "One room, two requests", "Hold 10:30 for 30 seconds. See what happens when someone else tries the same slot.", "/slot-holds/"],
+  ["capacity", "Capacity", "Will the group fit?", "A workshop has 12 seats. Seven are taken. Change the group size to check the remaining capacity.", "/booking-features/"],
+  ["buffers", "Buffers", "Leave time to reset", "A session ends at 10:00. Adjust the cleanup time to see when the next guest can start.", "/booking-features/"],
+  ["resources", "Resources", "Book the room and the coach", "Choose a 30-minute session. The room and the coach must both be free at the same time.", "/booking-features/#multi-resource-bookings"],
+  ["notice", "Notice", "How late is too late?", "It’s 09:00 UTC. Set the minimum notice and see which appointments are still open.", "/policies/"],
+  ["zones", "Time zones", "When 02:15 happens twice", "On 31 October 2027 the clocks go back in Warsaw. Pick a start time and compare the two instants.", "/timezones/#repeated-local-times"],
+] as const;
+---
+<section class="examples" aria-label="Interactive examples" data-pagefind-ignore>
+  <div class="wrap lab">
+    <div class="directory">
+      <div class="mono kicker">Interactive examples</div>
+      <h2>Try Reserve<span>.</span></h2>
+      <nav aria-label="Select example">
+        {examples.map(([id,label], i) => <a href={"#" + id} aria-controls={"panel-" + id}>
+          <span class="mono">0{i+1}</span>{label}<span aria-hidden="true">→</span>
+        </a>)}
+      </nav>
+    </div>
+    <div class="panels">
+      {examples.map(([id,,title,description,guide], i) => (
+        <article id={"panel-" + id} aria-labelledby={"title-" + id} hidden={i !== 0}>
+          <h3 id={"title-" + id}>{title}</h3>
+          <p class="brief">{description}</p>
+          {id === "demo" ? <BookingDemo /> : <Scenarios kind={id}/>}
+          <div class="note"><span>Local simulation · No booking requests</span><a href={guide}>Read guide →</a></div>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>
+<script>
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".directory nav a")];
+  function showExample() {
+    const active = links.find(link => link.hash === location.hash) ?? links[0];
+    for (const link of links) {
+      const panel = document.getElementById(link.getAttribute("aria-controls")!)!;
+      panel.hidden = link !== active;
+      if (panel.hidden) link.removeAttribute("aria-current");
+      else link.setAttribute("aria-current", "true");
+    }
+    if (active && active.hash === location.hash) {
+      document.getElementById(active.hash.slice(1))?.focus({preventScroll:true});
+      document.querySelector(".examples")?.scrollIntoView();
+    }
+  }
+  window.addEventListener("hashchange", showExample);
+  showExample();
+</script>

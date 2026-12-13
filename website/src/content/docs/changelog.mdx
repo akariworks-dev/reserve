@@ -1,9 +1,15 @@
 ---
 title: Changelog
-description: See what changed in the Payload 3 release candidate, download the plugin and check the upgrade steps for 4.x.
+description: Changes in the standalone engine and the Payload 3 plugin, with migration instructions for each.
 ---
 
-import { archive, version } from "../../data/release";
+import { archive, engineVersion, version } from "../../data/release";
+
+## Standalone engine {engineVersion}
+
+The engine now reports [booking decisions and conflicts](/engine-monitoring/#observe-decisions-and-deliveries). Check [queue health](/engine-monitoring/#inspect-queue-health) to see whether committed events are waiting for delivery.
+
+[Build the private packages](/integration/#install-the-private-packages) for PostgreSQL or Payload 4. Read the [migration notes](/engine-migrations/#moving-to-0100) before switching writers.
 
 ## Payload 3 plugin {version}
 
@@ -21,4 +27,4 @@ Need two hours’ notice to set up the room? Add a [booking window](/policies/).
 
 The package name changed to `@wojtowicz-artur/reservation-engine`. Your server still calls `payloadReserve()`. [Remove the old calendar imports](/adapters/#upgrading-from-4x) and regenerate your Payload import map. Before switching writers, check [transactions](/concurrency/) and [migrations](https://github.com/wojtowicz-artur/reservation-engine/blob/main/migrations/README.md).
 
-[Check your installation before going live](/getting-started/#before-going-live). The [standalone workspace for Payload 4](/standalone/) is separate.
+[Check your installation before going live](/getting-started/#before-going-live). The [standalone engine](/engine/) is separate.

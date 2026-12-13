@@ -24,7 +24,7 @@ const plugin = [
 
 // Each section starts a new page. Keep GitHub anchors usable across page breaks.
 const chapters = [
-  ["engine-setup", "Installation and catalog", "Install the private packages"],
+  ["integration", "Installation and catalog", "Install the private packages"],
   ["engine-bookings", "Checkout and planning", "Bind checkout and policies"],
   ["engine-delivery", "Plugins and delivery", "Register plugins"],
   [
@@ -39,18 +39,17 @@ export const sidebar = [
   "guides",
   {
     label: "Standalone engine",
-    items: ["standalone", ...chapters.map(([slug]) => slug)],
+    items: ["engine", ...chapters.map(([slug]) => slug)],
   },
   {
     label: "Payload 3 plugin",
-    items: [
-      ...plugin.map(([label, ...items]) => ({ label, items })),
-      "changelog",
-    ],
+    items: [...plugin.map(([label, ...items]) => ({ label, items }))],
   },
+  "changelog",
 ];
 
 export async function syncDocs() {
+  const { version } = JSON.parse(await read("packages/engine/package.json"));
   const pages = new Map();
   const anchors = new Map();
   const integration = await read("packages/integration.md");
@@ -71,7 +70,7 @@ export async function syncDocs() {
   }
   for (const [slug] of chapters)
     if (!pages.has(slug)) throw new Error("Missing " + slug);
-  pages.set("standalone", await read("packages/README.md"));
+  pages.set("engine", await read("packages/README.md"));
   pages.set("guides", await read("docs/README.md"));
   for (const [, ...slugs] of plugin) {
     for (const slug of slugs)
@@ -81,7 +80,8 @@ export async function syncDocs() {
   for (const [slug, markdown] of pages) {
     const [heading, ...lines] = markdown.split("\n");
     if (!heading.startsWith("# ")) throw new Error("Missing title for " + slug);
-    const engine = slug === "standalone" || slug.startsWith("engine-");
+    const engine =
+      slug === "engine" || slug === "integration" || slug.startsWith("engine-");
     const directory = engine ? "packages/" : "docs/";
     const body = lines
       .join("\n")
@@ -91,13 +91,13 @@ export async function syncDocs() {
       .replace(
         /\]\((?:\.\.\/packages\/|\.\/)integration\.md(?:#([\w-]+))?\)/g,
         (_, id) => {
-          if (!id) return "](/engine-setup/)";
+          if (!id) return "](/integration/)";
           if (!anchors.has(id))
             throw new Error("Unknown integration anchor " + id);
           return "](/" + anchors.get(id) + "/#" + id + ")";
         },
       )
-      .replaceAll("](../packages/README.md", "](/standalone/")
+      .replaceAll("](../packages/README.md", "](/engine/")
       .replace(/\]\(\.\/([\w-]+)\.md(?=[#)])/g, (_, name) =>
         pages.has(name)
           ? "](/" + name + "/"
@@ -105,7 +105,9 @@ export async function syncDocs() {
       )
       .replaceAll("](../", "](" + repo)
       .replaceAll("](./", "](" + repo + directory);
-    const title = JSON.stringify(heading.slice(2));
+    const title = JSON.stringify(
+      heading.slice(2) + (engine ? " · v" + version : ""),
+    );
     await writeFile(
       new URL(slug + ".md", target),
       generated + "title: " + title + "\n---\n\n" + body.trim() + "\n",

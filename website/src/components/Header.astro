@@ -1,26 +1,26 @@
 ---
-import enginePackage from "../../../packages/engine/package.json";
-import { version as pluginVersion } from "../data/release";
+import { engineVersion, version } from "../data/release";
 import Search from "@astrojs/starlight/components/Search.astro";
 import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
 import { Icon } from "@astrojs/starlight/components";
 
 const { hasSidebar, siteTitleHref, siteTitle } = Astro.locals.starlightRoute;
-const engine = /^\/(standalone|engine-)/.test(Astro.url.pathname);
-const version = engine ? enginePackage.version : pluginVersion;
+const standalone = ["/", "/engine/", "/integration/", "/changelog/"].includes(Astro.url.pathname) || Astro.url.pathname.startsWith("/engine-");
 const links = [
   ["Docs", "/guides/"],
+  ...(!hasSidebar ? [["Demos", "/#demo"]] : []),
   ["REST API", "/rest-api/"],
-  ["Standalone", "/standalone/"],
+  ["Configuration", "/configuration/"],
   ["Changelog", "/changelog/"],
 ];
 ---
 
 <div class="topbar grid-joints">
   <a class="brand" href={siteTitleHref} translate="no">
-    <img src="/favicon.svg" width="27" height="27" alt="" />{siteTitle}
-    {Astro.url.pathname !== "/guides/" && <span class="version">v{version}</span>}
+    {hasSidebar ? <><img src="/favicon.svg" width="27" height="27" alt="" />{siteTitle}</> :
+      <img class="akari" src="/akari.svg" width="118" alt="AKARI — Reservation Engine" />}
+    {Astro.url.pathname !== "/guides/" && <span class="version">{standalone ? `Engine v${engineVersion}` : `Payload 3 · v${version}`}</span>}
   </a>
   <nav aria-label={siteTitle} class="links">
     {links.map(([label, url]) => (
@@ -42,7 +42,7 @@ const links = [
           {links.map(([label, url]) => <a href={url}>{label}</a>)}
           <a href="/adapters/">UI adapters</a>
           <a href="/policies/">Booking policies</a>
-          <a href="/configuration/">Plugin configuration</a>
+          <a href="/engine/">Standalone engine</a>
         </nav>
       </>
     )}
@@ -80,6 +80,7 @@ const links = [
     border-inline: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
   }
+  .brand img.akari { width: clamp(5.5rem, 11vw, 7.375rem); }
   .version {
     color: var(--muted);
     font: 400 .74rem var(--sl-font-mono);

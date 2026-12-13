@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { archive, version } from "../src/data/release";
+import { archive, engineVersion, version } from "../src/data/release";
 
 test("the demo releases, confirms, remembers and resets slots locally", async ({ page }) => {
   const requests: string[] = [];
@@ -116,7 +116,7 @@ test("small screens retain navigation, demo and readable content", async ({ page
 
 test("the changelog links to a checked release and the launch checklist", async ({ page, request }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: `What’s new in v${version}` }).click();
+  await page.getByRole("link", { name: `What’s new in v${engineVersion}` }).click();
   await expect(page.locator("h1")).toHaveText("Changelog");
   await expect(page.getByRole("link", { name: "Download the plugin" })).toHaveAttribute("href", archive);
   const file = await request.get(archive);
@@ -131,8 +131,93 @@ test("the changelog links to a checked release and the launch checklist", async 
 test("guides separate standalone metrics from the plugin installer", async ({ page }) => {
   await page.goto("/guides/");
   await page.locator("main").getByRole("link", { name: "Metrics", exact: true }).click();
-  await expect(page.locator("h1")).toHaveText("Metrics and queue health");
+  await expect(page.locator("h1")).toHaveText(`Metrics and queue health · v${engineVersion}`);
   await expect(page.locator("main")).toContainText("inspectOutbox");
   await page.goto("/roadmap/");
   await expect(page).toHaveURL(/getting-started\/#before-going-live$/);
+});
+
+test("the workshop, cleanup and shared calendar examples enforce capacity", async ({ page }) => {
+  await page.goto("/#capacity");
+  const demo = page.locator("reserve-scenario:visible");
+  const result = demo.getByRole("status");
+  await demo.getByLabel("5 guests").check();
+  await expect(result).toContainText("Group fits");
+  await demo.getByLabel("6 guests").check();
+  await expect(result).toContainText("One seat short");
+  await page.locator('a[href="#buffers"]').click();
+  await demo.getByLabel("30 min").check();
+  await expect(result).toContainText("Next start at 10:30");
+  await demo.getByLabel("0 min", { exact: true }).check();
+  await expect(result).toContainText("Next start at 10:00");
+  await page.locator('a[href="#resources"]').click();
+  await demo.getByLabel("10:00").check();
+  await expect(result).toContainText("Room A is busy");
+  await demo.getByLabel("11:00").check();
+  await expect(result).toContainText("Coach is busy");
+  await demo.getByLabel("11:30").check();
+  await expect(result).toContainText("Both available");
+  await page.goBack();
+  await expect(result).toContainText("Next start at 10:00");
+});
+
+test("notice includes the cutoff and repeated wall times have distinct instants", async ({ page }) => {
+  await page.goto("/#notice");
+  const demo = page.locator("reserve-scenario:visible");
+  const result = demo.getByRole("status");
+  await demo.getByLabel("2 hours").check();
+  await expect(result).toContainText("2 available");
+  await demo.getByLabel("4 hours").check();
+  await expect(result).toContainText("No available slots");
+  await page.locator('a[href="#zones"]').click();
+  await expect(result).toContainText("00:15 UTC");
+  await expect(demo.locator(".visual")).toContainText("02:15 GMT+2");
+  await demo.getByLabel("Second 02:15").check();
+  await expect(result).toContainText("01:15 UTC");
+  await expect(demo.locator(".visual")).toContainText("02:15 GMT+1");
+});
+
+test("example links work on small screens and the calendar folds", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  await page.locator("#toggle").click();
+  await expect(page.locator("#stack")).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#stack").click();
+  await expect(page.locator("#stack")).toHaveAttribute("aria-pressed", "true");
+  for (const id of ["capacity", "buffers", "notice", "resources", "zones", "demo"]) {
+    await page.locator(`.directory a[href="#${id}"]`).click();
+    await expect(page.locator("#panel-" + id)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  }
+});
+
+test("the collapsed tile covers only day 14", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.locator("#toggle").click();
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:900});
+    const cell = await page.locator('[data-day="14"]').boundingBox();
+    const tile = await page.locator('#stack .face').boundingBox();
+    for (const key of ["x","y","width","height"] as const) {
+      expect(Math.abs(cell![key] - tile![key])).toBeLessThan(0.1);
+    }
+    await expect(page.locator('#stack .edge').first()).toHaveCSS("transform", "matrix(1, 0, 0, 0, 0, 0)");
+  }
+});
+
+test("engine documentation and Payload 3 downloads use their own versions", async ({page}) => {
+  await page.goto("/");
+  await expect(page.locator(".brand .version")).toContainText(engineVersion);
+  await expect(page.locator(".setup h2")).toContainText(version);
+  await page.locator(".intro .install").click();
+  await expect(page.locator("h1")).toContainText(engineVersion);
+  await page.goto("/integration/");
+  await expect(page.locator("h1")).toContainText(engineVersion);
+  await expect(page.locator("main")).toContainText("reserve-engine-" + engineVersion + ".tgz");
+  await page.goto("/getting-started/");
+  await expect(page.locator(".brand .version")).toContainText(version);
+  await page.goto("/changelog/");
+  await expect(page.locator("main")).toContainText("Standalone engine " + engineVersion);
+  await expect(page.locator("main")).toContainText("Payload 3 plugin " + version);
 });

@@ -1,6 +1,6 @@
 # Reservation Engine website
 
-The Astro and Starlight site has two documentation paths. The homepage demo and downloadable archive use the Payload 3 plugin. The standalone guides cover the private engine packages, native PostgreSQL and Payload 4.
+The landing page and documentation use Astro and Starlight. This private project shares the typography, layout, and layered mark of [Regpick](https://github.com/wojtowicz-artur/regpick/tree/main/website). Reserve is element 03 (Re) of the AKARI family. Its calendar and controls use ultramarine (#2345CE). The package and documentation retain the Reservation Engine name.
 
 Run these commands from `website/` with Node 24 and npm. The site reads the engine's package metadata, documentation and pure domain modules from the parent checkout. No Payload server or database is needed.
 
@@ -36,6 +36,8 @@ Set `CHROMIUM_PATH` to use an existing local Chromium installation. The build ch
 ## Booking demo
 
 The booking demo runs entirely in the browser. The engine generates candidate times and checks capacity against a sample meeting room schedule in UTC. The 30-second hold and confirmed slots live in memory until reset or reload. A second capacity check simulates someone else trying the same time. The conflict message and SDK snippet illustrate what a real server would do. The demo sends no booking requests.
+
+Each example has a stable link. Use `/#demo` for holds, `/#capacity` for a workshop, `/#buffers` for cleanup, `/#resources` for a room and coach, `/#notice` for the minimum notice policy and `/#zones` for the repeated hour in Warsaw. The scenarios in `src/components/Scenarios.astro` run against fixed sample data. Capacity and booking windows use the domain modules. The time zone example uses the browser’s Intl formatter.
 
 ## Release downloads
 
