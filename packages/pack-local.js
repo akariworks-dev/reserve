@@ -18,9 +18,15 @@ try {
     }
     await copyFile('../LICENSE', join(target, 'LICENSE'))
     if (name === 'engine') await cp('engine/dist', join(target, 'dist'), { recursive: true })
-    const [archive] = JSON.parse(execFileSync(process.execPath, [
+    const report = JSON.parse(execFileSync(process.execPath, [
       process.env.npm_execpath, 'pack', '--json', '--ignore-scripts', '--pack-destination', output,
     ], { cwd: target, encoding: 'utf8' }))
+    // npm 11 returns an array. npm 12 keys the report by package name.
+    const archives = Object.values(report)
+    const [archive] = archives
+    if (archives.length !== 1 || archive?.name !== '@reserve/' + name || !Array.isArray(archive.files)) {
+      throw Error('Unexpected npm pack result for ' + name)
+    }
     const files = new Set(archive.files.map(f => f.path))
     const required = ['index.js', 'index.d.ts', 'LICENSE']
     if (name === 'engine') required.push('dist/domain/reservationPlan.js', 'dist/domain/bookingPolicies.d.ts')
