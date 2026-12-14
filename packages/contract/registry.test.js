@@ -27,6 +27,8 @@ test('latest checks all eight packages and reports every failure', async () => {
     return registry(url)
   }), /contracts: HTTP 404[\s\S]*sdk: invalid metadata[\s\S]*postgres: timeout/)
   await assert.rejects(audit('1.3.0', registry), /latest is 1.2.0/)
+  assert.equal(seen.size, 9)
+  assert.ok(seen.has('@akariworks/reserve-calendar'))
 })
 
 test('preflight skips identical releases and rejects collisions and rollbacks', async () => {

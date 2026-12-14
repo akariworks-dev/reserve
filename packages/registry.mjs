@@ -24,9 +24,14 @@ export function verifySource(version, mode) {
   }
 }
 
+// The calendar package first ships in 1.3. Earlier stable tags cover eight packages.
+function included(name, version) {
+  return name !== names.calendar || !/^(0\.|1\.[012]\.)/.test(version)
+}
+
 export async function audit(version, request = fetch) {
   channel(version, 'stable')
-  const rows = await Promise.all(Object.values(names).map(async name => {
+  const rows = await Promise.all(Object.values(names).filter(name => included(name, version)).map(async name => {
     try {
       const result = await request('https://registry.npmjs.org/' + name.replace('/', '%2f') + '/latest',
         { signal: AbortSignal.timeout(15000) })
@@ -47,7 +52,7 @@ if (import.meta.main) {
   else {
     const version = newest().slice('reserve-v'.length)
     await audit(version)
-    console.log('All eight npm latest tags match reserve-v' + version)
+    console.log('All expected npm latest tags match reserve-v' + version)
   }
 }
 
