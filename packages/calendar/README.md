@@ -202,3 +202,5 @@ complete snapshot usable only until its original expiry.
 An HTTP 202 does not confirm an export. On retry the outbox consumer lists
 the remote copies again before writing. Monitor failed deliveries and reauthorize
 disconnected accounts before rebinding them.
+
+↑ [Documentation index](https://akariworks.dev/reserve/) · [Calendar guide](https://akariworks.dev/reserve/calendar/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/calendar) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

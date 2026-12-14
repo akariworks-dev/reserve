@@ -1,10 +1,10 @@
 # @akariworks/reserve-recurrence
 
-Experimental Reserve 1.4 workspace package. Use matching local builds of the engine, contracts, SDK and adapters. The published 1.3.0 packages do not include these entry points.
+**Experimental · 1.4.0-rc.1.** Use the same release candidate or matching local builds for the engine, contracts, SDK and adapters. The published 1.3.0 packages do not include these entry points.
 
 ## Payload
 
-For Payload 3 or 4, use `reservationSeriesPlugin` from `@akariworks/reserve-payload/series` with a matching workspace build. It exposes the same eight operations and stores series in the CMS database. The `@akariworks/reserve-recurrence/adapter` entry point supplies the shared operations for transactional adapters. Each adapter must bind the journal and booking store to one transaction and serialize competing writes before checking for retries.
+For Payload 3 or 4, use `reservationSeriesPlugin` from `@akariworks/reserve-payload/series` with matching package versions. It exposes the same eight operations and stores series in the CMS database. The `@akariworks/reserve-recurrence/adapter` entry point supplies the shared operations for transactional adapters. Each adapter must bind the journal and booking store to one transaction and serialize competing writes before checking for retries.
 
 ## Native PostgreSQL server
 
@@ -65,3 +65,5 @@ All endpoints accept POST with JSON. The default prefix is `/api/reserve/series/
 The default range starts at index zero. Set `fromIndex` for a suffix. Pass the entire preview command plus a fresh key. On `stale_revision`, preview again. Individual changes survive bulk moves and cancellations. To delegate one step use a versioned plan and the server step key as `autoAssign`. Set `sameAssignee: true` to require one person across all visits.
 
 Rules support daily and weekly intervals, up to 100 positions in a span of 365 days. Excluded local dates retain their indices. A missing wall time fails validation. A repeated hour defaults to the earlier instant unless `fold` is `later`. The rule timezone governs recurrence and the host timezone governs resource schedules. Provide full calendar coverage for every visit and its buffers.
+
+[Documentation](https://akariworks.dev/reserve/) · [Recurring bookings (preview)](https://github.com/akariworks-dev/reserve/blob/main/docs/recurrence.md) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/recurrence) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

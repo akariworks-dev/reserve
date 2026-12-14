@@ -14,4 +14,4 @@ import { webhooks } from '@akariworks/reserve-webhooks'
 
 Use matching Reserve versions across your application. For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). This package ships ES modules and TypeScript declarations.
 
-[Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/plugin-webhooks) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
+[Documentation](https://akariworks.dev/reserve/) · [Webhook delivery](https://akariworks.dev/reserve/engine-delivery/#register-plugins) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/plugin-webhooks) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
