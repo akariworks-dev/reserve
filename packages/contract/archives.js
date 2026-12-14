@@ -19,12 +19,11 @@ try {
   const install = [
     process.env.npm_execpath,
     'install',
-    '--offline',
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
   ]
-  run([...install, ...(await archives(['contracts', 'sdk']))])
+  run([...install, '--offline', ...(await archives(['contracts', 'sdk']))])
   // Check a browser build before installing the engine or any server-side types.
   await writeFile(
     join(cwd, 'browser.ts'),
@@ -76,7 +75,7 @@ try {
   `,
   ])
   run([
-    ...install,
+    ...install, '--offline',
     ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks', 'calendar'])),
   ])
   run([
@@ -177,7 +176,14 @@ try {
     assert.equal(dead.failures, 1)
   `,
   ])
-  run([...install, ...(await archives(['postgres', 'recurrence']))])
+  // npm ci can cache tarballs without the registry metadata for pg and @types/pg.
+  // Allow fetching their dependency tree, then verify every Reserve package is local.
+  run([...install, '--prefer-offline', ...(await archives(['postgres', 'recurrence']))])
+  const lock = JSON.parse(await readFile(join(cwd, 'package-lock.json'), 'utf8'))
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (path.includes('node_modules/@akariworks/') && !entry.resolved?.startsWith('file:'))
+      throw Error('Expected a local Reserve archive for ' + path)
+  }
   await cp('contract/series-consumer.ts', join(cwd, 'series-consumer.ts'))
   run([resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext',
     '--target', 'ES2022', 'series-consumer.ts'])
