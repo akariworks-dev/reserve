@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { createReserveFactory } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { shiftPlan } from '../engine/dist/plan.js'
+import { shiftPlan } from '@akariworks/reserve/series-support'
 import { moveSchedule, moveStorage, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
 import { previewSeries } from './recurrence-preview.js'
@@ -28,9 +28,9 @@ export async function installSeries(pool) {
 
 function seriesContext({
   pool, scope, actor, timezone = 'UTC', providers = [], offering,
-  rules, plugins, policies, definitions, outbox, clock = Date.now,
+  rules, plugins, policies, transitionPolicies, definitions, outbox, clock = Date.now,
 }) {
-  const bind = createReserveFactory({ rules, plugins, policies, definitions, outbox, clock })
+  const bind = createReserveFactory({ rules, plugins, policies, transitionPolicies, definitions, outbox, clock })
   const context = { scope: id(scope), principal: id(actor), timezone, providers, offering }
   return { pool, scope, actor, timezone, offering, clock, api: store => bind(() => store).forRequest(context) }
 }

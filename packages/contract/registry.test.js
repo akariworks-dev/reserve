@@ -57,11 +57,12 @@ test('new package bootstrap is opt-in and limited to RC staging', async () => {
   assert.deepEqual(await pending(artifacts,'1.2.0-rc.1','rc',missing,true), artifacts)
 })
 
-test('calendar joins the stable audit only when declared by the release tag', async () => {
+test('stable audit includes only the companion packages declared at each release', async () => {
   const { names } = await import('../release.mjs')
   const seen = new Set()
-  for (const version of ['1.2.0','1.3.0']) {
-    const workspaces = Object.keys(names).filter(dir => version !== '1.2.0' || dir !== 'calendar')
+  for (const version of ['1.2.0','1.3.0','1.4.0']) {
+    const workspaces = Object.keys(names).filter(dir =>
+      (version !== '1.2.0' || dir !== 'calendar') && (version === '1.4.0' || dir !== 'recurrence'))
     const packages = taggedNames(version, path => path === 'package.json'
       ? { workspaces } : { version, name:names[path.split('/')[0]] })
     seen.clear()
@@ -71,7 +72,8 @@ test('calendar joins the stable audit only when declared by the release tag', as
       return Response.json({ name, version, dist:{ integrity:'sha512-test' } })
     })
     assert.equal(seen.size, workspaces.length)
-    assert.equal(seen.has('@akariworks/reserve-calendar'), version === '1.3.0')
+    assert.equal(seen.has('@akariworks/reserve-calendar'), version !== '1.2.0')
+    assert.equal(seen.has('@akariworks/reserve-recurrence'), version === '1.4.0')
   }
 })
 

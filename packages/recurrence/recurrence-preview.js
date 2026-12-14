@@ -1,10 +1,11 @@
-// Executable design for 1.4. Keep this outside the published workspaces.
 import {
   addDaysToDayKey, combineDayKeyAndTime, isValidDayKey, isValidTimezone,
-} from '../engine/dist/utilities/timezoneUtils.js'
+} from '@akariworks/reserve/series-support'
+
+export class SeriesRuleError extends RangeError {}
 
 function requireRule(valid, reason) {
-  if (!valid) throw new RangeError(reason)
+  if (!valid) throw new SeriesRuleError(reason)
 }
 
 export function previewSeries({
@@ -16,8 +17,9 @@ export function previewSeries({
   requireRule(['daily', 'weekly'].includes(frequency), 'frequency')
   requireRule(['earlier', 'later'].includes(fold), 'fold')
   requireRule(Number.isInteger(count) && count > 0 && count <= 100, 'count')
+  requireRule(Number.isInteger(interval) && interval > 0, 'interval')
   const days = interval * (frequency === 'weekly' ? 7 : 1)
-  requireRule(Number.isInteger(interval) && interval > 0 && days <= 365 && days * (count - 1) <= 365, 'interval')
+  requireRule(days <= 365 && days * (count - 1) <= 365, 'interval')
   requireRule(Array.isArray(exclude) && exclude.length < count, 'exclude')
   const skipped = new Set(exclude)
   requireRule(skipped.size === exclude.length, 'duplicate exclusion')

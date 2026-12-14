@@ -8,6 +8,7 @@
   },
   "include": [
     "consumer.ts",
-    "calendar-example.ts"
+    "calendar-example.ts",
+    "series-consumer.ts"
   ]
 }

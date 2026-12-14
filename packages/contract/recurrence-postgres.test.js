@@ -7,11 +7,12 @@ import { Pool } from 'pg'
 import { createReserve, requireCalendar } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
-import { previewAvailability } from './recurrence-availability.js'
+import { createSeriesClient, ReserveApiError } from '@akariworks/reserve-sdk/series'
+import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import {
   cancelSeries, changeOccurrence, createSeries, getSeries, installSeries, previewCancellation,
-  previewSeriesMove, rescheduleSeries,
-} from './recurrence-postgres.js'
+  previewSeriesMove, rescheduleSeries, createSeriesHandler, previewAvailability,
+} from '@akariworks/reserve-recurrence'
 
 const url = process.env.RESERVE_TEST_PG
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
@@ -539,5 +540,57 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(results.map(row => row.assignee).sort(), ['staff0', 'staff1'])
     await assert.rejects(createSeries(options, command), { code: 'no_common_assignee' })
     assert.deepEqual(await counts(), [6, 6, 6, 6, 6, 2])
+  })
+
+  await t.test('SDK and Fetch handler exercise all eight operations against PostgreSQL', async () => {
+    const { ctx, counts } = await setup()
+    const seen = new Map()
+    function connect(context) {
+      const handle = createSeriesHandler({ resolveContext: () => context })
+      return createSeriesClient({ baseURL: 'https://clinic.test/api', async fetch(url, init) {
+        const response = await handle(new Request(url, init))
+        if (response.ok) seen.set(new URL(url).pathname.slice(4), response.status)
+        return response
+      } })
+    }
+    const sdk = connect(ctx)
+    assert.equal((await sdk.preview({ rule, plan: input.plan })).available, true)
+    assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    const created = await sdk.create(input)
+    const { seriesId } = created
+    assert.deepEqual(await sdk.create(input), created)
+    const other = connect({ ...ctx, actor: 'someone-else' })
+    await assert.rejects(other.get({ seriesId }), { status: 404, code: 'not_found' })
+    await assert.rejects(connect((await setup()).ctx).get({ seriesId }), { status: 404 })
+    const { revision, occurrences } = await sdk.get({ seriesId })
+    assert.equal(occurrences.length, 3)
+    const change = { seriesId, revision, index: 0, bookingRevision: occurrences[0].booking.revision,
+      action: 'reschedule', startTime: '2032-01-05T12:00Z', key: 'exception' }
+    await sdk.changeOccurrence(change)
+    await assert.rejects(sdk.changeOccurrence({ ...change, key: 'stale' }), { status: 409, code: 'stale_revision' })
+    const move = await sdk.previewMove({ seriesId, shift: { time: '10:00' } })
+    assert.deepEqual(move.skipped, [{ index: 0, reason: 'exception' }])
+    const moved = await sdk.reschedule({ ...move.command, key: 'move' })
+    assert.equal(moved.occurrences.length, 2)
+    const cancel = await sdk.previewCancellation({ seriesId })
+    await sdk.cancel({ ...cancel.command, key: 'cancel' })
+    const final = await sdk.get({ seriesId })
+    assert.deepEqual(final.occurrences.map(row => row.booking.status), ['pending', 'cancelled', 'cancelled'])
+    assert.equal(final.revision, 4)
+    assert.deepEqual(seen, new Map(seriesOperations.map(route => [route.path, route.success])))
+  })
+
+  await t.test('series SDK preserves conflict index and exposes no partial booking', async () => {
+    const { ctx, single, counts } = await setup()
+    const handle = createSeriesHandler({ resolveContext: () => ctx })
+    const sdk = createSeriesClient({ baseURL: 'https://clinic.test/api',
+      fetch: (url, init) => handle(new Request(url, init)) })
+    await single()
+    const before = await counts()
+    await assert.rejects(sdk.create(input), error =>
+      error instanceof ReserveApiError && error.status === 409 && error.code === 'slot_taken' && error.occurrence === 2)
+    await assert.rejects(sdk.create({ ...input, rule: { ...rule, count: 101 } }),
+      { status: 400, code: 'invalid_rule' })
+    assert.deepEqual(await counts(), before)
   })
 })

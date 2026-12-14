@@ -27,6 +27,8 @@ The 1.3.0 distribution covers the engine, shared contracts, SDK and native Postg
 | [`@akariworks/reserve-testing`](https://www.npmjs.com/package/@akariworks/reserve-testing) | Memory adapter and shared storage contract |
 | [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
+| [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
+| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Experimental series, PostgreSQL and HTTP for the 1.4 development branch |
 
 ## Running the workspace
 
@@ -38,7 +40,7 @@ npm test
 npm run benchmark
 ```
 
-The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs nine local archives and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs ten local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
 
 ## Review a public API change
 

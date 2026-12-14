@@ -30,6 +30,8 @@ try {
     join(cwd, 'browser.ts'),
     `
     import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
+    import { createSeriesClient, type SeriesInput } from '@akariworks/reserve-sdk/series'
+    export const preview = (input: SeriesInput) => createSeriesClient().preview(input)
     import type { BookingPlan, Receipt } from '@akariworks/reserve-contracts'
     const client = createReserveClient({ baseURL: '/api' })
     export const distinct = () => client.availability.findPlans({
@@ -67,6 +69,8 @@ try {
     `
     import assert from 'node:assert/strict'
     import { createReserveClient } from '@akariworks/reserve-sdk'
+    import { createSeriesClient } from '@akariworks/reserve-sdk/series'
+    assert.equal(typeof createSeriesClient().previewMove, 'function')
     assert.equal(typeof createReserveClient().availability.findPlans, 'function')
     await assert.rejects(import('@akariworks/reserve'), { code: 'ERR_MODULE_NOT_FOUND' })
   `,
@@ -173,6 +177,15 @@ try {
     assert.equal(dead.failures, 1)
   `,
   ])
+  run([...install, ...(await archives(['postgres', 'recurrence']))])
+  await cp('contract/series-consumer.ts', join(cwd, 'series-consumer.ts'))
+  run([resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext',
+    '--target', 'ES2022', 'series-consumer.ts'])
+  for (const test of ['preview', 'availability', 'http']) {
+    const file = 'recurrence-' + test + '.test.js'
+    await cp('contract/' + file, join(cwd, file))
+    run(['--test', file])
+  }
 } finally {
   await rm(cwd, { force: true, recursive: true })
 }

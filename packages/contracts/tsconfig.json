@@ -3,5 +3,5 @@
     "target": "ES2022", "module": "NodeNext", "strict": true, "types": [],
     "declaration": true, "outDir": "dist", "noEmitOnError": true
   },
-  "include": ["index.ts"]
+  "include": ["index.ts", "series.ts"]
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createReservationEngine, requireCalendar } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
-import { previewAvailability } from './recurrence-availability.js'
+import { previewAvailability } from '@akariworks/reserve-recurrence'
 
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
 const plan = visits([stage])

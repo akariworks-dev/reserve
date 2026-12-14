@@ -1,12 +1,8 @@
-// Workspace prototype. The host supplies a scoped reader and trusted settings.
 import { id, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
-import { definitions } from '../engine/dist/definitions.js'
-import { assignmentFor, ranked } from '../engine/dist/assignment.js'
-import { calendarFacts, snapshot } from '../engine/dist/facts.js'
-import { shiftPlan } from '../engine/dist/plan.js'
-import { prepare, assess } from '../engine/dist/planning.js'
-import { configure } from '../engine/dist/plugins.js'
-import { validateTimezone } from '../engine/dist/utilities/timezoneUtils.js'
+import {
+  definitions, assignmentFor, ranked, calendarFacts, snapshot, shiftPlan,
+  prepare, assess, configure, validateTimezone,
+} from '@akariworks/reserve/series-support'
 import { previewSeries } from './recurrence-preview.js'
 
 export function seriesAssignment({ autoAssign, sameAssignee }, plan) {

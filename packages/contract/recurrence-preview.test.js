@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { previewSeries } from './recurrence-preview.js'
+import { previewSeries } from '@akariworks/reserve-recurrence'
 
 const rule = {
   first: '2027-03-21', time: '09:00', timeZone: 'Europe/Warsaw', frequency: 'weekly', count: 3,

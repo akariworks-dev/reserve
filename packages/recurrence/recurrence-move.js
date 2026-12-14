@@ -1,7 +1,7 @@
 // Named-resource prototype. Never hide allocations outside the validated batch.
 import { fields, requireThat } from '@akariworks/reserve-contracts'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { addDaysToDayKey, getDayKeyInTimezone } from '../engine/dist/utilities/timezoneUtils.js'
+import { addDaysToDayKey, getDayKeyInTimezone } from '@akariworks/reserve/series-support'
 import { previewSeries } from './recurrence-preview.js'
 
 export function normalizeShift(input) {

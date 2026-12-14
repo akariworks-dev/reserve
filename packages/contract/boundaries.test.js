@@ -9,7 +9,12 @@ const allowed = {
   engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
   calendar: ['@akariworks/reserve', '@akariworks/reserve-contracts'],
-  sdk: ['@akariworks/reserve-contracts'],
+  sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series'],
+  recurrence: [
+    '@akariworks/reserve', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
+    '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres', '@akariworks/reserve-testing',
+    'node:crypto', 'pg',
+  ],
   'plugin-booking-window': ['@akariworks/reserve/extensions'],
   'plugin-webhooks': ['@akariworks/reserve/extensions', 'node:crypto'],
 }

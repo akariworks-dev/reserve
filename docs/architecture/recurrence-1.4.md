@@ -1,7 +1,7 @@
 # Projekt rezerwacji cyklicznych w Reserve 1.4
 
-[Generator](../../packages/contract/recurrence-preview.js) wyznacza daty i chwile UTC.
-[Podgląd dostępności](../../packages/contract/recurrence-availability.js) sprawdza je
+[Generator](../../packages/recurrence/recurrence-preview.js) wyznacza daty i chwile UTC.
+[Podgląd dostępności](../../packages/recurrence/recurrence-availability.js) sprawdza je
 w planerze bez zapisywania rezerwacji. Prototyp działa poza pakietami wydania 1.3.0.
 Z katalogu packages po instalacji zależności wykonaj `npm run build`, a następnie
 `node --test contract/recurrence*.test.js`.
@@ -37,7 +37,7 @@ Przykład do uruchomienia jako moduł ES z katalogu packages po kompilacji.
 ```js
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './contract/fixtures.js'
-import { previewAvailability } from './contract/recurrence-availability.js'
+import { previewAvailability } from '@akariworks/reserve-recurrence'
 
 const storage = memoryStorage(catalog())
 const result = await previewAvailability(
@@ -115,7 +115,7 @@ console.log(preview.available, preview.assignee)
 
 ## Zapis serii w PostgreSQL
 
-[Implementacja robocza](../../packages/contract/recurrence-postgres.js) wykorzystuje
+[Implementacja robocza](../../packages/recurrence/recurrence-postgres.js) wykorzystuje
 `withPostgresTransaction`. Każde wystąpienie trafia do silnika jako zwykła
 rezerwacja. Wszystkie korzystają z jednej transakcji. Przy automatycznym
 przydziale blokady obejmują cały zespół kandydatów. Kolejne wizyty widzą
@@ -129,7 +129,7 @@ Przykład korzysta z danych testowych z poprzedniej sekcji i puli pg Pool.
 Host ustala klienta i właściciela na podstawie uwierzytelnionej sesji.
 
 ```js
-import { createSeries } from './contract/recurrence-postgres.js'
+import { createSeries } from '@akariworks/reserve-recurrence'
 
 const result = await createSeries(
   { pool, scope: 'clinic', actor: 'owner', timezone: 'Europe/Warsaw', clock },
@@ -164,7 +164,7 @@ tabelę `reserve_series.changes` również dla istniejących baz. Serie bez wpis
 w tej tabeli mają rewizję 1.
 
 ```js
-import { getSeries, changeOccurrence } from './contract/recurrence-postgres.js'
+import { getSeries, changeOccurrence } from '@akariworks/reserve-recurrence'
 
 const ctx = { pool, scope: 'clinic', actor: 'owner', timezone: 'Europe/Warsaw', clock }
 const { seriesId } = result
@@ -195,7 +195,7 @@ zwraca `key_reused`.
 ## Anulowanie serii lub pozostałych wizyt
 
 ```js
-import { previewCancellation, cancelSeries } from './contract/recurrence-postgres.js'
+import { previewCancellation, cancelSeries } from '@akariworks/reserve-recurrence'
 
 const { command, skipped } = await previewCancellation(ctx, { seriesId, fromIndex: 0 })
 console.log(command.targets, skipped)
@@ -230,7 +230,7 @@ i ustawia godzinę 10:30 w strefie serii. Uruchom go na świeżo utworzonej
 serii przed indywidualnymi zmianami i anulowaniem.
 
 ```js
-import { previewSeriesMove, rescheduleSeries } from './contract/recurrence-postgres.js'
+import { previewSeriesMove, rescheduleSeries } from '@akariworks/reserve-recurrence'
 
 const preview = await previewSeriesMove(ctx, {
   seriesId, fromIndex: 2, shift: { days: 1, time: '10:30' },
@@ -254,7 +254,7 @@ if (preview.available) {
   daty źródłowe i identyfikatory wizyt pozostają bez zmian. Najnowszy
   zbiorowy zapis dla danego indeksu stanowi punkt odniesienia do wykrywania
   indywidualnych wyjątków. Kolejna operacja może więc objąć te same wizyty.
-- [Podgląd](../../packages/contract/recurrence-move.js) czyta jedną migawkę
+- [Podgląd](../../packages/recurrence/recurrence-move.js) czyta jedną migawkę
   PostgreSQL i zapisuje próbne zmiany w pamięci. Przy ocenie pojemności
   pomija stare przydziały przenoszonych wizyt i uwzględnia już zaakceptowane
   nowe przydziały. Pozwala to zająć termin zwalniany w tej samej operacji.
@@ -265,10 +265,21 @@ if (preview.available) {
   Konflikt wycofuje całą transakcję wraz z zadaniami outbox. Ponowienie
   udanej komendy z tym samym kluczem zwraca pierwotne potwierdzenia.
 
+## HTTP i SDK
+
+[Moduł serii](../../packages/recurrence/README.md) udostępnia adapter Fetch
+dla ośmiu operacji POST pod ścieżką `/api/reserve/series/`. Aplikacja ustala
+zakres klienta, właściciela, ofertę i uprawnienia w `resolveContext`.
+[Kontrakty](../../packages/contracts/series.ts) są dostępne przez
+`@akariworks/reserve-contracts/series`. Klient `createSeriesClient` z
+`@akariworks/reserve-sdk/series` działa bez silnika i bazy w przeglądarce.
+Błąd `ReserveApiError` zachowuje kod HTTP oraz indeks wizyty, jeżeli silnik
+wskazał przyczynę konfliktu. Testy obejmują cały przepływ z PostgreSQL.
+
 ## Docelowy model i pozostałe prace
 
 Właściciel może tworzyć i odczytywać serie oraz zmieniać pojedyncze wizyty. Brakuje jeszcze
-odrębnego indeksu wystąpień, obsługi działania w imieniu właściciela oraz kontraktów HTTP i SDK. Rewizja serii rośnie po każdej
+odrębnego indeksu wystąpień, obsługi działania w imieniu właściciela oraz adaptera serii do Payload. Rewizja serii rośnie po każdej
 udanej edycji pojedynczej lub zbiorowej przez moduł serii. Bezpośrednie zmiany przez `bookings`
 zwiększają tylko rewizję wizyty.
 
