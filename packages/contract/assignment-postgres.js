@@ -14,7 +14,7 @@ assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
 const pool = new Pool({ connectionString, max: 12 })
 
-// Measure the public Storage call, including both catalog queries, row transfer
+// Measure the public Storage call, including catalog queries, row transfer
 // and decoding. PostgreSQL lock wait alone would require server-side tracing.
 async function fixture(size, mode, clients) {
   const scope = randomUUID()

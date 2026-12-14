@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.2.0-rc.4
+
+Version aligned with the engine. The public contract is unchanged from RC3.
+
 ## 1.2.0-rc.3
 
 Version aligned with the engine. Request fields and receipts remain compatible with RC2.

@@ -60,12 +60,26 @@ export async function assess(
   // Vary only the explicitly delegated step. Every choice must pass the same
   // complete decision, including simultaneous allocations and host policies.
   const { index } = assignment
+  const step = plan.steps[index]
+  const lineIndex = lines.findIndex((line) => line.stepId === step.id && !line.required)
+  const required = catalog.get(step.serviceId)!.requiredResources
   let firstIssue
   for (const id of ranked(assignment, data, resources)) {
     const steps = [...plan.steps]
-    steps[index] = { ...steps[index], resourceIds: [id] }
+    steps[index] = { ...step, resourceIds: [id] }
     const candidate = { ...plan, steps }
-    const result = check(candidate, planIntent(candidate, catalog, options))
+    // Only the person changes. If either person is also a mandatory
+    // resource, let the canonical expansion handle deduplication and order.
+    let proposed = lines
+    if (id !== step.resourceIds[0]) {
+      if (lineIndex < 0 || required.includes(id)) {
+        proposed = planIntent(candidate, catalog, options)
+      } else {
+        proposed = [...lines]
+        proposed[lineIndex] = { ...lines[lineIndex], resource: id }
+      }
+    }
+    const result = check(candidate, proposed)
     if (!result.reason) return result
     firstIssue ??= result
   }

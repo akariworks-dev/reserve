@@ -13,8 +13,11 @@
   },
   "changesets": [
     "akari-reserve",
+    "assignment-cost",
     "best-fit",
+    "catalog-locks",
     "planner-starts",
+    "skipped-midnight",
     "team-assignment"
   ]
 }

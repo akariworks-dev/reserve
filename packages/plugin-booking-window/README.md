@@ -3,7 +3,7 @@
 Minimum notice and booking horizon policies for Reserve. Pass the plugin in the plugins array when creating the engine.
 
 ```sh
-npm install @akariworks/reserve-booking-window@1.2.0-rc.3
+npm install @akariworks/reserve-booking-window@1.2.0-rc.4
 ```
 
 ```ts

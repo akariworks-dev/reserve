@@ -7,6 +7,12 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The engine fixes availability and workload totals around skipped midnights. Automatic assignment reuses unchanged steps. Native PostgreSQL locks the same resources and services in one catalog statement and reads occupancy after acquiring the locks.
+
+[Upgrade from RC3](/engine-migrations/#moving-to-120) without changing the schema, request fields or receipts.
+
+### Standalone engine 1.2.0-rc.3
+
 Server offerings can select [`best-fit` assignment](/engine-bookings/#delegate-one-step-at-checkout) to reduce short gaps when appointments overlap. Named bookings and existing assignment strategies keep their behavior.
 
 [Upgrade from RC2](/engine-migrations/#moving-to-120) by updating all writers and opting in with a new offering version. The database and HTTP fields are unchanged.

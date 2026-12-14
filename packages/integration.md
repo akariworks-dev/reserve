@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md). For the Payload 3 plug
 
 ## Install the Reserve packages
 
-The standalone engine and its seven companion packages share version `1.2.0-rc.3`.
+The standalone engine and its seven companion packages share version `1.2.0-rc.4`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -17,13 +17,13 @@ Install the engine and PostgreSQL adapter in the server application once the RC 
 Use explicit versions to avoid picking up another release.
 
 ```sh
-npm install @akariworks/reserve@1.2.0-rc.3 @akariworks/reserve-postgres@1.2.0-rc.3 pg@8
+npm install @akariworks/reserve@1.2.0-rc.4 @akariworks/reserve-postgres@1.2.0-rc.4 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.2.0-rc.3
+npm install @akariworks/reserve-sdk@1.2.0-rc.4
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -37,7 +37,7 @@ Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.3.tgz ./vendor/akariworks-reserve-1.2.0-rc.3.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.3.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.4.tgz ./vendor/akariworks-reserve-1.2.0-rc.4.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.4.tgz
 ```
 
 ## Choose an entry point
@@ -919,7 +919,13 @@ the booking path. Aggregation cost grows with the pending queue.
 
 ## Moving to 1.2.0
 
-RC3 adds `best-fit` to server definitions. Install RC3 on all writers before enabling
+RC4 keeps the RC3 API, receipt format and storage schema. Update readers and writers
+together so that searches and daily assignment totals agree in time zones that
+skip midnight. Native PostgreSQL now locks the same resources and services in
+one statement, then reads occupancy in a separate statement. Keep the existing
+transaction boundaries. No new configuration is needed.
+
+RC3 adds `best-fit` to server definitions. Install RC3 or later on all writers before enabling
 the strategy in a new offering version. Keep old versions available for existing
 bookings. The RC2 HTTP fields, receipt shape and storage schema are unchanged.
 

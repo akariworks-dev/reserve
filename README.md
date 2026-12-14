@@ -4,7 +4,7 @@ Reserve checks availability, holds capacity during checkout and books multiple r
 
 | Choose a starting point | Installation | Next step |
 | --- | --- | --- |
-| [Standalone TypeScript engine](./packages/README.md) · 1.2.0-rc.3 | See [installation options](./packages/integration.md) for the AKARI Works release candidate | [Connect PostgreSQL or experimental Payload 4](./packages/integration.md) |
+| [Standalone TypeScript engine](./packages/README.md) · 1.2.0-rc.4 | See [installation options](./packages/integration.md) for the AKARI Works release candidate | [Connect PostgreSQL or experimental Payload 4](./packages/integration.md) |
 | [Payload 3 plugin](./docs/getting-started.md) · 5.0.0-rc.1 | Install the [plugin archive](./website/public/releases/reservation-engine-5.0.0-rc.1.tgz) in a Payload 3.86+ app | [Connect your calendar](./docs/adapters.md) |
 
 Keep the two installations separate. Before moving an existing calendar, review the [migration steps](./packages/integration.md#moving-to-120) and [historical import](./packages/integration.md#import-historical-claims). Only one system should accept bookings for the same resources.

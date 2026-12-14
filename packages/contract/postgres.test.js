@@ -174,6 +174,60 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       assert.equal(result.rowCount, 0)
     }
   })
+  await t.test('one catalog statement locks resources in order before sharing services', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const started = Promise.withResolvers()
+    const row = `SELECT ref FROM reserve_core.catalog WHERE scope=$1 AND kind=$2 AND ref=$3`
+    let pending
+    await withPostgresTransaction(pool, async ({ client }) => {
+      await client.query(row + ' FOR UPDATE', [scope, 'resources', 'staff1'])
+      pending = withPostgresTransaction(pool, async host => {
+        await host.client.query("SET LOCAL lock_timeout='5s'")
+        started.resolve((await host.client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid)
+        const query = host.client.query
+        let calls = 0
+        host.client.query = function (...args) {
+          calls++
+          return query.apply(this, args)
+        }
+        try {
+          const locked = await host.storage(scope).transaction(tx =>
+            tx.lock(['staff1', 'staff0'], ['visit', 'other']))
+          assert.equal(calls, 1)
+          assert.deepEqual([...locked.resources.keys()], ['staff0', 'staff1'])
+          assert.equal(locked.services.get('visit').duration, 45)
+          await pool.query(row + ' FOR SHARE NOWAIT', [scope, 'services', 'visit'])
+          await assert.rejects(pool.query(row + ' FOR UPDATE NOWAIT', [scope, 'services', 'visit']),
+            { code: '55P03' })
+        } finally {
+          host.client.query = query
+        }
+      })
+      pending.catch(error => started.reject(error))
+      const pid = await started.promise
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await client.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting', [pid])
+        if (rows[0].waiting) {
+          // The waiter holds staff0 even though staff1 was listed first.
+          await assert.rejects(pool.query(row + ' FOR SHARE NOWAIT', [scope, 'resources', 'staff0']),
+            { code: '55P03' })
+          // Services remain editable until the last resource is locked.
+          await client.query(row + ' FOR UPDATE NOWAIT', [scope, 'services', 'visit'])
+          await client.query(`UPDATE reserve_core.catalog SET body=jsonb_set(body, '{duration}', '45')
+            WHERE scope=$1 AND kind='services' AND ref='visit'`, [scope])
+          return
+        }
+        await sleep(10)
+      }
+      assert.fail('checkout did not wait for staff1')
+    })
+    await pending
+    for (const [resources, services] of [[['missing'], ['visit']], [['staff0'], ['missing']]]) {
+      await assert.rejects(storage(scope).transaction(tx => tx.lock(resources, services)),
+        { code: 'unknown_resource_or_service', status: 404 })
+    }
+  })
   await t.test('a waiting checkout uses the service revision returned by the lock', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

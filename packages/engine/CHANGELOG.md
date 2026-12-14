@@ -1,5 +1,14 @@
 # @akariworks/reserve
 
+## 1.2.0-rc.4
+
+### Patch Changes
+
+- Reuse unchanged steps during automatic assignment and build capacity profiles only for occupied resources in the buffered plan window. Keep the whole local day for ranking.
+- Keep the final hour before a skipped midnight in availability checks and out of the next day's assignment totals. Avoid opening shifts on a different local date.
+- Updated dependencies
+  - @akariworks/reserve-contracts@1.2.0-rc.4
+
 ## 1.2.0-rc.3
 
 ### Minor Changes

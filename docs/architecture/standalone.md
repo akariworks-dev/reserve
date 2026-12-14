@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.2.0-rc.3
+## Stan wdrożenia w 1.2.0-rc.4
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -9,6 +9,14 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 ### Zakres stabilnego API
 
 Wszystkie osiem pakietów `@akariworks` ma wspólny numer wersji. [Zasady aktualizacji](../../packages/integration.md#moving-to-120) opisują zmianę nazw i kolejność aktualizacji serwera oraz SDK. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+
+### Koszt przydziału w 1.2.0-rc.4
+
+Natywny adapter PostgreSQL pobiera i blokuje zasoby oraz usługi w jednym zapytaniu. Najpierw blokuje wszystkie wiersze zasobów w kolejności identyfikatorów. Odczyt usług zależy od liczby zablokowanych zasobów. Odrębne zapytanie o zajętość widzi zapisy zatwierdzone w czasie oczekiwania na blokady.
+
+Ranking nadal korzysta z całej lokalnej doby. Do kontroli pojemności silnik przelicza tylko zajętość przecinającą przedział całego planu z buforami. Zmiana osoby korzysta z obliczonych wcześniej etapów. Jeżeli osoba jest także obowiązkowym zasobem, silnik ponownie rozwija plan, aby zachować kolejność i uniknąć podwójnego przydziału. Każda próba przechodzi pełną ocenę.
+
+RC4 zawiera również [poprawkę granicy lokalnej doby](./audit-1.2.md) dla stref z pominiętą północą. [Pomiary](../../packages/benchmarks.md#assignment-under-contention) opisują wpływ wielkości zespołu na opóźnienie.
 
 ### Ograniczanie krótkich przerw w 1.2.0-rc.3
 

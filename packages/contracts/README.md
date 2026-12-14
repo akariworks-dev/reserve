@@ -3,7 +3,7 @@
 Shared request, receipt and operation types for Reserve. Use these types in browser and server code to keep the reservation protocol consistent.
 
 ```sh
-npm install @akariworks/reserve-contracts@1.2.0-rc.3
+npm install @akariworks/reserve-contracts@1.2.0-rc.4
 ```
 
 ```ts

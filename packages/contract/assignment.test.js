@@ -426,3 +426,78 @@ test('one locked snapshot serves 100 attempts and receipt replay bypasses assign
     assert.equal(store.inspect().events.length, 1)
   }
 })
+
+test('substitution matches named allocations even when a candidate is also required', async () => {
+  for (const [preview, chosen] of [['staff0', 'staff1'], ['staff1', 'staff0'], ['staff1', 'staff2']]) {
+    const seed = catalog(3)
+    Object.assign(seed.services[1], {
+      requiredResources: ['staff0', 'pool'], bufferTimeBefore: 10, bufferTimeAfter: 5,
+    })
+    seed.resources[2].role = 'specialist'
+    const delegated = setup('least-loaded', {
+      seed,
+      policies: [{ code: 'skill', allows: ({ steps }) => steps[0].resourceIds[0] === chosen }],
+    })
+    const named = setup('least-loaded', { seed })
+    const command = input(11, 'delegate', preview)
+    const { plan, key } = input(11, 'named', chosen)
+    const a = await delegated.api.holds.create(command)
+    const b = await named.api.holds.create({ plan, key })
+    const actual = await delegated.store.claim(a.id)
+    const expected = await named.store.claim(b.id)
+    assert.deepEqual(actual.lines, expected.lines)
+    assert.deepEqual(actual.plan, expected.plan)
+    assert.equal(command.plan.steps[0].resourceIds[0], preview)
+  }
+})
+
+test('assignment checks occupancy inside buffers and at the end of the complete plan', async () => {
+  const seed = catalog(3)
+  seed.services[1].bufferTimeAfter = 15
+  const { reserve, api, store } = setup('least-loaded', {
+    seed,
+    extra: [{ key: 'followup', serviceId: 'visit', resources: { allOf: ['staff2'] } }],
+  })
+  const other = createReserve({ clock, storage: () => store }).forRequest({
+    scope: request.scope, principal: 'other',
+  })
+  async function book(person, time, key) {
+    const startTime = '2032-01-05T' + time + ':00Z'
+    const step = { id: 'existing', serviceId: 'other', resourceIds: [person], startTime }
+    return other.bookings.create({ key, plan: { steps: [step] } })
+  }
+  await book('staff0', '10:00', 'left')
+  await book('staff1', '12:00', 'right')
+  const cmd = input(11, 'visit')
+  cmd.plan.steps.push({
+    id: 'scan', serviceId: 'visit', resourceIds: ['staff2'], startTime: '2032-01-05T15:00Z',
+  })
+  const caller = reserve.forRequest({
+    ...request, policies: [{ code: 'no_scan_staff', allows: ({ steps }) => steps[0].resourceIds[0] !== 'staff2' }],
+  })
+  await assert.rejects(caller.bookings.create(cmd), { code: 'policy_denied' })
+  const later = await book('staff2', '15:45', 'late')
+  await assert.rejects(api.bookings.create(cmd), { code: 'slot_taken' })
+  await other.bookings.cancel({ id: later.id, revision: later.revision, key: 'cancel' })
+  const saved = await api.bookings.create(cmd)
+  const { plan } = await api.bookings.get({ id: saved.id })
+  assert.deepEqual(plan.steps.map(s => s.resourceIds), [['staff2'], ['staff2']])
+})
+
+test('invalid occupancy outside the appointment still fails closed during ranking', async () => {
+  const store = memoryStorage(catalog(3))
+  const { api } = setup('best-fit', {
+    storage: () => ({
+      ...store,
+      transaction: run => store.transaction(tx => run({
+        ...tx,
+        busy: async () => [{
+          resource: 'staff1', units: 0,
+          blockedStart: Date.parse('2032-01-05T13:00Z'), blockedEnd: Date.parse('2032-01-05T14:00Z'),
+        }],
+      })),
+    }),
+  })
+  await assert.rejects(api.bookings.create(input(9, 'invalid')), { code: 'invalid_occupancy' })
+  assert.equal(store.inspect().claims.size, 0)
+})

@@ -64,7 +64,8 @@ async function measure(adapter, storage, count) {
   assert.equal(metrics.replay, 0)
   assert.ok(metrics.create > 0 && metrics.move > 0 && metrics.cancel > 0)
   if (process.env.RESERVE_CHECK_CATALOG_SQL === '1') {
-    assert.deepEqual(metrics, { create: 3, replay: 0, move: 3, cancel: 1 })
+    const reads = adapter === 'native' ? 2 : 3
+    assert.deepEqual(metrics, { create: reads, replay: 0, move: reads, cancel: 1 })
   }
 }
 

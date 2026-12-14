@@ -3,7 +3,7 @@
 Typed HTTP client for Reserve availability and bookings. Connect a browser application to the Reserve HTTP handlers.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.2.0-rc.3
+npm install @akariworks/reserve-sdk@1.2.0-rc.4
 ```
 
 ```ts

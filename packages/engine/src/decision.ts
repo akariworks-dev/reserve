@@ -19,11 +19,12 @@ export function decision(
   now: number,
   options: Options,
   ownerLimitReached: boolean,
+  planWindow?: { from: number; to: number },
 ) {
-  const grouped = new Map([...resources.keys()].map((key) => [key, [] as Occupancy[]]))
+  const grouped = new Map<string, Occupancy[]>()
   for (const row of rows) {
     requireThat(
-      grouped.has(row.resource) &&
+      resources.has(row.resource) &&
         Number.isSafeInteger(row.units) &&
         row.units > 0 &&
         Number.isFinite(row.blockedStart) &&
@@ -32,7 +33,13 @@ export function decision(
       'invalid_occupancy',
       503,
     )
-    grouped.get(row.resource)!.push({
+    // Assignment reads a whole day for ranking. Only overlapping rows
+    // contribute to capacity, including simultaneous steps and buffers.
+    if (planWindow && (row.blockedEnd <= planWindow.from || row.blockedStart >= planWindow.to))
+      continue
+    const entries = grouped.get(row.resource) ?? []
+    grouped.set(row.resource, entries)
+    entries.push({
       ...row,
       blockedStart: new Date(row.blockedStart),
       blockedEnd: new Date(row.blockedEnd),
@@ -40,7 +47,7 @@ export function decision(
   }
   const profiles = new Map<string, ReturnType<typeof capacityProfile>>()
   const days = new Map<string, Map<string, ReturnType<typeof resolveResourceDay>>>()
-  for (const [key, resource] of resources) {
+  for (const resource of resources.values()) {
     requireThat(
       Number.isSafeInteger(resource.quantity) &&
         resource.quantity > 0 &&
@@ -48,12 +55,17 @@ export function decision(
         Array.isArray(resource.schedules),
       'invalid_resource',
     )
-    profiles.set(key, capacityProfile(grouped.get(key)!))
-    days.set(key, new Map())
+  }
+  for (const [key, entries] of grouped) {
+    profiles.set(key, capacityProfile(entries))
   }
   const clockTimes = new Map<string, number>()
   function day(key: string, date: string) {
-    const cache = days.get(key)!
+    let cache = days.get(key)
+    if (!cache) {
+      cache = new Map()
+      days.set(key, cache)
+    }
     if (!cache.has(date)) {
       const { scheduleMode, schedules } = resources.get(key)!
       const hours =
@@ -137,9 +149,8 @@ export function decision(
       if (!eligible(resource, line, service)) return () => false
       const spare = resource.quantity - unitsFor(resource.capacityMode, line.guestCount)
       if (spare < 0) return () => false
-      if (grouped.get(line.resource)!.length) {
-        occupied.push({ peak: profiles.get(line.resource)!, spare })
-      }
+      const peak = profiles.get(line.resource)
+      if (peak) occupied.push({ peak, spare })
     }
     const before = Date.parse(lines[0].startTime) - lines[0].blockedStart
     const after = lines[0].blockedEnd - Date.parse(lines[0].endTime)
@@ -231,11 +242,12 @@ export function decision(
       const quantity = resources.get(key)!.quantity
       if (entries.length === 1) {
         const [entry] = entries
-        if (profiles.get(key)!(entry.blockedStart, entry.blockedEnd) + entry.units > quantity) {
+        const used = profiles.get(key)?.(entry.blockedStart, entry.blockedEnd) ?? 0
+        if (used + entry.units > quantity) {
           return 'slot_taken'
         }
       } else {
-        const peak = capacityProfile([...grouped.get(key)!, ...entries])
+        const peak = capacityProfile([...(grouped.get(key) ?? []), ...entries])
         if (entries.some((e) => peak(e.blockedStart, e.blockedEnd) > quantity)) return 'slot_taken'
       }
     }

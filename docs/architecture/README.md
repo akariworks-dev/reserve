@@ -1,6 +1,6 @@
 # Architektura Reservation Engine
 
-[Samodzielny silnik 1.2.0-rc.3](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
+[Samodzielny silnik 1.2.0-rc.4](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
 
 [Audyt po 1.2.0-rc.3](./audit-1.2.md) obejmuje automatyczny przydział, koszty blokad PostgreSQL i poprawkę granicy lokalnej doby.
 

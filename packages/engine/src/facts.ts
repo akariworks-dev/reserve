@@ -132,7 +132,9 @@ export async function snapshot(
       }
     }
   }
-  const checks = decision(resources, rows, now, options, ownerLimitReached)
+  const checks = decision(
+    resources, rows, now, options, ownerLimitReached, loadWindow ? { from, to } : undefined,
+  )
   // Excluding an existing visit means searching for a replacement. Run move
   // policies only on a complete proposal. Commands use their own locked claim.
   const moving =

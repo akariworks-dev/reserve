@@ -66,6 +66,78 @@ Named requests to different people can proceed concurrently. Changing the
 ranking strategy keeps the same lock set. Repeat with representative data,
 concurrency and policies before setting latency targets.
 
+### RC4 comparison
+
+The baseline is the [audited RC3 source](https://github.com/akariworks-dev/reserve/commit/d91dd20d08c0a3545cdf345ea43f68a4bd253284)
+including the midnight fix. Three additional runs of the same PostgreSQL fixture
+on each version gave 11,520 measured writes per version. The table shows medians
+of the three run percentiles in ms, with 12 clients. The versions ran in separate
+processes with fresh databases. Timing varies between runs. Across all 32 cases
+including sequential writes, p50 fell in 20 and p95 fell in 22.
+
+| People | Mode | Before p50 | RC4 p50 | Before p95 | RC4 p95 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | named | 22.00 | 20.67 | 39.36 | 36.01 |
+| 1 | round-robin | 24.33 | 22.82 | 40.71 | 38.99 |
+| 1 | least-loaded | 22.76 | 21.96 | 39.71 | 37.22 |
+| 1 | best-fit | 22.14 | 22.01 | 39.22 | 45.00 |
+| 10 | named | 11.41 | 10.89 | 15.40 | 22.19 |
+| 10 | round-robin | 25.27 | 24.53 | 43.23 | 40.97 |
+| 10 | least-loaded | 25.17 | 23.45 | 47.22 | 40.60 |
+| 10 | best-fit | 26.18 | 23.50 | 45.94 | 43.12 |
+| 50 | named | 11.99 | 11.86 | 16.30 | 15.98 |
+| 50 | round-robin | 28.49 | 27.54 | 48.91 | 47.49 |
+| 50 | least-loaded | 27.29 | 27.14 | 48.79 | 46.17 |
+| 50 | best-fit | 30.42 | 30.46 | 51.05 | 67.53 |
+| 100 | named | 12.45 | 12.53 | 19.61 | 22.94 |
+| 100 | round-robin | 34.10 | 32.28 | 70.84 | 60.82 |
+| 100 | least-loaded | 33.77 | 32.01 | 60.46 | 63.13 |
+| 100 | best-fit | 36.76 | 35.32 | 63.93 | 65.19 |
+
+The native adapter now takes the same locks in a single catalog statement.
+The occupancy read still runs separately to see transactions committed while
+waiting. The pool remains shared across writes even at different times.
+
+A follow-up used the packaged adapters in the same process, alternating the
+order of the two versions by day. Separate scopes shared a fresh database.
+With 12 clients, 50 measured days and 600 requests per version per case,
+p95 was lower in six of seven selected cases. The large increase for 50
+people using best-fit did not recur. These results show run-to-run variation.
+
+| People | Mode | Before p95, ms | RC4 p95, ms |
+| ---: | --- | ---: | ---: |
+| 1 | best-fit | 42.94 | 41.29 |
+| 10 | named | 15.58 | 15.18 |
+| 50 | best-fit | 53.64 | 53.26 |
+| 100 | named | 17.81 | 16.63 |
+| 100 | round-robin | 57.84 | 55.57 |
+| 100 | least-loaded | 56.59 | 56.82 |
+| 100 | best-fit | 68.40 | 63.51 |
+
+### Time spent evaluating a dense day
+
+After building in `packages/`, run `node contract/assignment-decision.js`.
+To compare earlier code, copy [this script](./contract/assignment-decision.js)
+alongside its fixtures in the baseline checkout. The timer starts as the in-memory
+adapter returns occupancy and stops on entry to `save`. It excludes catalog access,
+waiting for locks, database I/O and persistence. Each of 100 people has twelve
+half-hour allocations ending by 15:00. All 1,200 rows affect the daily ranking.
+None overlaps the new 15:00 visit. A policy accepts the first or the last person.
+The script verifies the assignee and the number of attempts. Each cell gives
+the median of three p50s in ms, with 20 warmups and 100 measured writes per run.
+
+| Strategy | Attempts | Before | RC4 |
+| --- | ---: | ---: | ---: |
+| round-robin | 1 | 0.583 | 0.203 |
+| least-loaded | 1 | 0.511 | 0.175 |
+| best-fit | 1 | 0.969 | 0.656 |
+| round-robin | 100 | 1.925 | 1.259 |
+| least-loaded | 100 | 1.704 | 1.118 |
+| best-fit | 100 | 1.601 | 1.075 |
+
+The largest savings apply when many rows affect ranking but few intersect
+the buffered plan. A long plan may need all of those rows for capacity checks.
+
 ## Clinic HTTP and PostgreSQL
 
 From `packages/`, set `RESERVE_TEST_PG` to the URL of a fresh disposable
@@ -136,24 +208,24 @@ machine and exclude external network and authentication costs.
 Use a fresh disposable PostgreSQL database named `reserve_contract` on
 `127.0.0.1`. Set `RESERVE_TEST_PG` to its connection URL. The benchmark installs
 the native tables and pushes the Payload schema. Run `npm run benchmark:catalog`
-from `packages/`. Set `RESERVE_CHECK_CATALOG_SQL=1` to assert the 0.18.0 counts.
+from `packages/`. Set `RESERVE_CHECK_CATALOG_SQL=1` to assert the RC4 counts.
 
 The fixture books one staff member and a mandatory shared pool, replays the
 same command, moves the booking to noon and cancels it. It counts calls to
 the PostgreSQL client referencing catalog tables, including row locks.
-Each cell shows the count in 0.17.0 followed by the count in 0.18.0.
+Each cell shows the counts in 0.17.0, 0.18.0 and 1.2.0-rc.4, in order.
 
 | Adapter | Create | Replay | Move | Cancel |
 | --- | ---: | ---: | ---: | ---: |
-| Native PostgreSQL | 5 → 3 | 0 → 0 | 5 → 3 | 1 → 1 |
-| Payload, embedded | 7 → 3 | 0 → 0 | 7 → 3 | 2 → 1 |
-| Payload, indexed | 7 → 3 | 0 → 0 | 7 → 3 | 2 → 1 |
+| Native PostgreSQL | 5 → 3 → 2 | 0 → 0 → 0 | 5 → 3 → 2 | 1 → 1 → 1 |
+| Payload, embedded | 7 → 3 → 3 | 0 → 0 → 0 | 7 → 3 → 3 | 2 → 1 → 1 |
+| Payload, indexed | 7 → 3 → 3 | 0 → 0 → 0 | 7 → 3 → 3 | 2 → 1 → 1 |
 
-Both runs used PostgreSQL 17.12 and Node 24.22.3. To reproduce the baseline,
+These runs used PostgreSQL 17.12 and Node 24.22.3. To reproduce the baseline,
 copy [the benchmark](./contract/catalog-benchmark.js) into a built 0.17.0
 workspace and run `node contract/catalog-benchmark.js` without the assertion
-flag. A new plan write now needs one lookup to determine the initial lock set
-and two locking reads. These counts exclude receipt, occupancy, quota and
+flag. A new plan write needs one lookup to determine the initial lock set
+plus one locking statement in native PostgreSQL or two in Payload. These counts exclude receipt, occupancy, quota and
 event queries. They do not measure end-to-end latency.
 
 ## Planning and search in memory
