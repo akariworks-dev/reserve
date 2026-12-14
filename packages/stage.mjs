@@ -27,7 +27,7 @@ const artifacts = Object.entries(names).map(([dir, name]) => {
 const selection = process.argv.slice(3).filter(arg => arg !== '--dry-run')
 for (const name of selection) if (!Object.values(names).includes(name)) throw Error('Unknown package ' + name)
 const selected = artifacts.filter(({ name }) => !selection.length || selection.includes(name))
-const uploads = await pending(selected, version, mode)
+const uploads = await pending(selected, version, mode, fetch, dryRun || selection.length === 1)
 console.log(version, tag, uploads.length, 'to stage,', selected.length - uploads.length, 'already verified on npm')
 for (const { archive } of uploads) {
   execFileSync('npm', ['stage','publish','./'+archive,'--registry=https://registry.npmjs.org/',

@@ -83,8 +83,9 @@ tags. For a local archive comparison use `npm run stage:stable -- --dry-run`.
 This local command checks the archives against npm without checking HEAD.
 
 **Check Reserve npm latest** runs daily at 06:41 UTC and on manual dispatch.
-It compares the highest stable tag reachable from main with all eight public
-`latest` versions. Run `npm run check:latest` locally after fetching the tags.
+It compares the highest stable tag reachable from main with the public
+`latest` versions of the workspaces in that tag. New RC-only packages join
+the audit on their first stable tag. Run `npm run check:latest` locally after fetching the tags.
 A newly tagged release pending approval will report a mismatch until approved.
 The check never modifies npm tags. Investigate failed packages individually.
 The staging preflight skips already published archives only if the integrity
@@ -116,7 +117,9 @@ a new RC cycle. Review the initial versions in `.changeset/pre.json`.
    Approve the batch in npm account settings using 2FA, or use
    `npm stage approve <stage-id>` in dependency order, contracts first.
    Check the next tag for every package before changing the site.
-5. For each package, configure npm trusted publishing using
+5. For a new package, first stage its initial RC from an authorized npm account
+   with `npm run stage:rc -- <full-package-name>` and approve it with 2FA. Configure trust before using OIDC for that package.
+   For each package, configure npm trusted publishing using
    `npm trust github <package> --repo akariworks-dev/reserve --file release-standalone.yml --allow-stage-publish`.
    Confirm the relationship with `npm trust list <package>`.
    Configure this near the next release so it can be validated promptly.
