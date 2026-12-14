@@ -89,6 +89,8 @@ try {
     assert.equal(typeof createCalendarStore, 'function')
     import { microsoftSchedule } from '@akariworks/reserve-calendar/microsoft'
     assert.equal(typeof microsoftSchedule, 'function')
+    import { calendarExport } from '@akariworks/reserve-calendar/export'
+    assert.equal(typeof calendarExport, 'function')
     const store = memoryStorage({ resources: [], services: [] })
     const reserve = createReserve({ storage: () => store, plugins: [
       bookingWindow({ minimumNoticeMinutes: 10 }),

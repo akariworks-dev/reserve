@@ -611,6 +611,7 @@ JS createCalendarStore:function toSnapshot:function
 TS Binding BusyBatch CalendarPage CalendarSource CalendarStore CalendarWindow createCalendarStore toSnapshot
 
 @akariworks/reserve-calendar declarations
+export declare function calendarExport(options: CalendarExportOptions): ReservePlugin;
 export declare function createCalendarStore(options?: {
     clock?: () => number;
     maxPages?: number;
@@ -660,6 +661,16 @@ export type BusyBatch = {
         end: number;
     }[];
 };
+export type CalendarExportOptions = {
+    name: string;
+    binding: Pick<Binding, 'scope' | 'bindingId' | 'resource'>;
+    storage: (scope: string) => Pick<Storage, 'claim'>;
+    accessToken: () => Promise<string>;
+    request?: typeof fetch;
+    timeoutMs?: number;
+    provider: 'google' | 'microsoft';
+    calendarId: string;
+};
 export type CalendarPage = Omit<BusyBatch, 'asOf' | 'complete'> & ({
     complete: true;
     cursor?: never;
@@ -691,6 +702,10 @@ type Database = {
         rows: Record<string, unknown>[];
     }>;
 };
+
+@akariworks/reserve-calendar/export
+JS calendarExport:function
+TS CalendarExportOptions calendarExport
 
 @akariworks/reserve-calendar/google
 JS googleFreeBusy:function

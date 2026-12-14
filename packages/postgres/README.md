@@ -2,7 +2,7 @@
 
 Native PostgreSQL storage and transaction adapter for Reserve. Provide a pg Pool and a storage scope. Review the schema setup and transaction guide before deployment.
 
-Stable 1.2.0 is available as [@akariworks/reserve-postgres](https://www.npmjs.com/package/@akariworks/reserve-postgres) on npm. For this release candidate, use the matching 1.3.0-rc.3 archives.
+Stable 1.2.0 is available as [@akariworks/reserve-postgres](https://www.npmjs.com/package/@akariworks/reserve-postgres) on npm. For this release candidate, use the matching 1.3.0-rc.4 archives.
 
 ```sh
 npm install @akariworks/reserve-postgres@1.2.0 pg@8

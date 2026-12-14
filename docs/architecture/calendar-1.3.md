@@ -1,4 +1,12 @@
-# Import zajętości w 1.3.0-rc.3
+# Kalendarze w 1.3.0-rc.4
+
+[Eksport rezerwacji](../../packages/calendar/README.md#export-confirmed-steps) korzysta z kolejki outbox. Osobny konsument obsługuje jeden zasób w jednej przestrzeni klienta i jednym kalendarzu. Po zatwierdzeniu transakcji odczytuje aktualną rewizję rezerwacji oraz pełną listę powiązanych wydarzeń. Każdy potwierdzony etap ma osobną kopię. Przeniesienie aktualizuje czas, a anulowanie, ponowne oczekiwanie na potwierdzenie lub usunięcie zasobu z planu usuwa kopię.
+
+Wydarzenie ma tytuł Reserved, jest prywatne i widoczne jako wolne. Kopia nie wraca do planera jako zajętość zewnętrzna. Nie wysyłamy danych pacjenta ani nazwy usługi. Stałe identyfikatory tworzenia ograniczają ryzyko duplikacji po utracie odpowiedzi. Przy edycji i usuwaniu obowiązuje If-Match z ETag. Operacje obejmujące kilka etapów mogą wymagać ponowienia.
+
+Rezerwacjami zarządza Reserve. Import dotyczy zajętości. Zmiana wydarzenia w Google lub Outlooku nie zmieni wizyty. Integracje sprawdzono na symulowanych odpowiedziach HTTP.
+
+## Zakres RC3
 
 [Adapter Outlook](../../packages/calendar/README.md#microsoft-graph-and-outlook) pobiera harmonogram jednej skrzynki przez Microsoft Graph. Aplikacja dostarcza token delegowany konta służbowego lub szkolnego z uprawnieniem Calendars.ReadBasic. Zakres musi być krótszy niż 62 dni. Zmiana konta, organizacji lub skrzynki wymaga nowego bindingId.
 

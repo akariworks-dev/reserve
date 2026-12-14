@@ -10,7 +10,7 @@ npm install @akariworks/reserve@1.2.0
 
 See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
 
-The 1.3.0-rc.3 workspace adds an optional ninth package,
+The 1.3.0-rc.4 workspace adds an optional ninth package,
 [`@akariworks/reserve-calendar`](./integration.md#calendar-preview), for importing external busy time.
 
 ## Package boundaries

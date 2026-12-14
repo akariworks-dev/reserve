@@ -50,3 +50,16 @@ export function outlook(accessToken: () => Promise<string>) {
     read: () => calendars.read(account),
   }
 }
+import { calendarExport } from '@akariworks/reserve-calendar/export'
+
+export function withCalendar(storage: (scope: string) => Storage, accessToken: () => Promise<string>) {
+  const name = 'mirror-room'
+  const mirror = calendarExport({
+    name, storage, binding, accessToken,
+    provider: 'google', calendarId: 'primary',
+  })
+  return createReserve({
+    storage, plugins: [requireCalendar(binding), mirror], outbox: [name],
+    delivery: { leaseMs: 60000, retryMs: 5000 },
+  })
+}

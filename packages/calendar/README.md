@@ -1,6 +1,6 @@
 # @akariworks/reserve-calendar
 
-Import busy time into Reserve 1.3.0-rc.3 from a server-side adapter. Use the
+Import busy time into Reserve 1.3.0-rc.4 from a server-side adapter. Use the
 matching contracts, engine and calendar archives. The stable npm release 1.2.0
 does not include this package.
 
@@ -99,7 +99,7 @@ calendar changes. The adapter sends one read-only [FreeBusy query](https://devel
 with a 10-second default timeout. Network errors propagate to the scheduler.
 Quota and server responses use the retry budget. HTTP 401, non-quota 403, 404
 and calendar notFound invalidate the binding. Restore authorization and bind
-again before refreshing. No OAuth login UI or event writes are included.
+again before refreshing. The FreeBusy adapter itself only reads availability.
 
 ## Microsoft Graph and Outlook
 
@@ -135,4 +135,55 @@ working-elsewhere events block the resource. Only explicit free items are
 ignored. Invalid or partial results leave the last snapshot untouched.
 HTTP 401, 403 and 404 remove the binding. After authorization is restored,
 bind again and refresh. HTTP 429 and server errors use the store retry budget.
-The adapter never writes events or stores subjects, locations or tokens.
+The schedule adapter never writes events or stores subjects, locations or tokens.
+
+## Export confirmed steps
+
+Use the optional outbox plugin to mirror one resource into a dedicated calendar.
+Create one consumer per target with a stable unique name. The host supplies
+the correct scoped storage and a server-side OAuth token with write access.
+For Google use the Calendar events scope
+`https://www.googleapis.com/auth/calendar.events`. For Outlook use delegated
+`Calendars.ReadWrite` and the Graph calendar ID from the signed-in account,
+not the mailbox address used for schedule queries.
+
+```ts
+import { calendarExport } from '@akariworks/reserve-calendar/export'
+
+export function withCalendar(storage: (scope: string) => Storage, accessToken: () => Promise<string>) {
+  const name = 'mirror-room'
+  const mirror = calendarExport({
+    name, storage, binding, accessToken,
+    provider: 'google', calendarId: 'primary',
+  })
+  return createReserve({
+    storage, plugins: [requireCalendar(binding), mirror], outbox: [name],
+    delivery: { leaseMs: 60000, retryMs: 5000 },
+  })
+}
+```
+
+Use the binding from the first example. Keep the existing availability refresh
+and pass fresh providers on each request. For Outlook, set provider to
+`microsoft` and use the destination calendar ID. Run
+`await reserve.drainOutbox!({ scope: binding.scope })` from a scheduled worker.
+Monitor failures and dead letters. Allow enough lease time for token renewal
+and network requests. Rotate credentials in the host, never in the event data.
+
+- Each confirmed step produces one private event titled Reserved. Its duration
+  excludes buffers. Google transparency is transparent and Outlook showAs is free.
+  Reserve controls capacity. The mirrors do not block other calendar users.
+- The worker reads the latest booking, checks the entire remote listing and
+  reconciles only events marked for that scope, calendar, binding and resource.
+  Cancellation, reassignment or a move back to pending removes the old mirror.
+  Temporary holds and newly created pending bookings produce no events.
+- Use one writer per binding. Keep bindingId stable for the lifetime of the
+  destination. Drain and reconcile the old calendar before changing the mapping.
+  Existing bookings are not automatically backfilled.
+- Deterministic Google IDs and Graph transaction IDs help absorb ambiguous
+  retries. Conditional writes use the observed ETag. Competing edits, incomplete
+  listings and duplicate markers can stop delivery. Inspect the destination
+  before resuming a dead letter. Remote writes are not transactional across steps.
+- Reserve owns the exported copies. Editing an event in a provider does not
+  modify or cancel a booking in Reserve. Do not add guests or recurrence to
+  a mirror. Inbound synchronization reads busy time only.

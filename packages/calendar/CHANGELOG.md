@@ -1,5 +1,16 @@
 # @akariworks/reserve-calendar
 
+## 1.3.0-rc.4
+
+### Minor Changes
+
+- Mirror confirmed booking steps to private, non-blocking Google Calendar or Outlook events using the Reserve outbox. Reconcile moves, resource changes and cancellations on delivery.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.3.0-rc.4
+- @akariworks/reserve@1.3.0-rc.4
+
 ## 1.3.0-rc.3
 
 ### Minor Changes
