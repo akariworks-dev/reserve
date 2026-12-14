@@ -1,5 +1,13 @@
 # @akariworks/reserve-payload
 
+## 1.2.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@1.2.0
+  - @akariworks/reserve-contracts@1.2.0
+
 ## 1.2.0-rc.4
 
 ### Patch Changes

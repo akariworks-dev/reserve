@@ -1,5 +1,12 @@
 # @akariworks/reserve-contracts
 
+## 1.2.0
+
+### Minor Changes
+
+- Support `projection: 'starts'` when requesting complete plans.
+- Accept an optional `autoAssign` step key when creating a booking or hold.
+
 ## 1.2.0-rc.4
 
 Version aligned with the engine. The public contract is unchanged from RC3.

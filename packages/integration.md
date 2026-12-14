@@ -6,24 +6,25 @@ Use this guide with the [standalone engine](./README.md). For the Payload 3 plug
 
 ## Install the Reserve packages
 
-The standalone engine and its seven companion packages share version `1.2.0-rc.4`.
+The standalone engine and its seven companion packages share version `1.2.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
 
-### npm release candidate
+### Install from npm
 
-Install the engine and PostgreSQL adapter in the server application once the RC is available on npm. For unpublished builds, use the local archives below.
+For 1.2.0 built from this repository, use the [local archives](#build-from-source).
+The following commands apply once the matching versions are available on npm.
 Use explicit versions to avoid picking up another release.
 
 ```sh
-npm install @akariworks/reserve@1.2.0-rc.4 @akariworks/reserve-postgres@1.2.0-rc.4 pg@8
+npm install @akariworks/reserve@1.2.0 @akariworks/reserve-postgres@1.2.0 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.2.0-rc.4
+npm install @akariworks/reserve-sdk@1.2.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -37,7 +38,7 @@ Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0-rc.4.tgz ./vendor/akariworks-reserve-1.2.0-rc.4.tgz ./vendor/akariworks-reserve-postgres-1.2.0-rc.4.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0.tgz ./vendor/akariworks-reserve-1.2.0.tgz ./vendor/akariworks-reserve-postgres-1.2.0.tgz
 ```
 
 ## Choose an entry point
@@ -918,6 +919,12 @@ promotion updates the deadline. Watch sustained retries and blocked revisions al
 the booking path. Aggregation cost grows with the pending queue.
 
 ## Moving to 1.2.0
+
+The stable release preserves the public API, HTTP operation set, receipt format
+and native PostgreSQL schema from RC4. Replace the RC4 archives with the
+matching 1.2.0 set and refresh the host lockfile. No database migration or
+offering version change is needed just to upgrade from RC4. Keep sending the
+same key and original request when retrying a previous command.
 
 RC4 keeps the RC3 API, receipt format and storage schema. Update readers and writers
 together so that searches and daily assignment totals agree in time zones that

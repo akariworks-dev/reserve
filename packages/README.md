@@ -1,10 +1,10 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The release candidate uses `@akariworks/reserve` and companion packages. For a source build, run `npm ci` in the repository’s `packages/` directory. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The standalone engine uses `@akariworks/reserve` and companion packages. For a source build, run `npm ci` in the repository’s `packages/` directory. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
 
 ## Package boundaries
 
-The 1.2.0-rc.4 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.2.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |

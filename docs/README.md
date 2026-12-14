@@ -1,6 +1,6 @@
 # Documentation
 
-## Standalone engine · 1.2.0-rc.4
+## Standalone engine · 1.2.0
 
 Use the AKARI Works TypeScript packages for native PostgreSQL or the experimental Payload 4 adapter.
 

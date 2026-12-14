@@ -1,5 +1,13 @@
 # @akariworks/reserve-postgres
 
+## 1.2.0
+
+### Patch Changes
+
+- Lock resources and services in one catalog statement during checkout. Read occupancy separately after waiting for all locks.
+- Updated dependencies
+  - @akariworks/reserve@1.2.0
+
 ## 1.2.0-rc.4
 
 ### Patch Changes

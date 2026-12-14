@@ -1,11 +1,60 @@
-# Reserve release candidates
+# Standalone Reserve releases
 
-Run these commands in packages/ with Node 24.22.3 or later on the 24.x line
+Run these commands in `packages/` with Node 24.22.3 or later on the 24.x line
 and npm 12.2.3. The root project, its v* tags and root .changeset directory
 belong to the separate Payload 3 plugin.
 
-1. Add a change with `npm run changeset`. The workspace fixes all eight
-   versions together. In RC mode run `npm run version:packages` for the
+The eight workspaces share a version. Record changes with `npm run changeset`.
+Use the following procedure to promote the reviewed RC to a stable source
+release. npm publication, Git tags and deployment are separate actions.
+
+## Promote the last RC
+
+1. Preserve all eight tested candidate archives and their `SHA256SUMS` in a
+   separate directory. Verify them there with `sha256sum --check SHA256SUMS`.
+   Confirm the candidate commit and review any pending changesets.
+2. While the standalone workspace is in RC mode, run the following once.
+
+   ```sh
+   npm run changeset -- pre exit
+   npm run version:packages
+   npm install --package-lock-only
+   ```
+
+   Review the removal of `packages/.changeset/pre.json` and the consumed
+   changesets. Keep `packages/.changeset/config.json`. Check the stable
+   version, internal dependencies, lockfile, release notes and examples.
+   Leave the root plugin and its changesets alone.
+3. Build from a clean install. For the 1.2.0 promotion, provide the directory
+   containing the verified 1.2.0-rc.4 tarballs as the first argument below.
+
+   ```sh
+   npm ci
+   npm test
+   npm run pack:local
+   (cd dist && sha256sum --check SHA256SUMS)
+   node contract/compare-rc.js /path/to/rc4 1.2.0-rc.4
+   ```
+
+   The [archive check](./contract/compare-rc.js) compares the file lists,
+   manifests, runtime, declarations and licenses of both sets. Only the
+   README files and release versions in the manifests may differ. Investigate
+   any mismatch before promotion. `npm test` also checks the reviewed
+   [public API](./contract/public-api.txt) and HTTP contract.
+4. Run the [PostgreSQL upgrade and SDK checks](./README.md#check-a-postgresql-upgrade)
+   against the candidate installation. Verify the standalone CI and site checks
+   on the release commit. Distribute only files listed in the new checksum file
+   since a local `dist/` may still contain previous versions.
+
+The RC staging command rejects a stable version before opening any archive.
+The manual Stage Reserve RC workflow remains specific to prereleases.
+
+## Start a new candidate cycle
+
+Run `npm run changeset -- pre enter rc` once from a stable workspace to begin
+a new RC cycle. Review the initial versions in `.changeset/pre.json`.
+
+1. In RC mode run `npm run version:packages` for the
    next candidate, then `npm install --package-lock-only`. Review the lock,
    package versions, README examples, guides, API baseline and changelogs.
 2. Run `npm ci`, `npm test`, `npm run pack:local` and

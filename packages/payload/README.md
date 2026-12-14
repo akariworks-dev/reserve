@@ -2,8 +2,10 @@
 
 Experimental Payload CMS 4 adapter and HTTP handlers for Reserve. Requires Payload 4 beta and the matching database adapter. For Payload 3, use the separate [plugin guide](https://akariworks.dev/reserve/getting-started/).
 
+For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). Once this version is available on npm, install it with
+
 ```sh
-npm install @akariworks/reserve-payload@1.2.0-rc.4
+npm install @akariworks/reserve-payload@1.2.0
 ```
 
 ```ts

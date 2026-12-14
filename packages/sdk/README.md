@@ -2,8 +2,10 @@
 
 Typed HTTP client for Reserve availability and bookings. Connect a browser application to the Reserve HTTP handlers.
 
+For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). Once this version is available on npm, install it with
+
 ```sh
-npm install @akariworks/reserve-sdk@1.2.0-rc.4
+npm install @akariworks/reserve-sdk@1.2.0
 ```
 
 ```ts

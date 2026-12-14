@@ -1,6 +1,6 @@
 # Jeden silnik dla rezerwacji prostych i złożonych
 
-## Stan wdrożenia w 1.2.0-rc.4
+## Stan wdrożenia w 1.2.0
 
 W [pakietach standalone](../../packages/README.md) wdrożono jeden plan, ocenę całej rezerwacji, osobne konteksty użytkownika i administratora oraz wspólny kontrakt SDK i HTTP. [Adapter PostgreSQL](../../packages/postgres) działa bez Payload. [Test magazynu](../../packages/testing/storage.js) sprawdza te same gwarancje na danych w pamięci, w Payload i w PostgreSQL.
 
@@ -9,6 +9,8 @@ Rozszerzenia obejmują polityki, lokalne dane o zajętości i odbiorców zdarze�
 ### Zakres stabilnego API
 
 Wszystkie osiem pakietów `@akariworks` ma wspólny numer wersji. [Zasady aktualizacji](../../packages/integration.md#moving-to-120) opisują zmianę nazw i kolejność aktualizacji serwera oraz SDK. Integracja z Payload 4 pozostaje eksperymentalna ze względu na zależność od sesji w wersji beta.
+
+Wydanie 1.2.0 zachowuje kontrakt RC4. Przy aktualizacji z RC4 wystarczy wymienić pakiety i odświeżyć plik blokady zależności. Zestaw 13 operacji HTTP, format potwierdzeń oraz schemat natywnego PostgreSQL pozostają bez zmian. [Procedura wydania](../../packages/RELEASING.md) opisuje porównanie archiwów i kontrolę zgodności API.
 
 ### Koszt przydziału w 1.2.0-rc.4
 
