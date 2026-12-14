@@ -15,4 +15,4 @@ const policy = bookingWindow({ minimumNoticeMinutes: 10 })
 
 Use matching Reserve versions across your application. For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). This package ships ES modules and TypeScript declarations.
 
-[Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/plugin-booking-window) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
+[Documentation](https://akariworks.dev/reserve/) · [Booking policies](https://akariworks.dev/reserve/policies/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/plugin-booking-window) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

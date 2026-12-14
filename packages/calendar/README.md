@@ -1,6 +1,6 @@
 # @akariworks/reserve-calendar
 
-**Experimental.** Import busy time and export confirmed steps with Google Calendar and Outlook. Verify both operations on a test account before production use. Provider tests use simulated responses.
+**Experimental.** Import busy time and export confirmed steps with [Google Calendar](https://akariworks.dev/reserve/google/) and [Outlook](https://akariworks.dev/reserve/outlook/). Verify both operations on a test account before production use. Provider tests use simulated responses.
 
 ```sh
 npm install @akariworks/reserve@1.3.0 @akariworks/reserve-calendar@1.3.0
@@ -202,3 +202,5 @@ complete snapshot usable only until its original expiry.
 An HTTP 202 does not confirm an export. On retry the outbox consumer lists
 the remote copies again before writing. Monitor failed deliveries and reauthorize
 disconnected accounts before rebinding them.
+
+↑ [Documentation index](https://akariworks.dev/reserve/) · [Calendar guide](https://akariworks.dev/reserve/calendar/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/calendar) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
