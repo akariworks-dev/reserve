@@ -2,7 +2,11 @@
 
 Experimental Reserve 1.4 workspace package. Use matching local builds of the engine, contracts, SDK and adapters. The published 1.3.0 packages do not include these entry points.
 
-## Server
+## Payload
+
+For Payload 3 or 4, use `reservationSeriesPlugin` from `@akariworks/reserve-payload/series` with a matching workspace build. It exposes the same eight operations and stores series in the CMS database. The `@akariworks/reserve-recurrence/adapter` entry point supplies the shared operations for transactional adapters. Each adapter must bind the journal and booking store to one transaction and serialize competing writes before checking for retries.
+
+## Native PostgreSQL server
 
 Use a PostgreSQL pool with the Reserve catalog already installed. Run `installSeries(pool)` once during provisioning. Mount the returned Fetch handler under `/api/reserve/series/*`.
 
@@ -20,6 +24,12 @@ export const handle = createSeriesHandler({
 ```
 
 The host supplies `pool` and `authorize`. Check permissions, request size, quotas and CSRF in the host. Populate trusted offering definitions, rules, calendar snapshots and outbox consumers exactly as for single visits. The resolver runs before JSON parsing. Use a request clone if authorization needs to inspect the body. A null result denies access. Never copy caller-supplied scope, actor or policies into this context.
+
+Back up and restore `reserve_series` and `reserve_core` in the same PostgreSQL
+snapshot. The series tables hold creation receipts, edit history and replay
+keys. The core tables hold the visits, allocations and pending deliveries.
+Include application data and consumer deduplication records in your recovery
+plan. Verify outstanding deliveries before enabling workers against real services.
 
 ## Client
 

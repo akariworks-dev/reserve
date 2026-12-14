@@ -163,3 +163,8 @@ test('the patient portal refuses to start without a TLS certificate and private 
     assert.throws(() => patientTLS(env), /RESERVE_CLINIC_TLS_CERT/)
   assert.throws(() => patientPortal({}, {}), /HTTPS/)
 })
+
+test('clinic series share capacity, preserve exceptions across DST and fence stale offers', async () => {
+  const { checkClinicSeries } = await import('./clinic-series.js')
+  await checkClinicSeries()
+})

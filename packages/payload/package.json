@@ -7,6 +7,10 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./series": {
+      "types": "./series.d.ts",
+      "default": "./series.js"
     }
   },
   "dependencies": {
@@ -16,13 +20,17 @@
   "peerDependencies": {
     "payload": "^3.86.0 || ^4.0.0-beta.14",
     "@payloadcms/db-sqlite": "^3.86.0 || ^4.0.0-beta.14",
-    "@payloadcms/db-postgres": "^3.86.0 || ^4.0.0-beta.14"
+    "@payloadcms/db-postgres": "^3.86.0 || ^4.0.0-beta.14",
+    "@akariworks/reserve-recurrence": "1.3.0"
   },
   "peerDependenciesMeta": {
     "@payloadcms/db-sqlite": {
       "optional": true
     },
     "@payloadcms/db-postgres": {
+      "optional": true
+    },
+    "@akariworks/reserve-recurrence": {
       "optional": true
     }
   },

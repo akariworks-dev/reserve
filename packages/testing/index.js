@@ -17,7 +17,7 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
         onRead?.('busy')
         const result = []
         for (const claim of get().claims.values()) {
-          if (claim.id === exclude || ['released', 'cancelled'].includes(claim.status) ||
+          if ((exclude instanceof Set ? exclude.has(claim.id) : claim.id === exclude) || ['released', 'cancelled'].includes(claim.status) ||
             (claim.expiresAt !== null && claim.expiresAt <= now)) continue
           for (const line of claim.lines) {
             if (ids.includes(line.resource) && line.blockedStart < to && line.blockedEnd > from) {

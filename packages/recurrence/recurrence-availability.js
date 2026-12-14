@@ -18,7 +18,7 @@ export async function previewAvailability(context, input) {
   return planSeries(context, input, previewSeries(input.rule), false)
 }
 
-// Called only inside the joined PostgreSQL transaction, after receipt replay.
+// Called only inside the joined series transaction, after receipt replay.
 export function chooseCommonAssignee(context, input, slots) {
   return planSeries(context, input, slots, true)
 }

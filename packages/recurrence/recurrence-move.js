@@ -38,7 +38,8 @@ export function moveSchedule(series, selection, shift, now) {
 
 // In preview the database is read-only and the engine saves into an in-memory
 // overlay. On commit each saved allocation immediately becomes visible in SQL.
-export function moveStorage(client, scope, store, moves, preview) {
+export function moveStorage(journal, moves, preview) {
+  const { store } = journal
   const pending = new Set(moves.map(move => move.id))
   const overlay = preview ? memoryStorage({ resources: [], services: [] }) : undefined
   const writer = overlay ?? store
@@ -46,21 +47,15 @@ export function moveStorage(client, scope, store, moves, preview) {
     ...store,
     transaction: work => writer.transaction(tx => work({
       ...tx,
-      claim: store.claim,
-      services: store.services,
-      resources: store.resources,
-      ownerClaims: store.ownerClaims,
+      // Only the in-memory preview needs its reads redirected. A writer must
+      // retain the transaction's fresh claim read after locking resources.
+      ...(overlay && {
+        claim: store.claim, services: store.services,
+        resources: store.resources, ownerClaims: store.ownerClaims,
+      }),
       async busy(ids, from, to, now, exclude) {
         requireThat(pending.has(exclude), 'invalid_targets')
-        const { rows } = await client.query(`
-          SELECT resource, low, high, units, expires FROM reserve_core.allocations
-          WHERE scope=$1 AND resource=ANY($2) AND high>$3 AND low<$4
-          AND (expires IS NULL OR expires>$5) AND claim <> ALL($6::text[])`,
-        [scope, ids, from, to, now, [...pending]])
-        const busy = rows.map(row => ({
-          resource: row.resource, blockedStart: Number(row.low), blockedEnd: Number(row.high),
-          units: Number(row.units), expiresAt: row.expires === null ? null : Number(row.expires),
-        }))
+        const busy = await journal.busy(ids, from, to, now, pending)
         if (overlay) busy.push(...await tx.busy(ids, from, to, now, exclude))
         return busy
       },

@@ -111,6 +111,13 @@ Do not publish those development archives under the existing stable version.
 
 Run `npm run changeset -- pre enter rc` once from a stable workspace to begin
 a new RC cycle. Review the initial versions in `.changeset/pre.json`.
+Use `npm run version:packages` for both prereleases and stable promotion.
+The wrapper treats the optional Payload recurrence peer as a fixed internal
+dependency during version calculation to prevent a spurious major bump.
+It restores the exact optional peer and starts RC numbering at 1.
+For the first 1.4 rehearsal, run the steps below in a disposable checkout
+and check `node tags.mjs reserve-v1.4.0-rc.1` before staging. Keep the
+version change off main until the new publisher has been configured.
 
 1. In RC mode run `npm run version:packages` for the
    next candidate, then `npm install --package-lock-only`. Review the lock,

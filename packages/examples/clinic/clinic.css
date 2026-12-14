@@ -232,3 +232,102 @@ footer {
     padding: 18px;
   }
 }
+
+.modes {
+  display: inline-flex;
+  background: #e2ece9;
+  padding: 4px;
+  border-radius: 12px;
+}
+.modes a {
+  text-decoration: none;
+  padding: 9px 16px;
+  border-radius: 9px;
+}
+.modes a[aria-current] {
+  background: white;
+  box-shadow: 0 1px 5px #163d391c;
+}
+.settings {
+  background: white;
+  border: 1px solid #d5e0dc;
+  border-radius: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: end;
+  padding: 18px;
+  margin: 18px 0;
+}
+.settings p {
+  flex: 1 1 260px;
+  align-self: center;
+  margin: 0;
+}
+.settings label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+}
+.settings select, .settings input, .settings button {
+  font: inherit;
+  color: inherit;
+  background: #f4f7f6;
+  padding: 10px 12px;
+  border: 1px solid #adcbc2;
+  min-height: 44px;
+  border-radius: 9px;
+}
+.settings button {
+  width: auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: white;
+  background: #10584e;
+  border-color: #10584e;
+}
+.settings button:hover { background: #173c38; }
+.settings .danger { color: #983d35; background: white; border-color: #dfcbc9; }
+.settings .danger:hover { background: #fff1ed; }
+.settings a { align-self: center; }
+.timeline {
+  list-style: none;
+  padding: 0;
+  background: white;
+  border: 1px solid #d5e0dc;
+  border-radius: 15px;
+  margin: 24px 0;
+}
+.timeline li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 22px;
+}
+.timeline li + li { border-top: 1px solid #d5e0dc; }
+.timeline small { display: block; color: #476461; }
+.timeline b { font-size: 17px; }
+.timeline em {
+  color: #10584e;
+  background: #e3f3ec;
+  padding: 5px 12px;
+  border-radius: 20px;
+  font: 600 13px system-ui;
+}
+.timeline .warn { background: #fceae5; color: #893e32; }
+.timeline summary { color: #10665c; font-weight: 600; cursor: pointer; }
+.timeline details[open] { width: 100%; }
+@media (max-width: 680px) {
+  .timeline li { padding: 15px; }
+  .timeline b { font-size: 15px; }
+  .timeline details { width: 100%; }
+  .timeline .settings { padding: 0; border: 0; margin-bottom: 0; }
+  .settings { gap: 12px; }
+  .settings label { flex: 1 1 auto; }
+  .settings button { width: 100%; text-align: center; }
+  .modes a { padding: 9px 11px; }
+}

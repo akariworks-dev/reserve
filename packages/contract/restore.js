@@ -5,7 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
+import { prepareSeries } from './series-recovery.js'
 import { prepareClinic } from './clinic-recovery.js'
+import { checkClinicSeries } from './clinic-series.js'
+import { postgresClinic } from '../examples/clinic/postgres.js'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const url = new URL(process.env.RESERVE_TEST_PG || 'about:blank')
@@ -52,11 +55,12 @@ function bind(pool) {
 // In Actions use the PostgreSQL service's matching client tools.
 function run(tool, args, input) {
   const container = process.env.RESERVE_PG_CONTAINER
+  const port = (container && process.env.RESERVE_PG_CONTAINER_PORT) || settings.port
   const flags = [
     '-h',
     settings.host,
     '-p',
-    String(settings.port),
+    String(port),
     '-U',
     settings.user,
     '-w',
@@ -72,13 +76,13 @@ function run(tool, args, input) {
     : execFileSync(tool, flags, options)
 }
 
-async function snapshot(pool) {
+async function snapshot(pool, tenant = scope) {
   const state = {}
   for (const table of ['catalog', 'claims', 'commands', 'events', 'allocations', 'deliveries']) {
     state[table] = (
       await pool.query(
         'SELECT * FROM reserve_core.' + table + ' AS r WHERE scope=$1 ORDER BY to_jsonb(r)',
-        [scope],
+        [tenant],
       )
     ).rows
     assert.ok(state[table].length, table)
@@ -96,9 +100,11 @@ async function rehearse() {
   const confirmed = await bookings.confirm(confirmation)
   const original = await snapshot(source)
   const recoverClinic = await prepareClinic(source)
+  const recoverSeries = await prepareSeries(source, snapshot)
   const backup = run('pg_dump', [
     '-Fc',
     '--schema=reserve_core',
+    '--schema=reserve_series',
     '--schema=clinic',
     'reserve_contract',
   ])
@@ -107,6 +113,8 @@ async function rehearse() {
   try {
     run('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '-d', database], backup)
     assert.deepEqual(await snapshot(destination), original)
+    await recoverSeries(destination)
+    console.log('Recovered series history, exceptions, receipts, capacity and ordered outbox retries.')
     await recoverClinic(destination)
     console.log('Recovered clinic sessions, orders, capacity and pending deliveries through HTTP.')
     const restored = bind(destination)
@@ -129,6 +137,8 @@ async function rehearse() {
     console.log(
       'Restored six tables, replayed two receipts, protected capacity and delivered both revisions in order.',
     )
+    await checkClinicSeries(clock => postgresClinic(destination, clock))
+    console.log('Verified recurring clinic bookings over HTTP on the restored database.')
   } finally {
     await destination.end()
     // Drop only the database created above with this run's generated name.

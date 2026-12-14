@@ -38,3 +38,10 @@ async function migrate(store: ReturnType<typeof createPayloadStorage>) {
   return importClaims(store, { claims: [], pendingUntil: 'start', dryRun: true })
 }
 void migrate
+
+import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
+reservationSeriesPlugin({
+  authorize: () => null,
+  authorizeSeries: (req, operation) => req.user && operation !== 'cancel'
+    ? { scope: 'org', principal: String(req.user.id) } : null,
+})

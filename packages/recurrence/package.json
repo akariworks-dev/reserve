@@ -6,6 +6,10 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./adapter": {
+      "types": "./adapter.d.ts",
+      "default": "./adapter.js"
     }
   },
   "dependencies": {

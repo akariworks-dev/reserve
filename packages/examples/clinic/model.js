@@ -46,8 +46,8 @@ export function catalog() {
   }
 }
 
-export function clinicFactory(clock, { observe, consumer } = {}) {
-  return createReserveFactory({
+export function clinicOptions(clock, { observe, consumer } = {}) {
+  return {
     observe,
     outbox: consumer ? [consumer.name] : undefined,
     clock,
@@ -73,5 +73,9 @@ export function clinicFactory(clock, { observe, consumer } = {}) {
       bookingWindow({ minimumNoticeMinutes: 60 }),
       ...(consumer ? [{ name: 'clinic', consumers: [consumer] }] : []),
     ],
-  })
+  }
+}
+
+export function clinicFactory(clock, options) {
+  return createReserveFactory(clinicOptions(clock, options))
 }

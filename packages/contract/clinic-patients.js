@@ -135,9 +135,20 @@ export async function preparePatients(source) {
         assert.ok(!JSON.stringify(stored.rows).includes(value))
         assert.ok(!mine.html.includes(value))
       }
+      const calendar = await ask('/?mode=series', owner)
+      const slot = calendar.html.match(/name="slot" value="([^"]+)"><b>15:00/)[1]
+      const preview = await ask('/series/preview?count=2&interval=2&slot=' + slot, owner)
+      const apply = preview.html.match(/action="(\/series\/apply\/[^"]+)"/)[1]
+      const series = (await ask(apply, owner, '')).location
+      assert.match(series, /^\/series\/[a-f0-9-]{36}$/)
+      assert.equal((await ask(series, other)).status, 404)
+      assert.ok(!(await ask('/series', other)).html.includes(series))
       assert.match((await ask('/logout', owner, '')).cookie, /Max-Age=0/)
       assert.equal((await ask(location, owner)).location, '/login')
       const fresh = await login(key)
+      assert.ok((await ask('/series', fresh)).html.includes(series))
+      assert.match((await ask(series, fresh)).html, /Co 2 tygodnie/)
+      assert.equal((await ask(apply, fresh, '')).status, 404)
       assert.equal((await ask(choice, fresh, '')).status, 404)
       assert.match((await ask(location, fresh)).html, /Rezerwacja potwierdzona/)
       const rotated = await login(key, fresh)

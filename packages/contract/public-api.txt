@@ -1293,12 +1293,20 @@ export declare function reservationCollections(options?: Pick<Options, 'collecti
 export declare function reservationPlugin(options: Options & Rules & Pick<ReserveOptions, 'plugins' | 'definitions' | 'outbox' | 'observe'> & Pick<EngineOptions, 'policies' | 'transitionPolicies'> & {
     authorize(req: PayloadRequest, operation: Operation, input: unknown): Principal | null | Promise<Principal | null>;
 }): (config: Config) => Config;
+export declare function reservationSeriesPlugin(options: Parameters<typeof reservationPlugin>[0] & {
+    authorizeSeries(req: PayloadRequest, operation: keyof SeriesApi, input: unknown): SeriesPrincipal | null | Promise<SeriesPrincipal | null>;
+}): ReturnType<typeof reservationPlugin>;
 export type Options = {
     collectionPrefix?: string;
     layout?: 'indexed' | 'embedded';
     serialize?: boolean;
 };
 export type Principal = RequestContext;
+type SeriesPrincipal = Omit<Principal, 'owner' | 'grants'>;
+
+@akariworks/reserve-payload/series
+JS reservationSeriesPlugin:function
+TS SeriesPrincipal reservationSeriesPlugin
 
 @akariworks/reserve-postgres
 JS createPostgresStorage:function installPostgres:function withPostgresTransaction:function
@@ -1333,16 +1341,43 @@ export declare function createSeriesHandler(options: {
     basePath?: string;
     resolveContext(request: Request, operation: keyof SeriesApi): SeriesContext | null | Promise<SeriesContext | null>;
 }): (request: Request) => Promise<Response>;
+export declare function executeSeries<K extends keyof SeriesApi>(context: Omit<SeriesContext, 'pool'> & {
+    transaction<T>(readOnly: boolean, work: (journal: SeriesJournal) => Promise<T>): Promise<T>;
+}, operation: K, input: Parameters<SeriesApi[K]>[0]): ReturnType<SeriesApi[K]>;
 export declare function installSeries(pool: Pool): Promise<void>;
 export declare function previewSeries(rule: SeriesRule): SeriesSlot[];
+export interface SeriesJournal {
+    store: Storage;
+    creation(key: string, intent: object): Promise<Replay<SeriesCreated>>;
+    saveCreation(key: string, intent: object, result: SeriesCreated): Promise<unknown>;
+    load(seriesId: string, lock: boolean): Promise<{
+        intent: object;
+        receipt: SeriesCreated;
+        revision: number;
+        baseline: Map<number, Receipt>;
+    } | undefined>;
+    change(seriesId: string, key: string, intent: object): Promise<Replay<Edit>>;
+    saveChange(seriesId: string, key: string, intent: object, result: Edit): Promise<unknown>;
+    resources(ids: string[]): Promise<string[]>;
+    busy(ids: string[], from: number, to: number, now: number, pending: Set<string>): Promise<Busy[]>;
+}
 export type SeriesContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & {
     scope: string;
     pool: Pool;
 };
 type Call<K extends keyof SeriesApi, Context = SeriesContext> = (context: Context, input: Parameters<SeriesApi[K]>[0]) => ReturnType<SeriesApi[K]>;
+type Edit = Awaited<ReturnType<SeriesApi['changeOccurrence' | 'cancel' | 'reschedule']>>;
+type Replay<T> = {
+    matches: boolean;
+    receipt: T;
+} | undefined;
 type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
     actor: string;
 };
+
+@akariworks/reserve-recurrence/adapter
+JS executeSeries:function
+TS Edit Replay SeriesJournal executeSeries
 
 @akariworks/reserve-sdk
 JS ReserveApiError:function createReserveClient:function

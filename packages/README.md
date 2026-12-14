@@ -13,6 +13,8 @@ See [Host integration](./integration.md) for adapter installation, local builds,
 The 1.3.0 workspace adds an optional ninth package,
 [`@akariworks/reserve-calendar`](./integration.md#calendar-preview), for importing external busy time.
 
+The 1.4 development workspace adds a tenth package, `@akariworks/reserve-recurrence`. See the [recurring bookings guide](../docs/recurrence.md) for the clinic demo, native PostgreSQL, Payload and SDK examples.
+
 ## Package boundaries
 
 The 1.3.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All nine packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-130) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
@@ -94,9 +96,19 @@ RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract node c
 ```
 
 The rehearsal needs a fresh database named `reserve_contract` on `127.0.0.1`.
-It seeds the native schema and the clinic, backs up both in one snapshot and
-restores them into a temporary database on the same cluster. It checks all six
-engine tables for the native fixture. The [clinic recovery test](./contract/clinic-recovery.js)
+With Docker, set `RESERVE_PG_CONTAINER` to the PostgreSQL container ID to run
+the client tools inside it. If the published port differs from the internal
+port, set `RESERVE_PG_CONTAINER_PORT` to the internal port (usually `5432`).
+
+The test takes one logical snapshot of `reserve_core`, `reserve_series` and
+`clinic`, then restores it into a temporary database on the same cluster. The
+[series rehearsal](./contract/series-recovery.js) compares all six core tables
+and both series tables, replays creation and four edits, verifies occupied and
+released slots, then appends another revision. It checks that acknowledged
+events stay delivered and failed deliveries retain their retry deadlines and
+per-visit ordering. The fixture uses a local consumer without external calls.
+
+The [clinic recovery test](./contract/clinic-recovery.js)
 also reopens browser sessions, replays checkout, protects occupied capacity,
 cancels the visit and retries an interrupted delivery without duplicating the
 inbox entry. The [patient test](./contract/clinic-patients.js) uses a temporary
@@ -116,6 +128,14 @@ Open two separate browser sessions and choose the same offer. On the confirmatio
 If another customer has taken the new slot, the original booking remains in place.
 Reload the visit before cancelling if another tab has moved it.
 The second customer can reserve the released time. Retry keys are scoped to a session and offer.
+
+Choose **Seria wizyt** for 2–12 visits with the same doctor every 1, 2 or 4 weeks.
+Pick the first slot to preview all dates in Warsaw time. A conflict blocks the entire series.
+Under **Moje serie**, move or cancel a visit, or change all remaining visits starting
+at a selected occurrence. Bulk edits skip individual exceptions and cancelled visits.
+Series reserve capacity as pending bookings. This demo has no confirmation step for
+series and keeps them separate from single-visit orders and **Moje wizyty**.
+Guest access ends with the session, even if the series still occupies capacity.
 
 The default demo uses synthetic data, an in-memory store and a 30-minute cookie.
 Restarting clears in-memory data. The [HTTP tests](./contract/clinic.test.js)
@@ -142,7 +162,12 @@ The default guest mode loses access on expiry. The optional [patient portal](#pa
 supports signing in again. Both modes use synthetic data in the same clinic
 scope with no external messaging.
 
-The hold, conversion, confirmation and clinic order commit together.
+For an existing demo database, rerun `--setup` before `--check` to install the series schema.
+The runtime role needs USAGE on `reserve_series`, SELECT, INSERT and UPDATE on
+`reserve_series.creations` and SELECT and INSERT on `reserve_series.changes`.
+Signed-in patients can reopen their series after logging in again.
+
+For single visits the hold, conversion, confirmation and clinic order commit together.
 Each reschedule or cancellation updates the order in the same transaction as the booking. An older receipt
 cannot overwrite a later order revision. A worker polls the outbox and
 writes to a local inbox keyed by delivery ID. Stop the process with SIGTERM

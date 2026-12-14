@@ -1,3 +1,4 @@
+import { seriesJournal } from './journal.js'
 import { localRequest } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { commitTransaction, initTransaction, killTransaction } from 'payload'
@@ -90,18 +91,33 @@ function context(payload, scope, req, layout, names) {
   return {
     services: ids => catalog('services', ids),
     resources: ids => catalog('resources', ids),
+    series(actor, store) {
+      return seriesJournal({
+        store, actor, identity: (...parts) => identity(scope, ...parts),
+        find: async filters => (await find(names.series, filters))[0],
+        insert: data => create(names.series, data),
+        update: (id, body) => payload.update({ ...local, collection: names.series, id, data: { body } }),
+        busy: (ids, from, to, now, pending) => store.busy(ids, from, to, now, pending),
+        async resources(ids) {
+          if (!ids.length) return []
+          const claims = await find(names.claims, { ref: { in: ids } })
+          return [...new Set(claims.flatMap(({ body }) => body.lines.map(line => line.resource)))]
+        },
+      })
+    },
     async busy(ids, from, to, now, exclude) {
+      const excluded = id => exclude instanceof Set ? exclude.has(id) : id === exclude
       const overlaps = { low: { less_than: to }, high: { greater_than: from } }
       if (layout === 'embedded') {
         const claims = await find(names.claims, overlaps)
         return claims.flatMap(({ body }) =>
-          body.id !== exclude && active(body) && (body.expiresAt === null || body.expiresAt > now)
+          !excluded(body.id) && active(body) && (body.expiresAt === null || body.expiresAt > now)
             ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
               .map(line => ({ ...line, expiresAt: body.expiresAt }))
             : [])
       }
       const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } })
-      return rows.filter(r => r.claimRef !== exclude && (r.expires == null || r.expires > now))
+      return rows.filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
         .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
     },
     async ownerClaims(actor, now) {
@@ -288,10 +304,15 @@ export function createPayloadStorage(payload, {
     await session(payload, host, expected)
     return result
   }
-  async function attempt(work) {
+  async function attempt(work, snapshot) {
     const req = await localRequest(payload)
     if (!await initTransaction(req)) throw new ReservationError('transaction_required', 503)
     try {
+      if (snapshot && payload.db.name === 'postgres') {
+        const { sql } = await import('@payloadcms/db-postgres/drizzle')
+        const tx = await session(payload, req, req.transactionID)
+        await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`)
+      }
       const result = await work(context(payload, scope, req, layout, names))
       if (req.transactionID == null) throw new ReservationError('transaction_lost', 503)
       await commitTransaction(req)
@@ -301,17 +322,23 @@ export function createPayloadStorage(payload, {
       throw error
     }
   }
-  function transaction(work) {
+  function transaction(work, snapshot = false) {
     if (host !== undefined) return joined(work)
-    if (!serialize && payload.db.name !== 'sqlite') return attempt(work)
+    if (!serialize && payload.db.name !== 'sqlite') return attempt(work, snapshot)
     // Share SQLite's single-writer queue across all requests to this adapter.
-    const job = (serial.get(payload.db) ?? Promise.resolve()).then(() => attempt(work))
+    const job = (serial.get(payload.db) ?? Promise.resolve()).then(() => attempt(work, snapshot))
     serial.set(payload.db, job.then(() => {}, () => {}))
     return job
   }
   const admin = createAdmin({ transaction })
   return {
     joined: host !== undefined, services, resources, busy, claim, ownerClaims, transaction,
+    seriesTransaction(actor, readOnly, work) {
+      return transaction(async tx => {
+        const store = { ...tx, joined: true, transaction: callback => callback(tx) }
+        return work(await tx.series(actor, store))
+      }, readOnly)
+    },
     setSchedules: (resourceId, schedules, revision) => admin.schedules.replace({ resourceId, schedules, revision }),
     syncCatalog: admin.catalog.apply,
     async seed(catalog) {

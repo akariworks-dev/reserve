@@ -21,7 +21,7 @@ previewSeries({
 
 - Krok oznacza liczbę lokalnych dni lub tygodni. Domyślnie wynosi 1.
   Proponowane limity prototypu wynoszą 100 pozycji i 365 dni pomiędzy
-  pierwszą a ostatnią datą przed wyłączeniami. Wymagają pomiaru kosztu blokad.
+  pierwszą a ostatnią datą przed wyłączeniami. Koszt blokad opisano poniżej.
 - Brak lokalnej godziny przerywa podgląd z datą błędu. Przy powtórzeniu godziny
   wybieramy wcześniejszą chwilę, chyba że podano `fold: 'later'`.
 - Każde wyłączenie musi wskazać unikalną datę reguły. Seria musi zawierać
@@ -276,10 +276,49 @@ zakres klienta, właściciela, ofertę i uprawnienia w `resolveContext`.
 Błąd `ReserveApiError` zachowuje kod HTTP oraz indeks wizyty, jeżeli silnik
 wskazał przyczynę konfliktu. Testy obejmują cały przepływ z PostgreSQL.
 
+## Payload 3 i 4
+
+Opcjonalny [adapter serii](../../packages/payload/README.md) udostępnia
+`reservationSeriesPlugin` z `@akariworks/reserve-payload/series`. Rejestruje 13 operacji
+podstawowych i osiem operacji serii. Osobna funkcja `authorizeSeries` określa zakres
+i właściciela po stronie serwera. Zwykły `reservationPlugin` zachowuje dotychczasowe API.
+
+Przed wdrożeniem trzeba dodać migrację ukrytej kolekcji `<prefix>-series`.
+Dokument serii przechowuje potwierdzenie utworzenia, rewizję i punkt odniesienia
+po przeniesieniach zbiorowych. Każda edycja ma osobne potwierdzenie do obsługi
+ponowień. Zapis obejmuje też wizyty, alokacje i zdarzenia w tej samej transakcji
+Payload. PostgreSQL używa blokad doradczych i spójnego obrazu danych przy samodzielnych
+odczytach. SQLite korzysta ze wspólnej kolejki zapisów adaptera. Przy dołączeniu do
+transakcji aplikacji to ona odpowiada za poziom izolacji i wycofanie zmian po błędzie.
+
+## Kontrole podczas zapisu i odczytu
+
+- Moduł sprawdza właściciela, zakres i ofertę przed odczytem rewizji dla klienta
+  lub zwróceniem potwierdzenia edycji. Dla innej oferty zwraca `404 not_found`.
+- Podgląd tworzenia przez Fetch korzysta z jednej transakcji PostgreSQL
+  `REPEATABLE READ, READ ONLY`. Wszystkie daty widzą ten sam stan bazy.
+  Przy bezpośrednim wywołaniu `previewAvailability` izolacja zależy od przekazanego
+  obiektu `Reader`. Podgląd nie blokuje terminów.
+- Po ostatnim zapisie, przed oddaniem transakcji do zatwierdzenia, moduł sprawdza
+  czas ponownie. Utworzenie serii kończy się błędem `past` z indeksem, jeśli termin
+  minął lub oczekująca wizyta wygasła. Zbiorowe anulowanie i przenoszenie uwzględnia
+  minimalne wyprzedzenie z reguł i wtyczek. Operacja jest dozwolona dokładnie na granicy,
+  a jej przekroczenie skutkuje `notice_required`. Rozpoczęta wizyta powoduje
+  `stale_revision`. Błąd wycofuje także potwierdzenia, zdarzenia i zadania dostarczenia.
+- Ponowienie zatwierdzonej komendy z identycznym zamiarem zwraca wcześniejszy
+  wynik. Przy transakcji hosta ostatnia kontrola następuje przed powrotem z operacji.
+  Host powinien zatwierdzić ją bez dodatkowego oczekiwania.
+
+Scenariusze regresji obejmują zmianę czasu w trakcie zapisu, równoległą rezerwację
+między odczytami podglądu i odrzucenie edycji z innej oferty w
+[testach PostgreSQL](../../packages/contract/recurrence-postgres.test.js).
+[Testy Payload](../../packages/contract/payload-series.js) sprawdzają także
+przekazanie błędu do hosta po konflikcie na końcu serii i wycofanie jego transakcji.
+
 ## Docelowy model i pozostałe prace
 
 Właściciel może tworzyć i odczytywać serie oraz zmieniać pojedyncze wizyty. Brakuje jeszcze
-odrębnego indeksu wystąpień, obsługi działania w imieniu właściciela oraz adaptera serii do Payload. Rewizja serii rośnie po każdej
+odrębnego indeksu wystąpień i obsługi działania w imieniu właściciela. Rewizja serii rośnie po każdej
 udanej edycji pojedynczej lub zbiorowej przez moduł serii. Bezpośrednie zmiany przez `bookings`
 zwiększają tylko rewizję wizyty.
 
@@ -316,6 +355,59 @@ trzeba zapewnić spójne łączenie okien. Po zatwierdzeniu istniejący mechaniz
 eksportuje potwierdzone etapy każdej wizyty osobno.
 
 Testy PostgreSQL obejmują równoczesny zapis dwóch serii i pojedynczej wizyty,
-konflikt ostatniej pozycji, ponowienie komendy, równoległe zmiany i izolację klientów. Przed
-udostępnieniem API sprawdzić odtworzenie z kopii. Zmierzyć czas oczekiwania na blokady dla 1, 10
-i 100 pozycji. Osobno potwierdzić zgodność SDK i adaptera Payload.
+konflikt ostatniej pozycji, ponowienie komendy, równoległe zmiany i izolację klientów.
+
+## Odtwarzanie serii z kopii PostgreSQL
+
+[Próba odtworzenia](../../packages/README.md#rehearse-a-postgresql-restore)
+obejmuje jeden zrzut schematów `reserve_core`, `reserve_series` i `clinic`.
+Po przywróceniu danych do nowej bazy [test serii](../../packages/contract/series-recovery.js)
+porównuje zawartość ośmiu tabel dla zakresu testowego i ponawia pięć komend.
+Sprawdza indeksy po wyłączeniu daty, indywidualne wyjątki, zajętość po przeniesieniu,
+anulowanie części serii i zapis kolejnej rewizji. Kontrolowany zegar pozwala
+sprawdzić ponowienie niedostarczonego zdarzenia dokładnie po upływie opóźnienia.
+
+Ta próba dotyczy natywnego adaptera PostgreSQL. Przy użyciu Payload należy
+odtworzyć bazę CMS wraz z kolekcją serii. Przed wznowieniem wysyłki do zewnętrznych
+odbiorców trzeba uzgodnić stan kolejki z ich rejestrem przetworzonych zdarzeń.
+
+## Wydajność serii
+
+[Wyniki i sposób odtworzenia pomiarów](../../packages/benchmarks.md#recurring-bookings-on-postgresql)
+obejmują 1, 10 i 100 wizyt na natywnym PostgreSQL. Przy 100 wizytach liczba
+wywołań sterownika spadła ze 106 do 7 dla odczytu, z 1105 do 608 dla utworzenia,
+z 1407 do 711 dla przeniesienia i z 1207 do 610 dla anulowania.
+
+[Adapter PostgreSQL](../../packages/recurrence/postgres-batch.js) pobiera wizyty
+jednym zapytaniem na potrzeby widoku i wstępnego wyboru blokad. Silnik sprawdza
+właściciela i ofertę dla każdej wizyty. Po uzyskaniu blokady ponownie odczytuje
+zmienianą wizytę z bazy i sprawdza jej rewizję. Transakcja zapisu może użyć
+ponownie tylko tych danych katalogu, które już zablokowała. Podgląd korzysta
+ze spójnego obrazu danych w ramach jednej transakcji odczytu.
+
+Każda komenda serii zmienia daną wizytę najwyżej raz. Silnik zapisuje wizyty
+i alokacje na bieżąco, aby następna decyzja uwzględniała zajętość i limit
+właściciela. Blokady kluczy komend oraz kolejek dostarczenia pozostają aktywne
+do końca transakcji. Adapter zapisuje potwierdzenia pojedynczych komend, zdarzenia
+i zadania dostarczenia jednym poleceniem SQL przed zapisem wyniku serii.
+Niepowodzenie dowolnego z tych zapisów wycofuje całą transakcję.
+
+## Demonstrator kliniki
+
+W katalogu `packages` polecenie `npm run demo:clinic` uruchamia
+[klinikę](../../packages/examples/clinic/server.js) w pamięci. Opcja „Seria wizyt”
+pozwala zaplanować od 2 do 12 konsultacji z USG u tego samego lekarza co 1, 2 lub
+4 tygodnie. Są to ograniczenia formularza. Podgląd pokazuje wszystkie daty
+w strefie Europe/Warsaw. Konflikt choćby jednego terminu blokuje zapis całej serii.
+
+W widoku „Moje serie” pacjent może zmienić pojedynczą wizytę albo wybrać,
+od której wizyty zmienić godzinę lub anulować pozostałe terminy. Przed zapisem
+widzi listę objętych zmianą wizyt. Operacje zbiorowe pomijają indywidualne wyjątki.
+Wizyty z serii zajmują zasoby ze statusem `pending`. Demonstrator nie obsługuje
+ich potwierdzania ani tworzenia dla nich zamówień w `clinic.orders`.
+
+[Wariant PostgreSQL](../../packages/examples/clinic/postgres.js) wywołuje
+klienta SDK i procedury HTTP serii wewnątrz procesu serwera. Konto pacjenta
+zachowuje dostęp po ponownym zalogowaniu. Gość traci dostęp po wygaśnięciu
+sesji, a terminy pozostają zajęte. [Wspólny test HTTP](../../packages/contract/clinic-series.js)
+sprawdza obie wersje na datach obejmujących zmianę czasu w marcu.

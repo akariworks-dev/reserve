@@ -1,6 +1,7 @@
+import { snapshotReader } from './postgres-batch.js'
 import { ReservationError } from '@akariworks/reserve-contracts'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
-import { createPostgresStorage } from '@akariworks/reserve-postgres'
+import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { SeriesRuleError } from './recurrence-preview.js'
 import { previewAvailability } from './recurrence-availability.js'
 import {
@@ -10,8 +11,10 @@ import {
 
 const handlers = {
   preview(ctx, input) {
-    const storage = createPostgresStorage(ctx.pool, { scope: ctx.scope })
-    return previewAvailability({ ...ctx, storage }, input)
+    return withPostgresTransaction(ctx.pool, async ({ client, storage }) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+      return previewAvailability({ ...ctx, storage: snapshotReader(storage(ctx.scope)) }, input)
+    })
   },
   create: createSeries, get: getSeries, changeOccurrence, previewCancellation,
   cancel: cancelSeries, previewMove: previewSeriesMove, reschedule: rescheduleSeries,

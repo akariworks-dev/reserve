@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
-import { createReserve, requireCalendar } from '@akariworks/reserve'
+import { cancellationWindow, createReserve, requireCalendar, rescheduleWindow } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { createSeriesClient, ReserveApiError } from '@akariworks/reserve-sdk/series'
@@ -44,6 +44,48 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       return (await pool.query({ text: 'SELECT ' + sql, values: [scope], rowMode: 'array' })).rows[0]
     }
     return { ctx, counts, single }
+  }
+
+  await t.test('a first visit expiring during checkout rolls back the entire series', async () => {
+    const { ctx, counts } = await setup()
+    let now = clock()
+    const options = { ...ctx, rules: { pendingUntil: 'start' }, clock: () => now,
+      observe: event => {
+        if (event.operation === 'bookings.create') now = Date.parse(stage.startTime)
+      },
+    }
+    await assert.rejects(createSeries(options, input), { code: 'past', occurrence: 0 })
+    assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    const created = await createSeries(ctx, input)
+    assert.deepEqual(await createSeries(options, input), created)
+  })
+
+  for (const moving of [false, true]) {
+    const action = moving ? 'reschedule' : 'cancel'
+    await t.test(action + ' rechecks the plugin notice window when the last visit finishes', async () => {
+      const { ctx, counts } = await setup()
+      const { seriesId, occurrences } = await createSeries(ctx, input)
+      const before = await counts()
+      const preview = moving
+        ? await previewSeriesMove(ctx, { seriesId, shift: { time: '11:00' } })
+        : await previewCancellation(ctx, { seriesId })
+      const command = { ...preview.command, key: 'batch' }
+      const deadline = Date.parse(stage.startTime) - 3600000
+      let now = deadline
+      const window = moving ? rescheduleWindow : cancellationWindow
+      const plugins = [window({ hours: 1 }), { name: 'clinic', transitionPolicies: [{
+        code: 'advance_clock', actions: [action], allows: ({ claim }) => {
+          if (claim.id === occurrences.at(-1).receipt.id) now = deadline + 1
+          return true
+        },
+      }] }]
+      const run = moving ? rescheduleSeries : cancelSeries
+      await assert.rejects(run({ ...ctx, plugins, clock: () => now }, command), { code: 'notice_required' })
+      assert.deepEqual(await counts(), before)
+      assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+      const result = await run({ ...ctx, plugins, clock: () => deadline }, command)
+      assert.equal(result.revision, 2)
+    })
   }
 
   await t.test('a last-slot collision after a clean preview rolls back visits, commands and outbox', async () => {
@@ -540,6 +582,126 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(results.map(row => row.assignee).sort(), ['staff0', 'staff1'])
     await assert.rejects(createSeries(options, command), { code: 'no_common_assignee' })
     assert.deepEqual(await counts(), [6, 6, 6, 6, 6, 2])
+  })
+
+  await t.test('a different offering cannot inspect revisions or replay an edit', async () => {
+    const { options, request } = await delegatedSetup()
+    const { seriesId } = await createSeries(options, request)
+    const change = { seriesId, index: 0, revision: 1, bookingRevision: 1, key: 'exception', action: 'cancel' }
+    await changeOccurrence(options, change)
+    const other = { ...options, offering: undefined, definitions: undefined }
+    await assert.rejects(changeOccurrence(other, change), { code: 'not_found', status: 404 })
+    await assert.rejects(changeOccurrence(other, { ...change, key: 'new' }), { status: 404 })
+    await assert.rejects(getSeries(other, { seriesId }), { status: 404 })
+  })
+
+  function afterQuery(hook) {
+    return {
+      async connect() {
+        const client = await pool.connect()
+        return {
+          on: client.on.bind(client), removeListener: client.removeListener.bind(client),
+          release: client.release.bind(client),
+          async query(sql, values) {
+            const result = await client.query(sql, values)
+            await hook(sql)
+            return result
+          },
+        }
+      },
+    }
+  }
+
+  await t.test('a whole series view reads the claims once and keeps original index order', async () => {
+    const { ctx } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    let reads = 0
+    const observed = afterQuery(sql => { if (sql.includes('FROM reserve_core.claims')) reads++ })
+    const view = await getSeries({ ...ctx, pool: observed }, { seriesId })
+    assert.equal(reads, 1)
+    assert.deepEqual(view.occurrences.map(row => row.booking.id), occurrences.map(row => row.receipt.id))
+  })
+
+  for (const action of ['cancel', 'reschedule']) {
+    await t.test(action + ' rechecks each revision under lock after a concurrent standalone confirmation', async () => {
+      const { ctx, counts } = await setup()
+      const { seriesId, occurrences } = await createSeries(ctx, input)
+      const moving = action === 'reschedule'
+      const preview = moving
+        ? await previewSeriesMove(ctx, { seriesId, shift: { time: '11:00' } })
+        : await previewCancellation(ctx, { seriesId })
+      let confirmed = false
+      const observed = afterQuery(async sql => {
+        if (!confirmed && sql.includes('FROM reserve_core.claims')) {
+          await ownerBookings(ctx).confirm({ id: occurrences[2].receipt.id, revision: 1, key: 'single' })
+          confirmed = true
+        }
+      })
+      const run = moving ? rescheduleSeries : cancelSeries
+      await assert.rejects(run({ ...ctx, pool: observed }, { ...preview.command, key: 'batch' }),
+        { code: 'stale_revision', occurrence: 2 })
+      assert(confirmed)
+      const view = await getSeries(ctx, { seriesId })
+      assert.equal(view.revision, 1)
+      assert.deepEqual(view.occurrences.map(row => row.booking.revision), [1, 1, 2])
+      assert.deepEqual(await counts(), [3, 6, 4, 4, 4, 1])
+    })
+  }
+
+  await t.test('batched receipts replay through the engine and two consumers drain in revision order', async () => {
+    const { ctx, counts } = await setup()
+    const options = { ...ctx, outbox: ['calendar', 'mail'] }
+    const { seriesId, occurrences } = await createSeries(options, input)
+    const move = await previewSeriesMove(options, { seriesId, shift: { time: '11:00' } })
+    await rescheduleSeries(options, { ...move.command, key: 'move' })
+    const cancel = await previewCancellation(options, { seriesId })
+    await cancelSeries(options, { ...cancel.command, key: 'cancel' })
+    const replay = await ownerBookings(options).create({ key: 'series-' + seriesId + '-0', plan: input.plan })
+    assert.deepEqual(replay, occurrences[0].receipt)
+    assert.deepEqual(await counts(), [3, 0, 9, 9, 18, 1])
+    const delivered = []
+    const worker = createReserve({ clock, storage: () => ctx.storage, plugins: [{
+      name: 'notifications', consumers: options.outbox.map(name => ({
+        name, deliver(event) { delivered.push({ name, ...event }) },
+      })),
+    }] })
+    for (const expected of [6, 6, 6, 0]) {
+      assert.deepEqual(await worker.drainOutbox({ scope: ctx.scope }), { delivered: expected, skipped: 0, failures: [] })
+    }
+    for (const name of options.outbox) {
+      for (const { receipt } of occurrences) {
+        const history = delivered.filter(row => row.name === name && row.id === receipt.id)
+        assert.deepEqual(history.map(row => row.revision), [1, 2, 3])
+        assert.deepEqual(history.map(row => row.action), ['create', 'reschedule', 'cancel'])
+      }
+    }
+  })
+
+  await t.test('series without outbox consumers still persist all commands and events', async () => {
+    const { ctx, counts } = await setup()
+    const options = { ...ctx, outbox: undefined }
+    const { seriesId } = await createSeries(options, input)
+    const { command } = await previewCancellation(options, { seriesId })
+    await cancelSeries(options, { ...command, key: 'cancel' })
+    assert.deepEqual(await counts(), [3, 0, 6, 6, 0, 1])
+  })
+
+  await t.test('Fetch preview keeps one snapshot across a concurrent checkout', async () => {
+    const { ctx, single } = await setup()
+    let committed = false
+    const observedPool = afterQuery(async sql => {
+      if (!committed && sql.includes('FROM reserve_core.allocations')) {
+        await single()
+        committed = true
+      }
+    })
+    const handle = createSeriesHandler({ resolveContext: () => ({ ...ctx, pool: observedPool }) })
+    const sdk = createSeriesClient({ baseURL: 'https://clinic.test/api',
+      fetch: (url, init) => handle(new Request(url, init)) })
+    const preview = { rule, plan: input.plan }
+    assert.equal((await sdk.preview(preview)).available, true)
+    assert.equal(committed, true)
+    assert.equal((await sdk.preview(preview)).available, false)
   })
 
   await t.test('SDK and Fetch handler exercise all eight operations against PostgreSQL', async () => {
