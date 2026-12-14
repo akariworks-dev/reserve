@@ -159,3 +159,22 @@ a second tag workflow for tags created by the Actions token.
 
 Stable releases and npm approvals remain separate. Before staging to next,
 check npm stage list and configure trusted publishing for every new package.
+
+## Live calendar import check
+
+After building in packages/, use a dedicated test calendar for each provider.
+Create one timed busy event lasting at most a day with five free minutes
+before and after it. Set BUSY_START and BUSY_END to its UTC boundaries
+(e.g. 2026-12-15T10:00:00.000Z and 2026-12-15T10:30:00.000Z).
+Supply short-lived tokens through a local secret manager. Keep them out of
+command arguments, logs and source control. See [adapter permissions](calendar/README.md).
+
+- Set GOOGLE_CALENDAR_ID and GOOGLE_ACCESS_TOKEN and run `node contract/calendar-live.js google`.
+- Set MICROSOFT_MAILBOX and MICROSOFT_ACCESS_TOKEN for a delegated work or
+  school account and run `node contract/calendar-live.js microsoft`.
+
+Each command only reads availability. It checks the exact imported interval
+and both free margins. Record provider, commit, date and outcome. Separately
+verify export on isolated calendars by confirming, moving and cancelling a
+test booking. Check for one private non-blocking copy, no duplicate after a
+retry, the updated time after the move and no remaining copy after cancellation.
