@@ -121,7 +121,11 @@ export function createCalendarStore(options: {
       if (!snapshot) return
       const now = clock()
       if (instant(now) && now >= snapshot.asOf && now - snapshot.asOf <= snapshot.maxAgeMs)
-        return structuredClone(snapshot)
+        return {
+          ...snapshot,
+          coverage: typeof snapshot.coverage === 'object' ? { ...snapshot.coverage } : snapshot.coverage,
+          intervals: snapshot.intervals.map(row => ({ ...row })),
+        }
     },
     async refresh(input, window, source) {
       const entry = lookup(input)
@@ -140,15 +144,16 @@ export function createCalendarStore(options: {
       let version: string | undefined
       let remaining = retries
       while (current()) {
+        const started = clock()
+        available(instant(started) && started >= asOf && started - asOf <= binding.maxAgeMs)
         const page = await source({ binding, coverage, cursor })
-        if (lookup(binding) !== entry) return false
+        if (!current()) return false
         available(page && typeof page === 'object')
         if ('revoked' in page) {
           available(page.revoked === true)
           entries.delete(key(binding))
           return false
         }
-        if (!current()) return false
         if ('retryAfterMs' in page) {
           const delay = page.retryAfterMs
           available(remaining-- > 0 && Number.isSafeInteger(delay) && delay >= 0 && delay <= 2147483647)

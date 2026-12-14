@@ -52,3 +52,20 @@ test('incomplete Google responses never erase busy intervals and lost access inv
   assert.equal(await refresh({ ...data, calendars: { [calendarId]: { errors: [{ reason: 'notFound' }] } } }), false)
   assert.equal(store.read(binding), undefined)
 })
+
+test('Google partial success and top-level errors cannot establish free time', async () => {
+  const empty = { ...data, calendars: { [calendarId]: { busy: [] } } }
+  for (const response of [Response.json(empty, { status: 206 }), Response.json({ ...empty, error: {} })]) {
+    await assert.rejects(source(async () => response)({ binding, coverage }), { code: 'calendar_unavailable' })
+  }
+})
+
+test('Google fractional seconds never shorten a busy interval or enlarge coverage', async () => {
+  const item = { start: '2026-10-25T00:00:00.001001Z', end: '2026-10-25T00:00:00.002001Z' }
+  const page = await source(async () => Response.json({
+    ...data, calendars: { [calendarId]: { busy: [item] } },
+  }))({ binding, coverage })
+  assert.deepEqual(page.busy, [{ start: coverage.from + 1, end: coverage.from + 3 }])
+  await assert.rejects(source(async () => Response.json({ ...data, timeMin: '2026-10-25T00:00:00.000001Z' }))(
+    { binding, coverage }), { code: 'calendar_unavailable' })
+})

@@ -1,4 +1,8 @@
-# Kalendarze w 1.3.0-rc.4
+# Kalendarze w 1.3.0-rc.5
+
+[Audyt RC5](./audit-1.3.md) obejmuje współbieżność, awarie dostawców, wydajność odczytu i zgodność z poprzednimi wydaniami. Publiczne API i schemat magazynu kalendarzy pozostają bez zmian względem RC4.
+
+## Zakres RC4
 
 [Eksport rezerwacji](../../packages/calendar/README.md#export-confirmed-steps) korzysta z kolejki outbox. Osobny konsument obsługuje jeden zasób w jednej przestrzeni klienta i jednym kalendarzu. Po zatwierdzeniu transakcji odczytuje aktualną rewizję rezerwacji oraz pełną listę powiązanych wydarzeń. Każdy potwierdzony etap ma osobną kopię. Przeniesienie aktualizuje czas, a anulowanie, ponowne oczekiwanie na potwierdzenie lub usunięcie zasobu z planu usuwa kopię.
 

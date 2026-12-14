@@ -162,3 +162,35 @@ test('explicit Warsaw midnight offsets preserve 23 and 25 hour days', () => {
     assert.equal(row.blockedEnd - row.blockedStart, hours * 3600000)
   }
 })
+
+test('late revocation from an old credential cannot erase a newer successful refresh', async () => {
+  const store = setup()
+  const delayed = Promise.withResolvers()
+  const pending = store.refresh(binding, coverage, () => delayed.promise)
+  await store.refresh(binding, coverage, async () => batch)
+  delayed.resolve({ revoked: true })
+  assert.equal(await pending, false)
+  assert.equal(store.read(binding)?.version, batch.version)
+  store.revoke(binding)
+  assert.equal(store.read(binding), undefined)
+})
+
+test('an expired refresh never requests another page', async () => {
+  let now = clock()
+  const store = setup({ clock: () => now })
+  let calls = 0
+  await assert.rejects(store.refresh(binding, coverage, async () => {
+    now += 101
+    return ++calls === 1 ? { ...batch, complete: false, cursor: 'two' } : batch
+  }), unavailable)
+  assert.equal(calls, 1)
+})
+
+test('mutating a read cannot change stored coverage or busy intervals', async () => {
+  const store = setup()
+  await store.refresh(binding, coverage, async () => batch)
+  const copy = store.read(binding)
+  copy.intervals[0].resource = 'other'
+  copy.coverage.to = 0
+  assert.deepEqual(store.read(binding), toSnapshot(binding, batch))
+})

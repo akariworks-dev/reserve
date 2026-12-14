@@ -1,6 +1,6 @@
 import { PermanentDeliveryError, type ReservePlugin, type Storage } from '@akariworks/reserve'
 import type { Binding } from './index.js'
-import { valid } from './http.js'
+import { bearer, readJSON, valid } from './http.js'
 
 export type CalendarExportOptions = {
   name: string
@@ -89,8 +89,7 @@ export function calendarExport(options: CalendarExportOptions): ReservePlugin {
     const timeout = AbortSignal.timeout(timeoutMs)
     const signal = context.signal ? AbortSignal.any([context.signal, timeout]) : timeout
     signal.throwIfAborted()
-    const token = await accessToken()
-    valid(typeof token === 'string' && token.length && !/\s/.test(token))
+    const token = await bearer(accessToken, signal)
 
     async function send(url: string, method: string, body?: unknown, etag?: string) {
       signal.throwIfAborted()
@@ -102,10 +101,11 @@ export function calendarExport(options: CalendarExportOptions): ReservePlugin {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       })
-      if (method === 'GET' && response.status === 200) return response.json()
+      if (method === 'GET' && response.status === 200) return readJSON(response)
       await response.body?.cancel()
-      if (method === 'DELETE' && [404, 410].includes(response.status)) return
-      if (method !== 'GET' && response.ok) return
+      if (method === 'DELETE' && [200, 204, 404, 410].includes(response.status)) return
+      if (method === 'POST' && [200, 201].includes(response.status)) return
+      if (method === 'PATCH' && [200, 204].includes(response.status)) return
       const message = 'Calendar export HTTP ' + response.status
       if ([400, 405, 422].includes(response.status)) throw new PermanentDeliveryError(message)
       throw new Error(message)

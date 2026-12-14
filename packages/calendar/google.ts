@@ -1,14 +1,15 @@
-import { valid, retry } from './http.js'
+import { bearer, readJSON, valid, retry } from './http.js'
 import type { Binding, CalendarSource } from './index.js'
 
-function timestamp(value: unknown) {
+function timestamp(value: unknown, roundUp = false) {
   valid(typeof value === 'string' &&
     /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value))
   const day = Date.parse(value.slice(0, 10))
   valid(Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value.slice(0, 10))
   const result = Date.parse(value)
   valid(Number.isFinite(result))
-  return result
+  const tail = value.split('.')[1]?.split(/[Z+-]/)[0].slice(3)
+  return result + (roundUp && /[1-9]/.test(tail ?? '') ? 1 : 0)
 }
 
 export function googleFreeBusy(options: {
@@ -24,16 +25,17 @@ export function googleFreeBusy(options: {
   valid(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2147483647)
   return async ({ binding, coverage, cursor }) => {
     valid(binding.scope === scope && binding.bindingId === bindingId && cursor === undefined)
-    const token = await accessToken()
-    valid(typeof token === 'string' && token.trim() && !/\s/.test(token))
+    const signal = AbortSignal.timeout(timeoutMs)
+    const token = await bearer(accessToken, signal)
     const response = await request('https://www.googleapis.com/calendar/v3/freeBusy', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      method: 'POST', redirect: 'error', signal,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         timeMin: new Date(coverage.from).toISOString(), timeMax: new Date(coverage.to).toISOString(),
         timeZone: 'UTC', items: [{ id: calendarId }],
       }),
     })
+    if (response.status !== 200 && response.status !== 403) await response.body?.cancel()
     if (response.status === 403) {
       const error = await response.json().catch(() => null)
       const reason = error?.error?.errors?.[0]?.reason
@@ -43,17 +45,17 @@ export function googleFreeBusy(options: {
       return retry(response)
     }
     if (response.status === 401 || response.status === 404) return { revoked: true }
-    valid(response.ok)
-    const data = await response.json()
-    valid(data?.calendars && Object.hasOwn(data.calendars, calendarId))
-    valid(timestamp(data.timeMin) <= coverage.from && timestamp(data.timeMax) >= coverage.to)
+    valid(response.status === 200)
+    const data = await readJSON(response)
+    valid(!data?.error && data?.calendars && Object.hasOwn(data.calendars, calendarId))
+    valid(timestamp(data.timeMin, true) <= coverage.from && timestamp(data.timeMax) >= coverage.to)
     const calendar = data.calendars[calendarId]
     if (calendar?.errors?.some?.((e: { reason?: string }) => e?.reason === 'notFound'))
       return { revoked: true }
-    valid(calendar && (!calendar.errors || (Array.isArray(calendar.errors) && !calendar.errors.length)))
+    valid(calendar && (calendar.errors === undefined || (Array.isArray(calendar.errors) && !calendar.errors.length)))
     valid(Array.isArray(calendar.busy))
     const busy = calendar.busy.map((item: { start: string; end: string }) => ({
-      start: timestamp(item?.start), end: timestamp(item?.end),
+      start: timestamp(item?.start), end: timestamp(item?.end, true),
     }))
     return { scope, bindingId, version: crypto.randomUUID(), coverage, complete: true, busy }
   }

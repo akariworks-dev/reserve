@@ -1,4 +1,4 @@
-import { valid, retry } from './http.js'
+import { bearer, readJSON, valid, retry } from './http.js'
 import type { Binding, CalendarSource } from './index.js'
 
 // Graph returns dateTimeTimeZone with up to seven fractional digits.
@@ -29,10 +29,10 @@ export function microsoftSchedule(options: {
   return async ({ binding, coverage, cursor }) => {
     valid(binding.scope === scope && binding.bindingId === bindingId && cursor === undefined)
     valid(coverage.from < coverage.to && coverage.to - coverage.from < 62 * 86400000)
-    const token = await accessToken()
-    valid(typeof token === 'string' && token.length && !/\s/.test(token))
+    const signal = AbortSignal.timeout(timeoutMs)
+    const token = await bearer(accessToken, signal)
     const response = await request('https://graph.microsoft.com/v1.0/me/calendar/getSchedule', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      method: 'POST', redirect: 'error', signal,
       headers: {
         Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
         Prefer: 'outlook.timezone="UTC"',
@@ -41,10 +41,11 @@ export function microsoftSchedule(options: {
         schedules: [mailbox], startTime: instant(coverage.from), endTime: instant(coverage.to),
       }),
     })
+    if (response.status !== 200) await response.body?.cancel()
     if (response.status === 429 || response.status >= 500) return retry(response)
     if ([401, 403, 404].includes(response.status)) return { revoked: true }
     valid(response.status === 200)
-    const body = await response.json()
+    const body = await readJSON(response)
     valid(body && !body.error && !body['@odata.nextLink'] && Array.isArray(body.value) && body.value.length === 1)
     const schedule = body.value[0]
     valid(typeof schedule?.scheduleId === 'string' && schedule.scheduleId.toLowerCase() === mailbox.toLowerCase())

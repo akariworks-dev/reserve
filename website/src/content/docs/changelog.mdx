@@ -7,6 +7,10 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Calendar refreshes now preserve newer snapshots when older credentials fail late. Google imports reject partial results and round busy intervals outwards. OAuth waits share the HTTP deadline. The outbox retries unconfirmed writes.
+
+### Standalone engine 1.3.0-rc.4
+
 [Export confirmed steps](/integration/#export-confirmed-steps) to Google Calendar and Outlook. The outbox worker updates private, non-blocking copies after moves and removes them after cancellation. External calendar edits do not change Reserve bookings.
 
 ### Standalone engine 1.3.0-rc.3

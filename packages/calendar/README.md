@@ -1,6 +1,6 @@
 # @akariworks/reserve-calendar
 
-Import busy time into Reserve 1.3.0-rc.4 from a server-side adapter. Use the
+Import busy time into Reserve 1.3.0-rc.5 from a server-side adapter. Use the
 matching contracts, engine and calendar archives. The stable npm release 1.2.0
 does not include this package.
 
@@ -187,3 +187,16 @@ and network requests. Rotate credentials in the host, never in the event data.
 - Reserve owns the exported copies. Editing an event in a provider does not
   modify or cancel a booking in Reserve. Do not add guests or recurrence to
   a mirror. Inbound synchronization reads busy time only.
+
+## Failure handling
+
+The HTTP deadline includes waiting for the host token callback. Set a timeout in
+your own OAuth client too. Reserve can stop waiting but cannot cancel that callback.
+Imports require HTTP 200. Google busy intervals round outwards to milliseconds.
+A late authorization failure cannot erase a newer successful refresh. Use
+`revoke` to disconnect a binding explicitly. Temporary failures leave the last
+complete snapshot usable only until its original expiry.
+
+An HTTP 202 does not confirm an export. On retry the outbox consumer lists
+the remote copies again before writing. Monitor failed deliveries and reauthorize
+disconnected accounts before rebinding them.

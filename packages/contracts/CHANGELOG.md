@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.3.0-rc.5
+
+- Align the package version with the calendar audit candidate.
+
 ## 1.3.0-rc.4
 
 - Align the package version with the calendar export candidate.

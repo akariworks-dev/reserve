@@ -65,7 +65,8 @@ export function createPostgresCalendarStore(db: Database, options: Parameters<ty
       const ready = await buffer.refresh(binding, coverage, source)
       if (!ready) {
         // This isolated buffer has one attempt, so false means access was revoked.
-        await db.query(`DELETE FROM ${table} WHERE ${match} AND generation=$6`, generation)
+        await db.query(`DELETE FROM ${table} WHERE ${match} AND generation=$6 AND published < $7`,
+          [...generation, attempt.attempted])
         return false
       }
       const snapshot = buffer.read(binding)

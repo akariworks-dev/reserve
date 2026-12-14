@@ -162,3 +162,14 @@ test('a pending move removes the confirmed event until reconfirmation', async ()
   await drain()
   assert.equal(rows.size, 1)
 })
+
+test('an accepted but incomplete write is reconciled on the next delivery', async () => {
+  let posts = 0
+  const { create, drain, rows } = setup('microsoft', method => {
+    if (method === 'POST' && ++posts === 1) return new Response(null, { status: 202 })
+  })
+  await create()
+  await assert.rejects(drain(), /202/)
+  await drain()
+  assert.equal(rows.size, 1)
+})

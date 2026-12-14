@@ -86,3 +86,16 @@ test('Graph authorization failure removes previously cached time', async () => {
   assert.equal(await store.refresh(binding, coverage, denied), false)
   assert.equal(store.read(binding), undefined)
 })
+
+test('credential errors and malformed JSON stay private, slow OAuth cannot start a late fetch', async () => {
+  let calls = 0
+  const run = accessToken => microsoftSchedule({ binding, mailbox, accessToken, timeoutMs: 20,
+    request: async () => { calls++; return new Response('private') },
+  })({ binding, coverage })
+  await assert.rejects(run(async () => { throw new Error('private') }), unavailable)
+  await assert.rejects(run(async () => 'secret'), unavailable)
+  const slow = new Promise(resolve => setTimeout(resolve, 50, 'late'))
+  await assert.rejects(run(() => slow), { name: 'TimeoutError' })
+  await slow
+  assert.equal(calls, 1)
+})

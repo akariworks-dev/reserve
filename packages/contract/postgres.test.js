@@ -406,7 +406,7 @@ test('calendar snapshots survive pool replacement and fence concurrent workers',
   await b.bind(binding)
   assert.equal((await b.read(binding)).version, 'a')
   assert.equal(await b.read(other), undefined)
-  const attempt = async action => {
+  const attempt = async (action, response = page) => {
     const entered = Promise.withResolvers()
     const finish = Promise.withResolvers()
     const pending = a.refresh(binding, coverage, async () => {
@@ -416,10 +416,11 @@ test('calendar snapshots survive pool replacement and fence concurrent workers',
     await entered.promise
     assert.equal(first.idleCount, 1)
     await action()
-    finish.resolve(page)
+    finish.resolve(response)
     assert.equal(await pending, false)
   }
   await attempt(() => b.refresh(binding, coverage, async () => ({ ...page, version: 'b' })))
+  await attempt(() => b.refresh(binding, coverage, async () => ({ ...page, version: 'b' })), { revoked: true })
   assert.equal((await a.read(binding)).version, 'b')
   await assert.rejects(a.refresh(binding, coverage, async () => ({ ...page, complete: false })))
   assert.equal((await b.read(binding)).version, 'b')

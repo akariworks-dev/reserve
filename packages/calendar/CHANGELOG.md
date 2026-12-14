@@ -1,5 +1,13 @@
 # @akariworks/reserve-calendar
 
+## 1.3.0-rc.5
+
+### Patch Changes
+
+- Protect newer snapshots from late revocations, reject partial Google results, bound OAuth waits and retry unconfirmed exports. Reduce copying costs for in-memory reads.
+  - @akariworks/reserve-contracts@1.3.0-rc.5
+  - @akariworks/reserve@1.3.0-rc.5
+
 ## 1.3.0-rc.4
 
 ### Minor Changes
