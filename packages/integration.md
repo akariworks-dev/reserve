@@ -32,7 +32,7 @@ npm install @akariworks/reserve-sdk@1.2.0
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
 of Payload. The experimental `@akariworks/reserve-payload` adapter targets Payload
-4.0.0-beta.14 with a matching database adapter. Payload 3 support requires a local build of the shared adapter from this branch.
+4.0.0-beta.14 with a matching database adapter. For Payload 3.86 use the shared adapter starting with 1.3.0-rc.6.
 
 ### Build from source
 
@@ -47,14 +47,14 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0.tgz ./vendor/akariw
 
 ## Calendar preview
 
-Use `@akariworks/reserve@1.3.0-rc.5` with the same version of each companion package.
-The optional ninth package is part of 1.3.0-rc.5. Build the candidate with
+Use `@akariworks/reserve@1.3.0-rc.6` with the same version of each companion package.
+The optional ninth package is part of 1.3.0-rc.6. Build the candidate with
 `npm ci` and `npm run pack:local` in its `packages/` directory. Check the
 checksums and copy the archives into your application as described above.
 Install the candidate in a separate test application with a matching storage adapter.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.3.0-rc.5.tgz ./vendor/akariworks-reserve-1.3.0-rc.5.tgz ./vendor/akariworks-reserve-calendar-1.3.0-rc.5.tgz ./vendor/akariworks-reserve-postgres-1.3.0-rc.5.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.3.0-rc.6.tgz ./vendor/akariworks-reserve-1.3.0-rc.6.tgz ./vendor/akariworks-reserve-calendar-1.3.0-rc.6.tgz ./vendor/akariworks-reserve-postgres-1.3.0-rc.6.tgz
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,

@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.3.0-rc.6
+
+- Align the protocol package with the shared Payload adapter release. No HTTP contract changes.
+
 ## 1.3.0-rc.5
 
 - Align the package version with the calendar audit candidate.

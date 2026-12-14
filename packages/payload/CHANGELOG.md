@@ -1,5 +1,13 @@
 # @akariworks/reserve-payload
 
+## 1.3.0-rc.6
+
+### Patch Changes
+
+- 777d17b: Support local requests on Payload 3.86 and Payload 4 beta. Share the booking window calculation with the playground.
+  - @akariworks/reserve-contracts@1.3.0-rc.6
+  - @akariworks/reserve@1.3.0-rc.6
+
 ## 1.3.0-rc.5
 
 ### Patch Changes

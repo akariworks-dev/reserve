@@ -1,6 +1,6 @@
 # Reserve changelog
 
-## Unreleased
+## 1.3.0-rc.6
 
 - Support Payload 3.86 alongside Payload 4 beta in the shared SQL adapter.
 - Add an audited import example and separate Payload contract jobs.

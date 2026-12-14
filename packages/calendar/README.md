@@ -1,6 +1,6 @@
 # @akariworks/reserve-calendar
 
-Import busy time into Reserve 1.3.0-rc.5 from a server-side adapter. Use the
+Import busy time into Reserve 1.3.0-rc.6 from a server-side adapter. Use the
 matching contracts, engine and calendar archives. The stable npm release 1.2.0
 does not include this package.
 

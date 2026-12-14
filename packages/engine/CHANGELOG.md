@@ -1,5 +1,11 @@
 # @akariworks/reserve
 
+## 1.3.0-rc.6
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.3.0-rc.6
+
 ## 1.3.0-rc.5
 
 ### Patch Changes

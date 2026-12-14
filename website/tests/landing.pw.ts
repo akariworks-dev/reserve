@@ -213,7 +213,7 @@ test("stable install and preview features stay distinct", async ({page}) => {
   await expect(page.locator("main #install-from-npm")).toBeVisible();
   await expect(page.locator("main")).toContainText("@akariworks/reserve@" + version);
   await page.goto("/payload/");
-  await expect(page.locator("main")).toContainText("requires a local build");
+  await expect(page.locator("main")).toContainText("Payload 3 support starts with RC6");
   await expect(page.locator("nav.sidebar")).not.toContainText("Payload 3 plugin");
   await page.goto("/changelog/");
   await expect(page.locator("main")).toContainText("Standalone engine " + engineVersion);

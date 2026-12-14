@@ -17,6 +17,7 @@
     "calendar-export",
     "calendar-import",
     "calendar-persistence",
-    "microsoft-schedule"
+    "microsoft-schedule",
+    "shared-payload"
   ]
 }
