@@ -68,12 +68,57 @@ Brak pełnego pokrycia dostarczonego kalendarza przerywa cały podgląd.
 Odczyty kolejnych wizyt mogą widzieć różne wersje danych. Podgląd nie zakłada
 blokad i nie gwarantuje powodzenia późniejszego zapisu.
 
+## Automatyczny przydział wykonawcy
+
+Host definiuje zespół i strategię w wersjonowanej ofercie. W planie podaj
+jednego dozwolonego wykonawcę jako wartość początkową. Pole `autoAssign`
+wskazuje klucz etapu z definicji serwera. Tylko ten etap delegujesz silnikowi.
+Poniższy przykład korzysta z importów i magazynu z sekcji o podglądzie.
+
+```js
+const ref = { id: 'consultation', version: 1 }
+const settings = {
+  actor: 'owner', clock, offering: ref.id,
+  definitions: [{
+    ...ref,
+    steps: [{
+      key: 'doctor', serviceId: 'visit',
+      resources: { anyOf: ['staff0', 'staff1'] }, assignment: 'least-loaded',
+    }],
+  }],
+}
+const course = {
+  rule: {
+    first: '2032-01-05', time: '09:00', timeZone: 'UTC',
+    frequency: 'weekly', count: 3,
+  },
+  plan: { ...visits([stage]), definition: ref },
+  autoAssign: 'doctor', sameAssignee: true,
+}
+const preview = await previewAvailability({ ...settings, storage }, course)
+console.log(preview.available, preview.assignee)
+```
+
+- Bez `autoAssign` obowiązuje wybór z szablonu. Przy samym `autoAssign`
+  silnik wybiera wykonawcę oddzielnie dla każdej wizyty. Stosuje strategię
+  oferty, czyli `round-robin`, `least-loaded` albo `best-fit`.
+- Przy `sameAssignee: true` strategia ustala kolejność kandydatów według
+  pierwszej niewykluczonej wizyty. Wygrywa pierwsza osoba dostępna we
+  wszystkich terminach. Podgląd i zapis zwracają jej identyfikator w polu
+  `assignee`. Jeśli nie ma wspólnej osoby, `no_common_assignee` oznacza,
+  że silnik nie podzielił serii między kilku wykonawców.
+- Do zapisu użyj `createSeries({ ...settings, pool, scope: 'clinic' }, { ...course, key: 'course-43' })`.
+  Po uzyskaniu blokad silnik ponawia wybór. Wynik może się różnić od podglądu.
+  Zmiana trybu pod tym samym kluczem powoduje `key_reused`. Odczyt i edycja
+  wymagają kontekstu tej samej oferty. Przenoszenie zachowuje przydziały
+  zapisane w planach poszczególnych wizyt.
+
 ## Zapis serii w PostgreSQL
 
 [Implementacja robocza](../../packages/contract/recurrence-postgres.js) wykorzystuje
 `withPostgresTransaction`. Każde wystąpienie trafia do silnika jako zwykła
-rezerwacja. Wszystkie korzystają z jednej transakcji i tego samego zestawu
-nazwanych zasobów. Pierwsza wizyta zakłada blokady katalogu. Następne widzą
+rezerwacja. Wszystkie korzystają z jednej transakcji. Przy automatycznym
+przydziale blokady obejmują cały zespół kandydatów. Kolejne wizyty widzą
 dotychczasowe przydziały i zużycie limitu właściciela. Odrzucenie wizyty
 wycofuje także komendy, zdarzenia i zadania dostarczenia. Pole `occurrence`
 w błędzie silnika wskazuje indeks od zera, z uwzględnieniem wyłączeń.
@@ -223,8 +268,7 @@ if (preview.available) {
 ## Docelowy model i pozostałe prace
 
 Właściciel może tworzyć i odczytywać serie oraz zmieniać pojedyncze wizyty. Brakuje jeszcze
-odrębnego indeksu wystąpień, automatycznego
-przydziału, obsługi delegacji oraz kontraktów HTTP i SDK. Rewizja serii rośnie po każdej
+odrębnego indeksu wystąpień, obsługi działania w imieniu właściciela oraz kontraktów HTTP i SDK. Rewizja serii rośnie po każdej
 udanej edycji pojedynczej lub zbiorowej przez moduł serii. Bezpośrednie zmiany przez `bookings`
 zwiększają tylko rewizję wizyty.
 

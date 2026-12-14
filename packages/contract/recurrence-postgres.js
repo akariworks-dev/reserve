@@ -1,4 +1,4 @@
-// Server-only prototype for named resources. The host authenticates the
+// Server-only prototype for recurring bookings. The host authenticates the
 // principal, chooses a scope and supplies the same rules as single checkout.
 import { randomUUID } from 'node:crypto'
 import { createReserveFactory } from '@akariworks/reserve'
@@ -6,6 +6,7 @@ import { fields, id, instant, normalizePlan, requireThat, ReservationError } fro
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { shiftPlan } from '../engine/dist/plan.js'
 import { moveSchedule, moveStorage, normalizeShift } from './recurrence-move.js'
+import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
 import { previewSeries } from './recurrence-preview.js'
 
 export async function installSeries(pool) {
@@ -35,8 +36,9 @@ function seriesContext({
 }
 
 export async function createSeries(options, input) {
-  const { pool, scope, actor, timezone, offering, api } = seriesContext(options)
-  fields(input, ['key', 'rule', 'plan'])
+  const context = { ...options }
+  const { pool, scope, actor, timezone, offering, api } = seriesContext(context)
+  fields(input, ['key', 'rule', 'plan', 'autoAssign', 'sameAssignee'])
   const key = id(input.key)
   fields(input.rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
   const { interval = 1, fold = 'earlier', exclude = [] } = input.rule
@@ -44,12 +46,12 @@ export async function createSeries(options, input) {
     exclude.every(day => typeof day === 'string'), 'invalid_exclusions')
   const rule = { ...input.rule, interval, fold, exclude: [...exclude].sort() }
   const plan = normalizePlan(input.plan)
-  const intent = { rule, plan, offering, timezone }
+  const assignment = seriesAssignment(input, plan)
+  const intent = { rule, plan, offering, timezone, ...assignment }
 
   return withPostgresTransaction(pool, async ({ client, storage }) => {
     const store = storage(scope)
-    // Serialize only retries of this scoped command. Each occurrence uses
-    // the same resources and services, so the first checkout locks the set.
+    // Serialize retries before evaluating any current availability.
     await store.transaction(tx => tx.lockKey('series', JSON.stringify([actor, key])))
     const { rows } = await client.query(`
       SELECT intent = $4::jsonb AS matches, receipt FROM reserve_series.creations
@@ -61,6 +63,10 @@ export async function createSeries(options, input) {
 
     // Replays use the stored instants even if time zone data changed.
     const slots = previewSeries(rule)
+    const common = assignment.sameAssignee
+      ? await chooseCommonAssignee({ ...context, storage: store }, intent, slots)
+      : undefined
+    if (common) requireThat(common.available, common.reason, 409)
     const { bookings } = api(store)
     const seriesId = randomUUID()
     const occurrences = []
@@ -68,7 +74,8 @@ export async function createSeries(options, input) {
       try {
         const receipt = await bookings.create({
           key: 'series-' + seriesId + '-' + slot.index,
-          plan: shiftPlan(plan, slot.startTime),
+          plan: common ? common.occurrences[occurrences.length].plan : shiftPlan(plan, slot.startTime),
+          ...(!common && assignment.autoAssign ? { autoAssign: assignment.autoAssign } : {}),
         })
         occurrences.push({ ...slot, receipt })
       } catch (error) {
@@ -77,6 +84,7 @@ export async function createSeries(options, input) {
       }
     }
     const result = { seriesId, revision: 1, occurrences }
+    if (common) result.assignee = common.assignee
     await client.query(`
       INSERT INTO reserve_series.creations (scope, principal, command_key, series_id, intent, receipt)
       VALUES ($1,$2,$3,$4,$5,$6)`, [scope, actor, key, seriesId, intent, result])
@@ -162,6 +170,19 @@ async function editSeries(ctx, seriesId, key, intent, apply) {
     requireThat(series.revision === intent.revision, 'stale_revision', 409)
     const store = storage(ctx.scope)
     const { bookings } = ctx.api(store)
+    // Different visits may have different staff. Lock the union once in
+    // catalog order so two batches cannot acquire the same team in reverse.
+    if (series.intent.autoAssign && intent.targets?.length) {
+      const indices = new Set(intent.targets.map(target => target.index))
+      const ids = series.receipt.occurrences.filter(slot => indices.has(slot.index)).map(slot => slot.receipt.id)
+      await store.transaction(async tx => {
+        await tx.lockKey('owner', ctx.actor)
+        const { rows } = await client.query(`
+          SELECT DISTINCT resource FROM reserve_core.allocations
+          WHERE scope=$1 AND claim=ANY($2::text[])`, [ctx.scope, ids])
+        await tx.lock(rows.map(row => row.resource), [])
+      })
+    }
     const changes = await apply(series, bookings, client, store)
     const result = { seriesId, revision: series.revision + 1, ...changes }
     await client.query(`

@@ -1,10 +1,11 @@
+import { installTestPostgres } from './postgres-setup.js'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
 import { createReserve, requireCalendar } from '@akariworks/reserve'
-import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
+import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { previewAvailability } from './recurrence-availability.js'
 import {
@@ -23,7 +24,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
   assert.equal(target.search, '')
   const pool = new Pool({ connectionString: url, max: 8 })
   t.after(() => pool.end())
-  await installPostgres(pool)
+  await installTestPostgres(pool)
   await installSeries(pool)
   async function setup() {
     const scope = randomUUID()
@@ -467,5 +468,76 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     await assert.rejects(rescheduleSeries(incomplete, { ...blocked.command, key: 'gap' }),
       { code: 'calendar_unavailable', occurrence: 2 })
     assert.deepEqual(await counts(), before)
+  })
+
+  async function delegatedSetup() {
+    const { ctx, counts } = await setup()
+    const definition = { id: 'consultation', version: 1 }
+    const options = { ...ctx, offering: definition.id, definitions: [{
+      ...definition, steps: [{ key: 'doctor', serviceId: 'other', assignment: 'least-loaded',
+        resources: { anyOf: ['staff0', 'staff1'] } }],
+    }] }
+    const request = { ...input, autoAssign: 'doctor', plan: {
+      ...visits([{ ...stage, service: 'other' }]), definition,
+    } }
+    const block = (resource, startTime) => ownerBookings(ctx).create({
+      key: 'block-' + resource, plan: visits([{ ...stage, service: 'other', resource, startTime }]),
+    })
+    async function people(seriesId) {
+      const current = await getSeries(options, { seriesId })
+      return current.occurrences.map(row => row.booking.plan.steps[0].resourceIds[0])
+    }
+    return { options, request, block, counts, people }
+  }
+
+  await t.test('same assignee is re-evaluated at checkout and retained across retries and moves', async () => {
+    const { options, request, block, counts, people } = await delegatedSetup()
+    const command = { ...request, sameAssignee: true }
+    assert.equal((await previewAvailability(options, command)).assignee, 'staff0')
+    await block('staff0', '2032-01-07T09:00Z')
+    const result = await createSeries(options, command)
+    assert.equal(result.assignee, 'staff1')
+    const { seriesId } = result
+    assert.deepEqual(await people(seriesId), ['staff1', 'staff1', 'staff1'])
+    const move = await previewSeriesMove(options, { seriesId, shift: { time: '12:00' } })
+    assert.equal(move.available, true)
+    await rescheduleSeries(options, { ...move.command, key: 'noon' })
+    assert.deepEqual(await people(seriesId), ['staff1', 'staff1', 'staff1'])
+    const before = await counts()
+    assert.deepEqual(await createSeries(options, command), result)
+    await assert.rejects(createSeries(options, request), { code: 'key_reused' })
+    assert.deepEqual(await counts(), before)
+  })
+
+  await t.test('no common specialist rolls back, separate assignments can move and cancel together', async () => {
+    const { options, request, block, counts, people } = await delegatedSetup()
+    await block('staff0', '2032-01-05T09:00Z')
+    await block('staff1', '2032-01-06T09:00Z')
+    const before = await counts()
+    const together = { ...request, sameAssignee: true }
+    assert.equal((await previewAvailability(options, together)).reason, 'no_common_assignee')
+    await assert.rejects(createSeries(options, together), { code: 'no_common_assignee' })
+    assert.deepEqual(await counts(), before)
+    const preview = await previewAvailability(options, request)
+    const result = await createSeries(options, request)
+    assert.deepEqual(await createSeries(options, { ...request, sameAssignee: false }), result)
+    const { seriesId } = result
+    const staff = await people(seriesId)
+    assert.deepEqual(staff, ['staff1', 'staff0', 'staff0'])
+    assert.deepEqual(staff, preview.occurrences.map(row => row.plan.steps[0].resourceIds[0]))
+    const move = await previewSeriesMove(options, { seriesId, shift: { time: '11:00' } })
+    await rescheduleSeries(options, { ...move.command, key: 'move' })
+    assert.deepEqual(await people(seriesId), staff)
+    const cancel = await previewCancellation(options, { seriesId })
+    assert.equal((await cancelSeries(options, { ...cancel.command, key: 'cancel' })).occurrences.length, 3)
+  })
+
+  await t.test('parallel series select distinct specialists under the team locks', async () => {
+    const { options, request, counts } = await delegatedSetup()
+    const command = { ...request, sameAssignee: true }
+    const results = await Promise.all(['one', 'two'].map(actor => createSeries({ ...options, actor }, command)))
+    assert.deepEqual(results.map(row => row.assignee).sort(), ['staff0', 'staff1'])
+    await assert.rejects(createSeries(options, command), { code: 'no_common_assignee' })
+    assert.deepEqual(await counts(), [6, 6, 6, 6, 6, 2])
   })
 })

@@ -1,3 +1,4 @@
+import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'
 import assert from 'node:assert/strict'
@@ -6,7 +7,7 @@ import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Pool } from 'pg'
 import { createReserve, ownerQuota } from '@akariworks/reserve'
-import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const url = process.env.RESERVE_TEST_PG
@@ -17,8 +18,8 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   assert.equal(target.search, '')
   const pool = new Pool({ connectionString: url, max: 8 })
   t.after(() => pool.end())
-  await installPostgres(pool)
-  await installPostgres(pool)
+  await installTestPostgres(pool)
+  await installTestPostgres(pool)
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
