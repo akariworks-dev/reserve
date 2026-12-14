@@ -13,9 +13,12 @@ Use the [package list](./README.md#package-boundaries) to update the adapters an
 
 ### Install from npm
 
-For 1.2.0 built from this repository, use the [local archives](#build-from-source).
-The following commands apply once the matching versions are available on npm.
-Use explicit versions to avoid picking up another release.
+All eight packages are available on [npm](https://www.npmjs.com/package/@akariworks/reserve).
+Use the scoped name `@akariworks/reserve`. The unscoped package `reserve` belongs to another project.
+Keep the Reserve packages on the same version and commit your lockfile.
+Use `latest` for the stable channel. The `next` tag can point to an older release candidate.
+
+For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
 npm install @akariworks/reserve@1.2.0 @akariworks/reserve-postgres@1.2.0 pg@8
@@ -33,7 +36,8 @@ of Payload. The experimental `@akariworks/reserve-payload` adapter targets Paylo
 
 ### Build from source
 
-In this repository's `packages/` directory, run `npm ci` and `npm run pack:local`.
+For the 1.2.0 source, use the [reserve-v1.2.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.2.0).
+In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 

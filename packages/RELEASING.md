@@ -104,3 +104,24 @@ a new RC cycle. Review the initial versions in `.changeset/pre.json`.
 
 The RC workflow only stages versions ending in -rc.N with the next tag.
 Stable publication is a separate release decision.
+
+## Verify a stable npm release
+
+After publication, check the public registry from the `packages/` directory.
+
+```sh
+node --input-type=module -e "import { names } from './release.mjs'; console.log(Object.values(names).join('\\n'))" |
+while read -r package; do
+  echo "$package"
+  npm view "$package" dist-tags --registry=https://registry.npmjs.org/
+done
+```
+
+All eight `latest` tags should match the stable version. Check `next` separately.
+If it points to an obsolete candidate, confirm that no new candidate is being
+published before retiring that tag. Removing a tag leaves pinned installs intact.
+
+Test the [installation commands](./integration.md#install-from-npm) in an empty
+directory outside this workspace so local links cannot mask missing packages.
+Check the published README for each package. Source edits reach npm through a
+new package version. Never republish an existing version to refresh its README.

@@ -1,6 +1,14 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The repository root still builds the Payload 3 RC. Keep the two installs separate. The standalone engine uses `@akariworks/reserve` and companion packages. For a source build, run `npm ci` in the repository’s `packages/` directory. Build local archives with `npm run pack:local` and install the matching contracts, engine and adapter archives together. See [Host integration](./integration.md) for catalog updates, claim import and cutover.
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The Payload 3 plugin has its own installation.
+
+Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
+
+```sh
+npm install @akariworks/reserve@1.2.0
+```
+
+See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
 
 ## Package boundaries
 
@@ -8,14 +16,14 @@ The 1.2.0 distribution covers the engine, shared contracts, SDK and native Postg
 
 | Package | Responsibility |
 | --- | --- |
-| `@akariworks/reserve-contracts` | Browser-safe protocol, plan validation and operation registry |
-| `@akariworks/reserve` | Decisions, transactions, lifecycle and administrative operations |
-| `@akariworks/reserve-sdk` | Fetch client using only contracts |
-| `@akariworks/reserve-payload` | Experimental Payload 4 storage and HTTP |
-| `@akariworks/reserve-postgres` | Direct PostgreSQL storage and transaction integration |
-| `@akariworks/reserve-testing` | Memory adapter and shared storage contract |
-| `@akariworks/reserve-booking-window` | Minimum notice and rolling booking horizon |
-| `@akariworks/reserve-webhooks` | Signed HTTPS delivery of committed events |
+| [`@akariworks/reserve-contracts`](https://www.npmjs.com/package/@akariworks/reserve-contracts) | Browser-safe protocol, plan validation and operation registry |
+| [`@akariworks/reserve`](https://www.npmjs.com/package/@akariworks/reserve) | Decisions, transactions, lifecycle and administrative operations |
+| [`@akariworks/reserve-sdk`](https://www.npmjs.com/package/@akariworks/reserve-sdk) | Fetch client using only contracts |
+| [`@akariworks/reserve-payload`](https://www.npmjs.com/package/@akariworks/reserve-payload) | Experimental Payload 4 storage and HTTP |
+| [`@akariworks/reserve-postgres`](https://www.npmjs.com/package/@akariworks/reserve-postgres) | Direct PostgreSQL storage and transaction integration |
+| [`@akariworks/reserve-testing`](https://www.npmjs.com/package/@akariworks/reserve-testing) | Memory adapter and shared storage contract |
+| [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
+| [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 
 ## Running the workspace
 
