@@ -146,3 +146,16 @@ Test the [installation commands](./integration.md#install-from-npm) in an empty
 directory outside this workspace so local links cannot mask missing packages.
 Check the published README for each package. Source edits reach npm through a
 new package version. Never republish an existing version to refresh its README.
+
+## Automatic GitHub prereleases
+
+A push to main that changes the engine version to a new X.Y.Z-rc.N starts
+the prerelease after the standalone and repository checks pass for that commit.
+The workflow validates the workspace notes, attaches the tested ZIP and SHA256SUMS,
+and creates an annotated reserve-v tag. It never moves an existing tag.
+A rerun skips an already published release at the same commit. Check for an
+unfinished draft before retrying an interrupted upload. GitHub does not start
+a second tag workflow for tags created by the Actions token.
+
+Stable releases and npm approvals remain separate. Before staging to next,
+check npm stage list and configure trusted publishing for every new package.

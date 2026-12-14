@@ -9,6 +9,8 @@ permissions:
   contents: read
 jobs:
   contracts:
+    outputs:
+      candidate: ${{ steps.candidate.outputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -29,6 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
@@ -74,3 +77,64 @@ jobs:
               node bench.mjs "$release"
             )
           done
+      - name: Prepare a new release candidate on main
+        id: candidate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          version=$(node -p "require('./engine/package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || exit 0
+          previous=$(git show "$BEFORE:packages/engine/package.json" | jq -er .version)
+          [[ "$previous" != "$version" ]] || exit 0
+          tag="reserve-v$version"
+          node tags.mjs "$tag" > dist/notes.md
+          cd dist
+          sha256sum --check SHA256SUMS
+          zip -q "$tag.zip" akariworks-*-"$version".tgz SHA256SUMS
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.candidate.outputs.tag != ''
+        with:
+          name: reserve-rc
+          path: |
+            packages/dist/reserve-v*.zip
+            packages/dist/SHA256SUMS
+            packages/dist/notes.md
+          if-no-files-found: error
+
+  prerelease:
+    needs: contracts
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'akariworks-dev/reserve' && needs.contracts.outputs.candidate != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    concurrency: release-${{ needs.contracts.outputs.candidate }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: reserve-rc
+      - name: Require successful repository checks and publish verified archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.contracts.outputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^reserve-v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          checks=$(gh api "repos/$GH_REPO/actions/workflows/checks.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id')
+          [[ "$checks" =~ ^[0-9]+$ ]]
+          gh run watch "$checks" --exit-status --interval 20
+          unzip -q "$TAG.zip" -d verified
+          cmp SHA256SUMS verified/SHA256SUMS
+          (cd verified && sha256sum --check SHA256SUMS)
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+            if gh release view "$TAG" --json isDraft --jq '.isDraft' | grep -qx false; then exit 0; fi
+          else
+            object=$(gh api "repos/$GH_REPO/git/tags" -f tag="$TAG" -f message="Reserve $TAG" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$object" --silent
+          fi
+          gh release create "$TAG" --verify-tag --prerelease --latest=false --title "Reserve ${TAG#reserve-v}" --notes-file notes.md "$TAG.zip" SHA256SUMS
