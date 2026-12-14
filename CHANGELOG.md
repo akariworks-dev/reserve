@@ -1,6 +1,6 @@
 # Reserve changelog
 
-## Unreleased · 1.4.0
+## 1.4.0-rc.1
 
 - Preview and book [recurring visits](./docs/recurrence.md) with native PostgreSQL or Payload 3 and 4.
 - Change one visit or a range while preserving exceptions and original indices.

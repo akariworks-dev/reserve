@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-recurrence",
-  "version": "1.3.0",
+  "version": "1.4.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
@@ -13,11 +13,11 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.3.0",
+    "@akariworks/reserve": "1.4.0-rc.1",
     "@types/pg": "^8.20.0",
-    "@akariworks/reserve-contracts": "1.3.0",
-    "@akariworks/reserve-postgres": "1.3.0",
-    "@akariworks/reserve-testing": "1.3.0"
+    "@akariworks/reserve-contracts": "1.4.0-rc.1",
+    "@akariworks/reserve-postgres": "1.4.0-rc.1",
+    "@akariworks/reserve-testing": "1.4.0-rc.1"
   },
   "license": "MIT",
   "files": [

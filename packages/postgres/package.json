@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-postgres",
-  "version": "1.3.0",
+  "version": "1.4.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
@@ -9,7 +9,7 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.3.0",
+    "@akariworks/reserve": "1.4.0-rc.1",
     "@types/pg": "^8.20.0"
   },
   "license": "MIT",

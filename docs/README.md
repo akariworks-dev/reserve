@@ -7,7 +7,7 @@ Reserve is a headless TypeScript booking engine. Your application supplies ident
 | Stable · 1.3.0 | [Install from npm](../packages/integration.md#install-the-reserve-packages) and build a booking flow |
 | Experimental · 1.3.0 | [Google Calendar and Outlook](../packages/integration.md#calendar-preview) |
 | Experimental · 1.3.0 | [Payload 3 support](./payload.md) in the shared adapter |
-| Development · 1.4.0 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
+| Preview · 1.4.0-rc.1 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
 
 ## Build a booking flow
 

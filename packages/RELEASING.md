@@ -104,8 +104,8 @@ retrying. Never overwrite a newer distribution tag.
 
 Before the first 1.4 candidate, prepare the npm package and Trusted Publisher
 for `@akariworks/reserve-recurrence` and verify the dry run for all ten packages.
-The 1.3.0 versions in the development workspace are a Changesets baseline.
-Do not publish those development archives under the existing stable version.
+The 1.3.0 versions in the initial Changesets baseline belong to the previous cycle.
+Never publish development archives under that stable version.
 
 ## Start a new candidate cycle
 

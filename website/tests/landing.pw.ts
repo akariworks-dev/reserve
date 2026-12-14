@@ -220,15 +220,15 @@ test("stable install and preview features stay distinct", async ({page}) => {
   await expect(page.locator("main")).not.toContainText("Payload 3 plugin");
 });
 
-test("the development guide links series operations and both storage adapters", async ({ page }) => {
+test("the RC guide links series operations and both storage adapters", async ({ page }) => {
   await page.goto("/guides/");
   await page.locator("main table").getByRole("link", { name: "Recurring bookings" }).click();
   await expect(page.locator("h1")).toHaveText("Recurring bookings");
-  await expect(page.locator("main")).toContainText("1.4.0 development preview");
+  await expect(page.locator("main")).toContainText("1.4.0-rc.1");
   await expect(page.locator("main")).toContainText("installSeries(pool)");
   await expect(page.locator("main")).toContainText("reservationSeriesPlugin");
   await expect(page.locator("main tbody tr")).toHaveCount(8);
   await page.locator("main").getByRole("link", { name: "booking operations" }).click();
-  await page.locator("main").getByRole("link", { name: "1.4 development preview" }).click();
+  await page.locator("main").getByRole("link", { name: "1.4.0-rc.1 preview" }).click();
   await expect(page).toHaveURL(/\/recurrence\/#edit-a-series$/);
 });

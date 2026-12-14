@@ -1,6 +1,6 @@
 # Recurring bookings
 
-**Experimental · 1.4.0 development preview.** The stable 1.3.0 npm packages do not include the series APIs. Use matching workspace builds from the development branch. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
+**Experimental · 1.4.0-rc.1.** The stable 1.3.0 npm packages do not include the series APIs. Use the same release candidate for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
 
 ## Try the clinic
 
@@ -17,7 +17,13 @@ Choose **Moje serie** to move one visit, then change the hour for the rest. The 
 
 ## Connect a server
 
-Run `npm run pack:local` from the repository root to build matching archives under `packages/dist`. Install the engine, contracts, SDK and recurrence archives together with their workspace dependencies. Use the same build throughout your app.
+For a native PostgreSQL host, install the release candidate with the PostgreSQL driver. Pin exact versions so a later candidate cannot change the installation.
+
+```sh
+npm install --save-exact @akariworks/reserve@1.4.0-rc.1 @akariworks/reserve-contracts@1.4.0-rc.1 @akariworks/reserve-sdk@1.4.0-rc.1 @akariworks/reserve-postgres@1.4.0-rc.1 @akariworks/reserve-recurrence@1.4.0-rc.1 pg@8
+```
+
+For local builds, run `npm run pack:local` from the repository root and install matching archives from `packages/dist`.
 
 ### Native PostgreSQL
 
@@ -43,7 +49,7 @@ Resolve tenant, owner, offering definitions, policies and outbox consumers on th
 
 ### Payload 3 and 4
 
-Install the matching [Payload adapter](./payload.md) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
+Install the matching [Payload adapter](./payload.md) (`@akariworks/reserve-payload@1.4.0-rc.1`) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
 
 ```ts
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
