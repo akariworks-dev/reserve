@@ -72,7 +72,25 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
    since a local `dist/` may still contain previous versions.
 
 The RC staging command rejects a stable version before opening any archive.
-The manual Stage Reserve RC workflow remains specific to prereleases.
+For a stable release, merge the tested commit to main and push an annotated
+`reserve-vX.Y.Z` tag on that exact commit. Before main advances, dispatch
+**Stage Reserve** on main with the exact version, channel `stable` and the
+default dry run. Verify its tests and archive summary, then dispatch the same
+inputs with dry run disabled. Only this second job can use OIDC. It stages
+the tested archives with `latest` and requires npm approval as described below.
+The workflow rejects untagged stable commits, mismatched versions and older
+tags. For a local archive comparison use `npm run stage:stable -- --dry-run`.
+This local command checks the archives against npm without checking HEAD.
+
+**Check Reserve npm latest** runs daily at 06:41 UTC and on manual dispatch.
+It compares the highest stable tag reachable from main with all eight public
+`latest` versions. Run `npm run check:latest` locally after fetching the tags.
+A newly tagged release pending approval will report a mismatch until approved.
+The check never modifies npm tags. Investigate failed packages individually.
+The staging preflight skips already published archives only if the integrity
+and distribution tag match. To resume an interrupted batch, check
+`npm stage list` and pass only missing package names to
+`npm run stage:stable --` on the release checkout.
 
 ## Start a new candidate cycle
 
@@ -87,8 +105,9 @@ a new RC cycle. Review the initial versions in `.changeset/pre.json`.
    match the current workspace are eligible. Review the standalone CI tests,
    including the PostgreSQL job, and merge the release commit.
 3. For the first release, an npm maintainer stages the tested archives with
-   `npm run stage:rc`. For later releases dispatch Stage Reserve RC on main
-   with the exact RC version once npm trusted publishing is configured.
+   `npm run stage:rc`. For later releases dispatch **Stage Reserve** on main
+   with the exact RC version and channel `rc`. Check the dry run first, then
+   disable dry run to submit the batch for approval.
    The workflow stages the tested GitHub artifact, without rebuilding or using
    a registry token. Never stage the same version twice. If interrupted, use
    `npm stage list` and pass only missing full package names after
@@ -102,5 +121,4 @@ a new RC cycle. Review the initial versions in `.changeset/pre.json`.
    Confirm the relationship with `npm trust list <package>`.
    Configure this near the next release so it can be validated promptly.
 
-The RC workflow only stages versions ending in -rc.N with the next tag.
-Stable publication is a separate release decision.
+The RC channel accepts only versions ending in `-rc.N` and stages with `next`.

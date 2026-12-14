@@ -36,7 +36,9 @@
     "benchmark:postgres": "npm run build && node contract/postgres-benchmark.js",
     "changeset": "changeset",
     "version:packages": "changeset version",
-    "stage:rc": "node stage.mjs"
+    "stage:rc": "node stage.mjs rc",
+    "stage:stable": "node stage.mjs stable",
+    "check:latest": "node registry.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
