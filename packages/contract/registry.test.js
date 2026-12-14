@@ -74,3 +74,19 @@ test('calendar joins the stable audit only when declared by the release tag', as
     assert.equal(seen.has('@akariworks/reserve-calendar'), version === '1.3.0')
   }
 })
+
+test('direct publication never rolls next back and checks published integrity', async () => {
+  const { pending } = await import('../registry.mjs')
+  const artifacts = [{ name: 'pkg', integrity: 'sha512-tested' }]
+  const check = (next, integrity) => pending(artifacts, '1.3.0-rc.10', 'rc', async () =>
+    Response.json({
+      name: 'pkg', 'dist-tags': { next },
+      versions: integrity ? { '1.3.0-rc.10': { dist: { integrity } } } : {},
+    }))
+  assert.deepEqual(await check('1.3.0-rc.9'), artifacts)
+  assert.deepEqual(await check('1.3.0-rc.10', 'sha512-tested'), [])
+  await assert.rejects(check('1.3.0-rc.11'), /Cannot replace/)
+  await assert.rejects(check('1.4.0-rc.1'), /Cannot replace/)
+  await assert.rejects(check('1.3.0-rc.9', 'sha512-tested'), /Distribution tag mismatch/)
+  await assert.rejects(check('1.3.0-rc.10', 'sha512-other'), /archive mismatch/)
+})

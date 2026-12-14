@@ -1,9 +1,9 @@
-name: Stage Reserve
+name: Publish Reserve
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact engine version to stage for npm review
+        description: Exact engine version to publish on npm
         required: true
         type: string
       channel:
@@ -38,7 +38,9 @@ jobs:
         env:
           EXPECTED: ${{ inputs.version }}
           CHANNEL: ${{ inputs.channel }}
-        run: node registry.mjs --source "$EXPECTED" "$CHANNEL"
+        run: |
+          node registry.mjs --source "$EXPECTED" "$CHANNEL"
+          test "$(git rev-parse "refs/tags/reserve-v$EXPECTED^{commit}")" = "$GITHUB_SHA"
       - run: npm install --global npm@12.2.3
       - run: npm ci --no-audit --no-fund
       - run: npm test
@@ -46,7 +48,7 @@ jobs:
       - name: Validate archive contents and distribution tag
         env:
           CHANNEL: ${{ inputs.channel }}
-        run: node stage.mjs "$CHANNEL" --dry-run
+        run: node stage.mjs "$CHANNEL" --direct --dry-run
       - uses: actions/upload-artifact@v4
         with:
           name: tested-reserve
@@ -55,7 +57,7 @@ jobs:
             packages/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 2
-  stage:
+  publish:
     if: github.ref == 'refs/heads/main' && inputs.dry_run == false
     needs: verify
     runs-on: ubuntu-latest
@@ -76,7 +78,7 @@ jobs:
           name: tested-reserve
           path: packages/dist
       - run: npm install --global npm@12.2.3
-      - run: node stage.mjs "$CHANNEL"
+      - run: node stage.mjs "$CHANNEL" --direct
         env:
           CHANNEL: ${{ inputs.channel }}
         working-directory: packages

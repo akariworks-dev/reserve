@@ -138,3 +138,19 @@ jobs:
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$object" --silent
           fi
           gh release create "$TAG" --verify-tag --prerelease --latest=false --title "Reserve ${TAG#reserve-v}" --notes-file notes.md "$TAG.zip" SHA256SUMS
+
+  publish-candidate:
+    needs: [contracts, prerelease]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'akariworks-dev/reserve'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch direct npm publication after the verified GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.contracts.outputs.candidate }}
+        run: |
+          gh workflow run release-standalone.yml --ref main \
+            -f version="${TAG#reserve-v}" -f channel=rc -f dry_run=false

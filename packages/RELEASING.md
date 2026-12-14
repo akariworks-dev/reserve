@@ -71,27 +71,32 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
    on the release commit. Distribute only files listed in the new checksum file
    since a local `dist/` may still contain previous versions.
 
-The RC staging command rejects a stable version before opening any archive.
-For a stable release, merge the tested commit to main and push an annotated
+## Direct publication with Trusted Publishing
+
+For stable releases, merge the tested commit to main and push an annotated
 `reserve-vX.Y.Z` tag on that exact commit. Before main advances, dispatch
-**Stage Reserve** on main with the exact version, channel `stable` and the
+**Publish Reserve** on main with the exact version, channel `stable` and the
 default dry run. Verify its tests and archive summary, then dispatch the same
-inputs with dry run disabled. Only this second job can use OIDC. It stages
-the tested archives with `latest` and requires npm approval as described below.
-The workflow rejects untagged stable commits, mismatched versions and older
-tags. For a local archive comparison use `npm run stage:stable -- --dry-run`.
-This local command checks the archives against npm without checking HEAD.
+inputs with dry run disabled. This publishes all nine packages to `latest`
+without individual npm approvals. RC publication runs automatically after
+the GitHub prerelease succeeds and uses `next`.
+
+The workflow checks the tag against the workflow commit and verifies the
+archive checksums before publishing. Only the publish job requests an OIDC
+token. The job publishes the verified tarballs with provenance, contracts
+first, then checks every registry integrity value and distribution tag.
+The publish job does not rebuild packages. Keep write access to this
+repository restricted to trusted maintainers and review workflow changes.
 
 **Check Reserve npm latest** runs daily at 06:41 UTC and on manual dispatch.
 It compares the highest stable tag reachable from main with the public
 `latest` versions of the workspaces in that tag. New RC-only packages join
 the audit on their first stable tag. Run `npm run check:latest` locally after fetching the tags.
-A newly tagged release pending approval will report a mismatch until approved.
-The check never modifies npm tags. Investigate failed packages individually.
-The staging preflight skips already published archives only if the integrity
-and distribution tag match. To resume an interrupted batch, check
-`npm stage list` and pass only missing package names to
-`npm run stage:stable --` on the release checkout.
+A tagged release awaiting publication will report a mismatch. The audit
+never modifies npm tags. To resume an interrupted batch rerun the same
+workflow on the tagged commit. The preflight skips only matching versions
+with the correct integrity and channel. Investigate tag mismatches before
+retrying. Never overwrite a newer distribution tag.
 
 ## Start a new candidate cycle
 
@@ -105,24 +110,16 @@ a new RC cycle. Review the initial versions in `.changeset/pre.json`.
    `npm run stage:rc -- --dry-run`. Only archives whose manifest and checksum
    match the current workspace are eligible. Review the standalone CI tests,
    including the PostgreSQL job, and merge the release commit.
-3. For the first release, an npm maintainer stages the tested archives with
-   `npm run stage:rc`. For later releases dispatch **Stage Reserve** on main
-   with the exact RC version and channel `rc`. Check the dry run first, then
-   disable dry run to submit the batch for approval.
-   The workflow stages the tested GitHub artifact, without rebuilding or using
-   a registry token. Never stage the same version twice. If interrupted, use
-   `npm stage list` and pass only missing full package names after
-   `npm run stage:rc --`.
-4. Check the version, tag, access and hashes on all nine packages.
-   Approve the batch in npm account settings using 2FA, or use
-   `npm stage approve <stage-id>` in dependency order, contracts first.
-   Check the next tag for every package before changing the site.
-5. For a new package, first stage its initial RC from an authorized npm account
-   with `npm run stage:rc -- <full-package-name>` and approve it with 2FA. Configure trust before using OIDC for that package.
-   For each package, configure npm trusted publishing using
-   `npm trust github <package> --repo akariworks-dev/reserve --file release-standalone.yml --allow-stage-publish`.
+3. The successful prerelease job triggers **Publish Reserve** on main.
+   Check the resulting npm versions, tags and hashes before updating the site.
+   For a manual retry dispatch the exact RC version on main with channel
+   `rc`. Disable dry run only after checking the failed run.
+4. For a new package, first bootstrap it separately with
+   `npm run stage:rc -- <full-package-name>` and approve it with 2FA.
+   Configure its GitHub publisher using
+   `npm trust github <package> --repo akariworks-dev/reserve --file release-standalone.yml --allow-publish --allow-stage-publish`.
    Confirm the relationship with `npm trust list <package>`.
-   Configure this near the next release so it can be validated promptly.
+   Existing stage-only publishers must be reviewed before replacement.
 
 The RC channel accepts only versions ending in `-rc.N` and stages with `next`.
 
@@ -157,5 +154,5 @@ A rerun skips an already published release at the same commit. Check for an
 unfinished draft before retrying an interrupted upload. GitHub does not start
 a second tag workflow for tags created by the Actions token.
 
-Stable releases and npm approvals remain separate. Before staging to next,
-check npm stage list and configure trusted publishing for every new package.
+The separate dispatch job starts the npm workflow only after the prerelease
+job succeeds. A feature branch push does not publish to npm.

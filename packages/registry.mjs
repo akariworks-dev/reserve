@@ -87,6 +87,15 @@ export async function pending(artifacts, version, mode, request = fetch, allowNe
       if (pkg['dist-tags'][tag] !== version) throw Error('Distribution tag mismatch for ' + name)
       return null
     }
+    if (mode === 'rc' && pkg['dist-tags'].next) {
+      const current = pkg['dist-tags'].next
+      channel(current, 'rc')
+      const parts = value => value.split(/-rc\.|\./).map(BigInt)
+      const before = parts(current)
+      const after = parts(version)
+      const index = before.findIndex((value, i) => value !== after[i])
+      if (index < 0 || before[index] > after[index]) throw Error('Cannot replace newer or equal next for ' + name)
+    }
     if (mode === 'stable') {
       const current = pkg['dist-tags'].latest
       // npm creates this placeholder when a new package first stages an RC.

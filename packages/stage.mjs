@@ -9,7 +9,16 @@ const { version } = read('engine/package.json')
 const mode = process.argv[2]
 const tag = channel(version, mode)
 const dryRun = process.argv.includes('--dry-run')
+const direct = process.argv.includes('--direct')
 if (!dryRun) verifySource(version, mode)
+if (direct && !dryRun) {
+  const { GITHUB_REF, GITHUB_REPOSITORY, GITHUB_WORKFLOW_REF } = process.env
+  if (GITHUB_REF !== 'refs/heads/main' || GITHUB_REPOSITORY !== 'akariworks-dev/reserve' ||
+      GITHUB_WORKFLOW_REF !== 'akariworks-dev/reserve/.github/workflows/release-standalone.yml@refs/heads/main')
+    throw Error('Direct publishing requires the trusted workflow on main')
+  const commit = execFileSync('git', ['rev-parse', 'refs/tags/reserve-v' + version + '^{commit}'], { encoding: 'utf8' })
+  if (commit.trim() !== process.env.GITHUB_SHA) throw Error('Release tag does not match workflow commit')
+}
 const checksums = readFileSync('dist/SHA256SUMS', 'utf8').trim().split('\n')
 const artifacts = Object.entries(names).map(([dir, name]) => {
   const pkg = read(dir + '/package.json')
@@ -24,13 +33,26 @@ const artifacts = Object.entries(names).map(([dir, name]) => {
   return { name, archive, integrity }
 })
 // Validate the full set before uploading anything. A retry can select a subset.
-const selection = process.argv.slice(3).filter(arg => arg !== '--dry-run')
+const selection = process.argv.slice(3).filter(arg => arg !== '--dry-run' && arg !== '--direct')
 for (const name of selection) if (!Object.values(names).includes(name)) throw Error('Unknown package ' + name)
 const selected = artifacts.filter(({ name }) => !selection.length || selection.includes(name))
-const uploads = await pending(selected, version, mode, fetch, dryRun || selection.length === 1)
-console.log(version, tag, uploads.length, 'to stage,', selected.length - uploads.length, 'already verified on npm')
+const uploads = await pending(selected, version, mode, fetch, !direct && (dryRun || selection.length === 1))
+console.log(version, tag, uploads.length, direct ? 'to publish,' : 'to stage,', selected.length - uploads.length, 'already verified on npm')
+const command = direct ? ['publish', '--ignore-scripts'] : ['stage', 'publish']
+if (direct && !dryRun) command.push('--provenance')
 for (const { archive } of uploads) {
-  execFileSync('npm', ['stage','publish','./'+archive,'--registry=https://registry.npmjs.org/',
-    '--access','public','--tag',tag, ...(dryRun ? ['--dry-run'] : [])],
-    {stdio:'inherit'})
+  execFileSync('npm', [
+    ...command, './' + archive, '--registry=https://registry.npmjs.org/',
+    '--access', 'public', '--tag', tag, ...(dryRun ? ['--dry-run'] : []),
+  ], { stdio: 'inherit' })
+}
+
+if (direct && !dryRun) {
+  for (let attempt = 0; ; attempt++) {
+    const missing = await pending(selected, version, mode)
+    if (!missing.length) break
+    if (attempt === 12) throw Error('Not visible on npm: ' + missing.map(row => row.name).join(', '))
+    await new Promise(resolve => setTimeout(resolve, 5000))
+  }
+  console.log('Verified integrity and', tag, 'for', selected.length, 'packages')
 }
