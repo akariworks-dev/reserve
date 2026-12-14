@@ -13,9 +13,9 @@ Use the [package list](./README.md#package-boundaries) to update the adapters an
 
 ### Install from npm
 
-For 1.2.0 built from this repository, use the [local archives](#build-from-source).
-The following commands apply once the matching versions are available on npm.
-Use explicit versions to avoid picking up another release.
+Install the engine and PostgreSQL adapter from npm. Pin both to the same
+version so the adapter uses the matching contracts. For a build from this
+repository, use the [local archives](#build-from-source).
 
 ```sh
 npm install @akariworks/reserve@1.2.0 @akariworks/reserve-postgres@1.2.0 pg@8
