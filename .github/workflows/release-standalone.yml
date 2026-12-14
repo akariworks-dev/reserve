@@ -1,11 +1,20 @@
-name: Stage Reserve RC
+name: Stage Reserve
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact engine RC version to stage for npm review
+        description: Exact engine version to stage for npm review
         required: true
         type: string
+      channel:
+        description: Stable requires the newest annotated Reserve tag on this commit
+        required: true
+        type: choice
+        options: [rc, stable]
+      dry_run:
+        description: Verify packages without uploading to npm
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency: reserve-stage
@@ -21,16 +30,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
       - name: Require the selected version
         env:
           EXPECTED: ${{ inputs.version }}
-        run: test "$(node -p "require('./engine/package.json').version")" = "$EXPECTED"
+          CHANNEL: ${{ inputs.channel }}
+        run: node registry.mjs --source "$EXPECTED" "$CHANNEL"
+      - run: npm install --global npm@12.2.3
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run pack:local
+      - name: Validate archive contents and distribution tag
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: node stage.mjs "$CHANNEL" --dry-run
       - uses: actions/upload-artifact@v4
         with:
           name: tested-reserve
@@ -40,6 +56,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   stage:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run == false
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -50,6 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
@@ -58,5 +76,7 @@ jobs:
           name: tested-reserve
           path: packages/dist
       - run: npm install --global npm@12.2.3
-      - run: npm run stage:rc
+      - run: node stage.mjs "$CHANNEL"
+        env:
+          CHANNEL: ${{ inputs.channel }}
         working-directory: packages

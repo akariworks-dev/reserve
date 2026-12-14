@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { audit, channel } from '../registry.mjs'
+
+test('staging requires an explicit matching channel', () => {
+  assert.equal(channel('1.2.0', 'stable'), 'latest')
+  assert.equal(channel('2.0.0-rc.3', 'rc'), 'next')
+  for (const [v, mode] of [['1.2.0','rc'],['1.2.0-rc.3','stable'],['1.2.0-beta.1','rc'],
+    ['1.2.00','stable'],['1.2.0','latest'],['1.2.0-rc.01','rc']]) {
+    assert.throws(() => channel(v, mode))
+  }
+})
+
+test('latest checks all eight packages and reports every failure', async () => {
+  const seen = new Set()
+  const registry = async url => {
+    const name = decodeURIComponent(new URL(url).pathname.slice(1,-7))
+    seen.add(name)
+    return Response.json({ name, version:'1.2.0', dist:{integrity:'sha512-test'} })
+  }
+  await audit('1.2.0', registry)
+  assert.equal(seen.size, 8)
+  await assert.rejects(audit('1.2.0', url => {
+    if (url.includes('contracts')) return new Response(null,{status:404})
+    if (url.includes('sdk')) return Response.json({name:'wrong'})
+    if (url.includes('postgres')) throw Error('timeout')
+    return registry(url)
+  }), /contracts: HTTP 404[\s\S]*sdk: invalid metadata[\s\S]*postgres: timeout/)
+  await assert.rejects(audit('1.3.0', registry), /latest is 1.2.0/)
+})
+
+test('preflight skips identical releases and rejects collisions and rollbacks', async () => {
+  const { pending } = await import('../registry.mjs')
+  const artifacts = [{ name:'pkg', integrity:'sha512-tested' }]
+  const registry = (version, hash) => async () => Response.json({
+    name:'pkg', 'dist-tags':{latest:version},
+    versions:{[version]:{dist:{integrity:hash}}},
+  })
+  const check = (v, hash) => pending(artifacts,'1.2.0','stable',registry(v,hash))
+  assert.deepEqual(await check('1.1.0'),artifacts)
+  assert.deepEqual(await check('1.2.0','sha512-tested'),[])
+  await assert.rejects(check('1.2.0','sha512-different'),/archive mismatch/)
+  await assert.rejects(check('1.10.0'),/Cannot replace/)
+  await assert.rejects(pending(artifacts,'1.2.0','stable',async()=>new Response(null,{status:503})),/503/)
+})
