@@ -1,6 +1,6 @@
 # @akariworks/reserve-payload
 
-Experimental Payload CMS adapter and HTTP handlers for Reserve. This source supports Payload 3.86.0 and 4.0.0-beta.14 with matching SQL adapters. See the [integration guide](https://akariworks.dev/reserve/payload/). Previously published 1.2.0 and RC5 packages target Payload 4.
+Experimental Payload CMS adapter and HTTP handlers for Reserve. This source supports Payload 3.86.0 and 4.0.0-beta.14 with matching SQL adapters. Previously published 1.2.0 and RC5 packages target Payload 4.
 
 ```ts
 import { reservationPlugin, createPayloadStorage } from '@akariworks/reserve-payload'
@@ -32,4 +32,4 @@ Generate and apply a Payload migration for the hidden `<collectionPrefix>-series
 
 Use `createSeriesClient` from `@akariworks/reserve-sdk/series` for the eight POST routes under `/api/reserve/series/`. The native PostgreSQL `installSeries` setup is separate and unnecessary for Payload.
 
-[Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/payload) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
+[Documentation](https://akariworks.dev/reserve/) · [Payload adapter](https://akariworks.dev/reserve/payload/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/payload) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
