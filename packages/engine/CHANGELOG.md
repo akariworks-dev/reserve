@@ -1,5 +1,15 @@
 # @akariworks/reserve
 
+## 1.3.0
+
+### Minor Changes
+
+- 445f1cb: Import busy intervals with the optional calendar package. Refresh scoped snapshots outside checkout and require fresh coverage with the existing engine API.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.3.0
+
 ## 1.3.0-rc.6
 
 ### Patch Changes

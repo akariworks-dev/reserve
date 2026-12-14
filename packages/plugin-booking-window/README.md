@@ -2,10 +2,10 @@
 
 Minimum notice and booking horizon policies for Reserve. Pass the plugin in the plugins array when creating the engine.
 
-Stable 1.2.0 is available as [@akariworks/reserve-booking-window](https://www.npmjs.com/package/@akariworks/reserve-booking-window) on npm. For this release candidate, use the matching 1.3.0-rc.6 archives.
+Stable 1.3.0 is available as [@akariworks/reserve-booking-window](https://www.npmjs.com/package/@akariworks/reserve-booking-window) on npm.
 
 ```sh
-npm install @akariworks/reserve-booking-window@1.2.0
+npm install @akariworks/reserve-booking-window@1.3.0
 ```
 
 ```ts

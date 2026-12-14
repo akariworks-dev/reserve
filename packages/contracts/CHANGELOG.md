@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.3.0
+
+- Align contracts with Reserve 1.3.0. The HTTP contract is unchanged from RC6.
+
 ## 1.3.0-rc.6
 
 - Align the protocol package with the shared Payload adapter release. No HTTP contract changes.

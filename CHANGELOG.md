@@ -1,5 +1,9 @@
 # Reserve changelog
 
+## 1.3.0
+
+Reserve 1.3.0 adds two experimental integrations. Import busy intervals and mirror confirmed bookings with Google Calendar and Outlook, or use the shared Payload adapter with Payload 3.86 and 4 beta. Calendar tests use simulated provider responses. Verify live accounts before production use.
+
 ## 1.3.0-rc.6
 
 - Support Payload 3.86 alongside Payload 4 beta in the shared SQL adapter.

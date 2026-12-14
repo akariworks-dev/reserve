@@ -2,10 +2,10 @@
 
 TypeScript engine for resource availability, slot holds and bookings. Provide a storage adapter and create a scoped booking API for each request.
 
-Stable 1.2.0 is available as [@akariworks/reserve](https://www.npmjs.com/package/@akariworks/reserve) on npm. For this release candidate, use the matching 1.3.0-rc.6 archives.
+Stable 1.3.0 is available as [@akariworks/reserve](https://www.npmjs.com/package/@akariworks/reserve) on npm.
 
 ```sh
-npm install @akariworks/reserve@1.2.0
+npm install @akariworks/reserve@1.3.0
 ```
 
 ```ts

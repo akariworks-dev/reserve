@@ -1,21 +1,21 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The source adapter also supports Payload 3.86.0. See the [Payload guide](https://akariworks.dev/reserve/payload/).
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The shared adapter also supports Payload 3.86.0. See the [Payload guide](https://akariworks.dev/reserve/payload/).
 
 Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
 
 ```sh
-npm install @akariworks/reserve@1.2.0
+npm install @akariworks/reserve@1.3.0
 ```
 
 See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
 
-The 1.3.0-rc.6 workspace adds an optional ninth package,
+The 1.3.0 workspace adds an optional ninth package,
 [`@akariworks/reserve-calendar`](./integration.md#calendar-preview), for importing external busy time.
 
 ## Package boundaries
 
-The 1.2.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eight packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-120) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.3.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All nine packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-130) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |

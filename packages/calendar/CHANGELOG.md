@@ -1,5 +1,21 @@
 # @akariworks/reserve-calendar
 
+## 1.3.0
+
+### Minor Changes
+
+- 53f898b: Mirror confirmed booking steps to private, non-blocking Google Calendar or Outlook events using the Reserve outbox. Reconcile moves, resource changes and cancellations on delivery.
+- 445f1cb: Import busy intervals with the optional calendar package. Refresh scoped snapshots outside checkout and require fresh coverage with the existing engine API.
+- b435266: Persist calendar snapshots across workers in PostgreSQL and import Google Calendar FreeBusy with a host-provided OAuth token.
+- df423d3: Read Outlook availability through Microsoft Graph getSchedule. Keep busy, tentative, out-of-office and working-elsewhere intervals without retaining event details.
+
+### Patch Changes
+
+- e48d655: Protect newer snapshots from late revocations, reject partial Google results, bound OAuth waits and retry unconfirmed exports. Reduce copying costs for in-memory reads.
+- Updated dependencies [445f1cb]
+  - @akariworks/reserve@1.3.0
+  - @akariworks/reserve-contracts@1.3.0
+
 ## 1.3.0-rc.6
 
 ### Patch Changes

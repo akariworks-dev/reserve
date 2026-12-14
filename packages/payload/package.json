@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-payload",
-  "version": "1.3.0-rc.6",
+  "version": "1.3.0",
   "description": "Experimental Payload CMS 3 and 4 adapter and HTTP handlers for Reserve.",
   "type": "module",
   "exports": {
@@ -10,8 +10,8 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.3.0-rc.6",
-    "@akariworks/reserve-contracts": "1.3.0-rc.6"
+    "@akariworks/reserve": "1.3.0",
+    "@akariworks/reserve-contracts": "1.3.0"
   },
   "peerDependencies": {
     "payload": "^3.86.0 || ^4.0.0-beta.14",
