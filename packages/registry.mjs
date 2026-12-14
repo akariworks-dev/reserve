@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import { names } from './release.mjs'
 import { latest, notes } from './tags.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -24,9 +23,28 @@ export function verifySource(version, mode) {
   }
 }
 
-export async function audit(version, request = fetch) {
+// Read JSON from the release tree without executing code from the tag.
+export function taggedNames(version, read = path =>
+  JSON.parse(git('show', 'refs/tags/reserve-v' + version + ':packages/' + path))) {
   channel(version, 'stable')
-  const rows = await Promise.all(Object.values(names).map(async name => {
+  const { workspaces } = read('package.json')
+  const packages = workspaces.map(dir => {
+    if (!/^[a-z-]+$/.test(dir)) throw Error('Invalid workspace ' + dir)
+    const pkg = read(dir + '/package.json')
+    if (pkg.private || pkg.version !== version || !/^@akariworks\/reserve(-[a-z-]+)?$/.test(pkg.name)) {
+      throw Error('Invalid tagged manifest for ' + dir)
+    }
+    return pkg.name
+  })
+  if (!packages.includes('@akariworks/reserve') || new Set(packages).size !== packages.length) {
+    throw Error('Invalid tagged package set')
+  }
+  return packages
+}
+
+export async function audit(version, packages, request = fetch) {
+  channel(version, 'stable')
+  const rows = await Promise.all(packages.map(async name => {
     try {
       const result = await request('https://registry.npmjs.org/' + name.replace('/', '%2f') + '/latest',
         { signal: AbortSignal.timeout(15000) })
@@ -46,18 +64,20 @@ if (import.meta.main) {
   if (process.argv[2] === '--source') verifySource(process.argv[3], process.argv[4])
   else {
     const version = newest().slice('reserve-v'.length)
-    await audit(version)
-    console.log('All eight npm latest tags match reserve-v' + version)
+    const packages = taggedNames(version)
+    await audit(version, packages)
+    console.log(packages.length + ' npm latest tags match reserve-v' + version)
   }
 }
 
 // Inspect the entire selected batch before the first upload.
-export async function pending(artifacts, version, mode, request = fetch) {
+export async function pending(artifacts, version, mode, request = fetch, allowNew = false) {
   const tag = channel(version, mode)
   const checked = await Promise.all(artifacts.map(async artifact => {
     const { name, integrity } = artifact
     const response = await request('https://registry.npmjs.org/' + name.replace('/', '%2f'),
       { signal: AbortSignal.timeout(15000) })
+    if (response.status === 404 && mode === 'rc' && allowNew) return artifact
     if (!response.ok) throw Error(name + ': HTTP ' + response.status)
     const pkg = await response.json()
     if (pkg.name !== name || !pkg.versions || !pkg['dist-tags']) throw Error('Invalid registry data for ' + name)
@@ -69,6 +89,8 @@ export async function pending(artifacts, version, mode, request = fetch) {
     }
     if (mode === 'stable') {
       const current = pkg['dist-tags'].latest
+      // npm creates this placeholder when a new package first stages an RC.
+      if (current === '0.0.0-stage' && !Object.keys(pkg.versions).some(v => /^\d+\.\d+\.\d+$/.test(v))) return artifact
       channel(current, mode)
       if (latest(['reserve-v' + current, 'reserve-v' + version]) !== 'reserve-v' + version ||
           current === version) throw Error('Cannot replace newer or equal latest for ' + name)
