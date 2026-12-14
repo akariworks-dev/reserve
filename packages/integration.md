@@ -1,6 +1,6 @@
 # Connecting a host application
 
-Use this guide with the [standalone engine](./README.md). For the Payload 3 plugin, see [Getting started](../docs/getting-started.md).
+Use this guide with the [standalone engine](./README.md).
 
 [Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-120) · [Import](#import-historical-claims)
 
@@ -32,7 +32,7 @@ npm install @akariworks/reserve-sdk@1.2.0
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
 of Payload. The experimental `@akariworks/reserve-payload` adapter targets Payload
-4.0.0-beta.14 with a matching database adapter. The Payload 3 plugin has a separate installation.
+4.0.0-beta.14 with a matching database adapter. Payload 3 support requires a local build of the shared adapter from this branch.
 
 ### Build from source
 

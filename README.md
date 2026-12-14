@@ -1,42 +1,26 @@
-# Reservation Engine
+# Reserve
 
-Reserve checks availability, holds capacity during checkout and books multiple resources together.
-
-| Choose a starting point | Installation | Next step |
-| --- | --- | --- |
-| [Standalone TypeScript engine](./packages/README.md) · 1.2.0 | `npm install @akariworks/reserve@1.2.0` | [Connect PostgreSQL or experimental Payload 4](./packages/integration.md) |
-| [Payload 3 plugin](./docs/getting-started.md) · 5.0.0-rc.1 | Install the [plugin archive](./website/public/releases/reservation-engine-5.0.0-rc.1.tgz) in a Payload 3.86+ app | [Connect your calendar](./docs/adapters.md) |
-
-Keep the two installations separate. Before moving an existing calendar, review the [migration steps](./packages/integration.md#moving-to-120) and [historical import](./packages/integration.md#import-historical-claims). Only one system should accept bookings for the same resources.
-
-[Reserve on npm](https://www.npmjs.com/package/@akariworks/reserve) · [Install the server or browser SDK](./packages/integration.md#install-from-npm) · [Source for 1.2.0](https://github.com/akariworks-dev/reserve/tree/reserve-v1.2.0)
-
-## Calendar preview · 1.3.0-rc.5
-
-The [calendar package](./packages/calendar/README.md) imports busy time outside
-checkout and can mirror confirmed bookings to Google Calendar and Outlook. Use the [candidate archives](./packages/integration.md#calendar-preview)
-to try it. The npm instructions above target stable 1.2.0.
-
-## Try the standalone engine
-
-Use Node 24.22.3 or later in the 24.x line. From the repository root run
+Headless TypeScript booking engine for multi-step visits, shared resources and transactional checkout.
 
 ```sh
-cd packages
-npm ci
+npm install @akariworks/reserve@1.2.0
+```
+
+[Quick start](./docs/getting-started.md) · [Guides](./docs/README.md) · [Packages](./packages/README.md) · [HTTP and SDK](./docs/rest-api.md) · [Changelog](./CHANGELOG.md)
+
+Stable 1.2.0 includes automatic assignment. The [1.3.0-rc.5 preview](./packages/calendar/README.md) adds Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) adds Payload 3 support in source. Existing plugin users should review the [migration guide](./docs/legacy.md).
+
+## Development
+
+Use Node 24.22.3 or later on the 24.x line. The private root delegates to the nine npm workspaces under packages, the isolated Payload 3 fixture and the [site](./website/README.md).
+
+```sh
+npm run setup
+npm test
 npm run demo:clinic
 ```
 
-Open [the clinic demo](http://127.0.0.1:4300) in two browser sessions. Book a consultation and scan in one, use **Zmień termin** to move both steps, then check availability in the other. The default demo uses in-memory data. The [PostgreSQL clinic](./packages/README.md#clinic-with-postgresql) keeps visits and sessions across restarts.
-
-## Documentation
-
-[Reserve documentation](https://akariworks.dev/reserve/) · [Standalone engine](https://akariworks.dev/reserve/engine/) · [Payload 3](https://akariworks.dev/reserve/getting-started/)
-
-- [Guide index](./docs/README.md) covers both installation paths and the Payload 3 reference.
-- [Architecture](./docs/architecture/README.md) explains the module boundaries and transaction model in Polish.
-- [Website](./website/README.md) explains how to build and check the searchable guides.
-- [Plugin development](./docs/development.md), [release process](./docs/releases.md) and [changelog](./CHANGELOG.md) cover the root package.
+Use `npm run docs` for a local preview and `npm run check:docs` for website checks. See [release procedures](./packages/RELEASING.md).
 
 ## License
 

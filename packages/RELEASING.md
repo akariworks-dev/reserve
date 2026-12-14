@@ -1,8 +1,7 @@
 # Standalone Reserve releases
 
 Run these commands in `packages/` with Node 24.22.3 or later on the 24.x line
-and npm 12.2.3. The root project, its legacy-v* tags and root .changeset directory
-belong to the separate Payload 3 plugin.
+and npm 12.2.3. The private repository root delegates to this workspace.
 
 The nine workspaces share a version. Record changes with `npm run changeset`.
 Use the following procedure to promote the reviewed RC to a stable source
@@ -14,8 +13,7 @@ Use annotated `reserve-vX.Y.Z` or `reserve-vX.Y.Z-rc.N` tags for the standalone
 engine. The original source milestones are 1.0.0 (c23c454), 1.1.0 (03400e3)
 and 1.2.0 (71ecebf). These tags preserve the package names at each milestone.
 Keep historical `v*`, `relax-v*` and `reserve-0.2.2` references unchanged.
-Only `legacy-v*` triggers the [Payload 3 publication workflow](../docs/releases.md)
-on commits with the new workflow. Older commits retain their original workflows.
+The previous plugin is archived on `legacy/payload3-v5`.
 
 From a full checkout of main with tags fetched, run:
 
@@ -49,7 +47,6 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
    Review the removal of `packages/.changeset/pre.json` and the consumed
    changesets. Keep `packages/.changeset/config.json`. Check the stable
    version, internal dependencies, lockfile, release notes and examples.
-   Leave the root plugin and its changesets alone.
 3. Build from a clean install. For the 1.2.0 promotion, provide the directory
    containing the verified 1.2.0-rc.4 tarballs as the first argument below.
 

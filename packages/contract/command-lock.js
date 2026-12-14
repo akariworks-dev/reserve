@@ -1,7 +1,8 @@
+import { localRequest } from '../payload/request.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createPayloadRequest, initTransaction, commitTransaction, killTransaction } from 'payload'
+import { initTransaction, commitTransaction, killTransaction } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import { createReservationEngine } from '@akariworks/reserve'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
@@ -37,8 +38,8 @@ export async function testCommandLock(t, payload, layout) {
         ...(convert || create ? { plan: visits([{ ...stage, service: create ? 'other' : 'visit' }]) } : {}),
       }
       const other = create ? { ...input, plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]) } : input
-      const a = await createPayloadRequest({ payload })
-      const b = await createPayloadRequest({ payload })
+      const a = await localRequest(payload)
+      const b = await localRequest(payload)
       let pending
       try {
         assert.ok(await initTransaction(a))

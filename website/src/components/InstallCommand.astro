@@ -1,22 +1,22 @@
 ---
-import { archive } from "../data/release";
+import { version } from "../data/release";
 import CopyCommand from "./CopyCommand.astro";
-import { name } from "../../../package.json";
+const name = "@akariworks/reserve";
 const examples = {
-  Server: `import { payloadReserve } from '${name}'`,
-  Client: `import { createReserveApi } from '${name}/api'`,
-  Policies: `import { bookingWindow } from '${name}'`,
+  Server: `import { createReserve } from '${name}'`,
+  Client: `import { createReserveClient } from '${name}-sdk'`,
+  Policies: `import { bookingWindow } from '${name}-booking-window'`,
 };
 const managers = {
   npm: "npm i ",
   pnpm: "pnpm add ",
-  yarn: `yarn add ${name}@`,
+  yarn: `yarn add `,
   bun: "bun add ",
 };
-const url = Astro.site ? new URL(archive, Astro.site).href : archive;
+const url = name + "@" + version;
 ---
 
-<engine-install data-archive={url} data-pagefind-ignore>
+<engine-install data-spec={url} data-pagefind-ignore>
   <label>
     <select aria-label="Install or import" autocomplete="off">
       <optgroup label="Install">
@@ -31,7 +31,7 @@ const url = Astro.site ? new URL(archive, Astro.site).href : archive;
     </svg>
   </label>
   <CopyCommand label="Copy install command"><span aria-live="polite">{managers.npm}{url}</span></CopyCommand>
-  <noscript><a href={archive} download>Download the plugin</a></noscript>
+  <noscript><a href="/integration/">Install Reserve</a></noscript>
 </engine-install>
 
 <script>
@@ -41,13 +41,13 @@ const url = Astro.site ? new URL(archive, Astro.site).href : archive;
       const snippet = this.querySelector("code span")!;
       const copy = this.querySelector("engine-copy")!;
       const button = copy.querySelector("button")!;
-      const archive = new URL(this.dataset.archive!, location.origin).href;
+      const spec = this.dataset.spec!;
       const update = () => {
         const shell = selector.selectedOptions[0].hasAttribute("data-shell");
         copy.toggleAttribute("data-shell", shell);
         button.title = shell ? "Copy install command" : "Copy import";
         button.setAttribute("aria-label", button.title);
-        snippet.textContent = selector.value + (shell ? archive : "");
+        snippet.textContent = selector.value + (shell ? spec : "");
         copy.dispatchEvent(new Event("command-changed"));
       };
       selector.onchange = update;

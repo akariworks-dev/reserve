@@ -1,5 +1,6 @@
+import { localRequest } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
-import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
+import { commitTransaction, initTransaction, killTransaction } from 'payload'
 import { ReservationError, validateCatalog } from '@akariworks/reserve'
 
 import { collectionNames } from './collections.js'
@@ -288,7 +289,7 @@ export function createPayloadStorage(payload, {
     return result
   }
   async function attempt(work) {
-    const req = await createPayloadRequest({ payload })
+    const req = await localRequest(payload)
     if (!await initTransaction(req)) throw new ReservationError('transaction_required', 503)
     try {
       const result = await work(context(payload, scope, req, layout, names))

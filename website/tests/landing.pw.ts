@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { archive, engineVersion, version } from "../src/data/release";
+import { engineVersion, version } from "../src/data/release";
 
 test("the demo releases, confirms, remembers and resets slots locally", async ({ page }) => {
   const requests: string[] = [];
@@ -63,7 +63,7 @@ test("the 10:30 hold blocks a competing request until it expires", async ({ page
   await demo.getByRole("button", { name: "Copy hold request" }).click();
   await expect(demo.getByText("Copied!")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `await api.hold({ resource, service, startTime: '${start}' })`,
+    `await api.holds.create({ key, plan: { steps: [{ id: 'visit', resourceIds: [resource], serviceId: service, startTime: '${start}' }] } })`,
   );
   await page.clock.fastForward(31_000);
   await expect(page.getByText("Hold expired")).toBeVisible();
@@ -75,7 +75,7 @@ test("install and import commands can be copied and documentation is searchable"
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const picker = page.getByLabel("Install or import");
-  const download = new URL(archive, process.env.SITE_URL || page.url()).href;
+  const download = "@akariworks/reserve@" + version;
   await expect(page.locator("engine-install code")).toHaveText(`npm i ${download}`);
   await picker.selectOption({ label: "pnpm" });
   await page.getByLabel("Copy install command").click();
@@ -85,9 +85,9 @@ test("install and import commands can be copied and documentation is searchable"
   await expect(page.getByText("Copied!")).toBeHidden();
   await page.getByLabel("Copy import").click();
   await expect(page.getByText("Copied!")).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("reservation-engine/api");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("@akariworks/reserve-sdk");
   await page.locator("starlight-theme-select select").selectOption("light");
-  await page.getByRole("link", { name: "Install for Payload" }).click();
+  await page.getByRole("link", { name: "Quick start" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.locator("h1")).toHaveText("Getting started");
   await page.locator("[data-open-modal]").click();
@@ -118,20 +118,20 @@ test("the changelog links to a checked release and the launch checklist", async 
   await page.goto("/");
   await page.getByRole("link", { name: `What’s new in v${engineVersion}` }).click();
   await expect(page.locator("h1")).toHaveText("Changelog");
-  await expect(page.getByRole("link", { name: "Download the plugin" })).toHaveAttribute("href", archive);
+  const archive = "/releases/reservation-engine-5.0.0-rc.1.tgz";
   const file = await request.get(archive);
   expect(file.ok()).toBe(true);
   const digest = createHash("sha256").update(await file.body()).digest("hex");
   const checksum = await request.get(`${archive}.sha256`);
   expect((await checksum.text()).trim()).toBe(`${digest}  ${archive.split("/").pop()}`);
-  await page.getByRole("link", { name: "Check your installation before going live" }).click();
-  await expect(page).toHaveURL(/getting-started\/#before-going-live$/);
+  await page.getByRole("link", { name: "Review the production checklist" }).click();
+  await expect(page).toHaveURL(/production\/$/);
 });
 
-test("guides separate standalone metrics from the plugin installer", async ({ page }) => {
+test("guides link to metrics and preserve the roadmap bookmark", async ({ page }) => {
   await page.goto("/guides/");
   await page.locator("main").getByRole("link", { name: "Metrics", exact: true }).click();
-  await expect(page.locator("h1")).toHaveText(`Metrics and queue health · v${engineVersion}`);
+  await expect(page.locator("h1")).toHaveText(`Metrics and queue health`);
   await expect(page.locator("main")).toContainText("inspectOutbox");
   await page.goto("/roadmap/");
   await expect(page).toHaveURL(/getting-started\/#before-going-live$/);
@@ -206,22 +206,16 @@ test("the collapsed tile covers only day 14", async ({ page }) => {
   }
 });
 
-test("engine documentation and Payload 3 downloads use their own versions", async ({page}) => {
+test("stable install and preview features stay distinct", async ({page}) => {
   await page.goto("/");
-  await expect(page.locator(".brand .version")).toContainText(engineVersion);
-  await expect(page.locator(".setup h2")).toContainText(version);
-  await page.locator(".intro .install").click();
-  await expect(page.locator("h1")).toContainText(engineVersion);
-  await page.goto("/");
-  await page.getByRole("link", { name: /Install Reserve from npm/ }).click();
-  await expect(page).toHaveURL(/integration\/#install-from-npm$/);
-  await expect(page.locator("main #install-from-npm")).toBeVisible();
-  await expect(page.locator("h1")).toContainText(engineVersion);
-  await expect(page.locator("main")).toContainText("akariworks-reserve-" + engineVersion + ".tgz");
-  await expect(page.locator("main")).toContainText("@akariworks/reserve@" + engineVersion);
-  await page.goto("/getting-started/");
   await expect(page.locator(".brand .version")).toContainText(version);
+  await page.getByRole("link", { name: /Install Reserve from npm/ }).click();
+  await expect(page.locator("main #install-from-npm")).toBeVisible();
+  await expect(page.locator("main")).toContainText("@akariworks/reserve@" + version);
+  await page.goto("/payload/");
+  await expect(page.locator("main")).toContainText("requires a local build");
+  await expect(page.locator("nav.sidebar")).not.toContainText("Payload 3 plugin");
   await page.goto("/changelog/");
   await expect(page.locator("main")).toContainText("Standalone engine " + engineVersion);
-  await expect(page.locator("main")).toContainText("Payload 3 plugin " + version);
+  await expect(page.locator("main")).not.toContainText("Payload 3 plugin");
 });

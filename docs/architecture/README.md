@@ -17,6 +17,4 @@
 Poniższe analizy dotyczą wcześniejszych wersji. Wyniki pomiarów odnoszą się do opisanych w nich konfiguracji.
 
 - [Projekt definicji ofert w 0.7.0](./booking-definitions.md)
-- [Analiza wtyczki Payload 3](./history.md) i [pomiary początkowe](./baseline.md)
-- [Przegląd jakości](./quality.md), [ochrona zapisów](./hardening.md) i [plan wdrożenia](./rollout.md)
-- [Audyt wtyczki z czerwca 2026](../reviews/2026-06-10-full-plugin-review.md)
+- [Archiwum analiz starej wtyczki Payload 3](https://github.com/akariworks-dev/reserve/tree/legacy/payload3-v5/docs/architecture)

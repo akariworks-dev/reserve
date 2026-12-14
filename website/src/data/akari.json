@@ -10,7 +10,7 @@
       "/rest-api/"
     ],
     [
-      "Configuration",
+      "Resources",
       "/configuration/"
     ],
     [
@@ -24,16 +24,16 @@
   ],
   "extra": [
     [
-      "UI adapters",
-      "/adapters/"
+      "Calendars",
+      "/calendar/"
     ],
     [
-      "Booking policies",
-      "/policies/"
+      "Payload CMS",
+      "/payload/"
     ],
     [
-      "Standalone engine",
-      "/engine/"
+      "Migration",
+      "/engine-migrations/"
     ]
   ]
 }

@@ -1,101 +1,38 @@
 # Getting started
 
-This guide covers the **Payload 3 plugin**. For native PostgreSQL or Payload 4, use the [standalone engine](../packages/README.md).
+Install the stable engine and its disposable memory store with Node 24.22.3 or later in the 24.x line.
 
-[Try the booking demo](../website/README.md#booking-demo), then add the same 30-second hold to your app. You’ll check availability, hold a room and confirm a reservation.
-
-## Installation
-
-This release candidate works with `payload ^3.86.0`. [Download the plugin](../website/public/releases/reservation-engine-5.0.0-rc.1.tgz) and put the file next to your app’s `package.json`. You can check the [SHA-256](../website/public/releases/reservation-engine-5.0.0-rc.1.tgz.sha256) before you install it.
-
-```bash
-npm install ./reservation-engine-5.0.0-rc.1.tgz
-npm ls @wojtowicz-artur/reservation-engine --depth=0
+```sh
+npm install @akariworks/reserve@1.2.0 @akariworks/reserve-testing@1.2.0
 ```
 
-Look for `@wojtowicz-artur/reservation-engine@5.0.0-rc.1`. Building from source? [Here’s how to pack it yourself](./releases.md#test-a-release-candidate-locally).
+Save this as `visit.mjs` and run `node visit.mjs`. The time is fixed so the example can be replayed. Each run starts with an empty store.
 
-## Quick start
+```js
+import { createReserve } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
 
-Add the plugin to `payload.config.ts` and turn on holds for signed-in customers.
-
-```ts
-import { buildConfig } from 'payload'
-import { payloadReserve } from '@wojtowicz-artur/reservation-engine'
-
-export default buildConfig({
-  // Keep your existing collections and plugins.
-  plugins: [
-    payloadReserve({
-      slotHolds: { enabled: true, requireAuth: true, ttlMinutes: 0.5 },
-    }),
-  ],
+const store = memoryStorage({
+  services: [{ id: 'visit', durationType: 'fixed', duration: 30, requiredResources: [] }],
+  resources: [{ id: 'room', quantity: 1, capacityMode: 'per-reservation',
+    schedules: [{ scheduleType: 'recurring', recurringSlots: [
+      { day: 'mon', startTime: '09:00', endTime: '12:00' },
+    ] }] }],
 })
-```
-
-[Enable transactions](./concurrency.md) before you take bookings. SQLite needs `transactionOptions: {}` and MongoDB needs a replica set.
-
-## Check what’s free
-
-In the Payload admin, create a 30-minute meeting as a service. Add the room as a resource with a capacity of one booking at a time. Link the service to the room and [give it some hours](./collections.md#schedules). In your frontend, pass their IDs and an open date to the client.
-
-```ts
-import { createReserveApi } from '@wojtowicz-artur/reservation-engine/api'
-
-const api = createReserveApi()
-const { slots } = await api.availability({ resource, service, date })
-```
-
-Use a date like `2030-06-10` in the room’s time zone. You can [show the slots in any calendar](./adapters.md#connect-a-third-party-calendar). Checking availability doesn’t reserve a slot.
-
-## Hold it, then book it
-
-Once a signed-in customer picks a slot, save the token and the exact details they picked.
-
-```ts
-const plan = { resource, service, startTime: selectedSlot.start }
-const hold = await api.hold(plan)
-```
-
-When they confirm, send the same plan with the token.
-
-```ts
-const booking = await api.book({ ...plan, holdToken: hold.token })
-```
-
-Changed their mind? Call `api.release(hold.token)`. Someone beat them to it? [Handle the conflict](./slot-holds.md#one-slot-two-people) and show fresh times.
-
-## Upgrading from an earlier version
-
-Check the [migration templates](../migrations/README.md), remove old presentation options and regenerate the Payload import map. [See the adapter changes](./adapters.md#upgrading-from-4x).
-
-## What gets created
-
-Out of the box you get [five collections](./collections.md). Use `services` for what people can book, `resources` for rooms or staff and `schedules` for opening hours. The plugin gives customers their own `customers` login and stores bookings in `reservations`.
-
-The [REST API](./rest-api.md) has eight routes by default. The example above adds two for holds. Want to retry checkout without creating a second booking? [Enable booking commands](./booking-commands.md).
-
-If staff manage their own resources, see `resourceOwnerMode` and `staffProvisioning` in [configuration](./configuration.md). You can also [translate the admin UI](./i18n.md).
-
-## Using your existing users collection
-
-Already have a `users` collection? Pass its slug and tell the plugin how to spot staff.
-
-```typescript
-payloadReserve({
-  userCollection: 'users', // your existing auth collection slug
-  staff: { roleField: 'roles', roles: ['admin'] }, // who in it is staff
+const reserve = createReserve({ storage: () => store, clock: () => Date.parse('2032-01-01T00:00Z') })
+const api = reserve.forRequest({ scope: 'demo', principal: 'customer', timezone: 'UTC' })
+const [offer] = await api.availability.search({
+  serviceId: 'visit', resources: { anyOf: ['room'] }, projection: 'first',
+  range: { from: '2032-01-05', to: '2032-01-06' },
 })
+if (!offer) throw Error('No opening')
+const held = await api.holds.create({ plan: offer.plan, key: 'demo-hold' })
+const booking = await api.holds.convert({ id: held.id, revision: held.revision, key: 'demo-book' })
+console.log(booking.id, booking.status)
 ```
 
-Without `staff` the plugin treats everyone in that collection as a customer. See [Telling staff from customers](./configuration.md#usercollection-mode--telling-staff-from-customers).
-
-When `userCollection` is set, the plugin injects `name`, `phone`, `notes`, and a `bookings` join field into your existing collection rather than creating a separate Customers collection. Existing fields with the same name are preserved (the plugin only injects what's missing). See [Collections → Customers](./collections.md#customers) for details.
+Conversion returns the booking status. If it is pending, your server still needs to confirm it. See [checkout and planning](../packages/integration.md#bind-checkout-and-policies).
 
 ## Before going live
 
-1. Hold the last available room in one session and try to book it in another. Expect `409 slot_taken`. Release the hold and check that the room becomes available.
-2. With [booking commands](./booking-commands.md) enabled, retry a booking with the same key. Verify that the reservation ID stays the same and that changing the time with that key fails.
-3. Rehearse [migrations](../migrations/README.md) on a copy of the database. Move and cancel an existing booking, checking the calendar after each change.
-
-↑ [Documentation index](./README.md)
+Replace the memory store, clock and sample identity. Follow the [production checklist](./production.md). For an existing plugin installation use the [migration guide](./legacy.md).

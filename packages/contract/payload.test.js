@@ -1,6 +1,7 @@
+import { localRequest } from '../payload/request.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { visits } from './fixtures.js'
-import { commitTransaction, createPayloadRequest, initTransaction, killTransaction } from 'payload'
+import { commitTransaction, initTransaction, killTransaction } from 'payload'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReservationEngine, createReserve } from '@akariworks/reserve'
@@ -14,7 +15,7 @@ import { loopback } from './loopback.js'
 import { testCommandLock } from './command-lock.js'
 import { testIntentStorage } from './intent-payload.js'
 
-test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
+test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
   assert.throws(() => reservationCollections({ collectionPrefix: '../bad' }), TypeError)
   const payload = await start(reservationCollections({ collectionPrefix }))
@@ -94,7 +95,7 @@ test('Payload 4 ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing
       assert.equal((await modern.claim(receipt.id)).status, 'pending')
     })
     await t.test(layout + ' joins the host transaction', async () => {
-      const req = await createPayloadRequest({ payload })
+      const req = await localRequest(payload)
       const bind = () => createPayloadStorage(payload, { scope, layout, req })
       await assert.rejects(bind().services(['visit']), { code: 'transaction_lost' })
       assert.ok(await initTransaction(req))

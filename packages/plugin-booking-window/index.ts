@@ -1,3 +1,4 @@
+import { withinWindow } from './window.js'
 import { definePlugin, type BookingPolicy, type ReservePlugin } from '@akariworks/reserve/extensions'
 
 /** Enforce a minimum lead time and optional rolling horizon on every stage. */
@@ -20,11 +21,7 @@ export function bookingWindowPolicy({
   return {
     allows: ({ allocations, nowMs }) =>
       allocations.every(({ startTime }) => {
-        const minutes = (Date.parse(startTime) - nowMs) / 60000
-        return (
-          minutes >= minimumNoticeMinutes &&
-          (maximumAdvanceMinutes === undefined || minutes <= maximumAdvanceMinutes)
-        )
+        return withinWindow(Date.parse(startTime), nowMs, minimumNoticeMinutes, maximumAdvanceMinutes)
       }),
     // The notice comparison allows equality. Expiry is exclusive.
     holdUntil: (firstStartMs) => firstStartMs - minimumNoticeMinutes * 60000 + 1,

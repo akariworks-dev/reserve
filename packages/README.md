@@ -1,6 +1,6 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The Payload 3 plugin has its own installation.
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The source adapter also supports Payload 3.86.0. See the [Payload guide](https://akariworks.dev/reserve/payload/).
 
 Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
 
@@ -380,7 +380,7 @@ The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `
 
 ### Checkout in a host transaction
 
-The workspace tests target Payload 4.0.0-beta.14. A server checkout can share
+This example targets Payload 4.0.0-beta.14. For Payload 3.86 use createLocalReq({}, payload) instead. A server checkout can share
 one active SQL transaction with CRM updates, consent records and the outbox.
 
 ```js
