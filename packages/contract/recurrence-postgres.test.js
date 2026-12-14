@@ -7,7 +7,7 @@ import { createReserve, requireCalendar } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { previewAvailability } from './recurrence-availability.js'
-import { changeOccurrence, createSeries, getSeries, installSeries } from './recurrence-postgres.js'
+import { cancelSeries, changeOccurrence, createSeries, getSeries, installSeries, previewCancellation } from './recurrence-postgres.js'
 
 const url = process.env.RESERVE_TEST_PG
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
@@ -204,5 +204,120 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const current = await getSeries(ctx, { seriesId })
     assert.equal(current.revision, 1)
     assert.equal(current.occurrences[0].booking.revision, 2)
+  })
+
+  function ownerBookings(ctx) {
+    return createReserve({ storage: () => ctx.storage, clock, outbox: ctx.outbox })
+      .forRequest({ scope: ctx.scope, principal: ctx.actor }).bookings
+  }
+
+  await t.test('cancel a suffix from an excluded index, preserving moves and prior cancellations', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, { ...input, rule: {
+      ...rule, count: 6, exclude: ['2032-01-06'],
+    } })
+    await changeOccurrence(ctx, { seriesId, key: 'move', index: 2, revision: 1, bookingRevision: 1,
+      action: 'reschedule', startTime: '2032-01-07T11:00Z' })
+    await changeOccurrence(ctx, { seriesId, key: 'remove', index: 3, revision: 2, bookingRevision: 1,
+      action: 'cancel' })
+    const before = await getSeries(ctx, { seriesId })
+    const { command, skipped } = await previewCancellation(ctx, { seriesId, fromIndex: 1 })
+    assert.deepEqual(skipped, [{ index: 2, reason: 'exception' }, { index: 3, reason: 'cancelled' }])
+    assert.deepEqual(command.targets.map(row => row.index), [4, 5])
+    const request = { ...command, key: 'suffix' }
+    const [a, b] = await Promise.all([cancelSeries(ctx, request), cancelSeries(ctx, request)])
+    assert.deepEqual(a, b)
+    assert.equal(a.revision, 4)
+    assert.deepEqual(a.occurrences.map(row => row.index), [4, 5])
+    const after = await getSeries(ctx, { seriesId })
+    assert.deepEqual(after.occurrences.slice(0, 3), before.occurrences.slice(0, 3))
+    assert.ok(after.occurrences.slice(3).every(row => row.booking.status === 'cancelled'))
+    assert.deepEqual((await counts()).slice(2), [9, 9, 9, 1])
+    await assert.rejects(cancelSeries(ctx, { ...request, fromIndex: 0 }), { code: 'key_reused' })
+    await assert.rejects(cancelSeries({ ...ctx, actor: 'other' }, request), { code: 'not_found' })
+    const empty = await previewCancellation(ctx, { seriesId, fromIndex: 1 })
+    await assert.rejects(cancelSeries(ctx, { ...empty.command, key: 'again' }), { code: 'no_eligible_occurrences' })
+    assert.deepEqual(await getSeries(ctx, { seriesId }), after)
+  })
+
+  await t.test('whole series includes confirmed visits but never a started visit', async () => {
+    const { ctx } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    for (const { receipt, index } of occurrences.slice(0, 2)) {
+      await ownerBookings(ctx).confirm({ id: receipt.id, revision: 1, key: 'confirm-' + index })
+    }
+    const later = { ...ctx, clock: () => Date.parse(stage.startTime) }
+    const { command, skipped } = await previewCancellation(later, { seriesId })
+    assert.deepEqual(skipped, [{ index: 0, reason: 'started' }])
+    assert.deepEqual(command.targets, [{ index: 1, revision: 2 }, { index: 2, revision: 1 }])
+    await cancelSeries(later, { ...command, key: 'all' })
+    const result = await getSeries(later, { seriesId })
+    assert.deepEqual(result.occurrences.map(row => row.booking.status), ['confirmed', 'cancelled', 'cancelled'])
+  })
+
+  await t.test('last visit policy refusal rolls back all cancellations, events and command keys', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const { command } = await previewCancellation(ctx, { seriesId })
+    const request = { ...command, key: 'all' }
+    const plugins = [{ name: 'clinic', transitionPolicies: [{
+      code: 'protected', actions: ['cancel'], allows: ({ claim }) => claim.id !== occurrences[2].receipt.id,
+    }] }]
+    const before = await counts()
+    await assert.rejects(cancelSeries({ ...ctx, plugins }, request), { code: 'transition_denied', occurrence: 2 })
+    assert.deepEqual(await counts(), before)
+    assert.deepEqual((await previewCancellation(ctx, { seriesId })).command, command)
+    assert.equal((await cancelSeries(ctx, request)).occurrences.length, 3)
+  })
+
+  await t.test('incomplete snapshots and intervening standalone moves abort the whole command', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const { command } = await previewCancellation(ctx, { seriesId })
+    const request = { ...command, key: 'all' }
+    await assert.rejects(cancelSeries(ctx, { ...request, targets: command.targets.slice(0, 2) }),
+      { code: 'stale_revision', occurrence: 2 })
+    await ownerBookings(ctx).reschedule({ id: occurrences[2].receipt.id, revision: 1,
+      key: 'move', startTime: '2032-01-07T11:00Z' })
+    const before = await counts()
+    await assert.rejects(cancelSeries(ctx, request), { code: 'stale_revision', occurrence: 2 })
+    assert.deepEqual(await counts(), before)
+    const preview = await previewCancellation(ctx, { seriesId })
+    assert.deepEqual(preview.skipped, [{ index: 2, reason: 'exception' }])
+    assert.deepEqual(preview.command.targets, command.targets.slice(0, 2))
+  })
+
+  await t.test('a batch racing a single edit commits exactly one series revision', async () => {
+    const { ctx } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const { command } = await previewCancellation(ctx, { seriesId })
+    const results = await Promise.allSettled([
+      cancelSeries(ctx, { ...command, key: 'all' }),
+      changeOccurrence(ctx, { seriesId, index: 1, revision: 1, bookingRevision: 1,
+        key: 'move', action: 'reschedule', startTime: '2032-01-06T11:00Z' }),
+    ])
+    assert.deepEqual(results.filter(r => r.status === 'rejected').map(r => r.reason.code), ['stale_revision'])
+    const current = await getSeries(ctx, { seriesId })
+    assert.equal(current.revision, 2)
+    assert.equal(current.occurrences.filter(row => row.booking.status === 'cancelled').length,
+      results[0].status === 'fulfilled' ? 3 : 0)
+  })
+
+  await t.test('earliest visit starting while the final cancellation runs rolls back the batch', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const { command } = await previewCancellation(ctx, { seriesId })
+    const before = await counts()
+    let now = clock()
+    const plugins = [{ name: 'clinic', transitionPolicies: [{
+      code: 'advance_clock', actions: ['cancel'], allows: ({ claim }) => {
+        if (claim.id === occurrences[2].receipt.id) now = Date.parse(stage.startTime)
+        return true
+      },
+    }] }]
+    await assert.rejects(cancelSeries({ ...ctx, clock: () => now, plugins }, { ...command, key: 'all' }),
+      { code: 'stale_revision' })
+    assert.deepEqual(await counts(), before)
+    assert.deepEqual((await previewCancellation(ctx, { seriesId })).command, command)
   })
 })

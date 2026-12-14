@@ -30,7 +30,7 @@ function seriesContext({
 }) {
   const bind = createReserveFactory({ rules, plugins, policies, definitions, outbox, clock })
   const context = { scope: id(scope), principal: id(actor), timezone, providers, offering }
-  return { pool, scope, actor, timezone, offering, api: store => bind(() => store).forRequest(context) }
+  return { pool, scope, actor, timezone, offering, clock, api: store => bind(() => store).forRequest(context) }
 }
 
 export async function createSeries(options, input) {
@@ -107,7 +107,7 @@ export async function getSeries(options, { seriesId }) {
     const occurrences = []
     for (const { index, day, startTime, receipt: original } of receipt.occurrences) {
       const booking = await bookings.get({ id: original.id })
-      occurrences.push({ index, day, originalStartTime: startTime, booking })
+      occurrences.push({ index, day, originalStartTime: startTime, booking, exception: isException(original, booking) })
     }
     return { seriesId, revision, rule: intent.rule, occurrences }
   })
@@ -124,6 +124,18 @@ export async function changeOccurrence(options, input) {
   const ctx = seriesContext(options)
   const intent = { index, revision, bookingRevision, action, startTime, timezone: ctx.timezone, offering: ctx.offering }
 
+  return editSeries(ctx, seriesId, key, intent, async (series, bookings) => {
+    const slot = series.receipt.occurrences.find(row => row.index === index)
+    requireThat(slot, 'not_found', 404)
+    const command = { id: slot.receipt.id, revision: bookingRevision, key: randomUUID() }
+    const receipt = action === 'cancel'
+      ? await bookings.cancel(command)
+      : await bookings.reschedule({ ...command, startTime })
+    return { index, receipt }
+  })
+}
+
+async function editSeries(ctx, seriesId, key, intent, apply) {
   return withPostgresTransaction(ctx.pool, async ({ client, storage }) => {
     const series = await loadSeries(client, ctx, seriesId, true)
     const params = [ctx.scope, seriesId, key, intent]
@@ -134,18 +146,90 @@ export async function changeOccurrence(options, input) {
       requireThat(rows[0].matches, 'key_reused', 409)
       return rows[0].receipt
     }
-    requireThat(series.revision === revision, 'stale_revision', 409)
-    const slot = series.receipt.occurrences.find(row => row.index === index)
-    requireThat(slot, 'not_found', 404)
+    requireThat(series.revision === intent.revision, 'stale_revision', 409)
     const { bookings } = ctx.api(storage(ctx.scope))
-    const command = { id: slot.receipt.id, revision: bookingRevision, key: randomUUID() }
-    const receipt = action === 'cancel'
-      ? await bookings.cancel(command)
-      : await bookings.reschedule({ ...command, startTime })
-    const result = { seriesId, index, revision: revision + 1, receipt }
+    const changes = await apply(series, bookings)
+    const result = { seriesId, revision: series.revision + 1, ...changes }
     await client.query(`
       INSERT INTO reserve_series.changes (scope, series_id, command_key, intent, revision, receipt)
       VALUES ($1,$2,$3,$4,$5,$6)`, [...params, result.revision, result])
     return result
+  })
+}
+
+// For a newly created pending visit the only non-edit transition is confirmation.
+// Preserve even a visit moved away and back to the original time.
+function isException(original, booking) {
+  const confirmation = original.status === 'pending' && booking.status === 'confirmed' ? 1 : 0
+  return booking.revision > original.revision + confirmation
+}
+
+function skipReason(booking, exception, now) {
+  requireThat(Number.isSafeInteger(now), 'invalid_clock')
+  if (booking.status === 'cancelled' || booking.status === 'expired') return booking.status
+  if (exception) return 'exception'
+  requireThat(booking.plan?.steps.length, 'plan_required', 409)
+  if (booking.plan.steps.some(step => Date.parse(step.startTime) <= now)) return 'started'
+}
+
+export async function previewCancellation(options, { seriesId, fromIndex = 0 }) {
+  const series = await getSeries(options, { seriesId })
+  requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < series.rule.count, 'invalid_index')
+  const now = (options.clock ?? Date.now)()
+  const targets = []
+  const skipped = []
+  for (const { index, booking, exception } of series.occurrences) {
+    if (index < fromIndex) continue
+    const reason = skipReason(booking, exception, now)
+    if (reason) skipped.push({ index, reason })
+    else targets.push({ index, revision: booking.revision })
+  }
+  return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
+}
+
+export async function cancelSeries(options, input) {
+  fields(input, ['seriesId', 'key', 'revision', 'fromIndex', 'targets'])
+  const { seriesId, revision, fromIndex = 0 } = input
+  const key = id(input.key)
+  requireThat(Number.isSafeInteger(revision) && revision > 0, 'invalid_revision')
+  requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < 100, 'invalid_index')
+  requireThat(Array.isArray(input.targets) && input.targets.length <= 100, 'invalid_targets')
+  const targets = Array.from(input.targets, row => {
+    fields(row, ['index', 'revision'])
+    requireThat(Number.isInteger(row.index) && row.index >= fromIndex && row.index < 100 &&
+      Number.isSafeInteger(row.revision) && row.revision > 0, 'invalid_targets')
+    return { index: row.index, revision: row.revision }
+  })
+  const ctx = seriesContext(options)
+  const intent = { action: 'cancelSeries', revision, fromIndex, targets, timezone: ctx.timezone, offering: ctx.offering }
+  return editSeries(ctx, seriesId, key, intent, async (series, bookings) => {
+    requireThat(fromIndex < series.intent.rule.count, 'invalid_index')
+    const occurrences = []
+    let earliest = Infinity
+    for (const { index, receipt: original } of series.receipt.occurrences) {
+      if (index < fromIndex) continue
+      try {
+        const booking = await bookings.get({ id: original.id })
+        const target = targets[occurrences.length]
+        if (skipReason(booking, isException(original, booking), ctx.clock())) {
+          requireThat(target?.index !== index, 'stale_revision', 409)
+          continue
+        }
+        requireThat(target?.index === index && target.revision === booking.revision, 'stale_revision', 409)
+        const receipt = await bookings.cancel({ id: booking.id, revision: booking.revision, key: randomUUID() })
+        for (const step of booking.plan.steps) earliest = Math.min(earliest, Date.parse(step.startTime))
+        occurrences.push({ index, receipt })
+      } catch (error) {
+        if (error instanceof ReservationError) error.occurrence = index
+        throw error
+      }
+    }
+    requireThat(occurrences.length === targets.length, 'stale_revision', 409)
+    requireThat(occurrences.length > 0, 'no_eligible_occurrences', 409)
+    // Lock waits on later visits can carry the batch past its first start.
+    const now = ctx.clock()
+    requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    requireThat(earliest > now, 'stale_revision', 409)
+    return { occurrences }
   })
 }

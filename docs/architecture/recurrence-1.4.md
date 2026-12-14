@@ -147,10 +147,41 @@ Po utracie odpowiedzi ponów identyczną komendę z tym samym kluczem.
 Klucze edycji obowiązują w obrębie serii. Zmiana treści pod użytym kluczem
 zwraca `key_reused`.
 
+## Anulowanie serii lub pozostałych wizyt
+
+```js
+import { previewCancellation, cancelSeries } from './contract/recurrence-postgres.js'
+
+const { command, skipped } = await previewCancellation(ctx, { seriesId, fromIndex: 0 })
+console.log(command.targets, skipped)
+if (command.targets.length) {
+  const cancelled = await cancelSeries(ctx, { ...command, key: 'course-42-cancel-all' })
+  console.log(cancelled.revision, cancelled.occurrences)
+}
+```
+
+Domyślny zakres zaczyna się od indeksu 0. Parametr `fromIndex` włącza
+wskazaną pozycję i wszystkie późniejsze według pierwotnej reguły. Może wypadać
+na wyłączoną datę. Wyłączenia nie mają zapisanej wizyty i nie trafiają do wyniku.
+
+Podgląd zwraca indeksy i rewizje w `command.targets`. Lista `skipped` opisuje
+wizyty rozpoczęte, anulowane, wygasłe i indywidualnie zmienione. Potwierdzenie
+wizyty nie tworzy wyjątku. Prototyp rozpoznaje zmiany na podstawie rewizji
+i statusu względem potwierdzenia utworzenia. Nawet przywrócenie pierwotnej
+godziny po przeniesieniu zachowuje wyjątek.
+
+Przekaż całą komendę z podglądu bez modyfikacji i dodaj klucz ponowienia.
+Podgląd nie sprawdza polityk anulowania. Silnik stosuje je przy zapisie.
+Jeśli zmieni się lista wizyt do anulowania lub ich rewizje, pobierz nowy
+podgląd po błędzie `stale_revision`. Pusta lista oznacza brak operacji
+i próba zapisu zwróci `no_eligible_occurrences`. Odmowa choćby jednej
+wizyty wycofuje całą transakcję wraz ze zdarzeniami. Sukces zwiększa
+rewizję serii o jeden niezależnie od liczby anulowanych wizyt.
+
 ## Docelowy model i pozostałe prace
 
 Właściciel może tworzyć i odczytywać serie oraz zmieniać pojedyncze wizyty. Brakuje jeszcze
-odrębnego indeksu wystąpień, zbiorowej edycji i anulowania, automatycznego
+odrębnego indeksu wystąpień, zbiorowego przenoszenia terminów, automatycznego
 przydziału, obsługi delegacji oraz kontraktów HTTP i SDK. Rewizja serii rośnie po każdej
 udanej operacji przez `changeOccurrence`. Bezpośrednie zmiany przez `bookings`
 zwiększają tylko rewizję wizyty.
