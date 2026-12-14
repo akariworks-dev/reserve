@@ -11,7 +11,8 @@
     "postgres",
     "plugin-booking-window",
     "plugin-webhooks",
-    "calendar"
+    "calendar",
+    "recurrence"
   ],
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
@@ -27,6 +28,7 @@
     "pack:local": "npm run check && node pack-local.js && node contract/archives.js",
     "benchmark:planning": "npm run build && node contract/planning-benchmark.js",
     "benchmark:assignment:postgres": "npm run build && node contract/assignment-postgres.js",
+    "benchmark:series": "npm run build && node contract/series-benchmark.js",
     "benchmark:assignment": "npm run build && node contract/assignment-benchmark.js",
     "benchmark": "npm run build && node contract/benchmark.js",
     "benchmark:layouts": "npm run build && node contract/layout-benchmark.js",
@@ -36,7 +38,7 @@
     "benchmark:catalog": "npm run build && node contract/catalog-benchmark.js",
     "benchmark:postgres": "npm run build && node contract/postgres-benchmark.js",
     "changeset": "changeset",
-    "version:packages": "changeset version",
+    "version:packages": "node version.mjs",
     "stage:rc": "node stage.mjs rc",
     "stage:stable": "node stage.mjs stable",
     "check:latest": "node registry.mjs"

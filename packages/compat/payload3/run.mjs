@@ -6,7 +6,7 @@ const cwd = fileURLToPath(new URL('.', import.meta.url))
 process.chdir(cwd)
 // Copy built workspaces so that their peer dependencies resolve here.
 await mkdir('node_modules/@akariworks', { recursive: true })
-for (const name of ['engine', 'contracts', 'sdk', 'testing', 'payload']) {
+for (const name of ['engine', 'contracts', 'sdk', 'testing', 'payload', 'recurrence']) {
   const { default: pkg } = await import('../../' + name + '/package.json', { with: { type: 'json' } })
   const dest = 'node_modules/' + pkg.name
   await mkdir(dest, { recursive: true })
@@ -15,7 +15,7 @@ for (const name of ['engine', 'contracts', 'sdk', 'testing', 'payload']) {
 await mkdir('dist/contract', { recursive: true })
 await mkdir('dist/payload', { recursive: true })
 await cp('../../payload/request.js', 'dist/payload/request.js')
-for (const file of ['payload.test.js','payload.js','payload-consumer.ts','tsconfig.json','tsconfig.payload.json',
+for (const file of ['payload.test.js','payload-series.js','payload.js','payload-consumer.ts','tsconfig.json','tsconfig.payload.json',
   'fixtures.js','intent-payload.js','loopback.js','command-lock.js']) {
   await cp('../../contract/' + file, 'dist/contract/' + file)
 }

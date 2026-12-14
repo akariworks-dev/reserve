@@ -1,5 +1,11 @@
 # Reserve changelog
 
+## 1.4.0-rc.1
+
+- Preview and book [recurring visits](./docs/recurrence.md) with native PostgreSQL or Payload 3 and 4.
+- Change one visit or a range while preserving exceptions and original indices.
+- Try the clinic series flow and the eight optional HTTP and SDK operations.
+
 ## 1.3.0
 
 Reserve 1.3.0 adds two experimental integrations. Import busy intervals and mirror confirmed bookings with Google Calendar and Outlook, or use the shared Payload adapter with Payload 3.86 and 4 beta. Calendar tests use simulated provider responses. Verify live accounts before production use.

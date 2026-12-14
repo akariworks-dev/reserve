@@ -7,6 +7,7 @@ export const names = {
   "testing": "@akariworks/reserve-testing",
   "plugin-booking-window": "@akariworks/reserve-booking-window",
   "plugin-webhooks": "@akariworks/reserve-webhooks",
-  "calendar": "@akariworks/reserve-calendar"
+  "calendar": "@akariworks/reserve-calendar",
+  "recurrence": "@akariworks/reserve-recurrence"
 }
 export const archiveName = pkg => pkg.name.slice(1).replace('/', '-') + '-' + pkg.version + '.tgz'

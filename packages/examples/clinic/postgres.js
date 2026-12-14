@@ -1,6 +1,8 @@
 import { Pool } from 'pg'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { catalog, clinicFactory, scope } from './model.js'
+import { createSeriesHandler, installSeries } from '@akariworks/reserve-recurrence'
+import { createSeriesClient } from '@akariworks/reserve-sdk/series'
+import { catalog, clinicFactory, clinicOptions, scope } from './model.js'
 import { checkClinic, operationsServer } from './operations.js'
 import { newPatient, patientPortal, patientTLS, provisionPatients } from './patients.js'
 import { clinicServer } from './server.js'
@@ -9,6 +11,7 @@ const consumerName = 'clinic-inbox'
 
 export async function provisionClinic(pool) {
   await installPostgres(pool)
+  await installSeries(pool)
   await pool.query(`
     CREATE SCHEMA IF NOT EXISTS clinic;
     CREATE TABLE IF NOT EXISTS clinic.sessions (
@@ -32,7 +35,7 @@ export function postgresClinic(pool, clock = Date.now) {
   const outcomes = {}
   const planner = { candidates: 0, evaluations: 0, budgetExceeded: 0 }
   const writes = { committed: 0, failed: 0 }
-  const bind = clinicFactory(clock, {
+  const options = {
     observe(event) {
       // Engine labels only. A joined operation can succeed before host commit fails.
       if (event.query?.kind === 'planner') {
@@ -57,10 +60,30 @@ export function postgresClinic(pool, clock = Date.now) {
         )
       },
     },
-  })
+  }
+  const bind = clinicFactory(clock, options)
   const reserve = bind((scope) => createPostgresStorage(pool, { scope }))
   return {
     reserve,
+    series({ principal: actor, timezone, offering }) {
+      const handle = createSeriesHandler({
+        resolveContext: () => ({ ...clinicOptions(clock, options), pool, scope, actor, timezone, offering }),
+      })
+      const sdk = createSeriesClient({
+        baseURL: 'http://localhost/api',
+        fetch: (url, init) => handle(new Request(url, init)),
+      })
+      return {
+        run: (operation, input) => sdk[operation](input),
+        async list() {
+          const { rows } = await pool.query(`
+            SELECT series_id AS "seriesId", intent->'rule' AS rule FROM reserve_series.creations
+            WHERE scope=$1 AND principal=$2 AND intent->>'offering'=$3
+            ORDER BY intent->'rule'->>'first', series_id`, [scope, actor, offering])
+          return rows
+        },
+      }
+    },
     async open(actor, now, create, authenticated = false) {
       let patient
       if (create) {

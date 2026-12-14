@@ -1,0 +1,52 @@
+{
+  "name": "@akariworks/reserve-recurrence",
+  "version": "1.4.0-rc.1",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./adapter": {
+      "types": "./adapter.d.ts",
+      "default": "./adapter.js"
+    }
+  },
+  "dependencies": {
+    "@akariworks/reserve": "1.4.0-rc.1",
+    "@types/pg": "^8.20.0",
+    "@akariworks/reserve-contracts": "1.4.0-rc.1",
+    "@akariworks/reserve-postgres": "1.4.0-rc.1",
+    "@akariworks/reserve-testing": "1.4.0-rc.1"
+  },
+  "license": "MIT",
+  "files": [
+    "*.js",
+    "*.d.ts"
+  ],
+  "peerDependencies": {
+    "pg": "^8.0.0"
+  },
+  "description": "Experimental recurring bookings, availability and transactional series changes for Reserve.",
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/recurrence"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "postgres",
+    "recurrence"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

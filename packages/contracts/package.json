@@ -1,11 +1,15 @@
 {
   "name": "@akariworks/reserve-contracts",
-  "version": "1.3.0",
+  "version": "1.4.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./series": {
+      "types": "./dist/series.d.ts",
+      "default": "./dist/series.js"
     }
   },
   "license": "MIT",

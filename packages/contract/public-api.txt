@@ -30,6 +30,39 @@ declare const denials: readonly [
     "not_found"
 ];
 declare const permanent: unique symbol;
+declare function compile(input: BookingDefinition): {
+    ref: {
+        id: string;
+        version: number;
+    };
+    graph: readonly {
+        assignment: "round-robin" | "least-loaded" | "best-fit" | undefined;
+        parent: number;
+        min: number;
+        max: number;
+        parallel: boolean;
+        groups: {
+            alternativeId?: string;
+            resources: string[];
+        }[];
+        base: {
+            durationMinutes?: number | undefined;
+            id: string;
+            serviceId: string;
+            guestCount: number;
+        };
+    }[];
+    requiredCalendars: {
+        code: string;
+        maxAgeMs: number;
+    }[];
+    accepts: (index: number, service: string, resources: string[]) => boolean;
+    fits: (index: number, start: number, end: number, previous: readonly {
+        start: number;
+        end: number;
+    }[]) => boolean;
+    matches: (plan: NormalizedPlan, lines: PlannedLine[]) => boolean;
+};
 export declare class CatalogCapacityError extends ReservationError {
     readonly conflicts: CapacityConflict[];
     constructor(conflicts: CapacityConflict[]);
@@ -41,6 +74,41 @@ export declare class ConfigurationError extends ReservationError {
 export declare class PermanentDeliveryError extends Error {
     readonly [permanent] = true;
 }
+export declare function addDaysToDayKey(dayKey: string, days: number): string;
+export declare function assess(reader: Reader, prepared: Awaited<ReturnType<typeof prepare>>, exclude?: string | Claim, locked?: LockedCatalog['resources'], assignment?: Assignment): Promise<{
+    plan: NormalizedPlan;
+    reason: string | undefined;
+    policy: string | undefined;
+    now: number;
+    lines: {
+        role?: string;
+        units: number;
+        service: string;
+        resource: string;
+        startTime: string;
+        endTime: string;
+        guestCount: number;
+        blockedStart: number;
+        blockedEnd: number;
+        stepId?: string;
+        required?: boolean;
+    }[];
+}>;
+export declare function assignmentFor({ options, plan, lines, catalog }: Awaited<ReturnType<typeof prepare>>, key?: string): {
+    index: number;
+    ids: string[];
+    strategy: "round-robin" | "least-loaded" | "best-fit";
+    from: number;
+    to: number;
+    slot: {
+        day: string;
+        start: number;
+        end: number;
+        low: number;
+        high: number;
+    } | undefined;
+} | undefined;
+export declare function calendarFacts(providers: readonly CalendarSnapshot[]): CalendarSnapshot[];
 export declare function cancellationWindow({ hours }: {
     hours: number;
 }): ReservePlugin;
@@ -48,6 +116,25 @@ export declare function capacityConflicts(resources: {
     id: string;
     quantity: number;
 }[], rows: Busy[], now: number): CapacityConflict[];
+export declare function combineDayKeyAndTime(dayKey: string, time: string, timeZone: string, occurrence?: 'earlier' | 'later'): Date;
+export declare function configure({ rules, plugins, policies, transitionPolicies, }: Omit<ReserveOptions, 'storage'>): {
+    defaults: Registry;
+    consumers: Handlers;
+    settings: {
+        slotStepMinutes: number | undefined;
+        pendingUntil: "start" | "end";
+        rescheduleStatus: "pending" | "preserve";
+        holdMs: number;
+        maxFlexibleDuration: number;
+        maxActivePerOwner: number | undefined;
+        cancellationNoticeMinutes: number;
+        rescheduleNoticeMinutes: number;
+    };
+    calendars: {
+        code: string;
+        maxAgeMs: number;
+    }[];
+};
 export declare function createAdmin(storage: Storage, { clock, maxFlexibleDuration, offerings, }?: {
     clock?: () => number;
     maxFlexibleDuration?: number;
@@ -59,6 +146,15 @@ export declare function createReserve(config: ReserveOptions): Reserve;
 export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions["storage"]) => Reserve;
 export declare function createReserveMetrics(meter: Meter): ReserveObserver;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
+export declare function definitions(input?: readonly BookingDefinition[]): {
+    select: (offering?: string) => Offering | undefined;
+    catalog: {
+        serviceIds: string[];
+        resourceIds: string[];
+        id: string;
+        version: number;
+    }[];
+};
 export declare function effectiveStatus(claim: Receipt, nowMs: number): "pending" | "confirmed" | "cancelled" | "held" | "released" | "expired";
 export declare function flexibleDurationIssue(service: Service, maximum: number): {
     code: "flexible_duration_conflict";
@@ -66,6 +162,7 @@ export declare function flexibleDurationIssue(service: Service, maximum: number)
     minimum: number;
     maximum: number;
 } | undefined;
+export declare function getDayKeyInTimezone(date: Date, timeZone: string): string;
 export declare function importClaims(storage: Storage, input: {
     claims: HistoricalClaim[];
     pendingUntil: 'start' | 'end';
@@ -78,15 +175,84 @@ export declare function importClaims(storage: Storage, input: {
     inserted: number;
     unchanged: number;
 }>;
+export declare function isValidDayKey(dayKey: string): boolean;
+export declare function isValidTimezone(timeZone: null | string | undefined): timeZone is string;
 export declare function ownerQuota({ maxActive }: {
     maxActive: number;
 }): ReservePlugin;
+export declare function prepare(reader: Reader, plan: NormalizedPlan, options: Options, old?: Claim, services?: LockedCatalog['services']): Promise<{
+    options: Options;
+    plan: NormalizedPlan;
+    catalog: Map<string, import("./plan.js").Service>;
+    lines: import("./plan.js").PlannedLine[];
+    from: number;
+    to: number;
+}>;
+export declare function ranked(assignment: Assignment, facts: Facts, resources: Map<string, Resource>): string[];
 export declare function requireCalendar({ code, maxAgeMs }: CalendarRequirement): ReservePlugin;
 export declare function rescheduleWindow({ hours }: {
     hours: number;
 }): ReservePlugin;
+export declare function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPlan;
+export declare function snapshot(reader: Reader, resources: Map<string, Resource>, from: number, to: number, options: Options, exclude?: string | Claim, loadWindow?: {
+    from: number;
+    to: number;
+}): Promise<{
+    internal: import("./types.js").Busy[];
+    checkMove: boolean;
+    evaluate(lines: import("./plan.js").PlannedLine[], services: Map<string, import("./plan.js").Service>, plan: import("@akariworks/reserve-contracts").NormalizedPlan): {
+        reason: string;
+        policy: string | undefined;
+    } | {
+        reason: string;
+        policy?: undefined;
+    } | null | undefined;
+    day: (key: string, date: string) => {
+        constrained: boolean;
+        exception: {
+            date: string;
+            endDate?: string;
+            reason?: string;
+            type?: string;
+        };
+        scheduleId: string | number | undefined;
+        windows: {
+            end: Date;
+            start: Date;
+        }[];
+    } | {
+        constrained: boolean;
+        windows: {
+            end: Date;
+            start: Date;
+        }[];
+        exception?: undefined;
+        scheduleId?: undefined;
+    };
+    conflict: (lines: import("./plan.js").PlannedLine[], services: Map<string, import("./plan.js").Service>) => "slot_taken" | "owner_limit" | "outside_schedule" | "off_grid" | "past" | "resource_unavailable" | null;
+    prepareFixed: (lines: import("./plan.js").PlannedLine[], service: import("./plan.js").Service, step: import("@akariworks/reserve-contracts").NormalizedStep) => ({ start, end }: {
+        start: Date;
+        end: Date;
+    }) => boolean;
+    allocate: (line: import("./plan.js").PlannedLine) => {
+        role?: string;
+        units: number;
+        service: string;
+        resource: string;
+        startTime: string;
+        endTime: string;
+        guestCount: number;
+        blockedStart: number;
+        blockedEnd: number;
+        stepId?: string;
+        required?: boolean;
+    };
+    eligibleGroup: (service: import("./plan.js").Service, keys: string[], guests: number) => boolean;
+    now: number;
+}>;
 export declare function validateCatalog(input: Catalog): void;
 export declare function validateSchedules(schedules: Schedule[]): void;
+export declare function validateTimezone(timeZone: string): void;
 export interface Admin {
     catalog: {
         check(patch?: Catalog): Promise<CatalogIssue[]>;
@@ -117,6 +283,11 @@ export interface Busy {
 export interface Catalog {
     services: Service[];
     resources: Resource[];
+}
+export interface Offering {
+    id: string;
+    versions: Map<number, CompiledDefinition>;
+    current: CompiledDefinition;
 }
 export interface Reader {
     ownerClaims(actor: string, now: number): Promise<Claim[]>;
@@ -215,6 +386,7 @@ export interface Transaction extends Reader {
 export type Allocation = PlannedLine & {
     units: number;
 };
+export type Assignment = NonNullable<ReturnType<typeof assignmentFor>>;
 export type BookingContext = Readonly<{
     steps: readonly PolicyStep[];
     allocations: readonly PolicyAllocation[];
@@ -292,6 +464,10 @@ export type Claim = Receipt & {
 export type CommandRecord = {
     intent: string;
     receipt: Receipt;
+};
+export type CompiledDefinition = ReturnType<typeof compile>;
+export type CompiledTransition = Omit<TransitionRule, 'code'> & {
+    code?: string;
 };
 export type Constraints = {
     maxActivePerOwner?: number;
@@ -378,6 +554,7 @@ export type EventConsumer = {
     name: string;
     deliver(event: Readonly<ReservationEvent>, context: DeliveryContext): Promise<void> | void;
 };
+export type Handlers = Map<string, EventConsumer['deliver']>;
 export type HistoricalClaim = Pick<Claim, 'id' | 'actor'> & {
     lines: ({
         stepId?: string;
@@ -392,6 +569,16 @@ export type HistoricalClaim = Pick<Claim, 'id' | 'actor'> & {
 export type LockedCatalog = {
     resources: Map<string, Resource>;
     services: Map<string, Service>;
+};
+export type Options = Required<Omit<EngineOptions, 'transitionPolicies' | 'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'>> & Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+    transitionPolicies: readonly CompiledTransition[];
+    requiredCalendars: readonly CalendarRequirement[];
+    outbox?: {
+        scope: string;
+        targets: readonly string[];
+    };
+    offering?: Offering;
+    definition?: CompiledDefinition;
 };
 export type OutboxHealth = Omit<OutboxStats, 'earliestDueAt' | 'firstFailedAt'> & {
     oldestDueMs: number;
@@ -554,6 +741,7 @@ type Dispatch = {
     event: ReservationEvent;
     signal?: AbortSignal;
 };
+type Facts = Pick<Awaited<ReturnType<typeof snapshot>>, 'internal' | 'day' | 'now'>;
 type Labels = Record<string, string>;
 type ManualSlot = {
     date: string;
@@ -584,6 +772,7 @@ type RecurringSlot = {
     endTime: string;
     startTime: string;
 };
+type Registry = Pick<Options, 'policies' | 'transitionPolicies'>;
 type Rejection = {
     outcome: 'conflict' | 'denied' | 'invalid' | 'error';
     reason: Reason;
@@ -737,6 +926,12 @@ export declare const operations: readonly Readonly<{
     success: 201 | 200;
     validate(input: unknown): void;
 }>[];
+export declare const seriesOperations: readonly Readonly<{
+    name: keyof SeriesApi;
+    path: string;
+    success: 201 | 200;
+    validate(input: unknown): void;
+}>[];
 export declare function fields(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown>;
 export declare function id(value: unknown): string;
 export declare function instant(value: unknown): string;
@@ -772,6 +967,30 @@ export interface Engine {
         release(input: Change): Promise<Receipt>;
     };
 }
+export interface SeriesApi {
+    preview(input: SeriesInput): Promise<SeriesPreview>;
+    create(input: SeriesInput & {
+        key: string;
+    }): Promise<SeriesCreated>;
+    get(input: SeriesRef): Promise<SeriesView>;
+    changeOccurrence(input: OccurrenceChange): Promise<SeriesRevision & Changed>;
+    previewCancellation(input: SeriesRange): Promise<CancellationPreview>;
+    cancel(input: CancellationPreview['command'] & {
+        key: string;
+    }): Promise<SeriesRevision & {
+        occurrences: Changed[];
+    }>;
+    previewMove(input: SeriesRange & {
+        shift: SeriesShift;
+    }): Promise<SeriesMovePreview>;
+    reschedule(input: SeriesMovePreview['command'] & {
+        key: string;
+    }): Promise<SeriesRevision & {
+        occurrences: (Changed & {
+            startTime: string;
+        })[];
+    }>;
+}
 export type BookingPlan = {
     steps: BookingStep[];
     definition?: DefinitionRef;
@@ -788,6 +1007,10 @@ export type BookingStep = {
 export type BookingView = Omit<Receipt, 'status'> & {
     status: 'pending' | 'confirmed' | 'cancelled' | 'expired';
     plan: BookingPlan | null;
+};
+export type CancellationPreview = {
+    command: Batch<Target>;
+    skipped: Skipped[];
 };
 export type Change = {
     id: string;
@@ -862,6 +1085,17 @@ export type NormalizedPlan = {
 export type NormalizedStep = BookingStep & {
     guestCount: number;
 };
+export type OccurrenceChange = SeriesRevision & {
+    key: string;
+    index: number;
+    bookingRevision: number;
+} & ({
+    action: 'cancel';
+    startTime?: never;
+} | {
+    action: 'reschedule';
+    startTime: string;
+});
 export type Offer = {
     plan: BookingPlan;
     date: string;
@@ -916,6 +1150,91 @@ export type Selection = {
     allOf: string[];
     anyOf?: never;
 };
+export type SeriesCreated = SeriesRevision & {
+    occurrences: (SeriesSlot & {
+        receipt: Receipt;
+    })[];
+    assignee?: string;
+};
+export type SeriesInput = {
+    rule: SeriesRule;
+    plan: BookingPlan;
+} & ({
+    autoAssign?: never;
+    sameAssignee?: never;
+} | {
+    autoAssign: string;
+    sameAssignee?: boolean;
+});
+export type SeriesMovePreview = {
+    command: Batch<Target & {
+        startTime: string;
+    }> & {
+        shift: SeriesShift;
+    };
+    skipped: Skipped[];
+    available: boolean;
+    occurrences: ({
+        index: number;
+        startTime: string;
+    } & ({
+        available: true;
+    } | {
+        available: false;
+        reason: string;
+    }))[];
+};
+export type SeriesPreview = {
+    available: boolean;
+    reason?: string;
+    assignee?: string;
+    occurrences: (SeriesSlot & ({
+        available: true;
+        plan: BookingPlan;
+    } | {
+        available: false;
+        reason: string;
+    }))[];
+};
+export type SeriesRange = SeriesRef & {
+    fromIndex?: number;
+};
+export type SeriesRef = {
+    seriesId: string;
+};
+export type SeriesRevision = SeriesRef & {
+    revision: number;
+};
+export type SeriesRule = {
+    first: string;
+    time: string;
+    timeZone: string;
+    frequency: 'daily' | 'weekly';
+    count: number;
+    interval?: number;
+    fold?: 'earlier' | 'later';
+    exclude?: string[];
+};
+export type SeriesShift = {
+    time: string;
+    days?: number;
+    fold?: 'earlier' | 'later';
+};
+export type SeriesSlot = {
+    index: number;
+    day: string;
+    startTime: string;
+};
+export type SeriesView = SeriesRevision & {
+    rule: SeriesRule;
+    occurrences: {
+        index: number;
+        day: string;
+        originalStartTime: string;
+        booking: BookingView;
+        exception: boolean;
+    }[];
+};
 export type StepDependency = {
     after?: string;
     minGapMinutes?: number;
@@ -933,9 +1252,29 @@ interface RequestOptions {
     durationMinutes?: number;
     excludeReservationId?: string;
 }
+type Batch<T> = SeriesRevision & {
+    fromIndex: number;
+    targets: T[];
+};
+type Changed = {
+    index: number;
+    receipt: Receipt;
+};
 type Row<P> = P extends 'days' ? {
     date: string;
 } : P extends 'summary' ? DaySummary : Offer;
+type Skipped = {
+    index: number;
+    reason: 'cancelled' | 'expired' | 'started' | 'exception' | 'unchanged';
+};
+type Target = {
+    index: number;
+    revision: number;
+};
+
+@akariworks/reserve-contracts/series
+JS seriesOperations:object
+TS CancellationPreview OccurrenceChange SeriesApi SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView seriesOperations
 
 @akariworks/reserve-payload
 JS CatalogCapacityError:function createPayloadStorage:function reservationCollections:function reservationPlugin:function
@@ -954,12 +1293,20 @@ export declare function reservationCollections(options?: Pick<Options, 'collecti
 export declare function reservationPlugin(options: Options & Rules & Pick<ReserveOptions, 'plugins' | 'definitions' | 'outbox' | 'observe'> & Pick<EngineOptions, 'policies' | 'transitionPolicies'> & {
     authorize(req: PayloadRequest, operation: Operation, input: unknown): Principal | null | Promise<Principal | null>;
 }): (config: Config) => Config;
+export declare function reservationSeriesPlugin(options: Parameters<typeof reservationPlugin>[0] & {
+    authorizeSeries(req: PayloadRequest, operation: keyof SeriesApi, input: unknown): SeriesPrincipal | null | Promise<SeriesPrincipal | null>;
+}): ReturnType<typeof reservationPlugin>;
 export type Options = {
     collectionPrefix?: string;
     layout?: 'indexed' | 'embedded';
     serialize?: boolean;
 };
 export type Principal = RequestContext;
+type SeriesPrincipal = Omit<Principal, 'owner' | 'grants'>;
+
+@akariworks/reserve-payload/series
+JS reservationSeriesPlugin:function
+TS SeriesPrincipal reservationSeriesPlugin
 
 @akariworks/reserve-postgres
 JS createPostgresStorage:function installPostgres:function withPostgresTransaction:function
@@ -975,6 +1322,63 @@ export declare function withPostgresTransaction<T>(pool: Pool, work: (context: {
     storage(scope: string): Storage;
 }) => Promise<T>): Promise<T>;
 
+@akariworks/reserve-recurrence
+JS cancelSeries:function changeOccurrence:function createSeries:function createSeriesHandler:function getSeries:function installSeries:function previewAvailability:function previewCancellation:function previewSeries:function previewSeriesMove:function rescheduleSeries:function
+TS CancellationPreview OccurrenceChange SeriesApi SeriesContext SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView cancelSeries changeOccurrence createSeries createSeriesHandler getSeries installSeries previewAvailability previewCancellation previewSeries previewSeriesMove rescheduleSeries seriesOperations
+
+@akariworks/reserve-recurrence declarations
+export declare const cancelSeries: Call<'cancel'>;
+export declare const changeOccurrence: Call<'changeOccurrence'>;
+export declare const createSeries: Call<'create'>;
+export declare const getSeries: Call<'get'>;
+export declare const previewAvailability: Call<'preview', Settings & {
+    storage: Reader;
+}>;
+export declare const previewCancellation: Call<'previewCancellation'>;
+export declare const previewSeriesMove: Call<'previewMove'>;
+export declare const rescheduleSeries: Call<'reschedule'>;
+export declare function createSeriesHandler(options: {
+    basePath?: string;
+    resolveContext(request: Request, operation: keyof SeriesApi): SeriesContext | null | Promise<SeriesContext | null>;
+}): (request: Request) => Promise<Response>;
+export declare function executeSeries<K extends keyof SeriesApi>(context: Omit<SeriesContext, 'pool'> & {
+    transaction<T>(readOnly: boolean, work: (journal: SeriesJournal) => Promise<T>): Promise<T>;
+}, operation: K, input: Parameters<SeriesApi[K]>[0]): ReturnType<SeriesApi[K]>;
+export declare function installSeries(pool: Pool): Promise<void>;
+export declare function previewSeries(rule: SeriesRule): SeriesSlot[];
+export interface SeriesJournal {
+    store: Storage;
+    creation(key: string, intent: object): Promise<Replay<SeriesCreated>>;
+    saveCreation(key: string, intent: object, result: SeriesCreated): Promise<unknown>;
+    load(seriesId: string, lock: boolean): Promise<{
+        intent: object;
+        receipt: SeriesCreated;
+        revision: number;
+        baseline: Map<number, Receipt>;
+    } | undefined>;
+    change(seriesId: string, key: string, intent: object): Promise<Replay<Edit>>;
+    saveChange(seriesId: string, key: string, intent: object, result: Edit): Promise<unknown>;
+    resources(ids: string[]): Promise<string[]>;
+    busy(ids: string[], from: number, to: number, now: number, pending: Set<string>): Promise<Busy[]>;
+}
+export type SeriesContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & {
+    scope: string;
+    pool: Pool;
+};
+type Call<K extends keyof SeriesApi, Context = SeriesContext> = (context: Context, input: Parameters<SeriesApi[K]>[0]) => ReturnType<SeriesApi[K]>;
+type Edit = Awaited<ReturnType<SeriesApi['changeOccurrence' | 'cancel' | 'reschedule']>>;
+type Replay<T> = {
+    matches: boolean;
+    receipt: T;
+} | undefined;
+type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
+    actor: string;
+};
+
+@akariworks/reserve-recurrence/adapter
+JS executeSeries:function
+TS Edit Replay SeriesJournal executeSeries
+
 @akariworks/reserve-sdk
 JS ReserveApiError:function createReserveClient:function
 TS BookingPlan BookingStep BookingView Change Check CheckResult Convert Create DaySummary Decision DefinitionRef Engine Evaluate FindPlans MoveInput MovePreview NormalizedPlan NormalizedStep Offer Operation PlanOffer PlanRequirement Receipt ReservationError ReserveApiError Search SearchResult Selection StepDependency createReserveClient fields id instant mapOperations normalizePlan operations requireThat
@@ -983,17 +1387,29 @@ TS BookingPlan BookingStep BookingView Change Check CheckResult Convert Create D
 export declare class ReserveApiError extends Error {
     status: number;
     code: string;
+    occurrence?: number;
     constructor(status: number, code: string);
 }
 export declare function createReserveClient(options?: {
     baseURL?: string;
     fetch?: typeof fetch;
 }): Client;
+export declare function createSeriesClient(options?: {
+    baseURL?: string;
+    fetch?: typeof fetch;
+}): SeriesClient;
+export type SeriesClient = {
+    [K in keyof SeriesApi]: (input: Parameters<SeriesApi[K]>[0], signal?: AbortSignal) => ReturnType<SeriesApi[K]>;
+};
 type Client = {
     [G in keyof Engine]: {
         [M in keyof Engine[G]]: M extends 'search' ? <T extends Search>(input: T, signal?: AbortSignal) => Promise<SearchResult<T>> : Engine[G][M] extends (input: infer Input) => infer Result ? (input: Input, signal?: AbortSignal) => Result : never;
     };
 };
+
+@akariworks/reserve-sdk/series
+JS ReserveApiError:function createSeriesClient:function
+TS CancellationPreview OccurrenceChange ReserveApiError SeriesApi SeriesClient SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView createSeriesClient seriesOperations
 
 @akariworks/reserve-testing
 JS memoryStorage:function verifyStorage:function
@@ -1034,6 +1450,10 @@ TS Admin CatalogCapacityError createAdmin
 @akariworks/reserve/extensions
 JS ConfigurationError:function PermanentDeliveryError:function cancellationWindow:function definePlugin:function ownerQuota:function requireCalendar:function rescheduleWindow:function
 TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicyStep ReservationEvent ReservePlugin Transition TransitionContext TransitionPolicy TransitionRule cancellationWindow definePlugin ownerQuota requireCalendar rescheduleWindow
+
+@akariworks/reserve/series-support
+JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function definitions:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function prepare:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
+TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure definitions getDayKeyInTimezone isValidDayKey isValidTimezone prepare ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
 JS ReservationError:function

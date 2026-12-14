@@ -9,6 +9,8 @@ const grants = {
   'reserve_core.commands': ['SELECT', 'INSERT'],
   'reserve_core.events': ['SELECT', 'INSERT'],
   'reserve_core.deliveries': ['SELECT', 'INSERT', 'UPDATE'],
+  'reserve_series.creations': ['SELECT', 'INSERT', 'UPDATE'],
+  'reserve_series.changes': ['SELECT', 'INSERT'],
   'clinic.sessions': ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
   'clinic.orders': ['SELECT', 'INSERT', 'UPDATE'],
   'clinic.inbox': ['SELECT', 'INSERT'],

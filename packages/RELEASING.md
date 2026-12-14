@@ -3,7 +3,7 @@
 Run these commands in `packages/` with Node 24.22.3 or later on the 24.x line
 and npm 12.2.3. The private repository root delegates to this workspace.
 
-The nine workspaces share a version. Record changes with `npm run changeset`.
+The ten workspaces share a version. Record changes with `npm run changeset`.
 Use the following procedure to promote the reviewed RC to a stable source
 release. npm publication, Git tags and deployment are separate actions.
 
@@ -24,7 +24,7 @@ node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"
 ```
 
 The first Node command selects the highest stable engine version reachable
-from HEAD. The second checks all nine current manifests and prints only their
+from HEAD. The second checks all ten current manifests and prints only their
 matching Changesets entries. Run the latter on the release checkout before
 tagging. Future engine tag pushes run read-only verification and put these notes
 in the Actions summary. For a GitHub Release, use the reviewed notes and
@@ -33,7 +33,7 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
 
 ## Promote the last RC
 
-1. Preserve all nine tested candidate archives and their `SHA256SUMS` in a
+1. Preserve all ten tested candidate archives and their `SHA256SUMS` in a
    separate directory. Verify them there with `sha256sum --check SHA256SUMS`.
    Confirm the candidate commit and review any pending changesets.
 2. While the standalone workspace is in RC mode, run the following once.
@@ -74,7 +74,7 @@ For stable releases, merge the tested commit to main and push an annotated
 `reserve-vX.Y.Z` tag on that exact commit. Before main advances, dispatch
 **Publish Reserve** on main with the exact version, channel `stable` and the
 default dry run. Verify its tests and archive summary, then dispatch the same
-inputs with dry run disabled. This publishes all nine packages to `latest`
+inputs with dry run disabled. This publishes all ten packages to `latest`
 without individual npm approvals. RC publication runs automatically after
 the GitHub prerelease succeeds and uses `next`.
 
@@ -102,10 +102,22 @@ workflow on the tagged commit. The preflight skips only matching versions
 with the correct integrity and channel. Investigate tag mismatches before
 retrying. Never overwrite a newer distribution tag.
 
+Before the first 1.4 candidate, prepare the npm package and Trusted Publisher
+for `@akariworks/reserve-recurrence` and verify the dry run for all ten packages.
+The 1.3.0 versions in the initial Changesets baseline belong to the previous cycle.
+Never publish development archives under that stable version.
+
 ## Start a new candidate cycle
 
 Run `npm run changeset -- pre enter rc` once from a stable workspace to begin
 a new RC cycle. Review the initial versions in `.changeset/pre.json`.
+Use `npm run version:packages` for both prereleases and stable promotion.
+The wrapper treats the optional Payload recurrence peer as a fixed internal
+dependency during version calculation to prevent a spurious major bump.
+It restores the exact optional peer and starts RC numbering at 1.
+For the first 1.4 rehearsal, run the steps below in a disposable checkout
+and check `node tags.mjs reserve-v1.4.0-rc.1` before staging. Keep the
+version change off main until the new publisher has been configured.
 
 1. In RC mode run `npm run version:packages` for the
    next candidate, then `npm install --package-lock-only`. Review the lock,

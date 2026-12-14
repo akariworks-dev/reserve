@@ -1,15 +1,19 @@
 {
   "name": "@akariworks/reserve-sdk",
-  "version": "1.3.0",
+  "version": "1.4.0-rc.1",
   "type": "module",
   "exports": {
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./series": {
+      "types": "./series.d.ts",
+      "default": "./series.js"
     }
   },
   "dependencies": {
-    "@akariworks/reserve-contracts": "1.3.0"
+    "@akariworks/reserve-contracts": "1.4.0-rc.1"
   },
   "license": "MIT",
   "files": [

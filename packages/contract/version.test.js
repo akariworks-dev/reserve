@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import { names } from '../release.mjs'
+
+test('fixed releases retain the optional Payload peer through two RCs and promotion', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'reserve-versions-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const put = (path, text) => writeFileSync(join(cwd, path), text)
+  const copy = path => copyFileSync(path, join(cwd, path))
+  const run = (command, ...args) => execFileSync(command, args, {
+    cwd, env: { ...process.env, PATH: resolve('node_modules/.bin') + ':' + process.env.PATH },
+  })
+  mkdirSync(join(cwd, '.changeset'))
+  for (const path of ['package.json', '.changeset/config.json', 'release.mjs', 'version.mjs', 'tags.mjs'])
+    copy(path)
+  for (const [dir, name] of Object.entries(names)) {
+    mkdirSync(join(cwd, dir))
+    const pkg = JSON.parse(readFileSync(dir + '/package.json', 'utf8'))
+    pkg.version = '1.3.0'
+    for (const deps of [pkg.dependencies, pkg.peerDependencies]) {
+      for (const internal of Object.values(names)) if (deps?.[internal]) deps[internal] = pkg.version
+    }
+    put(dir + '/package.json', JSON.stringify(pkg))
+    put(dir + '/CHANGELOG.md', '# ' + name + '\n')
+  }
+  function check(version) {
+    run(process.execPath, 'version.mjs')
+    run(process.execPath, 'tags.mjs', 'reserve-v' + version)
+    const pkg = JSON.parse(readFileSync(join(cwd, 'payload/package.json'), 'utf8'))
+    assert.equal(pkg.peerDependencies[names.recurrence], version)
+    assert.equal(pkg.peerDependenciesMeta[names.recurrence].optional, true)
+    assert.ok(!(names.recurrence in pkg.dependencies))
+  }
+  put('.changeset/first.md', '---\n"@akariworks/reserve-recurrence": minor\n---\n\nAdd series.\n')
+  run('changeset', 'pre', 'enter', 'rc')
+  check('1.4.0-rc.1')
+  put('.changeset/second.md', '---\n"@akariworks/reserve": patch\n---\n\nFix scheduling.\n')
+  check('1.4.0-rc.2')
+  run('changeset', 'pre', 'exit')
+  check('1.4.0')
+})

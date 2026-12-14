@@ -19,17 +19,18 @@ try {
   const install = [
     process.env.npm_execpath,
     'install',
-    '--offline',
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
   ]
-  run([...install, ...(await archives(['contracts', 'sdk']))])
+  run([...install, '--offline', ...(await archives(['contracts', 'sdk']))])
   // Check a browser build before installing the engine or any server-side types.
   await writeFile(
     join(cwd, 'browser.ts'),
     `
     import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
+    import { createSeriesClient, type SeriesInput } from '@akariworks/reserve-sdk/series'
+    export const preview = (input: SeriesInput) => createSeriesClient().preview(input)
     import type { BookingPlan, Receipt } from '@akariworks/reserve-contracts'
     const client = createReserveClient({ baseURL: '/api' })
     export const distinct = () => client.availability.findPlans({
@@ -67,12 +68,14 @@ try {
     `
     import assert from 'node:assert/strict'
     import { createReserveClient } from '@akariworks/reserve-sdk'
+    import { createSeriesClient } from '@akariworks/reserve-sdk/series'
+    assert.equal(typeof createSeriesClient().previewMove, 'function')
     assert.equal(typeof createReserveClient().availability.findPlans, 'function')
     await assert.rejects(import('@akariworks/reserve'), { code: 'ERR_MODULE_NOT_FOUND' })
   `,
   ])
   run([
-    ...install,
+    ...install, '--offline',
     ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks', 'calendar'])),
   ])
   run([
@@ -173,6 +176,22 @@ try {
     assert.equal(dead.failures, 1)
   `,
   ])
+  // npm ci can cache tarballs without the registry metadata for pg and @types/pg.
+  // Allow fetching their dependency tree, then verify every Reserve package is local.
+  run([...install, '--prefer-offline', ...(await archives(['postgres', 'recurrence']))])
+  const lock = JSON.parse(await readFile(join(cwd, 'package-lock.json'), 'utf8'))
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (path.includes('node_modules/@akariworks/') && !entry.resolved?.startsWith('file:'))
+      throw Error('Expected a local Reserve archive for ' + path)
+  }
+  await cp('contract/series-consumer.ts', join(cwd, 'series-consumer.ts'))
+  run([resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext',
+    '--target', 'ES2022', 'series-consumer.ts'])
+  for (const test of ['preview', 'availability', 'http']) {
+    const file = 'recurrence-' + test + '.test.js'
+    await cp('contract/' + file, join(cwd, file))
+    run(['--test', file])
+  }
 } finally {
   await rm(cwd, { force: true, recursive: true })
 }

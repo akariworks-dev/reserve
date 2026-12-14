@@ -21,7 +21,7 @@ const chapters = [
 
 const groups = [
   ["Getting started", "guides", "getting-started", "integration", "engine"],
-  ["Booking engine", "configuration", "engine-bookings", "slot-holds", "booking-commands", "policies", "timezones"],
+  ["Booking engine", "configuration", "engine-bookings", "slot-holds", "booking-commands", "recurrence", "policies", "timezones"],
   ["Storage", "postgres", "payload"],
   ["Calendar preview", "calendar", "google", "outlook", "export"],
   ["Extensions and API", "engine-delivery", "rest-api"],
@@ -96,6 +96,7 @@ export async function syncDocs() {
           return "](/" + anchors.get(id) + "/#" + id + ")";
         },
       )
+      .replaceAll("](../docs/recurrence.md", "](/recurrence/")
       .replaceAll("](../packages/README.md", "](/engine/")
       .replace(/\]\(\.\/README\.md(?=[#)])/g, engine ? "](/engine/" : "](/guides/")
       .replace(/\]\(\.\/([\w-]+)\.md(?=[#)])/g, (_, name) =>

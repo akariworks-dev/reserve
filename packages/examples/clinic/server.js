@@ -6,19 +6,10 @@ import { ReservationError } from '@akariworks/reserve'
 import { catalog, clinicFactory, doctors, scope } from './model.js'
 import { memoryStorage } from '@akariworks/reserve-testing'
 
-const timezone = 'Europe/Warsaw'
-const date = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone })
-const label = new Intl.DateTimeFormat('pl-PL', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  timeZone: timezone,
-})
-const time = new Intl.DateTimeFormat('pl-PL', {
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: timezone,
-})
+import { date, label, time, timezone } from './dates.js'
+import { memorySeries } from './series-memory.js'
+import { seriesPage, seriesPicker } from './series-ui.js'
+
 const style = readFileSync(new URL('./clinic.css', import.meta.url), 'utf8')
 
 function inMemory(clock) {
@@ -27,6 +18,7 @@ function inMemory(clock) {
   const sessions = new Map()
   return {
     reserve,
+    series: memorySeries(storage, clock),
     async open(actor, now, create) {
       for (const [key, session] of sessions) if (session.until <= now) sessions.delete(key)
       if (create) sessions.set(actor, { until: now + 1800000, offers: new Map() })
@@ -60,7 +52,7 @@ function render(title, content, signedIn) {
   return `<!doctype html><html lang="pl"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${title} · Klinika Parkowa</title><style>${style}</style></head>
-    <body><header><strong><span>✚</span> Klinika Parkowa</strong>${signedIn ? `<div class="account"><a href="/">Kalendarz</a><a href="/visits">Moje wizyty</a>${button('/logout', 'Wyloguj się')}</div>` : '<small>Rezerwacje · Demo</small>'}</header>
+    <body><header><strong><span>✚</span> Klinika Parkowa</strong>${signedIn ? `<div class="account"><a href="/">Kalendarz</a><a href="/visits">Moje wizyty</a><a href="/series">Moje serie</a>${button('/logout', 'Wyloguj się')}</div>` : '<div class="account"><a href="/">Kalendarz</a><a href="/series">Moje serie</a></div>'}</header>
     <main><p class="eyebrow">Diagnostyka &nbsp; / &nbsp; Warszawa</p><h1>${title}</h1>
     ${content}</main><footer>Dane przykładowe · Czas lokalny w Warszawie · Sesja trwa 30 minut</footer></body></html>`
 }
@@ -110,6 +102,12 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
         principal = actor(cookie)
       }
       const context = { scope, principal, timezone, offering: 'diagnostics' }
+      if (url.pathname === '/series' || url.pathname.startsWith('/series/')) {
+        return await seriesPage({
+          method: req.method, url, now, offers, page, send, redirect,
+          series: app.series(context), api: app.reserve.forRequest(context),
+        })
+      }
       if (portal && req.method === 'GET' && url.pathname === '/visits') {
         const value = url.searchParams.get('page') ?? '1'
         if (!/^[1-9]\d{0,5}$/.test(value)) return send(400, page('Nieprawidłowa strona', home))
@@ -147,6 +145,7 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
         const current = changing ? await api.bookings.get({ id: token }) : undefined
         if (current && current.status !== 'confirmed')
           return send(409, page('Nie można zmienić terminu', home))
+        const recurring = !current && url.searchParams.get('mode') === 'series'
         const calendar = current ? '/change/' + current.id : '/'
         const dates = days(now)
         const day = dates.find((d) => d.from === url.searchParams.get('day')) ?? dates[0]
@@ -159,7 +158,7 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
         const nav = dates
           .map(
             (d) =>
-              `<a href="${calendar}?day=${d.from}" ${d === day ? 'aria-current="date"' : ''}>${d.label}</a>`,
+              `<a href="${calendar}?day=${d.from}${recurring ? '&amp;mode=series' : ''}" ${d === day ? 'aria-current="date"' : ''}>${d.label}</a>`,
           )
           .join('')
         const batch = []
@@ -168,6 +167,11 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
             const [visit, scan] = plan.steps
             if (current && visit.startTime === current.plan.steps[0].startTime) return ''
             const key = randomUUID()
+            if (recurring) {
+              batch.push([key, { template: plan }])
+              return `<button name="slot" value="${key}"><b>${time.format(Date.parse(visit.startTime))} – ${time.format(Date.parse(scan.endTime))}</b>
+                <small>lek. ${doctors[visit.resourceIds[0]]}</small>Sprawdź serię →</button>`
+            }
             // The chosen visit and revision are part of the server-side offer.
             batch.push([key, current ? { id: current.id, revision: current.revision, plan } : plan])
             return button(
@@ -182,13 +186,15 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
           200,
           page(
             current ? 'Zmień termin wizyty' : 'Konsultacja i badanie USG',
-            `<p>${
-              current
-                ? 'Wybierz nowy termin konsultacji i USG. Dotychczasowy termin pozostaje zarezerwowany do czasu zmiany.'
-                : '30 min z lekarzem i 30 min w pracowni USG. Wybierz godzinę, aby zarezerwować obie wizyty.'
-            }</p>
-            ${current ? `<a href="/visit/${current.id}">Zachowaj obecny termin</a>` : ''}
-          <nav aria-label="Wybierz dzień">${nav}</nav><section>${slots || '<p>Brak terminów w wybranym dniu.</p>'}</section>`,
+            `${current ? `<p>Wybierz nowy termin konsultacji i USG. Dotychczasowy termin pozostaje zarezerwowany do czasu zmiany.</p>
+              <a href="/visit/${current.id}">Zachowaj obecny termin</a>` : `
+              <p>30 min z lekarzem i 30 min w pracowni USG.</p>
+              <div class="modes" aria-label="Rodzaj rezerwacji">
+                <a href="/?day=${day.from}" ${!recurring ? 'aria-current="page"' : ''}>Jedna wizyta</a>
+                <a href="/?mode=series&amp;day=${day.from}" ${recurring ? 'aria-current="page"' : ''}>Seria wizyt</a>
+              </div>`}
+            <nav aria-label="Wybierz dzień">${nav}</nav>
+            ${recurring ? seriesPicker(slots) : `<section>${slots || '<p>Brak terminów w wybranym dniu.</p>'}</section>`}`,
           ),
         )
       }
@@ -235,6 +241,7 @@ export function clinicServer(clock = Date.now, app = inMemory(clock), portal) {
       }
       if (req.method === 'GET' && action === 'visit' && token) {
         const visit = await app.reserve.forRequest(context).bookings.get({ id: token })
+        if (!['confirmed', 'cancelled'].includes(visit.status)) return send(404, page('Nie znaleziono wizyty', home))
         const [doctor, exam] = visit.plan.steps
         const cancelled = visit.status === 'cancelled'
         return send(

@@ -2,6 +2,102 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Recurring bookings on PostgreSQL
+
+From `packages/`, set `RESERVE_TEST_PG` to an empty, disposable database named
+`reserve_contract` on `127.0.0.1`. The [benchmark](./contract/series-benchmark.js)
+installs the native schemas and leaves data in randomly named scopes. Run both
+commands in order against the same database. Progress goes to stderr.
+
+```sh
+npm run --silent benchmark:series > series.csv
+node contract/series-benchmark.js --locks > series-locks.csv
+```
+
+These local 1.4 development results used Node 26.14.0 on macOS arm64 with
+PostgreSQL 16.16 in Docker on loopback. Each pass rotates the three sizes
+over two warm-up rounds and 21 measured rounds. Each size starts each round
+with a fresh catalog and scope. The fixture uses daily 60-minute visits at
+09:00 UTC, one named person, one required shared resource and one outbox
+consumer. The client calls the Fetch handler in process. Timing includes SDK
+serialization, JSON parsing and PostgreSQL transactions. It excludes catalog
+setup, network HTTP, CMS overhead and delivery to an external calendar.
+
+Cells show **p50 ms / p95 ms / median driver calls**. Calls include transaction
+control. Percentiles use nearest rank, so p95 is the 20th of 21 sorted samples.
+Use these results as a local baseline. Tail estimates vary between runs.
+
+### Results after batching
+
+| Operation | 1 visit | 10 visits | 100 visits |
+| --- | ---: | ---: | ---: |
+| `preview` | 1.77 / 5.46 / 6 | 4.62 / 18.24 / 15 | 32.21 / 111.47 / 105 |
+| `create` | 4.26 / 10.86 / 14 | 25.00 / 74.51 / 68 | 217.30 / 641.93 / 608 |
+| Create replay | 1.16 / 3.21 / 4 | 1.56 / 8.36 / 4 | 1.47 / 3.23 / 4 |
+| `get` | 2.08 / 5.00 / 7 | 2.36 / 8.88 / 7 | 3.36 / 11.24 / 7 |
+| `previewMove` | 3.02 / 10.15 / 10 | 8.43 / 47.19 / 19 | 109.03 / 489.69 / 109 |
+| `reschedule` | 5.95 / 14.65 / 18 | 31.75 / 151.44 / 81 | 298.19 / 729.08 / 711 |
+| `previewCancellation` | 2.08 / 4.50 / 7 | 2.78 / 13.65 / 7 | 5.33 / 13.68 / 7 |
+| `cancel` | 5.11 / 13.03 / 16 | 24.28 / 54.69 / 70 | 218.15 / 456.51 / 610 |
+| `changeOccurrence` | 5.20 / 13.05 / 16 | 4.81 / 15.72 / 16 | 5.98 / 13.80 / 16 |
+
+The first series is created, replayed with the same key, read, moved to 11:00
+and cancelled. The single change cancels the last visit of a second series
+created in the released slots. This keeps all visits eligible for the bulk
+operations, including the one-visit case. Each round checks receipt identity,
+final times and states, remaining allocations, events and outbox jobs.
+
+### Waiting for a shared resource
+
+In a separate pass the [probe](./contract/series-lock.js) requests the same
+staff row from a second session immediately after the writer's first catalog
+lock. The writer checks that it is blocking this session before continuing.
+Cells show **p50 / p95 wait in ms**, from PostgreSQL's `pg_locks.waitstart`
+to a server timestamp taken after the row lock is granted. This includes the
+synchronization check and resuming the waiter. It excludes the writer's work
+before that lock. The scenario measures forced contention on one row.
+It does not estimate the probability of contention in production.
+
+| Operation | 1 visit | 10 visits | 100 visits |
+| --- | ---: | ---: | ---: |
+| `create` | 3.20 / 10.17 | 24.29 / 101.09 | 210.07 / 645.34 |
+| `reschedule` | 3.35 / 17.39 | 31.46 / 146.61 | 331.88 / 713.81 |
+| `cancel` | 3.03 / 8.01 | 24.00 / 94.79 | 243.03 / 427.13 |
+
+For 100 visits, the earlier run before batching had median waits of 267.44 ms
+for creation, 357.47 ms for rescheduling and 289.84 ms for cancellation.
+The corresponding p95s were 552.12, 797.30 and 631.08 ms. The two runs had
+different timing variability. In particular, creation wait p95 increased.
+
+### Alternating comparison for 100 visits
+
+The initial separate runs showed a higher p95 for several operations after
+batching, including creation (301.64 to 641.93 ms) and rescheduling (374.89
+to 729.08 ms). To compare under similar load, a second experiment ran both
+versions against the same database, alternating which ran first in each
+round. It used the same SDK scenario with only the 100-visit size, a fresh
+scope per version, two warm-ups and 21 measured rounds per version.
+This comparison excludes the competing lock probe.
+
+| Operation | Before p50 / p95 (ms) | After p50 / p95 (ms) | Calls before → after |
+| --- | ---: | ---: | ---: |
+| `preview` | 217.86 / 297.53 | 65.46 / 113.10 | 303 → 105 |
+| `create` | 700.16 / 1027.22 | 328.06 / 668.48 | 1105 → 608 |
+| Create replay | 3.11 / 8.30 | 3.34 / 9.22 | 4 → 4 |
+| `get` | 55.37 / 90.99 | 5.83 / 20.49 | 106 → 7 |
+| `previewMove` | 667.42 / 1037.92 | 285.35 / 572.70 | 706 → 109 |
+| `reschedule` | 883.72 / 1323.31 | 557.87 / 1014.74 | 1407 → 711 |
+| `previewCancellation` | 46.42 / 81.57 | 7.03 / 14.10 | 106 → 7 |
+| `cancel` | 609.09 / 772.11 | 388.10 / 472.80 | 1207 → 610 |
+| `changeOccurrence` | 11.91 / 23.48 | 8.79 / 15.59 | 18 → 16 |
+
+The native adapter loads current visits in one query and reuses locked catalog
+rows. Each edit still checks the current revision under lock. Claims and
+allocations are written immediately. The transaction inserts command receipts,
+events and delivery jobs together before saving the series receipt. The
+number of driver calls is reproducible for this fixture. Timing depends on
+database latency and host load.
+
 ## Assignment and short gaps
 
 Run `npm run benchmark:assignment` in `packages/`. For a CSV file after the build,

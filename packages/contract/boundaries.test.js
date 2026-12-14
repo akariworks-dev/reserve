@@ -9,7 +9,12 @@ const allowed = {
   engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
   calendar: ['@akariworks/reserve', '@akariworks/reserve-contracts'],
-  sdk: ['@akariworks/reserve-contracts'],
+  sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series'],
+  recurrence: [
+    '@akariworks/reserve', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
+    '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres', '@akariworks/reserve-testing',
+    'node:crypto', 'pg',
+  ],
   'plugin-booking-window': ['@akariworks/reserve/extensions'],
   'plugin-webhooks': ['@akariworks/reserve/extensions', 'node:crypto'],
 }
@@ -36,7 +41,10 @@ test('standalone imports respect package boundaries, declared dependencies and p
       const other = workspaces.find(dir => manifest(dir).name === scope + '/' + part)
       assert.ok(other, dep)
       const target = manifest(other)
-      assert.equal(pkg.dependencies[target.name], target.version)
+      if (name === 'payload' && dep === '@akariworks/reserve-recurrence/adapter') {
+        assert.equal(pkg.peerDependencies[target.name], target.version)
+        assert.equal(pkg.peerDependenciesMeta[target.name].optional, true)
+      } else assert.equal(pkg.dependencies[target.name], target.version)
       assert.ok(target.exports[['.', ...rest].join('/')], 'private import ' + dep)
     }
   }

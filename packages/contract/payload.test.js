@@ -1,3 +1,4 @@
+import { configureSeries, testSeries } from './payload-series.js'
 import { localRequest } from '../payload/request.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { visits } from './fixtures.js'
@@ -18,9 +19,10 @@ import { testIntentStorage } from './intent-payload.js'
 test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
   assert.throws(() => reservationCollections({ collectionPrefix: '../bad' }), TypeError)
-  const payload = await start(reservationCollections({ collectionPrefix }))
+  const payload = await start(configureSeries('indexed').collections)
   t.after(() => payload.destroy())
   for (const [scope, layout] of [['alpha', 'indexed'], ['beta', 'embedded']]) {
+    await t.test(layout + ' transactional series and SDK', () => testSeries(payload, layout))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }

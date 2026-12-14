@@ -12,6 +12,7 @@ type Client = {
 export declare class ReserveApiError extends Error {
   status: number
   code: string
+  occurrence?: number
   constructor(status: number, code: string)
 }
 export declare function createReserveClient(options?: {

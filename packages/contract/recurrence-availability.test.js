@@ -1,0 +1,163 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createReservationEngine, requireCalendar } from '@akariworks/reserve'
+import { memoryStorage } from '@akariworks/reserve-testing'
+import { catalog, clock, stage, visits } from './fixtures.js'
+import { previewAvailability } from '@akariworks/reserve-recurrence'
+
+const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
+const plan = visits([stage])
+const context = (seed = catalog()) => ({ storage: memoryStorage(seed), clock, actor: 'owner' })
+const reasons = result => result.occurrences.map(row => row.reason ?? 'ok')
+const next = { ...stage, resource: 'staff1', startTime: '2032-01-06T09:00:00Z' }
+
+test('a different worker shares the booked pool, preview never writes or mutates the template', async () => {
+  const ctx = context()
+  await createReservationEngine(ctx).bookings.create({ key: 'existing', plan: visits([next]) })
+  const before = ctx.storage.inspect()
+  const original = structuredClone(plan)
+  const result = await previewAvailability(ctx, { rule, plan })
+  assert.equal(result.available, false)
+  assert.deepEqual(reasons(result), ['ok', 'slot_taken', 'ok'])
+  assert.deepEqual(ctx.storage.inspect(), before)
+  assert.deepEqual(plan, original)
+  const retry = await previewAvailability(ctx, { rule: { ...rule, exclude: ['2032-01-06'] }, plan })
+  assert.equal(retry.available, true)
+  assert.deepEqual(retry.occurrences.map(row => row.index), [0, 2])
+})
+
+test('prior multi-step visits consume capacity, rejected visits do not block later ones', async () => {
+  const template = visits([stage, next])
+  const ctx = context()
+  const result = await previewAvailability(ctx, { rule, plan: template })
+  assert.deepEqual(reasons(result), ['ok', 'slot_taken', 'ok'])
+  assert.equal(result.occurrences[2].plan.steps[1].startTime, '2032-01-08T09:00:00.000Z')
+  const seed = catalog()
+  seed.resources.at(-1).quantity = 2
+  assert.equal((await previewAvailability(context(seed), { rule, plan: template })).available, true)
+  assert.equal(ctx.storage.inspect().claims.size, 0)
+})
+
+test('buffers end exclusively even across occurrences', async () => {
+  for (const minutes of [60, 61]) {
+    const seed = catalog()
+    seed.services[0].bufferTimeAfter = minutes
+    const template = visits([stage, { ...next, startTime: '2032-01-06T07:00:00Z' }])
+    seed.resources[1].schedules[0].recurringSlots.forEach(slot => { slot.startTime = '07:00' })
+    const result = await previewAvailability(context(seed), { rule, plan: template })
+    assert.deepEqual(reasons(result), minutes === 60 ? ['ok', 'ok', 'ok'] : ['ok', 'slot_taken', 'ok'])
+  }
+})
+
+test('quota counts accepted occurrences once per visit', async () => {
+  const ctx = { ...context(), rules: { maxActivePerOwner: 2 } }
+  assert.deepEqual(reasons(await previewAvailability(ctx, { rule, plan })), ['ok', 'ok', 'owner_limit'])
+})
+
+test('external busy time blocks a visit and incomplete coverage aborts the preview', async () => {
+  const start = Date.parse(next.startTime)
+  const source = {
+    code: 'room', version: 'v1', maxAgeMs: 1000, asOf: clock(), coverage: 'complete',
+    intervals: [{ resource: 'pool', blockedStart: start, blockedEnd: start + 3600000 }],
+  }
+  const ctx = { ...context(), providers: [source], plugins: [requireCalendar(source)] }
+  assert.deepEqual(reasons(await previewAvailability(ctx, { rule, plan })), ['ok', 'slot_taken', 'ok'])
+  source.coverage = { from: start - 86400000, to: start + 3600000 }
+  await assert.rejects(previewAvailability(ctx, { rule, plan }), { code: 'calendar_unavailable' })
+  assert.equal(ctx.storage.inspect().claims.size, 0)
+})
+
+test('guest demand carries across visits with per-guest capacity', async () => {
+  const seed = catalog()
+  Object.assign(seed.resources.at(-1), { quantity: 3, capacityMode: 'per-guest' })
+  const template = visits([{ ...stage, guestCount: 2 }, { ...next, guestCount: 2 }])
+  const result = await previewAvailability(context(seed), { rule, plan: template })
+  assert.deepEqual(reasons(result), ['ok', 'slot_taken', 'ok'])
+})
+
+test('Warsaw opening hours follow local starts across the spring transition', async () => {
+  const timezone = 'Europe/Warsaw'
+  const ctx = { ...context(), timezone }
+  const weekly = { ...rule, first: '2032-03-21', timeZone: timezone, frequency: 'weekly' }
+  const result = await previewAvailability(ctx, { rule: weekly, plan })
+  assert.equal(result.available, true)
+  assert.deepEqual(result.occurrences.map(row => row.plan.steps[0].startTime), [
+    '2032-03-21T08:00:00.000Z', '2032-03-28T07:00:00.000Z', '2032-04-04T07:00:00.000Z',
+  ])
+  const early = await previewAvailability(ctx, { rule: { ...weekly, time: '08:00' }, plan })
+  assert.deepEqual(reasons(early), Array(3).fill('outside_schedule'))
+})
+
+const ref = { id: 'consultation', version: 1 }
+const delegated = { rule, autoAssign: 'doctor', plan: { ...plan, definition: ref } }
+function assignmentContext(assignment) {
+  return { ...context(), offering: ref.id, definitions: [{ ...ref, steps: [{
+    key: 'doctor', serviceId: 'visit', resources: { anyOf: ['staff0', 'staff1'] }, assignment,
+  }] }] }
+}
+
+for (const strategy of ['round-robin', 'least-loaded', 'best-fit']) {
+  test(strategy + ' selects per visit or finds a single available specialist across all dates', async () => {
+    const ctx = assignmentContext(strategy)
+    const api = createReservationEngine({ storage: ctx.storage, actor: 'other', clock })
+    await api.bookings.create({ key: 'last', plan: visits([{
+      ...stage, service: 'other', startTime: '2032-01-07T09:00Z',
+    }]) })
+    const before = ctx.storage.inspect()
+    const separate = await previewAvailability(ctx, delegated)
+    const people = result => result.occurrences.map(row => row.plan.steps[0].resourceIds[0])
+    assert.deepEqual(people(separate), ['staff0', 'staff0', 'staff1'])
+    const together = await previewAvailability(ctx, { ...delegated, sameAssignee: true })
+    assert.equal(together.assignee, 'staff1')
+    assert.deepEqual(people(together), ['staff1', 'staff1', 'staff1'])
+    assert.deepEqual(ctx.storage.inspect(), before)
+    assert.deepEqual(delegated.plan.steps[0].resourceIds, ['staff0'])
+    const excluded = await previewAvailability(ctx, {
+      ...delegated, sameAssignee: true, rule: { ...rule, exclude: ['2032-01-07'] },
+    })
+    assert.equal(excluded.assignee, 'staff0')
+  })
+}
+
+test('delegated series require the trusted versioned step and reject invalid modes', async () => {
+  const ctx = assignmentContext('least-loaded')
+  for (const command of [{ rule, plan, autoAssign: 'doctor' }, { ...delegated, sameAssignee: 'yes' },
+    { rule, plan, sameAssignee: true }, { ...delegated, autoAssign: 'visit-0' }]) {
+    await assert.rejects(previewAvailability(ctx, command), { code: 'invalid_assignment' })
+  }
+  await assert.rejects(previewAvailability(ctx, {
+    ...delegated, sameAssignee: true, plan: { ...plan, definition: { ...ref, version: 2 } },
+  }), { code: 'definition_changed' })
+})
+
+test('common selection shares catalog and occupancy reads across candidates', async () => {
+  const ctx = assignmentContext('least-loaded')
+  const api = createReservationEngine({ storage: ctx.storage, actor: 'other', clock })
+  await api.bookings.create({ key: 'last', plan: visits([{
+    ...stage, service: 'other', startTime: '2032-01-07T09:00Z',
+  }]) })
+  const reads = {}
+  for (const name of ['resources', 'services', 'busy']) {
+    const read = ctx.storage[name]
+    ctx.storage[name] = (...args) => {
+      reads[name] = (reads[name] ?? 0) + 1
+      return read(...args)
+    }
+  }
+  const result = await previewAvailability(ctx, { ...delegated, sameAssignee: true })
+  assert.equal(result.assignee, 'staff1')
+  assert.deepEqual(reads, { services: 1, resources: 1, busy: 4 })
+})
+
+test('continuity preserves quota diagnostics and calendar coverage checks after early failures', async () => {
+  const ctx = assignmentContext('round-robin')
+  const command = { ...delegated, sameAssignee: true }
+  const limited = await previewAvailability({ ...ctx, rules: { maxActivePerOwner: 2 } }, command)
+  assert.equal(limited.reason, 'owner_limit')
+  const source = { code: 'calendar', version: 'v1', maxAgeMs: 1000, asOf: clock(),
+    coverage: { from: Date.parse(rule.first), to: Date.parse('2032-01-07') },
+    intervals: [{ resource: 'pool', blockedStart: Date.parse(stage.startTime),
+      blockedEnd: Date.parse('2032-01-05T10:00Z') }] }
+  await assert.rejects(previewAvailability({ ...ctx, providers: [source], plugins: [requireCalendar(source)] },
+    command), { code: 'calendar_unavailable' })
+})
