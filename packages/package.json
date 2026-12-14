@@ -25,6 +25,7 @@
     "test": "npm run check && node --test contract/*.test.js",
     "pack:local": "npm run check && node pack-local.js && node contract/archives.js",
     "benchmark:planning": "npm run build && node contract/planning-benchmark.js",
+    "benchmark:assignment:postgres": "npm run build && node contract/assignment-postgres.js",
     "benchmark:assignment": "npm run build && node contract/assignment-benchmark.js",
     "benchmark": "npm run build && node contract/benchmark.js",
     "benchmark:layouts": "npm run build && node contract/layout-benchmark.js",

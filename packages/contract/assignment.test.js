@@ -360,3 +360,69 @@ test('best-fit uses elapsed time across the repeated hour in Warsaw', async () =
   next.plan.steps[0].startTime = '2027-10-31T02:00:00+01:00'
   assert.equal(await who(await api.bookings.create(next)), 'staff1')
 })
+
+test('work before a skipped midnight does not affect the next local day', async () => {
+  const seed = catalog(3)
+  seed.services[1].duration = 30
+  for (const resource of seed.resources.slice(0, 3)) {
+    resource.schedules = [{
+      scheduleType: 'manual',
+      manualSlots: [
+        { date: '2025-09-06', startTime: '23:00', endTime: '23:30' },
+        { date: '2025-09-07', startTime: '09:00', endTime: '12:00' },
+      ],
+    }]
+  }
+  for (const mode of ['round-robin', 'least-loaded', 'best-fit']) {
+    const { reserve, who } = setup(mode, { seed, clock: () => Date.parse('2025-09-01T00:00Z') })
+    const api = reserve.forRequest({ ...request, timezone: 'America/Santiago' })
+    const { key, plan } = input(9, 'prior')
+    plan.steps[0].startTime = '2025-09-06T23:00:00-04:00'
+    await api.bookings.create({ key, plan })
+    const cmd = input(10, 'next')
+    cmd.plan.steps[0].startTime = '2025-09-07T09:00:00-03:00'
+    assert.equal(await who(await api.bookings.create(cmd)), 'staff0', mode)
+  }
+})
+
+test('one locked snapshot serves 100 attempts and receipt replay bypasses assignment', async () => {
+  const people = Array.from({ length: 100 }, (_, i) => 'staff' + i)
+  for (const mode of ['round-robin', 'least-loaded', 'best-fit']) {
+    const store = memoryStorage(catalog(people.length))
+    const calls = []
+    const attempts = []
+    const { api, who } = setup(mode, {
+      resources: { anyOf: people },
+      storage: () => ({
+        ...store,
+        transaction: run => store.transaction(tx => run({
+          ...tx,
+          lock(ids, services) {
+            calls.push(['lock', ids])
+            return tx.lock(ids, services)
+          },
+          busy(ids, ...args) {
+            calls.push(['busy', ids.toSorted()])
+            return tx.busy(ids, ...args)
+          },
+        })),
+      }),
+      policies: [{
+        code: 'qualified',
+        allows({ steps }) {
+          const person = steps[0].resourceIds[0]
+          attempts.push(person)
+          return person === people.at(-1)
+        },
+      }],
+    })
+    const cmd = input(9, 'last')
+    const saved = await api.bookings.create(cmd)
+    assert.deepEqual(await api.bookings.create(cmd), saved)
+    assert.equal(await who(saved), people.at(-1))
+    assert.deepEqual(attempts, people)
+    const sorted = people.toSorted()
+    assert.deepEqual(calls, [['lock', sorted], ['busy', sorted]])
+    assert.equal(store.inspect().events.length, 1)
+  }
+})

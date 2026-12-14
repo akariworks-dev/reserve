@@ -79,3 +79,50 @@ test('search, summary and writes distinguish both 02:15 starts', async () => {
   assert.equal((await check('+02:00')).available, false)
   assert.equal((await check('+01:00')).available, true)
 })
+
+test('search and planning include the last hour before a skipped midnight', async () => {
+  const seed = catalog(1)
+  seed.services[1].duration = 30
+  seed.resources[0].schedules = [{
+    scheduleType: 'manual',
+    manualSlots: [
+      { date: '2025-09-06', startTime: '23:00', endTime: '23:30' },
+      { date: '2025-09-07', startTime: '00:00', endTime: '02:00' },
+    ],
+  }]
+  const api = createReservationEngine({
+    storage: memoryStorage(seed), timezone: 'America/Santiago', actor: 'customer',
+    clock: () => Date.parse('2025-09-01T00:00Z'),
+  })
+  const requirement = { serviceId: 'other', resources: { anyOf: ['staff0'] } }
+  const range = { from: '2025-09-06', to: '2025-09-07' }
+  const [offer] = await api.availability.search({ range, ...requirement })
+  assert.equal(offer.startTime, '2025-09-07T03:00:00.000Z')
+  await api.bookings.create({ key: 'late', plan: offer.plan })
+  assert.deepEqual(await api.availability.search({ range, ...requirement }), [])
+  assert.deepEqual(await api.availability.findPlans({
+    range, steps: [{ id: 'visit', ...requirement }], projection: 'starts',
+  }), [])
+  const [next] = await api.availability.search({
+    ...requirement, range: { from: range.to, to: '2025-09-08' },
+  })
+  assert.equal(next.startTime, '2025-09-07T04:00:00.000Z')
+})
+
+test('a skipped midnight never opens a shift on the preceding local date', () => {
+  const day = '2025-09-07'
+  const [window] = resolveScheduleForDate({
+    scheduleType: 'manual', manualSlots: [{ date: day, startTime: '00:15', endTime: '02:00' }],
+  }, day, 'America/Santiago')
+  assert.equal(window.start.toISOString(), '2025-09-07T04:15:00.000Z')
+})
+
+test('a calendar date skipped entirely produces no shifts or duplicate starts', () => {
+  const day = '2011-12-30'
+  const zone = 'Pacific/Apia'
+  assert.equal(combineDayKeyAndTime(day, '00:00', zone).getTime(),
+    combineDayKeyAndTime('2011-12-31', '00:00', zone).getTime())
+  assert.deepEqual(resolveScheduleForDate({
+    scheduleType: 'manual', manualSlots: [{ date: day, startTime: '09:00', endTime: '17:00' }],
+  }, day, zone), [])
+})

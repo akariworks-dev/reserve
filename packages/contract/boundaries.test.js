@@ -57,7 +57,7 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
       check(dep)
     }
   }
-  for (const name of ['decision','definitions','quota','lifecycle']) check(resolve(rootDir,name+'.js'))
+  for (const name of ['assignment','decision','definitions','quota','lifecycle']) check(resolve(rootDir,name+'.js'))
 })
 
 test('all public entry points type-check their own declarations, including transitive types', () => {

@@ -170,9 +170,12 @@ export function combineDayKeyAndTime(
     return earlier
   }
 
-  // Keep the existing two-pass resolution for spring-forward gaps.
+  // Preserve the two-pass rule for gaps within a day. When clocks jump
+  // at midnight it can land on the previous date, cutting the occupancy
+  // read short. In that case shift forward by the gap instead.
   const candidate = guess - offsetMs(timeZone, new Date(guess))
-  return new Date(guess - offsetMs(timeZone, new Date(candidate)))
+  const resolved = new Date(guess - offsetMs(timeZone, new Date(candidate)))
+  return getDayKeyInTimezone(resolved, timeZone) < dayKey ? new Date(guess - before) : resolved
 }
 
 /**

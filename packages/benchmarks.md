@@ -28,6 +28,44 @@ On the overlapping grid, grouping appointments reduced rejections. On the other
 grid all strategies accepted every request and `least-loaded` balanced work most
 evenly. Repeat with representative shifts, durations and pools before choosing.
 
+## Assignment under contention
+
+Set `RESERVE_TEST_PG` to a disposable `reserve_contract` database on `127.0.0.1`
+and run `npm run benchmark:assignment:postgres` in `packages/`. To save the CSV
+after building, run `node contract/assignment-postgres.js > timings.csv`.
+The [benchmark](./contract/assignment-postgres.js) installs the native schema
+and leaves rows in new, randomly named scopes. Use a fresh database for each run.
+
+Each of the 32 cases warms up for one simulated day, then records ten days of
+twelve consecutive 30-minute visits. Each day starts empty. A single client books
+in sequence or twelve clients submit the same set of distinct times concurrently.
+Named requests cycle through the team. Delegated requests share the whole team.
+There is no shared equipment, external calendar, policy, HTTP or retry.
+The script checks successful writes, distinct receipt IDs within each day, the
+number of locked resources and one occupancy read per checkout.
+
+The table reports median p95 values across three runs after the RC3 midnight
+fix, using Node 24.22.3 and PostgreSQL 17.12 on loopback. Each run has 120
+measured requests per case. Each cell gives **checkout / lock call** in ms.
+The lock call includes waiting, two catalog queries, transfer and decoding.
+Its percentile and the checkout percentile are calculated independently.
+
+| People | Clients | Named | Round-robin | Least-loaded | Best-fit |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 4.45 / 0.65 | 5.08 / 0.71 | 5.70 / 0.73 | 5.34 / 0.72 |
+| 10 | 1 | 4.58 / 0.66 | 5.46 / 0.87 | 5.36 / 0.84 | 5.51 / 0.91 |
+| 50 | 1 | 4.72 / 0.71 | 5.90 / 1.40 | 5.98 / 1.34 | 6.20 / 1.49 |
+| 100 | 1 | 5.30 / 0.71 | 7.11 / 2.04 | 8.17 / 2.59 | 9.22 / 2.23 |
+| 1 | 12 | 38.80 / 32.19 | 39.21 / 31.98 | 40.12 / 32.67 | 42.24 / 34.40 |
+| 10 | 12 | 21.83 / 7.84 | 44.61 / 35.78 | 43.02 / 35.40 | 46.78 / 37.88 |
+| 50 | 12 | 21.26 / 5.78 | 49.49 / 40.35 | 52.06 / 42.39 | 53.46 / 43.03 |
+| 100 | 12 | 19.92 / 5.58 | 66.82 / 51.60 | 71.21 / 53.29 | 65.25 / 54.17 |
+
+Even distinct appointments contend when they need the same catalog rows.
+Named requests to different people can proceed concurrently. Changing the
+ranking strategy keeps the same lock set. Repeat with representative data,
+concurrency and policies before setting latency targets.
+
 ## Clinic HTTP and PostgreSQL
 
 From `packages/`, set `RESERVE_TEST_PG` to the URL of a fresh disposable

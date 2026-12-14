@@ -97,7 +97,8 @@ export function resolveScheduleForDate(
     const start = resolveTime(startTime, 'earlier')
     const end = resolveTime(endTime, 'later')
     // A repeated hour must not turn a zero-length or reversed shift into an opening.
-    if (startTime < endTime && start < end) {
+    // A skipped calendar date must not borrow a shift from another day.
+    if (startTime < endTime && start < end && getDayKeyInTimezone(start, timeZone) === dayKey) {
       ranges.push({ end, start })
     }
   }

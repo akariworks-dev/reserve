@@ -522,6 +522,13 @@ distinct locked resources for automatic assignment. The engine checks each full 
 at the original times. A veto or conflict advances to the next person. Policy exceptions
 abort the write. If all fail, the first ranked rejection is returned.
 
+Each checkout reads occupancy once, even if a policy rejects 99 of 100 people.
+Synchronous policies can still run once per attempted plan while the locks are held.
+Keep them local and fast. A search filter alone cannot reduce the lock set.
+If teams are independent, give each team its own offering with a disjoint list of
+people. Shared rooms or equipment can still serialize writes across teams.
+Measure your pool with the [PostgreSQL assignment benchmark](./benchmarks.md#assignment-under-contention).
+
 Repeat the **same request** on retry, including the original plan, `autoAssign` and key.
 For an automatic hold, call `holds.convert({ id, revision, key })` with its receipt and a new
 key. Omit the preview plan so conversion uses the held person. A conversion or reschedule

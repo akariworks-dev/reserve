@@ -120,7 +120,7 @@ import type { BookingDefinition, CatalogIssue } from '@akariworks/reserve'
 const definition: BookingDefinition = {
   id: 'checkup', version: 1,
   steps: [
-    {key:'consultation',serviceId:'a',resources:{anyOf:['staff1']}},
+    {key:'consultation',serviceId:'a',resources:{anyOf:['staff1', 'staff3']},assignment:'best-fit'},
     {key:'scan',serviceId:'b',resources:{allOf:['staff2']},after:'consultation',maxGapMinutes:15},
   ],
   requiredCalendars: [{code:'rooms',maxAgeMs:30000}],
@@ -143,6 +143,15 @@ const checkup = configured.forRequest({
 const [{plan: chosen}] = await checkup.availability.findPlans({range:{from:'2032-01-05',to:'2032-01-06'}})
 chosen.definition?.version.toFixed()
 await sdk.holds.create({plan:chosen,key:'checkup'})
+const delegated = await sdk.holds.create({ plan: chosen, key: 'any', autoAssign: 'consultation' })
+const conversion = { id: delegated.id, revision: delegated.revision, key: 'convert' }
+await sdk.holds.convert(conversion)
+// @ts-expect-error a conversion keeps the held person
+await sdk.holds.convert({ ...conversion, autoAssign: 'consultation' })
+// @ts-expect-error a client delegates a step, never a strategy
+await sdk.bookings.create({ plan: chosen, key: 'client', assignment: 'best-fit' })
+// @ts-expect-error consent names one server step
+await sdk.bookings.create({ plan: chosen, key: 'all', autoAssign: true })
 
 const notifications = createReserve({
   observe(event) {

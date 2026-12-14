@@ -2,6 +2,8 @@
 
 [Samodzielny silnik 1.2.0-rc.3](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
 
+[Audyt po 1.2.0-rc.3](./audit-1.2.md) obejmuje automatyczny przydział, koszty blokad PostgreSQL i poprawkę granicy lokalnej doby.
+
 [Przegląd końcowy przed 1.0.0](./final-review-1.0.md) opisuje zamrożenie API RC2, próby z pięcioma wersjami SDK i warunki wdrożenia.
 
 [Audyt przed 1.0.0](./audit-1.0.md) obejmuje zgodność API, wyniki prób aktualizacji i warunki wdrożenia.
