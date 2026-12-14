@@ -1,5 +1,7 @@
 # Architektura Reservation Engine
 
+[Kalendarze zewnętrzne 1.3.0-rc.1](./calendar-1.3.md) obejmują audyt obsługi migawek i projekt importu zajętości.
+
 [Samodzielny silnik 1.2.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
 
 [Weryfikacja wydania 1.2.0](./final-review-1.2.md) obejmuje porównanie archiwów z RC4, zamrożenie API i zgodność z wcześniejszymi wersjami.
