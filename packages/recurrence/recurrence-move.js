@@ -2,7 +2,7 @@
 import { fields, requireThat } from '@akariworks/reserve-contracts'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { addDaysToDayKey, getDayKeyInTimezone } from '@akariworks/reserve/series-support'
-import { previewSeries } from './recurrence-preview.js'
+import { localStartResolver } from './recurrence-preview.js'
 
 export function normalizeShift(input) {
   fields(input, ['days', 'time', 'fold'])
@@ -16,19 +16,20 @@ export function normalizeShift(input) {
 export function moveSchedule(series, selection, shift, now) {
   const { timeZone } = series.rule
   const byIndex = new Map(series.occurrences.map(row => [row.index, row.booking]))
+  const resolve = localStartResolver(timeZone, shift.time, shift.fold)
   const moves = []
   for (const { index, revision } of selection.command.targets) {
     const booking = byIndex.get(index)
     const start = Math.min(...booking.plan.steps.map(step => Date.parse(step.startTime)))
     const day = getDayKeyInTimezone(new Date(start), timeZone)
     const first = addDaysToDayKey(day, shift.days)
-    const [slot] = previewSeries({ first, timeZone, time: shift.time, fold: shift.fold, frequency: 'daily', count: 1 })
-    if (Date.parse(slot.startTime) === start) {
+    const startTime = resolve(first, index)
+    if (Date.parse(startTime) === start) {
       selection.skipped.push({ index, reason: 'unchanged' })
       continue
     }
-    requireThat(Date.parse(slot.startTime) > now, 'past_start', 409)
-    moves.push({ index, revision, startTime: slot.startTime, id: booking.id, start })
+    requireThat(Date.parse(startTime) > now, 'past_start', 409)
+    moves.push({ index, revision, startTime, id: booking.id, start })
   }
   selection.skipped.sort((a, b) => a.index - b.index)
   selection.command.shift = shift

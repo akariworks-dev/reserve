@@ -448,7 +448,12 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const plan = visits([stage, { ...stage, startTime: '2032-01-05T11:00Z' }])
     const { seriesId } = await createSeries(options, { ...input, plan, rule: { ...rule, timeZone, first: '2032-03-26' } })
     await assert.rejects(previewSeriesMove(options, { seriesId, shift: { days: 1, time: '02:30' } }),
-      /invalid local start 2032-03-28/)
+      { message: 'invalid local start 2032-03-28', occurrence: 1 })
+    const handle = createSeriesHandler({ resolveContext: () => options })
+    const sdk = createSeriesClient({ baseURL: 'https://clinic.test/api',
+      fetch: (url, init) => handle(new Request(url, init)) })
+    await assert.rejects(sdk.previewMove({ seriesId, fromIndex: 1, shift: { days: 1, time: '02:30' } }),
+      { code: 'invalid_rule', status: 400, occurrence: 1 })
     const preview = await previewSeriesMove(options, { seriesId, shift: { days: 1, time: '10:00' } })
     assert.equal(preview.available, true)
     assert.deepEqual(preview.occurrences.map(row => row.startTime), [
@@ -749,6 +754,12 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       fetch: (url, init) => handle(new Request(url, init)) })
     await single()
     const before = await counts()
+    const gap = { rule: { ...rule, first: '2032-03-26', time: '02:30',
+      timeZone: 'Europe/Warsaw', exclude: ['2032-03-27'] }, plan: input.plan }
+    for (const call of [() => sdk.preview(gap), () => sdk.create({ ...gap, key: 'gap' })]) {
+      await assert.rejects(call, { status: 400, code: 'invalid_rule', occurrence: 2 })
+    }
+    assert.deepEqual(await counts(), before)
     await assert.rejects(sdk.create(input), error =>
       error instanceof ReserveApiError && error.status === 409 && error.code === 'slot_taken' && error.occurrence === 2)
     await assert.rejects(sdk.create({ ...input, rule: { ...rule, count: 101 } }),

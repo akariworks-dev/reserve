@@ -1,5 +1,11 @@
 # Reserve changelog
 
+## 1.4.0-rc.2
+
+- Report the original visit index when a local time is missing, including after date exclusions and during bulk moves.
+- Reject UTC starts beyond year 9999 in previews and reuse one timezone formatter per move.
+- Identify the affected visit in the clinic when a slot is taken after preview.
+
 ## 1.4.0-rc.1
 
 - Preview and book [recurring visits](./docs/recurrence.md) with native PostgreSQL or Payload 3 and 4.

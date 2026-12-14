@@ -1,5 +1,15 @@
 # @akariworks/reserve-recurrence
 
+## 1.4.0-rc.2
+
+### Patch Changes
+
+- Report the original occurrence index when a local time does not exist during a clock change, including moves of a subset of a series. Reject dates outside the four-digit UTC year range before booking. Reuse the timezone formatter across batch moves.
+  - @akariworks/reserve-contracts@1.4.0-rc.2
+  - @akariworks/reserve@1.4.0-rc.2
+  - @akariworks/reserve-postgres@1.4.0-rc.2
+  - @akariworks/reserve-testing@1.4.0-rc.2
+
 ## 1.4.0-rc.1
 
 ### Minor Changes

@@ -248,6 +248,9 @@ export async function seriesPage({ method, url, now, offers, page, send, redirec
           : error.status === 400
             ? 'Sprawdź wybrane dane'
             : 'Nie można zarezerwować terminu'
-    return show(title, `<p>Nie zapisano zmian.</p>${back}`, error.status)
+    const visit = Number.isInteger(error.occurrence)
+      ? `Problem dotyczy wizyty nr ${error.occurrence + 1}. `
+      : ''
+    return show(title, `<p>${visit}Nie zapisano zmian.</p>${back}`, error.status)
   }
 }
