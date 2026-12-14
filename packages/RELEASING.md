@@ -82,6 +82,13 @@ The workflow checks the tag against the workflow commit and verifies the
 archive checksums before publishing. Only the publish job requests an OIDC
 token. The job publishes the verified tarballs with provenance, contracts
 first, then checks every registry integrity value and distribution tag.
+The publish job waits up to 15 minutes for registry metadata and downloads.
+It checks each tarball against the SHA-512 of the tested archive. A delayed
+response only retries reads. A checksum mismatch stops the job immediately.
+
+To repeat just the read-only verification from a tagged checkout with matching
+archives and SHA256SUMS in dist, run `node stage.mjs rc --verify-only` or
+`node stage.mjs stable --verify-only`. The command never uploads a package.
 The publish job does not rebuild packages. Keep write access to this
 repository restricted to trusted maintainers and review workflow changes.
 

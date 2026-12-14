@@ -61,7 +61,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.dry_run == false
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write
