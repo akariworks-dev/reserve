@@ -2,7 +2,7 @@
 
 [Generator](../../packages/contract/recurrence-preview.js) wyznacza daty i chwile UTC.
 [Podgląd dostępności](../../packages/contract/recurrence-availability.js) sprawdza je
-w planerze bez zapisywania rezerwacji. Prototyp działa poza archiwami RC6.
+w planerze bez zapisywania rezerwacji. Prototyp działa poza pakietami wydania 1.3.0.
 Z katalogu packages po instalacji zależności wykonaj `npm run build`, a następnie
 `node --test contract/recurrence*.test.js`.
 
@@ -112,12 +112,48 @@ Uruchom w katalogu packages po kompilacji poleceniem
 `node --test contract/recurrence*.test.js`. Bez tej zmiennej część bazodanowa
 zostanie pominięta.
 
+## Zmiana pojedynczej wizyty
+
+Po aktualizacji prototypu ponownie uruchom `installSeries(pool)`. Utworzy
+tabelę `reserve_series.changes` również dla istniejących baz. Serie bez wpisów
+w tej tabeli mają rewizję 1.
+
+```js
+import { getSeries, changeOccurrence } from './contract/recurrence-postgres.js'
+
+const ctx = { pool, scope: 'clinic', actor: 'owner', timezone: 'Europe/Warsaw', clock }
+const { seriesId } = result
+const current = await getSeries(ctx, { seriesId })
+const visit = current.occurrences.find(row => row.index === 2)
+const moved = await changeOccurrence(ctx, {
+  seriesId, index: visit.index, key: 'course-42-move-2',
+  revision: current.revision, bookingRevision: visit.booking.revision,
+  action: 'reschedule', startTime: '2032-04-04T11:00:00+02:00',
+})
+```
+
+Dla anulowania użyj `action: 'cancel'` bez `startTime` i wybierz nowy klucz.
+Każdą edycję rozpocznij od aktualnego odczytu. Pole `index` zachowuje pozycję
+w regule przed wyłączeniami. Pola `day` i `originalStartTime` opisują
+pierwotny termin. Aktualny plan i status zwraca `booking`. Wyłączona data
+nie ma wizyty, a anulowana pozostaje w historii.
+
+Odczyt używa jednej migawki PostgreSQL. Zapis blokuje wiersz serii,
+sprawdza rewizję serii i przekazuje rewizję wizyty do silnika. Komenda
+silnika, zdarzenia i zapis wyjątku korzystają z jednej transakcji.
+Równoczesna edycja na podstawie starej rewizji zwraca `stale_revision`.
+Po tym błędzie pobierz serię ponownie i sprawdź zakres zmian przed zapisem.
+Po utracie odpowiedzi ponów identyczną komendę z tym samym kluczem.
+Klucze edycji obowiązują w obrębie serii. Zmiana treści pod użytym kluczem
+zwraca `key_reused`.
+
 ## Docelowy model i pozostałe prace
 
-Prototyp obsługuje tworzenie serii przez właściciela. Brakuje jeszcze
+Właściciel może tworzyć i odczytywać serie oraz zmieniać pojedyncze wizyty. Brakuje jeszcze
 odrębnego indeksu wystąpień, zbiorowej edycji i anulowania, automatycznego
-przydziału, obsługi delegacji oraz kontraktów HTTP i SDK. Rewizja utworzonej
-serii ma wartość 1 i nie śledzi późniejszych zmian pojedynczych rezerwacji.
+przydziału, obsługi delegacji oraz kontraktów HTTP i SDK. Rewizja serii rośnie po każdej
+udanej operacji przez `changeOccurrence`. Bezpośrednie zmiany przez `bookings`
+zwiększają tylko rewizję wizyty.
 
 
 Opcjonalny moduł serii przechowuje regułę, strefę, wersję oferty i rewizję.
@@ -152,6 +188,6 @@ trzeba zapewnić spójne łączenie okien. Po zatwierdzeniu istniejący mechaniz
 eksportuje potwierdzone etapy każdej wizyty osobno.
 
 Testy PostgreSQL obejmują równoczesny zapis dwóch serii i pojedynczej wizyty,
-konflikt ostatniej pozycji, ponowienie komendy i izolację klientów. Przed
-udostępnieniem API sprawdzić równoległą zmianę wyjątku i odtworzenie z kopii. Zmierzyć czas oczekiwania na blokady dla 1, 10
+konflikt ostatniej pozycji, ponowienie komendy, równoległe zmiany i izolację klientów. Przed
+udostępnieniem API sprawdzić odtworzenie z kopii. Zmierzyć czas oczekiwania na blokady dla 1, 10
 i 100 pozycji. Osobno potwierdzić zgodność SDK i adaptera Payload.

@@ -7,7 +7,7 @@ import { createReserve, requireCalendar } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { previewAvailability } from './recurrence-availability.js'
-import { createSeries, installSeries } from './recurrence-postgres.js'
+import { changeOccurrence, createSeries, getSeries, installSeries } from './recurrence-postgres.js'
 
 const url = process.env.RESERVE_TEST_PG
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
@@ -128,5 +128,81 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.equal(result.occurrences[99].startTime, '2032-04-13T07:00:00.000Z')
     assert.equal(new Set(result.occurrences.map(row => row.receipt.id)).size, 100)
     assert.deepEqual(await counts(), [100, 200, 100, 100, 100, 1])
+  })
+
+  await t.test('move and cancel preserve original dates, excluded indices and replay receipts', async () => {
+    const { ctx, counts } = await setup()
+    const original = await createSeries(ctx, { ...input, rule: { ...rule, exclude: ['2032-01-06'] } })
+    const { seriesId } = original
+    const before = await getSeries(ctx, { seriesId })
+    const move = { seriesId, key: 'move', index: 2, revision: 1, bookingRevision: 1,
+      action: 'reschedule', startTime: '2032-01-08T11:00+01:00' }
+    await assert.rejects(changeOccurrence(ctx, { ...move, index: 1 }), { code: 'not_found' })
+    const [a, b] = await Promise.all([changeOccurrence(ctx, move), changeOccurrence(ctx, move)])
+    assert.deepEqual(a, b)
+    const moved = await getSeries(ctx, { seriesId })
+    assert.deepEqual(moved.occurrences[0], before.occurrences[0])
+    const last = moved.occurrences[1]
+    assert.equal(last.index, 2)
+    assert.equal(last.day, '2032-01-07')
+    assert.equal(last.originalStartTime, original.occurrences[1].startTime)
+    assert.equal(last.booking.plan.steps[0].startTime, '2032-01-08T10:00:00.000Z')
+    assert.equal(last.booking.id, original.occurrences[1].receipt.id)
+    assert.equal(moved.revision, 2)
+    const cancel = { seriesId, key: 'cancel', index: 2, revision: 2, bookingRevision: 2, action: 'cancel' }
+    await changeOccurrence(ctx, cancel)
+    const final = await getSeries(ctx, { seriesId })
+    assert.equal(final.revision, 3)
+    assert.equal(final.occurrences[1].booking.status, 'cancelled')
+    const after = await counts()
+    assert.equal(after[3], 4)
+    assert.equal(after[4], 4)
+    assert.deepEqual(await changeOccurrence(ctx, { ...move, startTime: '2032-01-08T10:00Z' }), a)
+    await assert.rejects(changeOccurrence(ctx, { ...cancel, key: move.key }), { code: 'key_reused' })
+    assert.deepEqual(await getSeries(ctx, { seriesId }), final)
+    assert.deepEqual(await counts(), after)
+  })
+
+  await t.test('concurrent changes based on one revision have a single winner', async () => {
+    const { ctx } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const results = await Promise.allSettled([0, 1].map(index => changeOccurrence(ctx, {
+      seriesId, index, key: 'cancel-' + index, revision: 1, bookingRevision: 1, action: 'cancel',
+    })))
+    assert.deepEqual(results.filter(r => r.status === 'rejected').map(r => r.reason.code), ['stale_revision'])
+    const current = await getSeries(ctx, { seriesId })
+    assert.equal(current.revision, 2)
+    assert.equal(current.occurrences.filter(row => row.booking.status === 'cancelled').length, 1)
+  })
+
+  await t.test('scope and owner guard reads and retries, failed moves leave no changes', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const move = { seriesId, index: 0, key: 'move', action: 'reschedule', revision: 1,
+      bookingRevision: 1, startTime: '2032-01-06T09:00Z' }
+    const before = await counts()
+    await assert.rejects(changeOccurrence(ctx, move), { code: 'slot_taken' })
+    assert.deepEqual(await counts(), before)
+    assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+    move.startTime = '2032-01-06T11:00Z'
+    await changeOccurrence(ctx, move)
+    for (const other of [{ ...ctx, actor: 'other' }, (await setup()).ctx]) {
+      await assert.rejects(getSeries(other, { seriesId }), { code: 'not_found' })
+      await assert.rejects(changeOccurrence(other, move), { code: 'not_found' })
+    }
+  })
+
+  await t.test('standalone edits invalidate the booking revision even with a current series revision', async () => {
+    const { ctx } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const api = createReserve({ storage: () => ctx.storage, clock, outbox: ctx.outbox })
+      .forRequest({ scope: ctx.scope, principal: ctx.actor })
+    await api.bookings.reschedule({ key: 'single', id: occurrences[0].receipt.id,
+      revision: 1, startTime: '2032-01-05T11:00Z' })
+    await assert.rejects(changeOccurrence(ctx, { seriesId, index: 0, key: 'cancel',
+      action: 'cancel', revision: 1, bookingRevision: 1 }), { code: 'stale_revision' })
+    const current = await getSeries(ctx, { seriesId })
+    assert.equal(current.revision, 1)
+    assert.equal(current.occurrences[0].booking.revision, 2)
   })
 })
