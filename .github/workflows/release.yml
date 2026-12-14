@@ -1,8 +1,8 @@
-name: Release
+name: Release Payload 3 plugin
 
 on:
   push:
-    tags: ['v*']
+    tags: ['legacy-v*']
 
 jobs:
   lint:
@@ -85,4 +85,5 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           body_path: ${{ runner.temp }}/notes.md
+          make_latest: "false"
           prerelease: ${{ steps.release.outputs.channel == 'rc' }}

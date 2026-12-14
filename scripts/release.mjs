@@ -1,4 +1,4 @@
-/** Read-only release preflight. Usage: node scripts/release.mjs v5.0.0-rc.1 */
+/** Read-only release preflight. Usage: node scripts/release.mjs legacy-v5.0.0-rc.1 */
 import { existsSync, readFileSync } from 'node:fs'
 
 const json = (file) => JSON.parse(readFileSync(new URL('../' + file, import.meta.url), 'utf8'))
@@ -10,7 +10,7 @@ if (
 ) {
   throw new Error('Review the package identity before publishing')
 }
-if (tag !== 'v' + version || !/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version)) {
+if (tag !== 'legacy-v' + version || !/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version)) {
   throw new Error('Expected the exact package version tag for a stable or RC release')
 }
 const rc = version.includes('-rc.')

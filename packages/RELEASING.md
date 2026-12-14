@@ -1,12 +1,37 @@
 # Standalone Reserve releases
 
 Run these commands in `packages/` with Node 24.22.3 or later on the 24.x line
-and npm 12.2.3. The root project, its v* tags and root .changeset directory
+and npm 12.2.3. The root project, its legacy-v* tags and root .changeset directory
 belong to the separate Payload 3 plugin.
 
 The eight workspaces share a version. Record changes with `npm run changeset`.
 Use the following procedure to promote the reviewed RC to a stable source
 release. npm publication, Git tags and deployment are separate actions.
+
+## Source tags and release notes
+
+Use annotated `reserve-vX.Y.Z` or `reserve-vX.Y.Z-rc.N` tags for the standalone
+engine. The original source milestones are 1.0.0 (c23c454), 1.1.0 (03400e3)
+and 1.2.0 (71ecebf). These tags preserve the package names at each milestone.
+Keep historical `v*`, `relax-v*` and `reserve-0.2.2` references unchanged.
+Only `legacy-v*` triggers the [Payload 3 publication workflow](../docs/releases.md)
+on commits with the new workflow. Older commits retain their original workflows.
+
+From a full checkout of main with tags fetched, run:
+
+```sh
+git fetch origin --tags
+node tags.mjs --latest
+node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"
+```
+
+The first Node command selects the highest stable engine version reachable
+from HEAD. The second checks all eight current manifests and prints only their
+matching Changesets entries. Run the latter on the release checkout before
+tagging. Future engine tag pushes run read-only verification and put these notes
+in the Actions summary. For a GitHub Release, use the reviewed notes and
+mark RCs as prereleases. Reserve Latest for a stable engine release.
+Unfiltered git describe and GitHub's Tags view still include historical tags.
 
 ## Promote the last RC
 

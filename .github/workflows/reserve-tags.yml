@@ -1,0 +1,22 @@
+name: Verify Reserve source tag
+on:
+  push:
+    tags: ['reserve-v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: node tags.mjs "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm ci --no-audit --no-fund
+      - run: npm test

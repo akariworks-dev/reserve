@@ -50,9 +50,9 @@ jobs:
           version=$(node -p "require('./package.json').version")
           expected=latest
           if [[ $version == *-rc.* ]]; then expected=rc; fi
-          test "$(node scripts/release.mjs "v$version")" = "$expected"
-          node scripts/release.mjs "v$version" --notes
-          if node scripts/release.mjs v0-invalid 2>/dev/null; then exit 1; fi
+          test "$(node scripts/release.mjs "legacy-v$version")" = "$expected"
+          node scripts/release.mjs "legacy-v$version" --notes
+          if node scripts/release.mjs "v$version" 2>/dev/null; then exit 1; fi
       - run: pnpm test:int run
       - run: pnpm test:e2e
       - name: Compare Promise and Effect delivery runners

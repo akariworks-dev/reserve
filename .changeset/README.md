@@ -20,5 +20,5 @@ The changeset file is committed with your PR.
 
 1. Run `pnpm changeset:version` to consume all changesets, bump the version, and update CHANGELOG.md
 2. Commit the version bump
-3. Tag with `git tag v<version>` and push the tag
+3. Tag with `git tag legacy-v<version>` and push the tag
 4. The GitHub Action will create a release with the changelog content and publish to npm
