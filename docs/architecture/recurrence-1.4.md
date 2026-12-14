@@ -178,12 +178,54 @@ i próba zapisu zwróci `no_eligible_occurrences`. Odmowa choćby jednej
 wizyty wycofuje całą transakcję wraz ze zdarzeniami. Sukces zwiększa
 rewizję serii o jeden niezależnie od liczby anulowanych wizyt.
 
+## Zbiorowe przenoszenie wizyt
+
+Przykład przesuwa przyszłe wizyty od indeksu 2 o jeden dzień kalendarzowy
+i ustawia godzinę 10:30 w strefie serii. Uruchom go na świeżo utworzonej
+serii przed indywidualnymi zmianami i anulowaniem.
+
+```js
+import { previewSeriesMove, rescheduleSeries } from './contract/recurrence-postgres.js'
+
+const preview = await previewSeriesMove(ctx, {
+  seriesId, fromIndex: 2, shift: { days: 1, time: '10:30' },
+})
+console.log(preview.occurrences, preview.skipped)
+if (preview.available) {
+  const result = await rescheduleSeries(ctx, { ...preview.command, key: 'course-42-move-tail' })
+  console.log(result.revision, result.occurrences)
+}
+```
+
+- Pominięcie `fromIndex` obejmuje wszystkie indeksy od zera. Obowiązują
+  wyłączenia jak przy anulowaniu. Wizyty już przypadające na docelowy
+  termin otrzymują powód `unchanged`. Pusty zakres daje `available: false`.
+- `days` od −365 do 365 liczy się od **aktualnej lokalnej daty** każdej
+  wizyty. Domyślne zero pozwala zmienić samą godzinę. Pole `time` jest
+  wymagane. W czasie powtórzonej godziny można wybrać `fold: 'later'`.
+  Nieistniejąca godzina lokalna przerywa podgląd. Odstępy między etapami
+  pozostają mierzone w czasie rzeczywistym.
+- Pole `rule` opisuje pierwotną serię. Po zbiorowym przesunięciu jej indeksy,
+  daty źródłowe i identyfikatory wizyt pozostają bez zmian. Najnowszy
+  zbiorowy zapis dla danego indeksu stanowi punkt odniesienia do wykrywania
+  indywidualnych wyjątków. Kolejna operacja może więc objąć te same wizyty.
+- [Podgląd](../../packages/contract/recurrence-move.js) czyta jedną migawkę
+  PostgreSQL i zapisuje próbne zmiany w pamięci. Przy ocenie pojemności
+  pomija stare przydziały przenoszonych wizyt i uwzględnia już zaakceptowane
+  nowe przydziały. Pozwala to zająć termin zwalniany w tej samej operacji.
+  Wyniki dotyczą całego zestawu. Po konflikcie ponów podgląd zmienionego
+  zakresu przed kolejną próbą.
+- Zapis ponownie wyznacza terminy i porównuje je z indeksami, rewizjami
+  i chwilami UTC z podglądu. Silnik sprawdza każdą zmianę pod blokadami.
+  Konflikt wycofuje całą transakcję wraz z zadaniami outbox. Ponowienie
+  udanej komendy z tym samym kluczem zwraca pierwotne potwierdzenia.
+
 ## Docelowy model i pozostałe prace
 
 Właściciel może tworzyć i odczytywać serie oraz zmieniać pojedyncze wizyty. Brakuje jeszcze
-odrębnego indeksu wystąpień, zbiorowego przenoszenia terminów, automatycznego
+odrębnego indeksu wystąpień, automatycznego
 przydziału, obsługi delegacji oraz kontraktów HTTP i SDK. Rewizja serii rośnie po każdej
-udanej operacji przez `changeOccurrence`. Bezpośrednie zmiany przez `bookings`
+udanej edycji pojedynczej lub zbiorowej przez moduł serii. Bezpośrednie zmiany przez `bookings`
 zwiększają tylko rewizję wizyty.
 
 

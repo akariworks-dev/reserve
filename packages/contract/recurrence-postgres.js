@@ -5,6 +5,7 @@ import { createReserveFactory } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { shiftPlan } from '../engine/dist/plan.js'
+import { moveSchedule, moveStorage, normalizeShift } from './recurrence-move.js'
 import { previewSeries } from './recurrence-preview.js'
 
 export async function installSeries(pool) {
@@ -95,22 +96,34 @@ async function loadSeries(client, { scope, actor }, seriesId, lock) {
   const current = await client.query(`
     SELECT COALESCE(max(revision), 1) AS revision FROM reserve_series.changes
     WHERE scope=$1 AND series_id=$2`, params)
-  return { ...rows[0], revision: current.rows[0].revision }
+  // A bulk move establishes a new baseline. Individual edits never replace it.
+  const moved = await client.query(`
+    SELECT DISTINCT ON (item->>'index') item
+    FROM reserve_series.changes CROSS JOIN LATERAL jsonb_array_elements(receipt->'occurrences') item
+    WHERE scope=$1 AND series_id=$2 AND intent->>'action'='rescheduleSeries'
+    ORDER BY item->>'index', revision DESC`, params)
+  const baseline = new Map(moved.rows.map(({ item }) => [item.index, item.receipt]))
+  return { ...rows[0], revision: current.rows[0].revision, baseline }
 }
 
 export async function getSeries(options, { seriesId }) {
   const ctx = seriesContext(options)
   return withPostgresTransaction(ctx.pool, async ({ client, storage }) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-    const { intent, receipt, revision } = await loadSeries(client, ctx, seriesId, false)
+    const series = await loadSeries(client, ctx, seriesId, false)
     const { bookings } = ctx.api(storage(ctx.scope))
-    const occurrences = []
-    for (const { index, day, startTime, receipt: original } of receipt.occurrences) {
-      const booking = await bookings.get({ id: original.id })
-      occurrences.push({ index, day, originalStartTime: startTime, booking, exception: isException(original, booking) })
-    }
-    return { seriesId, revision, rule: intent.rule, occurrences }
+    return seriesView(series, bookings)
   })
+}
+
+async function seriesView({ intent, receipt, revision, baseline }, bookings) {
+  const occurrences = []
+  for (const { index, day, startTime, receipt: original } of receipt.occurrences) {
+    const booking = await bookings.get({ id: original.id })
+    const exception = isException(baseline.get(index) ?? original, booking)
+    occurrences.push({ index, day, originalStartTime: startTime, booking, exception })
+  }
+  return { seriesId: receipt.seriesId, revision, rule: intent.rule, occurrences }
 }
 
 export async function changeOccurrence(options, input) {
@@ -147,8 +160,9 @@ async function editSeries(ctx, seriesId, key, intent, apply) {
       return rows[0].receipt
     }
     requireThat(series.revision === intent.revision, 'stale_revision', 409)
-    const { bookings } = ctx.api(storage(ctx.scope))
-    const changes = await apply(series, bookings)
+    const store = storage(ctx.scope)
+    const { bookings } = ctx.api(store)
+    const changes = await apply(series, bookings, client, store)
     const result = { seriesId, revision: series.revision + 1, ...changes }
     await client.query(`
       INSERT INTO reserve_series.changes (scope, series_id, command_key, intent, revision, receipt)
@@ -174,8 +188,12 @@ function skipReason(booking, exception, now) {
 
 export async function previewCancellation(options, { seriesId, fromIndex = 0 }) {
   const series = await getSeries(options, { seriesId })
+  return selectRange(series, fromIndex, (options.clock ?? Date.now)())
+}
+
+function selectRange(series, fromIndex, now) {
+  const { seriesId } = series
   requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < series.rule.count, 'invalid_index')
-  const now = (options.clock ?? Date.now)()
   const targets = []
   const skipped = []
   for (const { index, booking, exception } of series.occurrences) {
@@ -187,19 +205,27 @@ export async function previewCancellation(options, { seriesId, fromIndex = 0 }) 
   return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
 }
 
-export async function cancelSeries(options, input) {
-  fields(input, ['seriesId', 'key', 'revision', 'fromIndex', 'targets'])
+function batchCommand(input, moving) {
+  const keys = ['seriesId', 'key', 'revision', 'fromIndex', 'targets']
+  fields(input, moving ? [...keys, 'shift'] : keys)
   const { seriesId, revision, fromIndex = 0 } = input
   const key = id(input.key)
   requireThat(Number.isSafeInteger(revision) && revision > 0, 'invalid_revision')
   requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < 100, 'invalid_index')
   requireThat(Array.isArray(input.targets) && input.targets.length <= 100, 'invalid_targets')
   const targets = Array.from(input.targets, row => {
-    fields(row, ['index', 'revision'])
+    fields(row, moving ? ['index', 'revision', 'startTime'] : ['index', 'revision'])
     requireThat(Number.isInteger(row.index) && row.index >= fromIndex && row.index < 100 &&
       Number.isSafeInteger(row.revision) && row.revision > 0, 'invalid_targets')
-    return { index: row.index, revision: row.revision }
+    const target = { index: row.index, revision: row.revision }
+    if (moving) target.startTime = instant(row.startTime)
+    return target
   })
+  return { seriesId, key, revision, fromIndex, targets }
+}
+
+export async function cancelSeries(options, input) {
+  const { seriesId, key, revision, fromIndex, targets } = batchCommand(input, false)
   const ctx = seriesContext(options)
   const intent = { action: 'cancelSeries', revision, fromIndex, targets, timezone: ctx.timezone, offering: ctx.offering }
   return editSeries(ctx, seriesId, key, intent, async (series, bookings) => {
@@ -211,7 +237,7 @@ export async function cancelSeries(options, input) {
       try {
         const booking = await bookings.get({ id: original.id })
         const target = targets[occurrences.length]
-        if (skipReason(booking, isException(original, booking), ctx.clock())) {
+        if (skipReason(booking, isException(series.baseline.get(index) ?? original, booking), ctx.clock())) {
           requireThat(target?.index !== index, 'stale_revision', 409)
           continue
         }
@@ -230,6 +256,63 @@ export async function cancelSeries(options, input) {
     const now = ctx.clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     requireThat(earliest > now, 'stale_revision', 409)
+    return { occurrences }
+  })
+}
+
+async function runMoves(ctx, client, store, moves, preview) {
+  const { bookings } = ctx.api(moveStorage(client, ctx.scope, store, moves, preview))
+  const occurrences = []
+  for (const { id, revision, startTime, index } of moves) {
+    try {
+      const receipt = await bookings.reschedule({ id, revision, startTime, key: randomUUID() })
+      occurrences.push(preview ? { index, startTime, available: true } : { index, startTime, receipt })
+    } catch (error) {
+      if (!(error instanceof ReservationError)) throw error
+      error.occurrence = index
+      if (!preview || error.status >= 500) throw error
+      occurrences.push({ index, startTime, available: false, reason: error.code })
+    }
+  }
+  return occurrences
+}
+
+export async function previewSeriesMove(options, input) {
+  fields(input, ['seriesId', 'fromIndex', 'shift'])
+  const { seriesId, fromIndex = 0 } = input
+  const shift = normalizeShift(input.shift)
+  const ctx = seriesContext(options)
+  return withPostgresTransaction(ctx.pool, async ({ client, storage }) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+    const store = storage(ctx.scope)
+    const series = await loadSeries(client, ctx, seriesId, false)
+    const view = await seriesView(series, ctx.api(store).bookings)
+    const now = ctx.clock()
+    const selection = selectRange(view, fromIndex, now)
+    const moves = moveSchedule(view, selection, shift, now)
+    const occurrences = await runMoves(ctx, client, store, moves, true)
+    const available = occurrences.length > 0 && occurrences.every(row => row.available)
+    return { ...selection, available, occurrences }
+  })
+}
+
+export async function rescheduleSeries(options, input) {
+  const { seriesId, key, revision, fromIndex, targets } = batchCommand(input, true)
+  const shift = normalizeShift(input.shift)
+  const ctx = seriesContext(options)
+  const intent = { action: 'rescheduleSeries', revision, fromIndex, shift, targets,
+    timezone: ctx.timezone, offering: ctx.offering }
+  return editSeries(ctx, seriesId, key, intent, async (series, bookings, client, store) => {
+    const view = await seriesView(series, bookings)
+    const now = ctx.clock()
+    const selection = selectRange(view, fromIndex, now)
+    const moves = moveSchedule(view, selection, shift, now)
+    requireThat(JSON.stringify(selection.command.targets) === JSON.stringify(targets), 'stale_revision', 409)
+    requireThat(moves.length, 'no_eligible_occurrences', 409)
+    const occurrences = await runMoves(ctx, client, store, moves, false)
+    const end = ctx.clock()
+    requireThat(Number.isSafeInteger(end), 'invalid_clock')
+    requireThat(moves.every(move => move.start > end && Date.parse(move.startTime) > end), 'stale_revision', 409)
     return { occurrences }
   })
 }

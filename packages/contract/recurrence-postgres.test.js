@@ -7,7 +7,10 @@ import { createReserve, requireCalendar } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { previewAvailability } from './recurrence-availability.js'
-import { cancelSeries, changeOccurrence, createSeries, getSeries, installSeries, previewCancellation } from './recurrence-postgres.js'
+import {
+  cancelSeries, changeOccurrence, createSeries, getSeries, installSeries, previewCancellation,
+  previewSeriesMove, rescheduleSeries,
+} from './recurrence-postgres.js'
 
 const url = process.env.RESERVE_TEST_PG
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
@@ -319,5 +322,150 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       { code: 'stale_revision' })
     assert.deepEqual(await counts(), before)
     assert.deepEqual((await previewCancellation(ctx, { seriesId })).command, command)
+  })
+
+  await t.test('shift into vacated visits, replay once, move back and cancel without creating exceptions', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const before = await counts()
+    const preview = await previewSeriesMove(ctx, { seriesId, shift: { days: 1, time: '09:00' } })
+    assert.deepEqual(await counts(), before)
+    assert.equal(preview.available, true)
+    assert.equal(preview.occurrences[0].startTime, occurrences[1].startTime)
+    const request = { ...preview.command, key: 'later' }
+    const [a, b] = await Promise.all([rescheduleSeries(ctx, request), rescheduleSeries(ctx, request)])
+    assert.deepEqual(a, b)
+    assert.equal(a.revision, 2)
+    assert.deepEqual(await counts(), [3, 6, 6, 6, 6, 1])
+    const moved = await getSeries(ctx, { seriesId })
+    for (const row of moved.occurrences) {
+      assert.equal(row.exception, false)
+      assert.equal(row.booking.id, occurrences[row.index].receipt.id)
+      assert.equal(row.booking.plan.steps[0].startTime, preview.occurrences[row.index].startTime)
+    }
+    const back = await previewSeriesMove(ctx, { seriesId, shift: { days: -1, time: '09:00' } })
+    assert.equal(back.available, true)
+    await rescheduleSeries(ctx, { ...back.command, key: 'earlier' })
+    assert.deepEqual(await rescheduleSeries(ctx, request), a)
+    await assert.rejects(rescheduleSeries(ctx, { ...request, shift: { time: '11:00' } }), { code: 'key_reused' })
+    const cancel = await previewCancellation(ctx, { seriesId })
+    assert.equal(cancel.command.targets.length, 3)
+    assert.equal((await cancelSeries(ctx, { ...cancel.command, key: 'all' })).revision, 4)
+  })
+
+  await t.test('late collision on a required shared resource rolls back moves and outbox', async () => {
+    const { ctx, counts, single } = await setup()
+    const { seriesId } = await createSeries(ctx, { ...input, rule: { ...rule, count: 2 } })
+    const move = { seriesId, shift: { days: 1, time: '09:00' } }
+    const { command, available } = await previewSeriesMove(ctx, move)
+    assert.equal(available, true)
+    await single()
+    const before = await counts()
+    const conflict = await previewSeriesMove(ctx, move)
+    assert.equal(conflict.available, false)
+    assert.equal(conflict.occurrences[1].reason, 'slot_taken')
+    await assert.rejects(rescheduleSeries(ctx, { ...command, key: 'later' }), { code: 'slot_taken', occurrence: 1 })
+    assert.deepEqual(await counts(), before)
+    assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+    assert.deepEqual((await previewSeriesMove(ctx, move)).command, command)
+  })
+
+  await t.test('suffix respects exclusions, individual edits, cancellations and stale snapshots', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, { ...input, rule: {
+      ...rule, count: 6, exclude: ['2032-01-06'],
+    } })
+    await changeOccurrence(ctx, { seriesId, index: 2, key: 'single-move', revision: 1, bookingRevision: 1,
+      action: 'reschedule', startTime: '2032-01-07T10:00Z' })
+    await changeOccurrence(ctx, { seriesId, index: 3, key: 'single-cancel', revision: 2, bookingRevision: 1,
+      action: 'cancel' })
+    const move = { seriesId, fromIndex: 1, shift: { time: '12:00' } }
+    const { command, skipped } = await previewSeriesMove(ctx, move)
+    assert.deepEqual(skipped, [{ index: 2, reason: 'exception' }, { index: 3, reason: 'cancelled' }])
+    assert.deepEqual(command.targets.map(row => row.index), [4, 5])
+    const request = { ...command, key: 'move' }
+    await assert.rejects(rescheduleSeries(ctx, { ...request, targets: command.targets.slice(1) }), { code: 'stale_revision' })
+    await ownerBookings(ctx).confirm({ id: occurrences.at(-1).receipt.id, revision: 1, key: 'confirm' })
+    const before = await counts()
+    await assert.rejects(rescheduleSeries(ctx, request), { code: 'stale_revision' })
+    assert.deepEqual(await counts(), before)
+    const fresh = await previewSeriesMove(ctx, move)
+    await rescheduleSeries(ctx, { ...fresh.command, key: 'move' })
+    const again = await previewSeriesMove(ctx, move)
+    assert.equal(again.available, false)
+    assert.deepEqual(again.skipped.slice(-2), [{ index: 4, reason: 'unchanged' }, { index: 5, reason: 'unchanged' }])
+    assert.equal((await getSeries(ctx, { seriesId })).occurrences[0].booking.revision, 1)
+  })
+
+  await t.test('local day shifts across Warsaw DST preserve multi-step offsets and detect gaps', async () => {
+    const { ctx } = await setup()
+    const timeZone = 'Europe/Warsaw'
+    const options = { ...ctx, timezone: timeZone }
+    const plan = visits([stage, { ...stage, startTime: '2032-01-05T11:00Z' }])
+    const { seriesId } = await createSeries(options, { ...input, plan, rule: { ...rule, timeZone, first: '2032-03-26' } })
+    await assert.rejects(previewSeriesMove(options, { seriesId, shift: { days: 1, time: '02:30' } }),
+      /invalid local start 2032-03-28/)
+    const preview = await previewSeriesMove(options, { seriesId, shift: { days: 1, time: '10:00' } })
+    assert.equal(preview.available, true)
+    assert.deepEqual(preview.occurrences.map(row => row.startTime), [
+      '2032-03-27T09:00:00.000Z', '2032-03-28T08:00:00.000Z', '2032-03-29T08:00:00.000Z',
+    ])
+    await rescheduleSeries(options, { ...preview.command, key: 'dst' })
+    const current = await getSeries(options, { seriesId })
+    assert.equal(current.occurrences[1].booking.plan.steps[1].startTime, '2032-03-28T10:00:00.000Z')
+  })
+
+  await t.test('proposed visits compete with one another in preview and during commit', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, { ...input, rule: { ...rule, count: 2 } })
+    const first = await previewSeriesMove(ctx, { seriesId, fromIndex: 1, shift: { days: -1, time: '11:00' } })
+    await rescheduleSeries(ctx, { ...first.command, key: 'same-day' })
+    const before = await counts()
+    const both = await previewSeriesMove(ctx, { seriesId, shift: { time: '12:00' } })
+    assert.deepEqual(both.occurrences.map(row => row.available), [true, false])
+    assert.equal(both.occurrences[1].reason, 'slot_taken')
+    await assert.rejects(rescheduleSeries(ctx, { ...both.command, key: 'overlap' }),
+      { code: 'slot_taken', occurrence: 1 })
+    assert.deepEqual(await counts(), before)
+    assert.equal((await getSeries(ctx, { seriesId })).revision, 2)
+  })
+
+  await t.test('concurrent cancellation and bulk move cannot overwrite one another', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const move = await previewSeriesMove(ctx, { seriesId, shift: { time: '11:00' } })
+    const cancel = await previewCancellation(ctx, { seriesId })
+    const results = await Promise.allSettled([
+      rescheduleSeries(ctx, { ...move.command, key: 'later' }),
+      cancelSeries(ctx, { ...cancel.command, key: 'cancel' }),
+    ])
+    assert.deepEqual(results.filter(r => r.status === 'rejected').map(r => r.reason.code), ['stale_revision'])
+    const current = await getSeries(ctx, { seriesId })
+    assert.equal(current.revision, 2)
+    assert.deepEqual((await counts()).slice(2), [6, 6, 6, 1])
+    for (const { booking } of current.occurrences) {
+      if (results[0].status === 'fulfilled') assert.ok(booking.plan.steps[0].startTime.includes('T11:00'))
+      else assert.equal(booking.status, 'cancelled')
+    }
+  })
+
+  await t.test('provider coverage and busy time apply to the replacement plans', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const source = { code: 'calendar', version: 'v1', maxAgeMs: 1000, asOf: clock(), coverage: 'complete',
+      intervals: [{ resource: 'pool', blockedStart: Date.parse('2032-01-06T11:00Z'),
+        blockedEnd: Date.parse('2032-01-06T12:00Z') }] }
+    const options = { ...ctx, plugins: [requireCalendar(source)], providers: [source] }
+    const move = { seriesId, shift: { time: '11:00' } }
+    const before = await counts()
+    const blocked = await previewSeriesMove(options, move)
+    assert.deepEqual(blocked.occurrences.map(row => row.available), [true, false, true])
+    await assert.rejects(rescheduleSeries(options, { ...blocked.command, key: 'busy' }), { occurrence: 1 })
+    const incomplete = { ...options, providers: [{ ...source, intervals: [],
+      coverage: { from: Date.parse(rule.first), to: Date.parse('2032-01-07') } }] }
+    await assert.rejects(previewSeriesMove(incomplete, move), { code: 'calendar_unavailable', occurrence: 2 })
+    await assert.rejects(rescheduleSeries(incomplete, { ...blocked.command, key: 'gap' }),
+      { code: 'calendar_unavailable', occurrence: 2 })
+    assert.deepEqual(await counts(), before)
   })
 })
