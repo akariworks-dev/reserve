@@ -87,6 +87,8 @@ try {
     import { webhooks } from '@akariworks/reserve-webhooks'
     import { createCalendarStore } from '@akariworks/reserve-calendar'
     assert.equal(typeof createCalendarStore, 'function')
+    import { microsoftSchedule } from '@akariworks/reserve-calendar/microsoft'
+    assert.equal(typeof microsoftSchedule, 'function')
     const store = memoryStorage({ resources: [], services: [] })
     const reserve = createReserve({ storage: () => store, plugins: [
       bookingWindow({ minimumNoticeMinutes: 10 }),

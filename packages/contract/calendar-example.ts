@@ -38,3 +38,15 @@ export async function connect(pool: Pool, accessToken: () => Promise<string>) {
     read: () => shared.read(binding),
   }
 }
+import { microsoftSchedule } from '@akariworks/reserve-calendar/microsoft'
+
+export function outlook(accessToken: () => Promise<string>) {
+  const account = { ...binding, code: 'outlook', bindingId: 'tenant-account-room-v1' }
+  const source = microsoftSchedule({ binding: account, mailbox: 'room@example.org', accessToken })
+  calendars.bind(account)
+  return {
+    account,
+    sync: (from: number, to: number) => calendars.refresh(account, { from, to }, source),
+    read: () => calendars.read(account),
+  }
+}

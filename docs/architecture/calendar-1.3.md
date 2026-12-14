@@ -1,4 +1,10 @@
-# Import zajętości w 1.3.0-rc.2
+# Import zajętości w 1.3.0-rc.3
+
+[Adapter Outlook](../../packages/calendar/README.md#microsoft-graph-and-outlook) pobiera harmonogram jednej skrzynki przez Microsoft Graph. Aplikacja dostarcza token delegowany konta służbowego lub szkolnego z uprawnieniem Calendars.ReadBasic. Zakres musi być krótszy niż 62 dni. Zmiana konta, organizacji lub skrzynki wymaga nowego bindingId.
+
+Adapter odczytuje godziny UTC z scheduleItems. Rezerwacje wstępne, nieobecność, zajętość i praca poza biurem blokują zasób. Nieznany status, błąd skrzynki lub niepełna odpowiedź przerywają odświeżanie. Testy obejmują symulowane odpowiedzi HTTP. Integracja nie zapisuje wydarzeń w Outlooku.
+
+## Zakres RC2
 
 [Konfiguracja PostgreSQL i Google FreeBusy](../../packages/calendar/README.md#postgresql-and-google-calendar) używa dwóch opcjonalnych ścieżek importu. Host dostarcza aktualny token OAuth i uruchamia zadanie synchronizacji. Adapter pobiera tylko okresy zajętości. Nie zapisuje tokenu ani danych wydarzeń w bazie.
 

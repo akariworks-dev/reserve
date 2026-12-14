@@ -47,21 +47,21 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0.tgz ./vendor/akariw
 
 ## Calendar preview
 
-Use `@akariworks/reserve@1.3.0-rc.2` with the same version of each companion package.
-The optional ninth package is part of 1.3.0-rc.2. Build the candidate with
+Use `@akariworks/reserve@1.3.0-rc.3` with the same version of each companion package.
+The optional ninth package is part of 1.3.0-rc.3. Build the candidate with
 `npm ci` and `npm run pack:local` in its `packages/` directory. Check the
 checksums and copy the archives into your application as described above.
 Install the candidate in a separate test application with a matching storage adapter.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.3.0-rc.2.tgz ./vendor/akariworks-reserve-1.3.0-rc.2.tgz ./vendor/akariworks-reserve-calendar-1.3.0-rc.2.tgz ./vendor/akariworks-reserve-postgres-1.3.0-rc.2.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.3.0-rc.3.tgz ./vendor/akariworks-reserve-1.3.0-rc.3.tgz ./vendor/akariworks-reserve-calendar-1.3.0-rc.3.tgz ./vendor/akariworks-reserve-postgres-1.3.0-rc.3.tgz
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
 refresh all pages outside the booking transaction and pass fresh snapshots to
 each request. Configure `requireCalendar` even during outages. An incomplete
 refresh keeps the previous data until its original expiry. The default store
-is scoped to a single process. Use the PostgreSQL store for multiple workers. The Google FreeBusy adapter reads one calendar with a host-provided OAuth token. Microsoft support is planned.
+is scoped to a single process. Use the PostgreSQL store for multiple workers. The Google FreeBusy adapter reads one calendar with a host-provided OAuth token. The Microsoft Graph adapter reads one Outlook schedule with a delegated work or school account.
 
 ## Choose an entry point
 

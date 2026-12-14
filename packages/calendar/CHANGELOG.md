@@ -1,5 +1,16 @@
 # @akariworks/reserve-calendar
 
+## 1.3.0-rc.3
+
+### Minor Changes
+
+- Read Outlook availability through Microsoft Graph getSchedule. Keep busy, tentative, out-of-office and working-elsewhere intervals without retaining event details.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.3.0-rc.3
+- @akariworks/reserve@1.3.0-rc.3
+
 ## 1.3.0-rc.2
 
 ### Minor Changes

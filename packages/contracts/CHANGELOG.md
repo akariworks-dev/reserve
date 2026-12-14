@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.3.0-rc.3
+
+- Align the package version with the Microsoft Graph candidate.
+
 ## 1.3.0-rc.2
 
 - Align the package version with the PostgreSQL and Google calendar candidate.

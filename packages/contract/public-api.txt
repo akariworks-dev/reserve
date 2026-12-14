@@ -630,6 +630,13 @@ export declare function googleFreeBusy(options: {
     timeoutMs?: number;
 }): CalendarSource;
 export declare function installCalendarStore(db: Database): Promise<void>;
+export declare function microsoftSchedule(options: {
+    binding: Pick<Binding, 'scope' | 'bindingId'>;
+    mailbox: string;
+    accessToken: () => Promise<string>;
+    request?: typeof fetch;
+    timeoutMs?: number;
+}): CalendarSource;
 export declare function toSnapshot(binding: Binding, batch: BusyBatch): CalendarSnapshot;
 export type Binding = {
     scope: string;
@@ -688,6 +695,10 @@ type Database = {
 @akariworks/reserve-calendar/google
 JS googleFreeBusy:function
 TS googleFreeBusy
+
+@akariworks/reserve-calendar/microsoft
+JS microsoftSchedule:function
+TS microsoftSchedule
 
 @akariworks/reserve-calendar/postgres
 JS createPostgresCalendarStore:function installCalendarStore:function

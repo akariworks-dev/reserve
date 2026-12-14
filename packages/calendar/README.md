@@ -1,6 +1,6 @@
 # @akariworks/reserve-calendar
 
-Import busy time into Reserve 1.3.0-rc.2 from a server-side adapter. Use the
+Import busy time into Reserve 1.3.0-rc.3 from a server-side adapter. Use the
 matching contracts, engine and calendar archives. The stable npm release 1.2.0
 does not include this package.
 
@@ -100,3 +100,39 @@ with a 10-second default timeout. Network errors propagate to the scheduler.
 Quota and server responses use the retry budget. HTTP 401, non-quota 403, 404
 and calendar notFound invalidate the binding. Restore authorization and bind
 again before refreshing. No OAuth login UI or event writes are included.
+
+## Microsoft Graph and Outlook
+
+Use the [getSchedule API](https://learn.microsoft.com/graph/api/calendar-getschedule?view=graph-rest-1.0)
+with a delegated work or school account and the Calendars.ReadBasic permission.
+The host manages sign-in, token renewal and the sync schedule. Personal accounts
+and application-only tokens are outside this adapter's scope.
+
+```ts
+import { microsoftSchedule } from '@akariworks/reserve-calendar/microsoft'
+
+export function outlook(accessToken: () => Promise<string>) {
+  const account = { ...binding, code: 'outlook', bindingId: 'tenant-account-room-v1' }
+  const source = microsoftSchedule({ binding: account, mailbox: 'room@example.org', accessToken })
+  calendars.bind(account)
+  return {
+    account,
+    sync: (from: number, to: number) => calendars.refresh(account, { from, to }, source),
+    read: () => calendars.read(account),
+  }
+}
+```
+
+Use the shared PostgreSQL store above for multiple processes and await bind
+and read. Register requireCalendar(account) and include each fresh snapshot
+in providers. Assign a unique bindingId for the tenant, account and mailbox.
+Rotate it whenever the mapping changes. Request less than 62 days including
+buffers. After a schedule size error, reduce the planning horizon. Each
+successful refresh replaces the entire window for that binding.
+
+The adapter asks for UTC schedule items. Busy, tentative, out-of-office and
+working-elsewhere events block the resource. Only explicit free items are
+ignored. Invalid or partial results leave the last snapshot untouched.
+HTTP 401, 403 and 404 remove the binding. After authorization is restored,
+bind again and refresh. HTTP 429 and server errors use the store retry budget.
+The adapter never writes events or stores subjects, locations or tokens.

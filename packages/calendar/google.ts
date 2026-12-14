@@ -1,9 +1,5 @@
-import { requireThat } from '@akariworks/reserve-contracts'
+import { valid, retry } from './http.js'
 import type { Binding, CalendarSource } from './index.js'
-
-function valid(value: unknown): asserts value {
-  requireThat(!!value, 'calendar_unavailable', 503)
-}
 
 function timestamp(value: unknown) {
   valid(typeof value === 'string' &&
@@ -44,10 +40,7 @@ export function googleFreeBusy(options: {
       if (reason !== 'rateLimitExceeded' && reason !== 'userRateLimitExceeded') return { revoked: true }
     }
     if (response.status === 403 || response.status === 429 || response.status >= 500) {
-      const header = response.headers.get('retry-after')
-      const delay = header === null ? 1000 : /^\d+$/.test(header)
-        ? Number(header) * 1000 : Math.max(0, Date.parse(header) - Date.now())
-      return { retryAfterMs: Number.isFinite(delay) ? delay : 1000 }
+      return retry(response)
     }
     if (response.status === 401 || response.status === 404) return { revoked: true }
     valid(response.ok)

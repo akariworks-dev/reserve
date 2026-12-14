@@ -2,7 +2,7 @@
 
 Typed HTTP client for Reserve availability and bookings. Connect a browser application to the Reserve HTTP handlers.
 
-Stable 1.2.0 is available as [@akariworks/reserve-sdk](https://www.npmjs.com/package/@akariworks/reserve-sdk) on npm. For this release candidate, use the matching 1.3.0-rc.2 archives.
+Stable 1.2.0 is available as [@akariworks/reserve-sdk](https://www.npmjs.com/package/@akariworks/reserve-sdk) on npm. For this release candidate, use the matching 1.3.0-rc.3 archives.
 
 ```sh
 npm install @akariworks/reserve-sdk@1.2.0
