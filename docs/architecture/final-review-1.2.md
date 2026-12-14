@@ -33,3 +33,7 @@ Dodatkowo sprawdzono przydział automatyczny na archiwach RC2, RC3, RC4 i 1.2.0.
 ## Zakres wydania
 
 [Procedura wydania](../../packages/RELEASING.md) obejmuje przygotowanie kodu i lokalnych archiwów. Polecenie `stage:rc` w trybie próbnym prawidłowo odrzuciło 1.2.0. Wydanie źródłowe nie uruchamia publikacji npm, tworzenia tagu Git ani wdrożenia. [Instalacja lokalna](../../packages/integration.md#build-from-source) korzysta z archiwów wskazanych w pliku `SHA256SUMS`.
+
+## Aktualizacja po publikacji · 14 grudnia 2026
+
+Wszystkie osiem pakietów jest dostępnych w npm w wersji 1.2.0 na kanale `latest`. [Instrukcja instalacji](../../packages/integration.md#install-from-npm) opisuje osobno serwer PostgreSQL i klienta HTTP. Kod źródłowy silnika oznaczono tagiem [reserve-v1.2.0](https://github.com/akariworks-dev/reserve/tree/reserve-v1.2.0). Tag `v1.2.0` należy do starszej wtyczki.

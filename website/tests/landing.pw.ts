@@ -212,7 +212,10 @@ test("engine documentation and Payload 3 downloads use their own versions", asyn
   await expect(page.locator(".setup h2")).toContainText(version);
   await page.locator(".intro .install").click();
   await expect(page.locator("h1")).toContainText(engineVersion);
-  await page.goto("/integration/");
+  await page.goto("/");
+  await page.getByRole("link", { name: /Install Reserve from npm/ }).click();
+  await expect(page).toHaveURL(/integration\/#install-from-npm$/);
+  await expect(page.locator("main #install-from-npm")).toBeVisible();
   await expect(page.locator("h1")).toContainText(engineVersion);
   await expect(page.locator("main")).toContainText("akariworks-reserve-" + engineVersion + ".tgz");
   await expect(page.locator("main")).toContainText("@akariworks/reserve@" + engineVersion);
