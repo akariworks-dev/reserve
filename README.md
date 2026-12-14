@@ -1,6 +1,8 @@
-# Reserve
+[![AKARI Works — Reserve](assets/reserve-banner.svg)](https://akariworks.dev/reserve/)
 
 Headless TypeScript booking engine for multi-step visits, shared resources and transactional checkout.
+
+[Documentation](https://akariworks.dev/reserve/) · [Playground](https://akariworks.dev/reserve/playground/) · [AI & Agents](https://akariworks.dev/ai/#reserve-booking)
 
 ```sh
 npm install @akariworks/reserve@1.3.0

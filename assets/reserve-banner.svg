@@ -1,0 +1,164 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="name">
+<title id="name">AKARI Works — Reserve</title>
+<rect width="1200" height="340" rx="18" fill="#fff5e5"/>
+<path fill="#2345ce" d="M0 18Q0 0 18 0V340Q0 340 0 322Z"/>
+<g transform="translate(80 58) scale(.134)"><path fill-rule="evenodd" fill="#ED300B" transform="scale(.36)" d="M344 0 344,284.508 416.995,242.364 524,304.144 524,416.144 590,454.249 656,416.144V0Z M1000 538.542 704,367.646 704,451.933 596.995,513.713 500,457.713 434,495.818 434,572.028 742.256 750H1000Z M0 750H257.744 L452,637.846 379.005,595.703 379.005,472.144 476,416.144 476,339.933 410,301.828 0 538.542Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(412 30)" d="M0 210 97 0H190L262 144V0H340V71L407 0H497L413 93L475 165L545 0H638L712 144V0H846C898 0 931 25 931 70C931 103 914 123 884 135L937 210V0H1016V210H846L789 140V210H655L641 178H555L541 210H403L340 134V210H202L189 178H100L86 210Z M117 131H171L144 70Z M571 131H625L598 70Z M786 55H833C861 55 861 87 833 87H786Z"/></g>
+<g transform="translate(80 149) scale(.8)"><g transform="translate(0 3) scale(1)"><path fill-rule="evenodd" fill="#100F0E" transform="translate(0 0)" d="M0 100V0H64Q105 0 105 35Q105 59 82 66L110 100H65L38 66V100Z M38 27V44H56Q67 44 67 35.5T56 27Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(112 0)" d="M0 0H89V26H37V37H83V62H37V74H89V100H0Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(205 0)" d="M103 32H66Q65 23 51 23Q39 23 39 29C39 41 105 30 105 67Q105 102 52 102Q1 102 0 67H39Q41 77 54 77Q67 77 67 71C67 58 2 70 2 32Q2 -2 52 -2Q101 -2 103 32Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(314 0)" d="M0 0H89V26H37V37H83V62H37V74H89V100H0Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(407 0)" d="M0 100V0H64Q105 0 105 35Q105 59 82 66L110 100H65L38 66V100Z M38 27V44H56Q67 44 67 35.5T56 27Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(519 0)" d="M0 0H42L61 57L80 0H122L81 100H41Z"/><path fill-rule="evenodd" fill="#100F0E" transform="translate(645 0)" d="M0 0H89V26H37V37H83V62H37V74H89V100H0Z"/></g></g>
+<g transform="translate(725 11) scale(.65)">
+<defs>
+<pattern id="grid" width="68" height="39.25981830489456" patternUnits="userSpaceOnUse">
+<path d="M0 0L68 39.25981830489456M0 39.25981830489456L68 0" fill="none" stroke="#100f0e" stroke-opacity=".16" stroke-width=".7"></path></pattern>
+<pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
+<path d="M0 0V5" stroke="#100f0e" stroke-width="2" opacity="1"></path></pattern>
+<g id="book" stroke="#100f0e" stroke-width="2.5" stroke-linejoin="round">
+<path fill="#fff5e5" d="M0 0 238 137.41 34 255.19 -204 117.78Z"></path>
+<path fill="#100f0e" d="M-204 117.78 34 255.19v23l-238-137.41Z"></path>
+<path fill="#fff5e5" d="M34 255.19 238 137.41v23L34 278.19Z"></path>
+<path fill="url(#hatch)" d="M34 255.19 238 137.41v23L34 278.19Z"></path>
+<path stroke="#fff5e5" stroke-width="3" d="M-185 140l32 18.5"></path></g></defs>
+<rect x="4" y="12" width="592" height="466" fill="url(#grid)"></rect>
+<g transform="translate(283 94)">
+<use xlink:href="#book" y="67"></use>
+<use xlink:href="#book" y="33"></use>
+<use xlink:href="#book"></use>
+<g transform="matrix(1 0.5773502691896258 -1 0.5773502691896258 0 0)" stroke="#100f0e" stroke-width="2">
+<path fill="#2345ce" d="M0 0h238v34H0Z"></path>
+<g transform="translate(0 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">1</text></g>
+<g transform="translate(34 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">2</text></g>
+<g transform="translate(68 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">3</text></g>
+<g transform="translate(102 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">4</text></g>
+<g transform="translate(136 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">5</text></g>
+<g transform="translate(170 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">6</text></g>
+<g transform="translate(204 34)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">7</text></g>
+<g transform="translate(0 68)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">8</text></g>
+<g transform="translate(34 68)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">9</text></g>
+<g transform="translate(68 68)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">10</text></g>
+<g transform="translate(102 68)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">11</text></g>
+<g transform="translate(136 68)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">12</text></g>
+<g transform="translate(170 68)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">13</text></g>
+<g transform="translate(204 68)">
+<rect width="34" height="34" fill="#100f0e"></rect></g>
+<g transform="translate(0 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">15</text></g>
+<g transform="translate(34 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">16</text></g>
+<g transform="translate(68 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">17</text></g>
+<g transform="translate(102 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">18</text></g>
+<g transform="translate(136 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">19</text></g>
+<g transform="translate(170 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">20</text></g>
+<g transform="translate(204 102)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">21</text></g>
+<g transform="translate(0 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">22</text></g>
+<g transform="translate(34 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">23</text></g>
+<g transform="translate(68 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">24</text></g>
+<g transform="translate(102 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">25</text></g>
+<g transform="translate(136 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">26</text></g>
+<g transform="translate(170 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">27</text></g>
+<g transform="translate(204 136)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">28</text></g>
+<g transform="translate(0 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">29</text></g>
+<g transform="translate(34 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">30</text></g>
+<g transform="translate(68 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect>
+<text x="17" y="23" text-anchor="middle" fill="#100f0e" stroke="none" font-size="16" font-family="Helvetica,Arial" font-weight="700">31</text></g>
+<g transform="translate(102 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect></g>
+<g transform="translate(136 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect></g>
+<g transform="translate(170 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect></g>
+<g transform="translate(204 170)">
+<rect width="34" height="34" fill="#fff5e5"></rect></g></g>
+<g transform="translate(2 18.47)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(36 38.099999999999994)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(70 57.73)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(104 77.36)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(138 96.99)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(172 116.61999999999999)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(206 136.25)">
+<ellipse rx="8" ry="5" fill="#100f0e"></ellipse>
+<path d="M0 0C-6 -26 18 -53 26 -20" fill="none" stroke="#100f0e" stroke-width="10" stroke-linecap="round"></path>
+<path d="M0 -2C-6 -26 18 -53 26 -20" fill="none" stroke="#fff5e5" stroke-width="4" stroke-linecap="round"></path></g>
+<g transform="translate(136 176.66918237202552)">
+<path d="M-34 0v-188 M34 0v-188 M0 19.62990915244728v-188" stroke="#100f0e" stroke-dasharray="4 4" stroke-opacity=".6" fill="none"></path>
+<g transform="translate(0 -188)" stroke="#100f0e" stroke-width="2" stroke-linejoin="round">
+<g transform="translate(0 19.62990915244728)">
+<g transform="skewY(30)">
+<rect x="-34" width="34" height="18" fill="#100f0e"></rect></g>
+<g transform="skewY(-30)">
+<rect width="34" height="18" fill="#2345ce"></rect></g></g>
+<g transform="matrix(1 0.5773502691896258 -1 0.5773502691896258 0 0)">
+<rect x="-17" y="-17" width="34" height="34" fill="#2345ce"></rect>
+<path d="M100 0 187 50V150L100 200 13 150V50Z M87 35H113V92L157 118 144 141 87 108Z" transform="translate(-13.3 -13.3) scale(.133)" fill-rule="evenodd" stroke="none" fill="#fff5e5"></path></g></g></g></g></g></svg>
