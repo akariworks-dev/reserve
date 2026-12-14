@@ -23,3 +23,18 @@ export function checkout(storage: Storage, principal: string) {
     scope: binding.scope, principal, providers: snapshot ? [snapshot] : [],
   })
 }
+
+import type { Pool } from 'pg'
+import { googleFreeBusy } from '@akariworks/reserve-calendar/google'
+import { createPostgresCalendarStore, installCalendarStore } from '@akariworks/reserve-calendar/postgres'
+
+export async function connect(pool: Pool, accessToken: () => Promise<string>) {
+  await installCalendarStore(pool)
+  const shared = createPostgresCalendarStore(pool)
+  await shared.bind(binding)
+  const google = googleFreeBusy({ binding, calendarId: 'primary', accessToken })
+  return {
+    sync: (from: number, to: number) => shared.refresh(binding, { from, to }, google),
+    read: () => shared.read(binding),
+  }
+}

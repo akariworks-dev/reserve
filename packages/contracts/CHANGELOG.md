@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.3.0-rc.2
+
+- Align the package version with the PostgreSQL and Google calendar candidate.
+
 ## 1.3.0-rc.1
 
 - Align the package version with the calendar release candidate. No API changes.

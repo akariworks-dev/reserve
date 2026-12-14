@@ -381,3 +381,56 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     }
   })
 })
+
+test('calendar snapshots survive pool replacement and fence concurrent workers', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
+  const { installCalendarStore, createPostgresCalendarStore } = await import('@akariworks/reserve-calendar/postgres')
+  const target = new URL(url)
+  assert.equal(target.hostname, '127.0.0.1')
+  assert.equal(target.pathname, '/reserve_contract')
+  assert.equal(target.search, '')
+  const first = new Pool({ connectionString: url, max: 1 })
+  const second = new Pool({ connectionString: url, max: 1 })
+  t.after(() => Promise.all([first.end(), second.end()]))
+  await installCalendarStore(first)
+  await installCalendarStore(second)
+  let now = clock()
+  const a = createPostgresCalendarStore(first, { clock: () => now })
+  const b = createPostgresCalendarStore(second, { clock: () => now })
+  const binding = { scope: randomUUID(), code: 'staff', resource: 'staff0', bindingId: 'v1', maxAgeMs: 100 }
+  const other = { ...binding, scope: randomUUID() }
+  const coverage = { from: 1, to: 1000 }
+  const page = { scope: binding.scope, bindingId: 'v1', busy: [{ start: 5, end: 9 }], version: 'a', coverage, complete: true }
+  await a.bind(binding)
+  await b.bind(other)
+  await a.refresh(binding, coverage, async () => page)
+  await b.bind(binding)
+  assert.equal((await b.read(binding)).version, 'a')
+  assert.equal(await b.read(other), undefined)
+  const attempt = async action => {
+    const entered = Promise.withResolvers()
+    const finish = Promise.withResolvers()
+    const pending = a.refresh(binding, coverage, async () => {
+      entered.resolve()
+      return finish.promise
+    })
+    await entered.promise
+    assert.equal(first.idleCount, 1)
+    await action()
+    finish.resolve(page)
+    assert.equal(await pending, false)
+  }
+  await attempt(() => b.refresh(binding, coverage, async () => ({ ...page, version: 'b' })))
+  assert.equal((await a.read(binding)).version, 'b')
+  await assert.rejects(a.refresh(binding, coverage, async () => ({ ...page, complete: false })))
+  assert.equal((await b.read(binding)).version, 'b')
+  await attempt(async () => { await b.revoke(binding); await b.bind(binding) })
+  assert.equal(await a.read(binding), undefined)
+  const updated = { ...binding, bindingId: 'v2', resource: 'staff1' }
+  await attempt(() => b.bind(updated))
+  await a.refresh(updated, coverage, async () => ({ ...page, bindingId: 'v2' }))
+  assert.equal((await b.read(updated)).intervals[0].resource, 'staff1')
+  now += 101
+  assert.equal(await a.read(updated), undefined)
+  await b.revoke(updated)
+  await a.revoke(other)
+})

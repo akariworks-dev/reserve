@@ -1,5 +1,16 @@
 # @akariworks/reserve-calendar
 
+## 1.3.0-rc.2
+
+### Minor Changes
+
+- Persist calendar snapshots across workers in PostgreSQL and import Google Calendar FreeBusy with a host-provided OAuth token.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.3.0-rc.2
+- @akariworks/reserve@1.3.0-rc.2
+
 ## 1.3.0-rc.1
 
 ### Minor Changes

@@ -616,6 +616,20 @@ export declare function createCalendarStore(options?: {
     maxPages?: number;
     retries?: number;
 }): CalendarStore;
+export declare function createPostgresCalendarStore(db: Database, options?: Parameters<typeof createCalendarStore>[0]): {
+    bind(binding: Binding): Promise<void>;
+    revoke(binding: Binding): Promise<void>;
+    read(binding: Binding): Promise<CalendarSnapshot | undefined>;
+    refresh(input: Binding, window: CalendarWindow, source: CalendarSource): Promise<boolean>;
+};
+export declare function googleFreeBusy(options: {
+    binding: Pick<Binding, 'scope' | 'bindingId'>;
+    calendarId: string;
+    accessToken: () => Promise<string>;
+    request?: typeof fetch;
+    timeoutMs?: number;
+}): CalendarSource;
+export declare function installCalendarStore(db: Database): Promise<void>;
 export declare function toSnapshot(binding: Binding, batch: BusyBatch): CalendarSnapshot;
 export type Binding = {
     scope: string;
@@ -665,6 +679,19 @@ export type CalendarWindow = Readonly<{
     from: number;
     to: number;
 }>;
+type Database = {
+    query(sql: string, values?: unknown[]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+};
+
+@akariworks/reserve-calendar/google
+JS googleFreeBusy:function
+TS googleFreeBusy
+
+@akariworks/reserve-calendar/postgres
+JS createPostgresCalendarStore:function installCalendarStore:function
+TS createPostgresCalendarStore installCalendarStore
 
 @akariworks/reserve-contracts
 JS ReservationError:function fields:function id:function instant:function mapOperations:function normalizePlan:function operations:object requireThat:function

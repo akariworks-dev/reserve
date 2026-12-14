@@ -7,6 +7,10 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Use PostgreSQL to share snapshots between workers. The Google FreeBusy adapter reads busy intervals with a server-provided OAuth token. See the [calendar installation guide](/integration/#calendar-preview).
+
+### Standalone engine 1.3.0-rc.1
+
 The [calendar preview](/integration/#calendar-preview) imports paginated busy intervals for a resource. It keeps the previous snapshot during an incomplete refresh and rejects late responses after a binding changes. The stable npm release remains 1.2.0.
 
 ### Standalone engine 1.2.0

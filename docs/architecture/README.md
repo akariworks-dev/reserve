@@ -1,6 +1,6 @@
 # Architektura Reservation Engine
 
-[Kalendarze 1.3.0-rc.1](./calendar-1.3.md) opisują import zajętości i ograniczenia magazynu w pamięci.
+[Kalendarze 1.3.0-rc.2](./calendar-1.3.md) opisują Google FreeBusy oraz magazyny w pamięci i w PostgreSQL.
 
 [Samodzielny silnik 1.2.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
 

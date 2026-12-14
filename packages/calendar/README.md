@@ -1,6 +1,6 @@
 # @akariworks/reserve-calendar
 
-Import busy time into Reserve 1.3.0-rc.1 from a server-side adapter. Use the
+Import busy time into Reserve 1.3.0-rc.2 from a server-side adapter. Use the
 matching contracts, engine and calendar archives. The stable npm release 1.2.0
 does not include this package.
 
@@ -60,5 +60,43 @@ An external busy interval blocks the full resource quantity.
 
 The store keeps one rolling window per scope and code in one process. It starts
 empty on restart. Use distinct codes for multiple sources on one resource.
-Multi-process hosts need shared coordination and persistence. External events
-can change after refresh. No provider credentials or remote writes are handled here.
+External events can change after refresh.
+
+## PostgreSQL and Google Calendar
+
+Use a dedicated database role for installation and pass an autocommit pg Pool.
+Install once before workers start. This creates the reserve_calendar schema and
+its snapshots table. Runtime workers need schema usage, table read/write and
+access to the identity sequence. Keep credentials outside this table.
+
+```ts
+import type { Pool } from 'pg'
+import { googleFreeBusy } from '@akariworks/reserve-calendar/google'
+import { createPostgresCalendarStore, installCalendarStore } from '@akariworks/reserve-calendar/postgres'
+
+export async function connect(pool: Pool, accessToken: () => Promise<string>) {
+  await installCalendarStore(pool)
+  const shared = createPostgresCalendarStore(pool)
+  await shared.bind(binding)
+  const google = googleFreeBusy({ binding, calendarId: 'primary', accessToken })
+  return {
+    sync: (from: number, to: number) => shared.refresh(binding, { from, to }, google),
+    read: () => shared.read(binding),
+  }
+}
+```
+
+Use the binding defined above. Run setup with trusted configuration, then call
+sync from a scheduled task. Await read before creating each Reserve request.
+PostgreSQL orders refresh attempts before network I/O and conditionally replaces
+the snapshot after a successful response. Rebinding or revoking invalidates
+earlier attempts. All workers must use synchronized clocks.
+
+The host obtains and renews the Google OAuth token. Request the
+`https://www.googleapis.com/auth/calendar.freebusy` scope for the user's own
+calendar. Use an account-specific bindingId and rotate it when the account or
+calendar changes. The adapter sends one read-only [FreeBusy query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query)
+with a 10-second default timeout. Network errors propagate to the scheduler.
+Quota and server responses use the retry budget. HTTP 401, non-quota 403, 404
+and calendar notFound invalidate the binding. Restore authorization and bind
+again before refreshing. No OAuth login UI or event writes are included.

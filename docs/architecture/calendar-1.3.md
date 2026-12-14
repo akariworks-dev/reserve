@@ -1,15 +1,21 @@
-# Import zajętości w 1.3.0-rc.1
+# Import zajętości w 1.3.0-rc.2
+
+[Konfiguracja PostgreSQL i Google FreeBusy](../../packages/calendar/README.md#postgresql-and-google-calendar) używa dwóch opcjonalnych ścieżek importu. Host dostarcza aktualny token OAuth i uruchamia zadanie synchronizacji. Adapter pobiera tylko okresy zajętości. Nie zapisuje tokenu ani danych wydarzeń w bazie.
+
+Magazyn PostgreSQL przechowuje jedną migawkę dla pary klient i kod. Numer próby nadaje przed połączeniem z Google. Warunkowy zapis sprawdza generację powiązania i numer ostatniej udanej publikacji. Usunięcie i ponowne utworzenie powiązania unieważnia trwające próby. Operacje sieciowe odbywają się poza transakcją. Osobny schemat reserve_calendar wymaga uwzględnienia w kopiach zapasowych.
+
+## Zakres RC1
 
 [Moduł kalendarzy](../../packages/calendar/README.md) dostarcza dane do istniejącego kontraktu CalendarSnapshot. Aplikacja wiąże zasób z kodem kalendarza i identyfikatorem powiązania w ramach klienta (scope). Przy zmianie konta, kalendarza lub zasobu trzeba nadać nowy bindingId. Każde źródło otrzymuje własny kod.
 
-## Odświeżanie
+### Odświeżanie
 
 1. Zadanie aplikacji wywołuje refresh poza transakcją rezerwacji. Adapter rozwiązuje strefy czasowe, zdarzenia cykliczne i wyjątki. Dla całego dnia przelicza dwie lokalne północe. Przedziały w milisekundach Unix obejmują początek i wykluczają koniec.
 2. Magazyn składa strony o wspólnej wersji i zakresie. Publikuje wynik po ostatniej stronie. Pusta lista oznacza brak zajętości tylko po udanym odczycie. Błąd zachowuje poprzednią migawkę i jej pierwotny czas ważności. Cofnięcie dostępu usuwa powiązanie.
 3. Każde wyszukiwanie i nowa komenda pobierają aktualną migawkę. Wymagania requireCalendar pozostają aktywne nawet po utracie danych. Brak pokrycia planu wraz z buforami powoduje błąd calendar_unavailable (503).
 4. Przedział zajętości blokuje pełną pojemność zasobu. Nie wpływa na obciążenie używane do rankingu wykonawców.
 
-Magazyn utrzymuje jedno okno na klienta i kod w pamięci procesu. Po restarcie wymaga ponownego odczytu. Wdrożenie wieloprocesowe wymaga wspólnego magazynu i koordynacji zapisów. Zmiany po stronie dostawcy mogą nastąpić już po odczycie. Moduł nie gwarantuje wyłączności poza Reserve.
+Magazyn w pamięci utrzymuje jedno okno na klienta i kod w pamięci procesu. Po restarcie wymaga ponownego odczytu. Wdrożenie wieloprocesowe wymaga wspólnego magazynu i koordynacji zapisów. Zmiany po stronie dostawcy mogą nastąpić już po odczycie. Moduł nie gwarantuje wyłączności poza Reserve.
 
 ## Weryfikacja
 
