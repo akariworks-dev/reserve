@@ -153,3 +153,53 @@ a second tag workflow for tags created by the Actions token.
 
 The separate dispatch job starts the npm workflow only after the prerelease
 job succeeds. A feature branch push does not publish to npm.
+
+## Calendar release checks
+
+Run `npm run build` from the repository root, then run the offline suite.
+
+```sh
+node --test packages/contract/calendar*.test.js packages/contract/google.test.js packages/contract/microsoft.test.js
+```
+
+These tests use simulated responses. They exercise the real adapters, check
+availability just before and after the occupied interval and attempt holds in
+a disposable store. They do not prove that provider authorization works.
+
+### Read-only checks on dedicated accounts
+
+Use one timed busy event no longer than 24 hours, with at least five free
+minutes on each side. Use exact UTC timestamps including milliseconds.
+Supply the following values through a local secret manager or an ignored
+`.env.local` at the repository root. Never commit tokens or paste them into
+logs. Configure only the provider you are running. See [adapter permissions](calendar/README.md).
+
+```dotenv
+BUSY_START=2032-01-05T10:00:00.000Z
+BUSY_END=2032-01-05T10:30:00.000Z
+GOOGLE_CALENDAR_ID=primary
+GOOGLE_ACCESS_TOKEN=
+MICROSOFT_MAILBOX=room@example.test
+MICROSOFT_ACCESS_TOKEN=
+```
+
+Use a delegated Microsoft work or school account. For Google, use the
+calendar identifier returned by FreeBusy. Run the relevant command.
+
+```sh
+node packages/contract/calendar-live.js google --local
+node packages/contract/calendar-live.js microsoft --local
+```
+
+Omit `--local` for environment variables. The file and environment are
+never combined. Each command reads only the selected provider and checks
+one exact busy interval with both margins free. It never writes events.
+Record provider, commit, UTC date and result without calendar IDs or tokens.
+Remove temporary credentials after the check.
+
+### Export acceptance
+
+On isolated calendars with write permission, separately confirm, reschedule
+and cancel a test booking. Verify one private non-blocking copy, no duplicate
+after retry, updated timing after the move and removal after cancellation.
+Record these outcomes separately from the read-only checks.
