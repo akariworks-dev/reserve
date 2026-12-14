@@ -1,5 +1,7 @@
 # Architektura Reservation Engine
 
+[Prototyp serii 1.4](./recurrence-1.4.md) obejmuje podgląd dostępności i zapis całej serii w transakcji PostgreSQL.
+
 [Kalendarze 1.3.0-rc.5](./calendar-1.3.md) opisują eksport rezerwacji, Outlook, Google FreeBusy oraz magazyny w pamięci i w PostgreSQL.
 
 [Samodzielny silnik 1.2.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
