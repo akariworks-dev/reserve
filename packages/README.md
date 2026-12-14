@@ -13,7 +13,7 @@ See [Host integration](./integration.md) for adapter installation, local builds,
 The 1.3.0 workspace adds an optional ninth package,
 [`@akariworks/reserve-calendar`](./integration.md#calendar-preview), for importing external busy time.
 
-The 1.4.0-rc.1 workspace adds a tenth package, `@akariworks/reserve-recurrence`. See the [recurring bookings guide](../docs/recurrence.md) for the clinic demo, native PostgreSQL, Payload and SDK examples.
+The 1.4.0-rc.2 workspace adds a tenth package, `@akariworks/reserve-recurrence`. See the [recurring bookings guide](../docs/recurrence.md) for the clinic demo, native PostgreSQL, Payload and SDK examples.
 
 ## Package boundaries
 
@@ -30,7 +30,7 @@ The 1.3.0 distribution covers the engine, shared contracts, SDK and native Postg
 | [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 | [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
-| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Experimental series, PostgreSQL and HTTP for 1.4.0-rc.1 |
+| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Experimental series, PostgreSQL and HTTP for 1.4.0-rc.2 |
 
 ## Running the workspace
 

@@ -46,3 +46,12 @@ test('invalid, unbounded and ambiguous rules fail before returning any result', 
     { exclude: ['2027-03-22'] }, { count: 1, exclude: [rule.first] },
   ]) assert.throws(() => previewSeries({ ...rule, ...patch }), RangeError)
 })
+
+test('date errors retain original indices and never return expanded UTC years', () => {
+  const gap = { ...rule, first: '2027-03-14', time: '02:30', exclude: ['2027-03-21'] }
+  assert.throws(() => previewSeries(gap), { occurrence: 2, message: 'invalid local start 2027-03-28' })
+  const edge = { ...rule, count: 1, first: '9999-12-31', timeZone: 'America/New_York' }
+  assert.throws(() => previewSeries({ ...edge, time: '23:30' }), { occurrence: 0, message: 'date overflow' })
+  assert.equal(previewSeries(edge)[0].startTime, '9999-12-31T14:00:00.000Z')
+  assert.throws(() => previewSeries({ ...edge, count: 2 }), { occurrence: 1, message: 'date overflow' })
+})

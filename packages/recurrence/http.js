@@ -46,7 +46,7 @@ export function createSeriesHandler({ basePath = '/api', resolveContext }) {
       route.validate(input)
       return json(await handlers[route.name](context, input), route.success)
     } catch (error) {
-      if (error instanceof SeriesRuleError) return json({ error: 'invalid_rule' }, 400)
+      if (error instanceof SeriesRuleError) error = error.toReservationError()
       if (error instanceof ReservationError) {
         const body = { error: error.code }
         if (Number.isInteger(error.occurrence)) body.occurrence = error.occurrence

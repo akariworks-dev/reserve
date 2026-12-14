@@ -53,6 +53,11 @@ export async function testSeries(payload, layout) {
   await assert.rejects(createSeriesClient(transport(null)).preview(input), { status: 403 })
   await assert.rejects(sdk.preview({ ...input, rule: { ...rule, count: 101 } }), { code: 'invalid_rule' })
   assert.equal((await sdk.preview(input)).available, true)
+  const gap = { rule: { ...rule, first: '2032-03-26', time: '02:30',
+    timeZone: 'Europe/Warsaw', exclude: ['2032-03-27'] }, plan: input.plan }
+  for (const call of [() => sdk.preview(gap), () => sdk.create({ ...gap, key: 'gap' })]) {
+    await assert.rejects(call, { status: 400, code: 'invalid_rule', occurrence: 2 })
+  }
   const req = await localRequest(payload)
   await initTransaction(req)
   try {

@@ -1,6 +1,6 @@
 # @akariworks/reserve-recurrence
 
-Experimental Reserve 1.4 workspace package. Use matching local builds of the engine, contracts, SDK and adapters. The published 1.3.0 packages do not include these entry points.
+Experimental Reserve 1.4 package. Install matching release candidates of the engine, contracts, SDK and adapters from the npm `next` channel. The published 1.3.0 packages do not include these entry points.
 
 ## Payload
 
@@ -64,4 +64,4 @@ All endpoints accept POST with JSON. The default prefix is `/api/reserve/series/
 
 The default range starts at index zero. Set `fromIndex` for a suffix. Pass the entire preview command plus a fresh key. On `stale_revision`, preview again. Individual changes survive bulk moves and cancellations. To delegate one step use a versioned plan and the server step key as `autoAssign`. Set `sameAssignee: true` to require one person across all visits.
 
-Rules support daily and weekly intervals, up to 100 positions in a span of 365 days. Excluded local dates retain their indices. A missing wall time fails validation. A repeated hour defaults to the earlier instant unless `fold` is `later`. The rule timezone governs recurrence and the host timezone governs resource schedules. Provide full calendar coverage for every visit and its buffers.
+Rules support daily and weekly intervals, up to 100 positions in a span of 365 days. Excluded local dates retain their indices. A missing wall time fails validation. For a date-specific `invalid_rule` error, the SDK exposes the original zero-based `error.occurrence`, including for moves of a subset of visits. A repeated hour defaults to the earlier instant unless `fold` is `later`. The rule timezone governs recurrence and the host timezone governs resource schedules. Provide full calendar coverage for every visit and its buffers.

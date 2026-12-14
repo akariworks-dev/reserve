@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-testing",
-  "version": "1.4.0-rc.1",
+  "version": "1.4.0-rc.2",
   "type": "module",
   "exports": {
     ".": {
@@ -9,8 +9,8 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.4.0-rc.1",
-    "@akariworks/reserve-contracts": "1.4.0-rc.1"
+    "@akariworks/reserve": "1.4.0-rc.2",
+    "@akariworks/reserve-contracts": "1.4.0-rc.2"
   },
   "license": "MIT",
   "files": [

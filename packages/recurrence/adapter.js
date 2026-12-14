@@ -18,7 +18,7 @@ export async function executeSeries(context, operation, input) {
   try {
     return await operations[operation](context, input)
   } catch (error) {
-    if (error instanceof SeriesRuleError) throw new ReservationError('invalid_rule', 400)
+    if (error instanceof SeriesRuleError) throw error.toReservationError()
     throw error
   }
 }
