@@ -1,0 +1,40 @@
+{
+  "name": "@akariworks/reserve-calendar",
+  "version": "1.3.0-rc.1",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@akariworks/reserve": "1.3.0-rc.1",
+    "@akariworks/reserve-contracts": "1.3.0-rc.1"
+  },
+  "description": "Import external calendar availability into Reserve snapshots.",
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/calendar"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "calendar"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

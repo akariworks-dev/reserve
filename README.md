@@ -11,6 +11,12 @@ Keep the two installations separate. Before moving an existing calendar, review 
 
 [Reserve on npm](https://www.npmjs.com/package/@akariworks/reserve) · [Install the server or browser SDK](./packages/integration.md#install-from-npm) · [Source for 1.2.0](https://github.com/akariworks-dev/reserve/tree/reserve-v1.2.0)
 
+## Calendar preview · 1.3.0-rc.1
+
+The [calendar package](./packages/calendar/README.md) imports busy time outside
+checkout. Use the [candidate archives](./packages/integration.md#calendar-preview)
+to try it. The npm instructions above target stable 1.2.0.
+
 ## Try the standalone engine
 
 Use Node 24.22.3 or later in the 24.x line. From the repository root run

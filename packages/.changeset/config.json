@@ -10,7 +10,8 @@
       "@akariworks/reserve-payload",
       "@akariworks/reserve-testing",
       "@akariworks/reserve-booking-window",
-      "@akariworks/reserve-webhooks"
+      "@akariworks/reserve-webhooks",
+      "@akariworks/reserve-calendar"
     ]
   ],
   "linked": [],

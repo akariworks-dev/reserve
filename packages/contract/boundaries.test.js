@@ -8,6 +8,7 @@ import { root, manifest, workspaces, program, workspaceOf, publicApi } from './p
 const allowed = {
   engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
+  calendar: ['@akariworks/reserve', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts'],
   'plugin-booking-window': ['@akariworks/reserve/extensions'],
   'plugin-webhooks': ['@akariworks/reserve/extensions', 'node:crypto'],

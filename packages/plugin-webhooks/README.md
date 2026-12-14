@@ -2,7 +2,7 @@
 
 Signed webhook delivery for committed Reserve booking events. Register the plugin with a destination and secret, enable its outbox consumer and schedule delivery.
 
-Install [@akariworks/reserve-webhooks from npm](https://www.npmjs.com/package/@akariworks/reserve-webhooks)
+Stable 1.2.0 is available as [@akariworks/reserve-webhooks](https://www.npmjs.com/package/@akariworks/reserve-webhooks) on npm. For this release candidate, use the matching 1.3.0-rc.1 archives.
 
 ```sh
 npm install @akariworks/reserve-webhooks@1.2.0

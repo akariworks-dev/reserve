@@ -606,6 +606,66 @@ export declare function bookingWindowPolicy({ maximumAdvanceMinutes, minimumNoti
     minimumNoticeMinutes?: number;
 }): BookingPolicy;
 
+@akariworks/reserve-calendar
+JS createCalendarStore:function toSnapshot:function
+TS Binding BusyBatch CalendarPage CalendarSource CalendarStore CalendarWindow createCalendarStore toSnapshot
+
+@akariworks/reserve-calendar declarations
+export declare function createCalendarStore(options?: {
+    clock?: () => number;
+    maxPages?: number;
+    retries?: number;
+}): CalendarStore;
+export declare function toSnapshot(binding: Binding, batch: BusyBatch): CalendarSnapshot;
+export type Binding = {
+    scope: string;
+    bindingId: string;
+    code: string;
+    resource: string;
+    maxAgeMs: number;
+};
+export type BusyBatch = {
+    scope: string;
+    bindingId: string;
+    version: string;
+    asOf: number;
+    coverage: {
+        from: number;
+        to: number;
+    };
+    complete: boolean;
+    busy: readonly {
+        start: number;
+        end: number;
+    }[];
+};
+export type CalendarPage = Omit<BusyBatch, 'asOf' | 'complete'> & ({
+    complete: true;
+    cursor?: never;
+} | {
+    complete: false;
+    cursor: string;
+});
+export type CalendarSource = (request: Readonly<{
+    binding: Readonly<Binding>;
+    coverage: CalendarWindow;
+    cursor?: string;
+}>) => Promise<CalendarPage | {
+    revoked: true;
+} | {
+    retryAfterMs: number;
+}>;
+export type CalendarStore = {
+    bind(binding: Binding): void;
+    revoke(binding: Binding): void;
+    read(binding: Binding): CalendarSnapshot | undefined;
+    refresh(binding: Binding, coverage: CalendarWindow, source: CalendarSource): Promise<boolean>;
+};
+export type CalendarWindow = Readonly<{
+    from: number;
+    to: number;
+}>;
+
 @akariworks/reserve-contracts
 JS ReservationError:function fields:function id:function instant:function mapOperations:function normalizePlan:function operations:object requireThat:function
 TS BookingPlan BookingStep BookingView Change Check CheckResult Convert Create DaySummary Decision DefinitionRef Engine Evaluate FindPlans MoveInput MovePreview NormalizedPlan NormalizedStep Offer Operation PlanOffer PlanRequirement Receipt ReservationError Search SearchResult Selection StepDependency fields id instant mapOperations normalizePlan operations requireThat

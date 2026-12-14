@@ -73,7 +73,7 @@ try {
   ])
   run([
     ...install,
-    ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks'])),
+    ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks', 'calendar'])),
   ])
   run([
     '--input-type=module',
@@ -85,6 +85,8 @@ try {
     import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
     import { bookingWindow } from '@akariworks/reserve-booking-window'
     import { webhooks } from '@akariworks/reserve-webhooks'
+    import { createCalendarStore } from '@akariworks/reserve-calendar'
+    assert.equal(typeof createCalendarStore, 'function')
     const store = memoryStorage({ resources: [], services: [] })
     const reserve = createReserve({ storage: () => store, plugins: [
       bookingWindow({ minimumNoticeMinutes: 10 }),

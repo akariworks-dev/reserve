@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md). For the Payload 3 plug
 
 ## Install the Reserve packages
 
-The standalone engine and its seven companion packages share version `1.2.0`.
+The stable engine and its seven companion packages share version `1.2.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -44,6 +44,24 @@ Copy the matching archives into the application's `vendor/` directory.
 ```sh
 npm install pg@8 ./vendor/akariworks-reserve-contracts-1.2.0.tgz ./vendor/akariworks-reserve-1.2.0.tgz ./vendor/akariworks-reserve-postgres-1.2.0.tgz
 ```
+
+## Calendar preview
+
+Use `@akariworks/reserve@1.3.0-rc.1` with the same version of each companion package.
+The optional ninth package is part of 1.3.0-rc.1. Build the candidate with
+`npm ci` and `npm run pack:local` in its `packages/` directory. Check the
+checksums and copy the archives into your application as described above.
+Install the candidate in a separate test application with a matching storage adapter.
+
+```sh
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.3.0-rc.1.tgz ./vendor/akariworks-reserve-1.3.0-rc.1.tgz ./vendor/akariworks-reserve-calendar-1.3.0-rc.1.tgz ./vendor/akariworks-reserve-postgres-1.3.0-rc.1.tgz
+```
+
+Use the [calendar adapter example](./calendar/README.md) to bind a resource,
+refresh all pages outside the booking transaction and pass fresh snapshots to
+each request. Configure `requireCalendar` even during outages. An incomplete
+refresh keeps the previous data until its original expiry. The in-memory store
+is scoped to a single process. Google and Microsoft adapters are not included.
 
 ## Choose an entry point
 

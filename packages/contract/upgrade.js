@@ -29,6 +29,7 @@ const version = manifest(resolve(base, installed('engine'))).version
 const modules = new Map()
 let exportsChecked = 0
 for (const name of manifest('.').workspaces) {
+  if (name === 'calendar' && /^(0\.|1\.[012]\.)/.test(version)) continue
   const dir = resolve(base, installed(name))
   const pkg = manifest(dir)
   assert.equal(pkg.name, installed(name))

@@ -7,6 +7,10 @@ import { archive, engineVersion, version } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+The [calendar preview](/integration/#calendar-preview) imports paginated busy intervals for a resource. It keeps the previous snapshot during an incomplete refresh and rejects late responses after a binding changes. The stable npm release remains 1.2.0.
+
+### Standalone engine 1.2.0
+
 Version 1.2.0 stabilizes [distinct start times](/engine-bookings/#find-a-complete-plan) and [optional assignment at checkout](/engine-bookings/#delegate-one-step-at-checkout). Offerings can rotate people, balance their daily workload or reduce short gaps between appointments. A named booking keeps the selected person.
 
 [Upgrade from RC4](/engine-migrations/#moving-to-120) with the matching package set. The public API, receipt format and native PostgreSQL schema are unchanged. [Install from npm](/integration/#install-from-npm) or [build local archives](/integration/#build-from-source).

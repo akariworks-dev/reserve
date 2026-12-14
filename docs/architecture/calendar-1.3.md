@@ -1,0 +1,18 @@
+# Import zajętości w 1.3.0-rc.1
+
+[Moduł kalendarzy](../../packages/calendar/README.md) dostarcza dane do istniejącego kontraktu CalendarSnapshot. Aplikacja wiąże zasób z kodem kalendarza i identyfikatorem powiązania w ramach klienta (scope). Przy zmianie konta, kalendarza lub zasobu trzeba nadać nowy bindingId. Każde źródło otrzymuje własny kod.
+
+## Odświeżanie
+
+1. Zadanie aplikacji wywołuje refresh poza transakcją rezerwacji. Adapter rozwiązuje strefy czasowe, zdarzenia cykliczne i wyjątki. Dla całego dnia przelicza dwie lokalne północe. Przedziały w milisekundach Unix obejmują początek i wykluczają koniec.
+2. Magazyn składa strony o wspólnej wersji i zakresie. Publikuje wynik po ostatniej stronie. Pusta lista oznacza brak zajętości tylko po udanym odczycie. Błąd zachowuje poprzednią migawkę i jej pierwotny czas ważności. Cofnięcie dostępu usuwa powiązanie.
+3. Każde wyszukiwanie i nowa komenda pobierają aktualną migawkę. Wymagania requireCalendar pozostają aktywne nawet po utracie danych. Brak pokrycia planu wraz z buforami powoduje błąd calendar_unavailable (503).
+4. Przedział zajętości blokuje pełną pojemność zasobu. Nie wpływa na obciążenie używane do rankingu wykonawców.
+
+Magazyn utrzymuje jedno okno na klienta i kod w pamięci procesu. Po restarcie wymaga ponownego odczytu. Wdrożenie wieloprocesowe wymaga wspólnego magazynu i koordynacji zapisów. Zmiany po stronie dostawcy mogą nastąpić już po odczycie. Moduł nie gwarantuje wyłączności poza Reserve.
+
+## Weryfikacja
+
+[Testy](../../packages/contract/calendar.test.js) obejmują m.in. odpowiedzi w odwrotnej kolejności, rewokację, izolację klientów, częściowe wyniki, ponawianie stron i zmianę dostępności między wyszukiwaniem a blokadą. W pakiecie testowano znormalizowane znaczniki czasu, w tym doby o długości 23 i 25 godzin. Integracje Google i Microsoft pozostają poza zakresem RC1.
+
+W katalogu packages uruchom `npm test`, a następnie `node contract/calendar-benchmark.js`. Pomiar obejmuje zapis i odczyt 100 przedziałów na zasób dla 10, 100 i 1000 zasobów. Pomija sieć, bazę danych i decyzje planera.

@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 1.3.0-rc.1
+
+- Align the package version with the calendar release candidate. No API changes.
+
 ## 1.2.0
 
 ### Minor Changes

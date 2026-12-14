@@ -4,7 +4,7 @@ Run these commands in `packages/` with Node 24.22.3 or later on the 24.x line
 and npm 12.2.3. The root project, its legacy-v* tags and root .changeset directory
 belong to the separate Payload 3 plugin.
 
-The eight workspaces share a version. Record changes with `npm run changeset`.
+The nine workspaces share a version. Record changes with `npm run changeset`.
 Use the following procedure to promote the reviewed RC to a stable source
 release. npm publication, Git tags and deployment are separate actions.
 
@@ -26,7 +26,7 @@ node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"
 ```
 
 The first Node command selects the highest stable engine version reachable
-from HEAD. The second checks all eight current manifests and prints only their
+from HEAD. The second checks all nine current manifests and prints only their
 matching Changesets entries. Run the latter on the release checkout before
 tagging. Future engine tag pushes run read-only verification and put these notes
 in the Actions summary. For a GitHub Release, use the reviewed notes and
@@ -35,7 +35,7 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
 
 ## Promote the last RC
 
-1. Preserve all eight tested candidate archives and their `SHA256SUMS` in a
+1. Preserve all nine tested candidate archives and their `SHA256SUMS` in a
    separate directory. Verify them there with `sha256sum --check SHA256SUMS`.
    Confirm the candidate commit and review any pending changesets.
 2. While the standalone workspace is in RC mode, run the following once.
@@ -93,7 +93,7 @@ a new RC cycle. Review the initial versions in `.changeset/pre.json`.
    a registry token. Never stage the same version twice. If interrupted, use
    `npm stage list` and pass only missing full package names after
    `npm run stage:rc --`.
-4. Check the version, tag, access and hashes on all eight packages.
+4. Check the version, tag, access and hashes on all nine packages.
    Approve the batch in npm account settings using 2FA, or use
    `npm stage approve <stage-id>` in dependency order, contracts first.
    Check the next tag for every package before changing the site.
@@ -117,7 +117,7 @@ while read -r package; do
 done
 ```
 
-All eight `latest` tags should match the stable version. Check `next` separately.
+All published `latest` tags should match the stable version. Check `next` separately.
 If it points to an obsolete candidate, confirm that no new candidate is being
 published before retiring that tag. Removing a tag leaves pinned installs intact.
 
