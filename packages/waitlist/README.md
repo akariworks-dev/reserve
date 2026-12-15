@@ -1,12 +1,12 @@
 # @akariworks/reserve-waitlist
 
-**Experimental · 1.5.0-rc.2.** Use the same candidate version for every Reserve package. The stable 1.4.0 packages do not include waitlists.
+**Stable · 1.5.0.** Use the same version for every Reserve package.
 
 ```sh
-npm install --save-exact @akariworks/reserve@1.5.0-rc.2 @akariworks/reserve-postgres@1.5.0-rc.2 @akariworks/reserve-waitlist@1.5.0-rc.2 @akariworks/reserve-sdk@1.5.0-rc.2 pg@8
+npm install --save-exact @akariworks/reserve@1.5.0 @akariworks/reserve-postgres@1.5.0 @akariworks/reserve-waitlist@1.5.0 @akariworks/reserve-sdk@1.5.0 pg@8
 ```
 
-The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) describes the proposed scope for 1.5.
+The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) covers matching, expiry and series integration.
 
 ## Connect a host
 
@@ -99,7 +99,7 @@ const entry = await client.get({ entryId })
 
 ## Payload 3 and 4
 
-Install `@akariworks/reserve-payload@1.5.0-rc.2` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
+Install `@akariworks/reserve-payload@1.5.0` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
 
 ```js
 import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'

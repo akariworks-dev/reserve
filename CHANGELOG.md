@@ -1,5 +1,11 @@
 # Reserve changelog
 
+## 1.5.0
+
+- Add [waitlists](./packages/waitlist/README.md) with priority ordering, flexible start windows and time-limited offers on PostgreSQL and Payload.
+- Join, inspect, accept, decline or leave through the HTTP API and SDK. Concurrent accept requests can convert a hold only once.
+- Schedule matching after a cancellation or a series change. Deliver signed notifications with ordered retries that respect offer expiry.
+
 ## 1.5.0-rc.2
 
 - Limit webhook retry delays to the remaining offer lifetime. Once the offer expires, the next drain can skip the stale notification and deliver the expiry event in order.

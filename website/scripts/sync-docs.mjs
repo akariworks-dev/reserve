@@ -21,7 +21,7 @@ const chapters = [
 
 const groups = [
   ["Getting started", "guides", "getting-started", "integration", "engine"],
-  ["Booking engine", "configuration", "engine-bookings", "slot-holds", "booking-commands", "recurrence", "policies", "timezones"],
+  ["Booking engine", "configuration", "engine-bookings", "slot-holds", "booking-commands", "recurrence", "waitlist", "policies", "timezones"],
   ["Storage", "postgres", "payload"],
   ["Calendar preview", "calendar", "google", "outlook", "export"],
   ["Extensions and API", "engine-delivery", "rest-api"],
@@ -61,6 +61,7 @@ export async function syncDocs() {
   for (const [slug] of chapters)
     if (!pages.has(slug)) throw new Error("Missing " + slug);
   pages.set("engine", await read("packages/README.md"));
+  pages.set("waitlist", (await read("packages/waitlist/README.md")).replace(/^# .+/, "# Waitlists"));
   pages.set("guides", await read("docs/README.md"));
   const calendar = await read("packages/calendar/README.md")
   const sections = calendar.split(/(?=^## (?:PostgreSQL and Google Calendar|Microsoft Graph and Outlook|Export confirmed steps)$)/m)
@@ -68,7 +69,7 @@ export async function syncDocs() {
   const titles = ["Availability snapshots", "Google Calendar", "Microsoft Outlook", "Export and recovery"]
   for (const [index, slug] of ["calendar", "google", "outlook", "export"].entries()) {
     const body = sections[index].replace(/^# .+\n/, "")
-    pages.set(slug, "# " + titles[index] + "\n\n**Experimental · 1.4.0.** See [installation](./integration.md#calendar-preview).\n\n" + body)
+    pages.set(slug, "# " + titles[index] + "\n\n**Experimental · 1.5.0.** See [installation](./integration.md#calendar-preview).\n\n" + body)
   }
   for (const {items} of sidebar.slice(0, -1)) {
     for (const slug of items) {
@@ -96,6 +97,8 @@ export async function syncDocs() {
           return "](/" + anchors.get(id) + "/#" + id + ")";
         },
       )
+      .replaceAll("](../packages/waitlist/README.md", "](/waitlist/")
+      .replaceAll("](./waitlist/README.md", "](/waitlist/")
       .replaceAll("](../docs/recurrence.md", "](/recurrence/")
       .replaceAll("](../packages/README.md", "](/engine/")
       .replace(/\]\(\.\/README\.md(?=[#)])/g, engine ? "](/engine/" : "](/guides/")
