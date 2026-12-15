@@ -15,7 +15,7 @@ async function check({ name, integrity }, version, tag, request, signal) {
   const published = pkg.versions[version]
   if (!published) return name + ': version missing'
   if (published.dist?.integrity !== integrity) throw Error('Published archive mismatch for ' + name)
-  if (pkg['dist-tags'][tag] !== version) return name + ': waiting for ' + tag
+  if (tag && pkg['dist-tags'][tag] !== version) return name + ': waiting for ' + tag
   if (published.dist.tarball !== url) throw Error('Unexpected tarball URL for ' + name)
   const response = await request(url, options)
   if (!response.ok) return retry(name, 'tarball', response.status)
@@ -32,7 +32,7 @@ function retry(name, resource, status) {
 
 export async function verifyPublication(artifacts, version, mode, {
   request = fetch, wait = sleep, now = Date.now, report = console.log,
-  timeoutMs = 15 * 60_000,
+  timeoutMs = 15 * 60_000, checkTag = true,
 } = {}) {
   const tag = channel(version, mode)
   const deadline = now() + timeoutMs
@@ -42,7 +42,7 @@ export async function verifyPublication(artifacts, version, mode, {
     const results = await Promise.all(remaining.map(async artifact => {
       const signal = AbortSignal.timeout(Math.max(1, Math.min(30_000, deadline - now())))
       try {
-        return await check(artifact, version, tag, request, signal)
+        return await check(artifact, version, checkTag ? tag : null, request, signal)
       } catch (error) {
         if (error.name === 'TimeoutError' || error.name === 'AbortError' ||
             ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_SOCKET'].includes(error.cause?.code)) {

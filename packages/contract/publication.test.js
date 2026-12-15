@@ -65,3 +65,12 @@ test('stable verification reports the unresolved download at the deadline', asyn
   }), /timed out: @akariworks\/reserve: tarball HTTP 503/)
   assert.equal(ms, 20000)
 })
+
+test('historical checks ignore a moved next tag and still verify the exact download', async () => {
+  const verify = bytes => verifyPublication([engine], version, 'rc', {
+    checkTag: false,
+    request: async url => url === tarball ? new Response(bytes) : metadata(engine.name, tarball, '1.4.0-rc.1'),
+  })
+  await verify('archive')
+  await assert.rejects(verify('changed'), /Downloaded archive mismatch/)
+})

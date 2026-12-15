@@ -82,3 +82,11 @@ jobs:
         env:
           CHANNEL: ${{ inputs.channel }}
         working-directory: packages
+  audit:
+    needs: publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reserve-audit.yml
+    with:
+      version: ${{ inputs.version }}
+      current: true

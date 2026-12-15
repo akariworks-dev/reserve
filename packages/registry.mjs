@@ -26,7 +26,7 @@ export function verifySource(version, mode) {
 // Read JSON from the release tree without executing code from the tag.
 export function taggedNames(version, read = path =>
   JSON.parse(git('show', 'refs/tags/reserve-v' + version + ':packages/' + path))) {
-  channel(version, 'stable')
+  channel(version, version.includes('-rc.') ? 'rc' : 'stable')
   const { workspaces } = read('package.json')
   const packages = workspaces.map(dir => {
     if (!/^[a-z-]+$/.test(dir)) throw Error('Invalid workspace ' + dir)
