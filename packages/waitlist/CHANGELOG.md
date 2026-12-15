@@ -1,5 +1,15 @@
 # @akariworks/reserve-waitlist
 
+## 1.5.0-rc.2
+
+### Patch Changes
+
+- 93f8e15: Cap offer webhook retries at the offer deadline so the next drain can skip the stale offer and deliver the expiry event in order.
+  - @akariworks/reserve-contracts@1.5.0-rc.2
+  - @akariworks/reserve@1.5.0-rc.2
+  - @akariworks/reserve-postgres@1.5.0-rc.2
+  - @akariworks/reserve-webhooks@1.5.0-rc.2
+
 ## 1.5.0-rc.1
 
 ### Minor Changes
