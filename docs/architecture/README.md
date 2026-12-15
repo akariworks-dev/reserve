@@ -1,5 +1,9 @@
 # Architektura Reservation Engine
 
+[Projekt płatności w 1.6](./payments-1.6.md) opisuje autoryzację, depozyty i anulowanie wizyt.
+
+[Weryfikacja wydania 1.5.0](./final-review-1.5.md) obejmuje zgodność z RC2, zmianę tagu, aktualizację i odtworzenie bazy.
+
 [Projekt list oczekujących w 1.5](./waitlist-1.5.md) opisuje kolejkę, czasowe oferty i współpracę z seriami wizyt.
 
 [Weryfikacja wydania 1.4.0](./final-review-1.4.md) obejmuje zgodność z RC3 i 1.3.0, odtwarzanie danych oraz pomiary blokad.
