@@ -2,6 +2,7 @@
 
 ## Reserve 1.6
 
+- [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.
 - [Local RC1 rehearsal](./rc-1.6-rehearsal.md) covers npm archives, compatibility with 1.5.0 and rollback.
 - [Payment experiments](./payment-experiment.md) compare Stripe, PayFanout and Prism and report recovery tests.
 - [Library survey](./ecosystem.md) reviews payment integrations and related tools.

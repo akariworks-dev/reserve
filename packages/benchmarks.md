@@ -435,6 +435,18 @@ with `RESERVE_TEST_PG` pointing to an isolated local `reserve_contract` database
 The script leaves fixtures in unique scopes. It measures the native adapter,
 without HTTP, Payload or webhook delivery.
 
+Use the default mode to compare releases that support waitlists. In 1.6,
+add `--joined` to run acceptance and replay in host PostgreSQL transactions
+with a two-minute confirmation deadline. This mode also checks the deadline
+on the winning receipt. Set `RESERVE_WAITLIST_ROUNDS` to a positive integer
+to override the default 21 measured rounds per combination. Two warm-up
+rounds per combination still run. For example, with the disposable database
+URL already set, run the following command for 3,600 measured races.
+
+```sh
+RESERVE_WAITLIST_ROUNDS=600 node contract/waitlist-benchmark.js --joined
+```
+
 Each round submits one entry per client for a single place, then races the
 same number of matching workers. All clients attempt to accept the winning
 offer with different keys. Finally each client repeats the successful command.
