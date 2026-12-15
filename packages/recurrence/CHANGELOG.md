@@ -1,5 +1,23 @@
 # @akariworks/reserve-recurrence
 
+## 1.4.0
+
+### Minor Changes
+
+- 1d3ab71: Add recurring bookings with PostgreSQL transactions, versioned assignment, single and batch edits, and optional series HTTP and SDK entry points.
+
+  Add an opt-in series plugin for Payload 3 and 4 with transactional SQLite and PostgreSQL storage.
+
+### Patch Changes
+
+- 13a800b: Report the original occurrence index when a local time does not exist during a clock change, including moves of a subset of a series. Reject dates outside the four-digit UTC year range before booking. Reuse the timezone formatter across batch moves.
+- a342b19: Recheck visit start times before returning a series preview. Recalculate availability once if a proposed visit has already elapsed, so it cannot consume quota or block later visits. Report missed source, destination and notice deadlines in bulk move previews.
+- Updated dependencies [1d3ab71]
+  - @akariworks/reserve@1.4.0
+  - @akariworks/reserve-contracts@1.4.0
+  - @akariworks/reserve-postgres@1.4.0
+  - @akariworks/reserve-testing@1.4.0
+
 ## 1.4.0-rc.3
 
 ### Patch Changes

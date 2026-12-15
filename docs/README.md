@@ -4,10 +4,10 @@ Reserve is a headless TypeScript booking engine. Your application supplies ident
 
 | Channel | Use it for |
 | --- | --- |
-| Stable · 1.3.0 | [Install from npm](../packages/integration.md#install-the-reserve-packages) and build a booking flow |
-| Experimental · 1.3.0 | [Google Calendar and Outlook](../packages/integration.md#calendar-preview) |
-| Experimental · 1.3.0 | [Payload 3 support](./payload.md) in the shared adapter |
-| Preview · 1.4.0-rc.3 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
+| Stable · 1.4.0 | [Install from npm](../packages/integration.md#install-the-reserve-packages) and build a booking flow |
+| Experimental · 1.4.0 | [Google Calendar and Outlook](../packages/integration.md#calendar-preview) |
+| Experimental · 1.4.0 | [Payload 3 support](./payload.md) in the shared adapter |
+| Stable · 1.4.0 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
 
 ## Build a booking flow
 
@@ -17,4 +17,4 @@ Reserve is a headless TypeScript booking engine. Your application supplies ident
 4. Connect the [SDK](./rest-api.md) and [deliver committed events](../packages/integration.md#consume-committed-events).
 5. Review [Metrics](../packages/integration.md#observe-decisions-and-deliveries) and the [production checklist](./production.md).
 
-Moving an existing installation? Read the [upgrade notes](../packages/integration.md#moving-to-130) or the [legacy migration guide](./legacy.md).
+Moving an existing installation? Read the [upgrade notes](../packages/integration.md#moving-to-140) or the [legacy migration guide](./legacy.md).

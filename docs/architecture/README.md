@@ -1,6 +1,8 @@
 # Architektura Reservation Engine
 
-[Prototyp serii 1.4](./recurrence-1.4.md) obejmuje podgląd dostępności i zapis całej serii w transakcji PostgreSQL.
+[Weryfikacja wydania 1.4.0](./final-review-1.4.md) obejmuje zgodność z RC3 i 1.3.0, odtwarzanie danych oraz pomiary blokad.
+
+[Serie wizyt w 1.4.0](./recurrence-1.4.md) obejmuje podgląd dostępności i zapis całej serii w transakcji PostgreSQL.
 
 [Kalendarze 1.3.0-rc.5](./calendar-1.3.md) opisują eksport rezerwacji, Outlook, Google FreeBusy oraz magazyny w pamięci i w PostgreSQL.
 
