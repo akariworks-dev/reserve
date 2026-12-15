@@ -1,6 +1,6 @@
 # Recurring bookings
 
-**Experimental · 1.4.0-rc.2.** The stable 1.3.0 npm packages do not include the series APIs. Use the same release candidate for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
+**Experimental · 1.4.0-rc.3.** The stable 1.3.0 npm packages do not include the series APIs. Use the same release candidate for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
 
 ## Try the clinic
 
@@ -20,7 +20,7 @@ Choose **Moje serie** to move one visit, then change the hour for the rest. The 
 For a native PostgreSQL host, install the release candidate with the PostgreSQL driver. Pin exact versions so a later candidate cannot change the installation.
 
 ```sh
-npm install --save-exact @akariworks/reserve@1.4.0-rc.2 @akariworks/reserve-contracts@1.4.0-rc.2 @akariworks/reserve-sdk@1.4.0-rc.2 @akariworks/reserve-postgres@1.4.0-rc.2 @akariworks/reserve-recurrence@1.4.0-rc.2 pg@8
+npm install --save-exact @akariworks/reserve@1.4.0-rc.3 @akariworks/reserve-contracts@1.4.0-rc.3 @akariworks/reserve-sdk@1.4.0-rc.3 @akariworks/reserve-postgres@1.4.0-rc.3 @akariworks/reserve-recurrence@1.4.0-rc.3 pg@8
 ```
 
 For local builds, run `npm run pack:local` from the repository root and install matching archives from `packages/dist`.
@@ -49,7 +49,7 @@ Resolve tenant, owner, offering definitions, policies and outbox consumers on th
 
 ### Payload 3 and 4
 
-Install the matching [Payload adapter](./payload.md) (`@akariworks/reserve-payload@1.4.0-rc.2`) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
+Install the matching [Payload adapter](./payload.md) (`@akariworks/reserve-payload@1.4.0-rc.3`) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
 
 ```ts
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
@@ -105,6 +105,12 @@ A preview does not hold capacity. Creation rechecks every visit in one transacti
 Use `daily` or `weekly` with a positive integer interval. The engine allows up to 100 positions spanning at most 365 days. A nonexistent local time fails validation. For a repeated hour, `fold` defaults to `earlier` and also accepts `later`. The rule timezone controls recurrence. Resource schedules use the host timezone.
 
 For automatic assignment, pass a versioned plan and the server-defined step key as `autoAssign`. By default each visit can use a different assignee. Set `sameAssignee: true` to require one person across all visits. If nobody qualifies, no visits are created.
+
+## When a deadline passes during preview
+
+If a proposed visit becomes too late while later dates are being checked, Reserve recalculates the preview once. The expired proposal no longer counts against the owner limit or occupies resources. If another start passes during that retry, the SDK returns a `past` error (HTTP 409) with the original occurrence index. Request a fresh preview before booking.
+
+Bulk move previews recheck both the original and proposed starts. A visit can report `stale_revision` if either start has passed, or `notice_required` if the deadline for moving it has passed. Review the affected visits before submitting a new command.
 
 ## Identify a failed occurrence
 

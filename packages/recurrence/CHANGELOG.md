@@ -1,5 +1,15 @@
 # @akariworks/reserve-recurrence
 
+## 1.4.0-rc.3
+
+### Patch Changes
+
+- a342b19: Recheck visit start times before returning a series preview. Recalculate availability once if a proposed visit has already elapsed, so it cannot consume quota or block later visits. Report missed source, destination and notice deadlines in bulk move previews.
+  - @akariworks/reserve-contracts@1.4.0-rc.3
+  - @akariworks/reserve@1.4.0-rc.3
+  - @akariworks/reserve-postgres@1.4.0-rc.3
+  - @akariworks/reserve-testing@1.4.0-rc.3
+
 ## 1.4.0-rc.2
 
 ### Patch Changes

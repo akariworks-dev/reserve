@@ -15,6 +15,7 @@
   },
   "changesets": [
     "recurring-series",
-    "series-local-start"
+    "series-local-start",
+    "series-preview-deadlines"
   ]
 }
