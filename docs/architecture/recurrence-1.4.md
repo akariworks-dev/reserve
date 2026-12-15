@@ -411,3 +411,19 @@ klienta SDK i procedury HTTP serii wewnątrz procesu serwera. Konto pacjenta
 zachowuje dostęp po ponownym zalogowaniu. Gość traci dostęp po wygaśnięciu
 sesji, a terminy pozostają zajęte. [Wspólny test HTTP](../../packages/contract/clinic-series.js)
 sprawdza obie wersje na datach obejmujących zmianę czasu w marcu.
+
+## Zmiana czasu podczas sprawdzania dostępności
+
+Po sprawdzeniu ostatniej wizyty podgląd ponownie odczytuje zegar. Przy
+`pendingUntil: 'start'` termin wygasa dokładnie o godzinie rozpoczęcia.
+Przy `pendingUntil: 'end'` silnik dopuszcza rezerwację w chwili rozpoczęcia.
+Jeśli któryś z proponowanych terminów przestał być dostępny z powodu upływu
+czasu, podgląd jeszcze raz oblicza zajętość i limit pacjenta od początku.
+W razie przekroczenia kolejnej granicy podczas powtórki zwraca błąd
+`past` (HTTP 409) z pierwotnym indeksem wizyty. Podgląd nie zapisuje rezerwacji.
+
+Po obliczeniu zbiorowego przeniesienia podgląd porównuje pierwotne i docelowe
+godziny wizyt z jednym odczytem zegara. Gdy stary lub nowy termin już
+się rozpoczął, wizyta otrzymuje powód `stale_revision`. Przekroczenie terminu
+na zgłoszenie zmiany daje `notice_required`. Pozostałe konflikty zachowują
+dotychczasowe przyczyny. Zapis ponownie sprawdza te warunki w transakcji.
