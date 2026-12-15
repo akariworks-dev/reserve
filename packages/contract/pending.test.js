@@ -129,3 +129,32 @@ test('unsafe timestamps roll back instead of persisting an imprecise deadline', 
   await assert.rejects(api.bookings.create({ plan, key: 'a' }), { code: 'invalid_clock' })
   assert.equal(storage.inspect().events.length, 0)
 })
+
+test('one millisecond windows expire on the next tick even with an active hold', async () => {
+  const { api, set } = setup({ pendingMs: 1 })
+  const held = await api.holds.create({ plan, key: 'hold' })
+  const booking = await api.holds.convert({ ...ref(held), key: 'convert' })
+  assert.equal(booking.expiresAt, clock() + 1)
+  assert.ok(booking.expiresAt < held.expiresAt)
+  set(booking.expiresAt)
+  await assert.rejects(api.bookings.confirm({ ...ref(booking), key: 'late' }), {
+    code: 'pending_expired',
+  })
+  assert.equal((await api.availability.evaluate({ plan })).available, true)
+})
+
+test('moving an older pending booking applies a new window without extending it on later moves', async () => {
+  const { api, engine, set } = setup()
+  const legacy = engine({ pendingMs: undefined })
+  const old = await legacy.bookings.create({ plan, key: 'old' })
+  assert.equal(old.expiresAt, null)
+  set(clock() + 5000)
+  assert.equal((await api.bookings.get({ id: old.id })).expiresAt, null)
+  const moved = await api.bookings.reschedule({ ...ref(old), startTime: later, key: 'move' })
+  assert.equal(moved.expiresAt, clock() + 6000)
+  set(clock() + 5999)
+  const back = await engine({ pendingMs: 60000 }).bookings.reschedule({
+    ...ref(moved), startTime: stage.startTime, key: 'back',
+  })
+  assert.equal(back.expiresAt, moved.expiresAt)
+})

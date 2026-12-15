@@ -115,6 +115,25 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await a.get(offer.entryId), offer)
   })
 
+  await t.test('caught input validation errors roll back earlier offer acceptance', async () => {
+    const { scope, reserve, a, match, events } = await setup()
+    await a.join({ key: 'join', plan })
+    const offer = await match('offer')
+    for (const [invalid, code] of [
+      [{ revision: 0 }, 'invalid_input'],
+      [{ key: '' }, 'invalid_input'],
+      [{ owner: 'other' }, 'unknown_field'],
+    ]) {
+      await assert.rejects(withPostgresTransaction(pool, async tx => {
+        const customer = waitlistOwnerInTransaction(tx, { scope, owner: 'a', reserve })
+        await customer.accept(change(offer))
+        await assert.rejects(customer.accept({ ...change(offer), ...invalid }), { code })
+      }), { code })
+      assert.deepEqual(await a.get(offer.entryId), offer)
+      assert.deepEqual(await events(), ['waiting', 'offered'])
+    }
+  })
+
   await t.test('priority, scope, command identity and replay after conversion', async () => {
     const { queue, a, b, match, api, scope, set } = await setup()
     const request = { key: 'join', plan }

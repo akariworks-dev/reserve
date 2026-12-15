@@ -987,7 +987,10 @@ Check the following in a staging environment before enabling either addition.
    matching version, enable the [confirmation window](./integration.md#limit-the-time-to-confirm-a-booking)
    consistently across the scope. New deadlines are stored as `expiresAt`.
    Inspect older pending bookings separately, since enabling the rule leaves
-   their existing deadlines unchanged.
+   their existing deadlines unchanged. Moving a pending booking that had no
+   deadline starts a window at the time of the move. If an active deadline
+   already exists, changing the rule to a longer duration cannot extend it
+   during a move.
 2. For native PostgreSQL, use [transactional offer acceptance](./waitlist/README.md#accept-an-offer-in-the-host-transaction)
    when host data must commit with a booking. Keep the existing acceptance
    path for ordinary requests. The helper requires a live transaction from
