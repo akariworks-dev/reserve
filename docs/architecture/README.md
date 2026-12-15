@@ -1,6 +1,17 @@
 # Architektura Reservation Engine
 
-[Projekt płatności w 1.6](./payments-1.6.md) opisuje autoryzację, depozyty i anulowanie wizyt.
+## Propozycje dla 1.6
+
+[Lokalna próba 1.6.0-rc.1](./rc-1.6-rehearsal.md) obejmuje archiwa npm, zgodność z 1.5.0 i powrót do starszego adaptera.
+
+[Wyniki porównania Stripe, PayFanout i Prism](./payment-experiment.md) zawierają decyzję po prototypie.
+
+1. [Rekonesans bibliotek](./ecosystem.md) porównuje gotowe rozwiązania dla płatności i pozostałych domen.
+2. [Granice odpowiedzialności](./domain-boundaries.md) rozdzielają decyzje silnika i aplikacji.
+3. [Procesy zewnętrzne](./external-workflows.md) opisują uprawnienia, ponowienia i odzyskiwanie.
+4. [Projekt płatności](./payments-1.6.md) obejmuje depozyty, dwa tryby pobrania i anulowanie.
+
+## Dotychczasowe wydania
 
 [Weryfikacja wydania 1.5.0](./final-review-1.5.md) obejmuje zgodność z RC2, zmianę tagu, aktualizację i odtworzenie bazy.
 
