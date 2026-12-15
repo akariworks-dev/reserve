@@ -14,6 +14,8 @@ Reserve 1.4.0 includes two experimental integrations. The [calendar package](./p
 
 The [1.4.0 series API](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
 
+The [1.5.0-rc.1 waitlist preview](./packages/waitlist/README.md) adds timed offers, flexible start windows and signed notifications. Keep all Reserve dependencies on the same candidate when trying it.
+
 ## Two tabs, one room
 
 Two tabs try to hold the same 09:00 slot. One gets the hold and the other receives `slot_taken`. If the confirmation response gets lost, retrying the same conversion with the same key returns the original booking ID.

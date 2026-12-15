@@ -31,6 +31,7 @@ The 1.4.0 distribution covers the engine, shared contracts, SDK and native Postg
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 | [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
 | [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.4.0 |
+| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.5.0-rc.1 |
 
 ## Running the workspace
 

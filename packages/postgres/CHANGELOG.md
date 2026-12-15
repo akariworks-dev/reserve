@@ -1,5 +1,11 @@
 # @akariworks/reserve-postgres
 
+## 1.5.0-rc.1
+
+### Patch Changes
+
+- @akariworks/reserve@1.5.0-rc.1
+
 ## 1.4.0
 
 ### Patch Changes

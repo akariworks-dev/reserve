@@ -1,5 +1,19 @@
 # @akariworks/reserve-payload
 
+## 1.5.0-rc.1
+
+### Minor Changes
+
+- d17879a: Add experimental waitlists with timed offers, flexible start windows, signed webhook delivery, Payload integration and optional HTTP and SDK operations.
+
+### Patch Changes
+
+- Updated dependencies [d17879a]
+  - @akariworks/reserve-waitlist@1.5.0-rc.1
+  - @akariworks/reserve-contracts@1.5.0-rc.1
+  - @akariworks/reserve@1.5.0-rc.1
+  - @akariworks/reserve-recurrence@1.5.0-rc.1
+
 ## 1.4.0
 
 ### Minor Changes

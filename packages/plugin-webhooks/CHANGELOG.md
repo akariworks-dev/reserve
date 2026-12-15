@@ -1,5 +1,15 @@
 # @akariworks/reserve-webhooks
 
+## 1.5.0-rc.1
+
+### Minor Changes
+
+- d17879a: Add experimental waitlists with timed offers, flexible start windows, signed webhook delivery, Payload integration and optional HTTP and SDK operations.
+
+### Patch Changes
+
+- @akariworks/reserve@1.5.0-rc.1
+
 ## 1.4.0
 
 ### Patch Changes

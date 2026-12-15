@@ -1,5 +1,11 @@
 # Reserve changelog
 
+## 1.5.0-rc.1
+
+- Join a [waitlist](./packages/waitlist/README.md) for a specific visit or a range of start times.
+- Make timed offers using native PostgreSQL or Payload 3 and 4. Accept, decline or withdraw with revision checks.
+- Use the five optional HTTP and SDK operations and deliver signed webhook notifications.
+
 ## 1.4.0
 
 - Preview and book daily or weekly [recurring visits](./docs/recurrence.md) with native PostgreSQL or Payload 3 and 4.

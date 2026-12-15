@@ -427,3 +427,31 @@ p95, p99 and requests per second. It excludes the host checkout and payments.
 Embedded keeps a single copy of each allocation and performed well for bookings and the month query on this small fixture. For busy organizations, run `npm run benchmark:layouts` against a fresh disposable PostgreSQL database using the same RESERVE_TEST_PG guard. It compares two-worker HTTP searches over 192 overlapping-day appointments across 48 workers and an empty day. It warms each case and measures 160 calls per layout and case at concurrency four. When a query needs only a small fraction of a busy calendar, indexed can avoid loading most claims.
 
 The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
+
+## Waitlist contention on PostgreSQL
+
+From `packages/`, run `npm run build` then `node contract/waitlist-benchmark.js`
+with `RESERVE_TEST_PG` pointing to an isolated local `reserve_contract` database.
+The script leaves fixtures in unique scopes. It measures the native adapter,
+without HTTP, Payload or webhook delivery.
+
+Each round submits one entry per client for a single place, then races the
+same number of matching workers. All clients attempt to accept the winning
+offer with different keys. Finally each client repeats the successful command.
+The test checks priority, exactly one offer, one booking, one acceptance event
+and identical replay receipts. The window allows either of two staff members
+but both need the same shared resource. Only one start fits the window.
+
+Local results on Node 24.22.3 and PostgreSQL 16.16 in Docker on macOS arm64.
+Each row covers 21 measured rounds after two warm-ups. Cells give p50 / p95
+milliseconds across individual calls, including conflicts and empty matches.
+Percentiles use nearest rank. These are local observations, not service targets.
+
+| Preference | Clients | Join | Match | Accept | Replay |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Exact | 1 | 1.18 / 1.51 | 3.66 / 5.33 | 3.68 / 4.74 | 0.51 / 0.72 |
+| Exact | 8 | 3.23 / 4.31 | 9.60 / 15.22 | 5.59 / 8.72 | 1.99 / 3.30 |
+| Exact | 16 | 5.51 / 7.33 | 17.43 / 31.61 | 8.87 / 11.76 | 3.73 / 6.93 |
+| Window | 1 | 1.48 / 2.01 | 4.27 / 5.40 | 3.54 / 4.31 | 0.53 / 0.68 |
+| Window | 8 | 3.40 / 4.05 | 9.51 / 14.56 | 5.65 / 6.95 | 1.99 / 3.47 |
+| Window | 16 | 5.65 / 7.90 | 15.38 / 25.12 | 7.52 / 9.62 | 3.68 / 6.49 |
