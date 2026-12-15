@@ -5,14 +5,14 @@ Headless TypeScript booking engine for multi-step visits, shared resources and t
 [Documentation](https://akariworks.dev/reserve/) · [Playground](https://akariworks.dev/reserve/playground/) · [AI & Agents](https://akariworks.dev/ai/#reserve-booking)
 
 ```sh
-npm install @akariworks/reserve@1.3.0
+npm install @akariworks/reserve@1.4.0
 ```
 
 [Quick start](./docs/getting-started.md) · [Guides](./docs/README.md) · [Packages](./packages/README.md) · [HTTP and SDK](./docs/rest-api.md) · [Changelog](./CHANGELOG.md)
 
-Reserve 1.3.0 includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3.86 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
+Reserve 1.4.0 includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3.86 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
 
-The [1.4.0-rc.3 preview](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
+The [1.4.0 series API](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
 
 ## Two tabs, one room
 

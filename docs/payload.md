@@ -1,13 +1,13 @@
 # Payload CMS
 
-**Experimental.** The shared adapter in Reserve 1.3.0 supports Payload 3.86.0 and 4.0.0-beta.14 with matching PostgreSQL or SQLite packages. Payload 3 support starts with RC6. The previously published 1.2.0 and RC5 adapter packages target Payload 4.
+**Experimental.** The shared adapter in Reserve 1.4.0 supports Payload 3.86.0 and 4.0.0-beta.14 with matching PostgreSQL or SQLite packages. Payload 3 support starts with RC6. The previously published 1.2.0 and RC5 adapter packages target Payload 4.
 
-For recurring bookings, follow the [1.4 series plugin guide](./recurrence.md#payload-3-and-4) using matching 1.4.0-rc.3 packages.
+For recurring bookings, follow the [1.4 series plugin guide](./recurrence.md#payload-3-and-4) using matching 1.4.0 packages.
 
 In an existing Payload app with a matching SQL adapter, install the engine and shared adapter.
 
 ```sh
-npm install @akariworks/reserve@1.3.0 @akariworks/reserve-payload@1.3.0
+npm install @akariworks/reserve@1.4.0 @akariworks/reserve-payload@1.4.0
 ```
 
 For a source build, run `npm run setup` and `npm run pack:local` from the repository root. Install the matching local archives for contracts, engine and payload together in a host with one CMS version. Use a fresh database for each major version.

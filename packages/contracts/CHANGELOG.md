@@ -1,5 +1,13 @@
 # @akariworks/reserve-contracts
 
+## 1.4.0
+
+### Minor Changes
+
+- 1d3ab71: Add recurring bookings with PostgreSQL transactions, versioned assignment, single and batch edits, and optional series HTTP and SDK entry points.
+
+  Add an opt-in series plugin for Payload 3 and 4 with transactional SQLite and PostgreSQL storage.
+
 ## 1.4.0-rc.3
 
 - Align the package version with the Reserve workspace.

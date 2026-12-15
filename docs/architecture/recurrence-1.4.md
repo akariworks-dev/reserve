@@ -2,7 +2,7 @@
 
 [Generator](../../packages/recurrence/recurrence-preview.js) wyznacza daty i chwile UTC.
 [Podgląd dostępności](../../packages/recurrence/recurrence-availability.js) sprawdza je
-w planerze bez zapisywania rezerwacji. Prototyp działa poza pakietami wydania 1.3.0.
+w planerze bez zapisywania rezerwacji. Od wersji 1.4.0 obsługę serii udostępnia pakiet `@akariworks/reserve-recurrence`.
 Z katalogu packages po instalacji zależności wykonaj `npm run build`, a następnie
 `node --test contract/recurrence*.test.js`.
 

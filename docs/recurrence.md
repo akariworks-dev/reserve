@@ -1,6 +1,6 @@
 # Recurring bookings
 
-**Experimental · 1.4.0-rc.3.** The stable 1.3.0 npm packages do not include the series APIs. Use the same release candidate for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
+**Stable · 1.4.0.** Use the same version for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
 
 ## Try the clinic
 
@@ -17,10 +17,10 @@ Choose **Moje serie** to move one visit, then change the hour for the rest. The 
 
 ## Connect a server
 
-For a native PostgreSQL host, install the release candidate with the PostgreSQL driver. Pin exact versions so a later candidate cannot change the installation.
+For a native PostgreSQL host, install matching Reserve packages with the PostgreSQL driver.
 
 ```sh
-npm install --save-exact @akariworks/reserve@1.4.0-rc.3 @akariworks/reserve-contracts@1.4.0-rc.3 @akariworks/reserve-sdk@1.4.0-rc.3 @akariworks/reserve-postgres@1.4.0-rc.3 @akariworks/reserve-recurrence@1.4.0-rc.3 pg@8
+npm install --save-exact @akariworks/reserve@1.4.0 @akariworks/reserve-contracts@1.4.0 @akariworks/reserve-sdk@1.4.0 @akariworks/reserve-postgres@1.4.0 @akariworks/reserve-recurrence@1.4.0 pg@8
 ```
 
 For local builds, run `npm run pack:local` from the repository root and install matching archives from `packages/dist`.
@@ -49,7 +49,7 @@ Resolve tenant, owner, offering definitions, policies and outbox consumers on th
 
 ### Payload 3 and 4
 
-Install the matching [Payload adapter](./payload.md) (`@akariworks/reserve-payload@1.4.0-rc.3`) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
+Install the matching [Payload adapter](./payload.md) (`@akariworks/reserve-payload@1.4.0`) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
 
 ```ts
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'

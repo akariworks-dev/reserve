@@ -1,5 +1,11 @@
 # Reserve changelog
 
+## 1.4.0
+
+- Preview and book daily or weekly [recurring visits](./docs/recurrence.md) with native PostgreSQL or Payload 3 and 4.
+- Move or cancel a visit or a range while preserving exceptions and original indices.
+- Use eight optional HTTP and SDK operations alongside the existing single-visit API.
+
 ## 1.4.0-rc.3
 
 - Recalculate series availability when an earlier visit expires during preview.
