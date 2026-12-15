@@ -2,6 +2,12 @@
 
 Propozycja dla opcjonalnego pakietu `@akariworks/reserve-waitlist`. Nazwy operacji są robocze. Wersja 1.4.0 nie udostępnia tego API.
 
+## Stan prototypu
+
+[Implementacja dla PostgreSQL](../../packages/waitlist/README.md) obsługuje konkretny plan wizyty. Host wywołuje `poll` okresowo lub po zmianie dostępności. Priorytet obowiązuje w obrębie tego samego znormalizowanego planu. Odmowa i wygaśnięcie kończą wpis. Nowe zgłoszenie zajmuje nowe miejsce w kolejce.
+
+[Testy integracyjne](../../packages/contract/waitlist.test.js) obejmują między innymi wyścigi o ofertę, wycofanie transakcji po błędzie zapisu zdarzenia oraz zwolnienie miejsca przez anulowanie wizyty z serii. Elastyczne przedziały czasu, dostarczanie webhooków i publikacja pakietu pozostają do wykonania.
+
 ## Przykład
 
 Anna i Jan czekają na tę samą wizytę w piątek. Po anulowaniu wizyty z serii proces obsługujący kolejkę sprawdza aktualny grafik i zajętość. Anna ma pierwszeństwo. Silnik blokuje dla niej lekarza i gabinet do 10:05. O 10:05 oferta jest już nieważna. Jeśli Anna jej nie przyjęła, proces ponownie sprawdza dostępność przed złożeniem oferty Janowi. Jeśli Anna przyjęła ofertę o 10:04, ponowienie jej żądania o 10:06 zwraca poprzedni wynik.
@@ -40,4 +46,4 @@ Pierwszy scenariusz obejmuje pojedyncze miejsce zwolnione przez zmianę serii. A
 - Awaria zapisu zdarzenia wycofuje ofertę i blokadę. Odtworzenie kopii zachowuje kolejność, blokady, wyniki komend i niedostarczone zdarzenia.
 - Sprawdzić izolację właścicieli i zakresów, kolejność blokad z silnikiem oraz brak zagłodzenia przy stałym napływie wpisów.
 
-Do ustalenia pozostaje, czy po odmowie lub wygaśnięciu wpis wraca na koniec kolejki, jak ograniczać liczbę ponownych ofert i czy host może rezerwować pierwszeństwo kolejki przed osobami spoza niej. Dopóki blokada nie powstanie, zwykła rezerwacja może zająć termin.
+Przed wydaniem trzeba ocenić, czy host powinien móc automatycznie ponawiać zgłoszenia i czy może rezerwować pierwszeństwo kolejki przed osobami spoza niej. Dopóki blokada nie powstanie, zwykła rezerwacja może zająć termin.
