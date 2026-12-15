@@ -1,5 +1,20 @@
 # @akariworks/reserve-waitlist
 
+## 1.5.0
+
+### Minor Changes
+
+- d17879a: Add waitlists with timed offers, flexible start windows, signed webhook delivery, Payload integration and optional HTTP and SDK operations.
+
+### Patch Changes
+
+- e8125a2: Cap offer webhook retries at the offer deadline so the next drain can skip the stale offer and deliver the expiry event in order.
+- Updated dependencies [d17879a]
+  - @akariworks/reserve-contracts@1.5.0
+  - @akariworks/reserve-webhooks@1.5.0
+  - @akariworks/reserve@1.5.0
+  - @akariworks/reserve-postgres@1.5.0
+
 ## 1.5.0-rc.2
 
 ### Patch Changes

@@ -20,7 +20,9 @@ The Payload adapter mounts JSON POST operations under `/api/reserve/` by default
 
 ## Optional series operations
 
-The [1.4.0 series API](./recurrence.md#edit-a-series) adds eight JSON POST operations under `/api/reserve/series/`. Use the separate `@akariworks/reserve-sdk/series` entry point. The standard client and routes above stay unchanged.
+The [waitlist API](../packages/waitlist/README.md#http-and-sdk) adds five JSON POST operations under `/api/reserve/waitlist/`. Use `@akariworks/reserve-sdk/waitlist` for customer requests. Run matching, expiry and webhook delivery on the server.
+
+The [1.5.0 series API](./recurrence.md#edit-a-series) adds eight JSON POST operations under `/api/reserve/series/`. Use the separate `@akariworks/reserve-sdk/series` entry point. The standard client and routes above stay unchanged.
 
 ## TypeScript SDK
 

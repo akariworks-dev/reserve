@@ -1,5 +1,15 @@
 # @akariworks/reserve-recurrence
 
+## 1.5.0
+
+### Patch Changes
+
+- Updated dependencies [d17879a]
+  - @akariworks/reserve-contracts@1.5.0
+  - @akariworks/reserve@1.5.0
+  - @akariworks/reserve-testing@1.5.0
+  - @akariworks/reserve-postgres@1.5.0
+
 ## 1.5.0-rc.2
 
 ### Patch Changes

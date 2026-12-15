@@ -1,9 +1,9 @@
 # @akariworks/reserve-recurrence
 
-**Stable · 1.4.0.** Install matching versions of the engine, contracts, SDK and adapters. See the [recurring bookings guide](https://akariworks.dev/reserve/recurrence/).
+**Stable · 1.5.0.** Install matching versions of the engine, contracts, SDK and adapters. See the [recurring bookings guide](https://akariworks.dev/reserve/recurrence/).
 
 ```sh
-npm install --save-exact @akariworks/reserve@1.4.0 @akariworks/reserve-recurrence@1.4.0 @akariworks/reserve-postgres@1.4.0 pg@8
+npm install --save-exact @akariworks/reserve@1.5.0 @akariworks/reserve-recurrence@1.5.0 @akariworks/reserve-postgres@1.5.0 pg@8
 ```
 
 ## Payload
