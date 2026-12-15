@@ -73,7 +73,10 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
 For stable releases, merge the tested commit to main and push an annotated
 `reserve-vX.Y.Z` tag on that exact commit. Before main advances, dispatch
 **Publish Reserve** on main with the exact version, channel `stable` and the
-default dry run. Verify its tests and archive summary, then dispatch the same
+default dry run. Verify its tests and archive summary. Publish the GitHub
+Release with the tested tarballs and SHA256SUMS at the root of
+`reserve-vX.Y.Z.zip` and the same SHA256SUMS as a separate asset.
+Then dispatch the same
 inputs with dry run disabled. This publishes all eleven packages to `latest`
 without individual npm approvals. RC publication runs automatically after
 the GitHub prerelease succeeds and uses `next`.
@@ -138,6 +141,22 @@ version change off main until the new publisher has been configured.
    Existing stage-only publishers must be reviewed before replacement.
 
 The RC channel accepts only versions ending in `-rc.N` and stages with `next`.
+
+## Audit a published release
+
+After a successful npm publish, a separate read-only job compares the public
+GitHub ZIP and both checksum lists with the package names from the source tag.
+It checks each tarball against npm metadata and the actual download, including
+the current distribution tag (`latest` for stable, `next` for RC). Dry runs skip it.
+
+If the audit fails, publication has already finished. Inspect the reported
+package and assets before retrying. Run **Audit Reserve release** on main
+with the exact version to repeat only the comparison. Manual checks ignore
+moving distribution tags so older releases remain verifiable.
+
+From a checkout with tags fetched, Node 24, curl and unzip, run
+`node audit-release.mjs 1.4.0` or `node audit-release.mjs 1.4.0-rc.3`.
+Append `--current` to require the corresponding distribution tag as well.
 
 ## Verify a stable npm release
 

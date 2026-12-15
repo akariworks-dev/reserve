@@ -1,0 +1,41 @@
+name: Audit Reserve release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact published version, e.g. 1.4.0 or 1.4.0-rc.3
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      current:
+        required: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Compare release ZIP and checksums with npm
+        working-directory: packages
+        env:
+          VERSION: ${{ inputs.version }}
+          CURRENT: ${{ inputs.current }}
+        shell: bash
+        run: |
+          args=("$VERSION")
+          if [[ "$CURRENT" == true ]]; then args+=(--current); fi
+          node audit-release.mjs "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
