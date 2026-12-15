@@ -7,6 +7,10 @@ import { engineVersion } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+[Series previews](/recurrence/#when-a-deadline-passes-during-preview) now recalculate quota and availability if an earlier visit expires during the check. Bulk move previews flag visits that cross a start or notice deadline.
+
+### Standalone engine 1.4.0-rc.2
+
 [Identify a failed occurrence](/recurrence/#identify-a-failed-occurrence) when a clock change removes a local start time. The SDK keeps the original visit index after exclusions and during bulk moves. The clinic now shows the visit number if a slot is taken after preview.
 
 ### Standalone engine 1.4.0-rc.1

@@ -1,5 +1,10 @@
 # Reserve changelog
 
+## 1.4.0-rc.3
+
+- Recalculate series availability when an earlier visit expires during preview.
+- Recheck start times and notice periods before returning a bulk move preview.
+
 ## 1.4.0-rc.2
 
 - Report the original visit index when a local time is missing, including after date exclusions and during bulk moves.

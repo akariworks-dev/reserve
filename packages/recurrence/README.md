@@ -1,6 +1,6 @@
 # @akariworks/reserve-recurrence
 
-**Experimental · 1.4.0-rc.2.** Use the same release candidate from npm `next` or matching local builds for the engine, contracts, SDK and adapters. The published 1.3.0 packages do not include these entry points.
+**Experimental · 1.4.0-rc.3.** Use the same release candidate from npm `next` or matching local builds for the engine, contracts, SDK and adapters. The published 1.3.0 packages do not include these entry points.
 
 ## Payload
 

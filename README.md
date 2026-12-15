@@ -12,7 +12,7 @@ npm install @akariworks/reserve@1.3.0
 
 Reserve 1.3.0 includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3.86 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
 
-The [1.4.0-rc.2 preview](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
+The [1.4.0-rc.3 preview](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
 
 ## Development
 

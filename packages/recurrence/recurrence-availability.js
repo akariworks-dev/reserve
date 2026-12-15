@@ -1,4 +1,4 @@
-import { id, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
+import { id, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
   definitions, assignmentFor, ranked, calendarFacts, snapshot, shiftPlan,
   prepare, assess, configure, validateTimezone,
@@ -99,6 +99,29 @@ function teamReader(storage, catalog, resources) {
 }
 
 async function evaluateSeries(storage, options, slots, template, autoAssign, stopOnConflict = false) {
+  // Later reads can cross the start of an earlier proposal. Its allocations
+  // and quota may have changed later results, so rebuild the whole overlay once.
+  for (let attempt = 0; ; attempt++) {
+    const result = await evaluatePass(storage, options, slots, template, autoAssign, stopOnConflict)
+    if (!result.occurrences) return result
+    const now = options.clock()
+    requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    const elapsed = result.occurrences.find(row => {
+      if (!row.available) return false
+      const start = Date.parse(row.startTime)
+      return start < now || (options.pendingUntil === 'start' && start === now)
+    })
+    if (!elapsed) return result
+    if (stopOnConflict) return { available: false }
+    if (attempt) {
+      const error = new ReservationError('past', 409)
+      error.occurrence = elapsed.index
+      throw error
+    }
+  }
+}
+
+async function evaluatePass(storage, options, slots, template, autoAssign, stopOnConflict) {
   const { actor } = options
   const accepted = []
   const allocations = new Map()

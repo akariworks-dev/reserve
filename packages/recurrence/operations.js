@@ -208,16 +208,24 @@ function batchCommand(input, moving) {
   return { seriesId, key, revision, fromIndex, targets }
 }
 
+function batchNotice(options, action) {
+  const { settings } = configure({ rules: options.rules, plugins: options.plugins })
+  return action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
+}
+
+function deadlineIssue(now, minutes, source, destination = Infinity) {
+  requireThat(Number.isSafeInteger(now), 'invalid_clock')
+  if (source <= now || destination <= now) return 'stale_revision'
+  if (source - now < minutes * 60000) return 'notice_required'
+}
+
 // Re-evaluate the earliest source and destination after the last write.
 // A replay returns its committed receipt without applying today's deadlines.
-function batchDeadline(ctx, options, action, earliest, destination = Infinity) {
-  const { settings } = configure({ rules: options.rules, plugins: options.plugins })
-  const minutes = action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
+function batchDeadline(ctx, options, action, earliest, destination) {
+  const minutes = batchNotice(options, action)
   return () => {
-    const now = ctx.clock()
-    requireThat(Number.isSafeInteger(now), 'invalid_clock')
-    requireThat(earliest > now && destination > now, 'stale_revision', 409)
-    requireThat(earliest - now >= minutes * 60000, 'notice_required', 409)
+    const reason = deadlineIssue(ctx.clock(), minutes, earliest, destination)
+    requireThat(!reason, reason, 409)
   }
 }
 
@@ -283,6 +291,15 @@ export async function previewSeriesMove(options, input) {
     const selection = selectRange(view, fromIndex, now)
     const moves = moveSchedule(view, selection, shift, now)
     const occurrences = await runMoves(ctx, journal, moves, true)
+    // runMoves returns one row per move in selection order, including failures.
+    // Preserve existing conflicts and only invalidate newly elapsed proposals.
+    const minutes = batchNotice(options, 'reschedule')
+    const finished = ctx.clock()
+    for (const [i, row] of occurrences.entries()) {
+      if (!row.available) continue
+      const reason = deadlineIssue(finished, minutes, moves[i].start, Date.parse(row.startTime))
+      if (reason) occurrences[i] = { ...row, available: false, reason }
+    }
     const available = occurrences.length > 0 && occurrences.every(row => row.available)
     return { ...selection, available, occurrences }
   })

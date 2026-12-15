@@ -161,3 +161,67 @@ test('continuity preserves quota diagnostics and calendar coverage checks after 
   await assert.rejects(previewAvailability({ ...ctx, providers: [source], plugins: [requireCalendar(source)] },
     command), { code: 'calendar_unavailable' })
 })
+
+function advanceDuringRead(ctx, first, finish) {
+  let now = first - 1
+  const busy = ctx.storage.busy
+  ctx.storage.busy = (ids, from, ...args) => {
+    if (from > first) now = finish
+    return busy(ids, from, ...args)
+  }
+  return { ...ctx, clock: () => now }
+}
+
+test('a late read drops elapsed proposals before counting quota or multi-step occupancy', async () => {
+  const first = Date.parse(stage.startTime)
+  for (const [pendingUntil, end, expected] of [
+    ['start', first, ['past', 'ok', 'ok']],
+    ['end', first, ['ok', 'ok', 'owner_limit']],
+    ['end', first + 1, ['past', 'ok', 'ok']],
+  ]) {
+    const ctx = advanceDuringRead(context(), first, end)
+    const options = { ...ctx, rules: { pendingUntil, maxActivePerOwner: 2 } }
+    const result = await previewAvailability(options, { rule, plan })
+    assert.deepEqual(reasons(result), expected)
+    assert.equal(result.occurrences[0].available, expected[0] === 'ok')
+    assert.equal(ctx.storage.inspect().claims.size, 0)
+  }
+
+  const ctx = advanceDuringRead(context(), first, first + 1)
+  const result = await previewAvailability(ctx, { rule, plan: visits([stage, next]) })
+  assert.deepEqual(reasons(result), ['past', 'ok', 'slot_taken'])
+  assert.ok(!('plan' in result.occurrences[0]))
+})
+
+test('continuity never offers an assignee after the first included visit passes its deadline', async () => {
+  const first = Date.parse(next.startTime)
+  const ctx = advanceDuringRead(assignmentContext('least-loaded'), first, first + 1)
+  const result = await previewAvailability(ctx, {
+    ...delegated, rule: { ...rule, exclude: [rule.first] }, sameAssignee: true,
+  })
+  assert.equal(result.available, false)
+  assert.equal(result.reason, 'past')
+  assert.equal(result.assignee, undefined)
+  assert.equal(result.occurrences[0].index, 1)
+  assert.equal(result.occurrences[0].reason, 'past')
+})
+
+test('a second elapsed start stops the preview with its original index instead of retrying forever', async () => {
+  const ctx = context()
+  const first = Date.parse(stage.startTime)
+  let now = first - 1
+  let passes = 0
+  const busy = ctx.storage.busy
+  ctx.storage.busy = (ids, from, ...args) => {
+    if (from === first + 3 * 86400000) {
+      passes++
+      now = passes === 1 ? first : first + 2 * 86400000
+    }
+    return busy(ids, from, ...args)
+  }
+  await assert.rejects(previewAvailability({ ...ctx, clock: () => now, rules: { pendingUntil: 'start' } },
+    { plan, rule: { ...rule, count: 4, exclude: ['2032-01-06'] } }),
+    { status: 409, code: 'past', occurrence: 2 })
+  assert.equal(passes, 2)
+  assert.equal(ctx.storage.inspect().claims.size, 0)
+})

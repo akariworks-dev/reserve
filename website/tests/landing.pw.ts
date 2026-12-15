@@ -224,11 +224,11 @@ test("the RC guide links series operations and both storage adapters", async ({ 
   await page.goto("/guides/");
   await page.locator("main table").getByRole("link", { name: "Recurring bookings" }).click();
   await expect(page.locator("h1")).toHaveText("Recurring bookings");
-  await expect(page.locator("main")).toContainText("1.4.0-rc.2");
+  await expect(page.locator("main")).toContainText("1.4.0-rc.3");
   await expect(page.locator("main")).toContainText("installSeries(pool)");
   await expect(page.locator("main")).toContainText("reservationSeriesPlugin");
   await expect(page.locator("main tbody tr")).toHaveCount(8);
   await page.locator("main").getByRole("link", { name: "booking operations" }).click();
-  await page.locator("main").getByRole("link", { name: "1.4.0-rc.2 preview" }).click();
+  await page.locator("main").getByRole("link", { name: "1.4.0-rc.3 preview" }).click();
   await expect(page).toHaveURL(/\/recurrence\/#edit-a-series$/);
 });

@@ -88,6 +88,38 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     })
   }
 
+  await t.test('move preview rechecks the first included visit after evaluating the last', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const before = await counts()
+    const source = Date.parse(occurrences[1].startTime)
+    const destination = source + 3600000
+    for (const [days, hours, finish, expected] of [
+      [0, 1, source - 3600000, undefined],
+      [0, 1, source - 3600000 + 1, 'notice_required'],
+      [0, 0, source, 'stale_revision'],
+      [-1, 0, destination - 86400000, 'stale_revision'],
+    ]) {
+      let now = source - 2 * 86400000
+      const options = { ...ctx, clock: () => now, plugins: [
+        rescheduleWindow({ hours }),
+        { name: 'clinic', transitionPolicies: [{
+          code: 'late_read', actions: ['reschedule'], allows: ({ claim }) => {
+            if (claim.id === occurrences[2].receipt.id) now = finish
+            return true
+          },
+        }] },
+      ] }
+      const shift = { time: '10:00', days }
+      const result = await previewSeriesMove(options, { seriesId, fromIndex: 1, shift })
+      assert.equal(now, finish)
+      assert.equal(result.available, !expected)
+      assert.deepEqual(result.occurrences.map(row => [row.index, row.reason]), [[1, expected], [2, undefined]])
+    }
+    assert.deepEqual(await counts(), before)
+    assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+  })
+
   await t.test('a last-slot collision after a clean preview rolls back visits, commands and outbox', async () => {
     const { ctx, single, counts } = await setup()
     assert.equal((await previewAvailability(ctx, input)).available, true)
