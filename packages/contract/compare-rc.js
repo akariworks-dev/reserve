@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { archiveName, names } from '../release.mjs'
+import { assertPromotion } from './promotion.js'
 
 const [directory, candidate] = process.argv.slice(2)
 assert(directory && candidate, 'Usage: node contract/compare-rc.js <archive-directory> <rc-version>')
@@ -14,7 +15,6 @@ const { version } = manifest('engine')
 assert.match(version, /^\d+\.\d+\.\d+$/)
 assert.match(candidate, /^\d+\.\d+\.\d+-rc\.\d+$/)
 assert.equal(candidate.split('-')[0], version)
-const packages = Object.values(names)
 
 function open(dir, name, version) {
   const file = archiveName({ name, version })
@@ -37,13 +37,7 @@ for (const [dir, name] of Object.entries(names)) {
   const stable = open('dist', name, version)
   assert.deepEqual(stable.files, rc.files, name + ' file list changed')
   assert.deepEqual(stable.pkg, manifest(dir), name + ' manifest differs from workspace')
-  rc.pkg.version = version
-  for (const dep of Object.keys(rc.pkg.dependencies ?? {})) {
-    if (!packages.includes(dep)) continue
-    assert.equal(rc.pkg.dependencies[dep], candidate)
-    rc.pkg.dependencies[dep] = version
-  }
-  assert.deepEqual(stable.pkg, rc.pkg, name + ' changed beyond release versions')
+  assertPromotion(rc.pkg, stable.pkg)
   for (const path of rc.files) {
     if (path === 'package/package.json' || path === 'package/README.md') continue
     assert(stable.read(path).equals(rc.read(path)), name + ' changed ' + path)
