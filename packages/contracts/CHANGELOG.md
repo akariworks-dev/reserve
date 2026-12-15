@@ -1,5 +1,11 @@
 # @akariworks/reserve-contracts
 
+## 1.5.0-rc.1
+
+### Minor Changes
+
+- d17879a: Add experimental waitlists with timed offers, flexible start windows, signed webhook delivery, Payload integration and optional HTTP and SDK operations.
+
 ## 1.4.0
 
 ### Minor Changes

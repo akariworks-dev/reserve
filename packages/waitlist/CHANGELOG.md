@@ -1,5 +1,19 @@
 # @akariworks/reserve-waitlist
 
+## 1.5.0-rc.1
+
+### Minor Changes
+
+- d17879a: Add experimental waitlists with timed offers, flexible start windows, signed webhook delivery, Payload integration and optional HTTP and SDK operations.
+
+### Patch Changes
+
+- Updated dependencies [d17879a]
+  - @akariworks/reserve-contracts@1.5.0-rc.1
+  - @akariworks/reserve-webhooks@1.5.0-rc.1
+  - @akariworks/reserve@1.5.0-rc.1
+  - @akariworks/reserve-postgres@1.5.0-rc.1
+
 ## 1.4.0
 
 - Workspace baseline only. This package was not published with 1.4.0.

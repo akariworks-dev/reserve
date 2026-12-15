@@ -1,5 +1,12 @@
 # @akariworks/reserve
 
+## 1.5.0-rc.1
+
+### Patch Changes
+
+- Updated dependencies [d17879a]
+  - @akariworks/reserve-contracts@1.5.0-rc.1
+
 ## 1.4.0
 
 ### Minor Changes

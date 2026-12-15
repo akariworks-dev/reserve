@@ -1,0 +1,20 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "@akariworks/reserve-calendar": "1.4.0",
+    "@akariworks/reserve-contracts": "1.4.0",
+    "@akariworks/reserve": "1.4.0",
+    "@akariworks/reserve-payload": "1.4.0",
+    "@akariworks/reserve-booking-window": "1.4.0",
+    "@akariworks/reserve-webhooks": "1.4.0",
+    "@akariworks/reserve-postgres": "1.4.0",
+    "@akariworks/reserve-recurrence": "1.4.0",
+    "@akariworks/reserve-sdk": "1.4.0",
+    "@akariworks/reserve-testing": "1.4.0",
+    "@akariworks/reserve-waitlist": "1.4.0"
+  },
+  "changesets": [
+    "waitlist"
+  ]
+}

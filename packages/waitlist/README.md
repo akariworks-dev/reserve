@@ -1,6 +1,12 @@
 # @akariworks/reserve-waitlist
 
-This server-side module runs from the Reserve source tree. It is not part of the 1.4.0 npm packages. The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) describes the proposed scope for 1.5.
+**Experimental · 1.5.0-rc.1.** Use the same candidate version for every Reserve package. The stable 1.4.0 packages do not include waitlists.
+
+```sh
+npm install --save-exact @akariworks/reserve@1.5.0-rc.1 @akariworks/reserve-postgres@1.5.0-rc.1 @akariworks/reserve-waitlist@1.5.0-rc.1 @akariworks/reserve-sdk@1.5.0-rc.1 pg@8
+```
+
+The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) describes the proposed scope for 1.5.
 
 ## Connect a host
 
@@ -34,7 +40,7 @@ const window = {
   resourceIds: ['staff0', 'staff1'],
   guestCount: 1,
 }
-const waiting = await customer.join({ window, key: joinKey })
+const waiting = await customer.join({ window, key: windowKey })
 ```
 
 The service, time bounds, sorted resource IDs, party size and optional `durationMinutes` determine queue membership. Overlapping windows have independent priority orders. A tentative search result must pass the engine's hold checks before the owner can receive an offer.
@@ -93,7 +99,7 @@ const entry = await client.get({ entryId })
 
 ## Payload 3 and 4
 
-Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
+Install `@akariworks/reserve-payload@1.5.0-rc.1` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
 
 ```js
 import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
