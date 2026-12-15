@@ -241,6 +241,34 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     }
   })
 
+  await t.test('offer retry backoff never blocks the expiry event past its deadline', async () => {
+    const { scope } = await setup()
+    let time = clock()
+    const sent = []
+    const worker = createWaitlist({ pool, scope, reserve: { clock: () => time, rules: { holdMs: 64000 } },
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key', fetch: async (_, init) => {
+        const { event } = JSON.parse(init.body)
+        sent.push(event)
+        return new Response(null, { status: event.status === 'offered' ? 503 : 204 })
+      } } })
+    await worker.forOwner('a').join({ key: 'join', plan })
+    const offer = await worker.match({ key: 'match', plan })
+    for (const seconds of [0, 1, 3, 7, 15, 31, 63]) {
+      time = clock() + seconds * 1000
+      assert.equal((await worker.drain()).retry, 1)
+      assert.equal((await worker.drain()).retry, 0)
+    }
+    time = offer.expiresAt
+    const results = await Promise.all([worker.expire({ key: 'tick1' }), worker.expire({ key: 'tick2' })])
+    assert.equal(results.flat().length, 1)
+    const report = await worker.drain()
+    assert.equal(report.skipped, 1)
+    assert.equal(report.delivered, 1)
+    assert.equal(sent.at(-1).status, 'expired')
+    assert.equal(sent.length, 9)
+    assert.equal(new Set(sent.map(event => event.eventId)).size, 3)
+  })
+
   await t.test('permanent webhook failures stop, and a late worker cannot acknowledge a new lease', async () => {
     const { scope } = await setup()
     let time = clock()

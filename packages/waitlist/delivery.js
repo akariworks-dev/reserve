@@ -29,6 +29,8 @@ export function delivery(transaction, scope, clock, webhook) {
           } else {
             outcome = 'retry'
             due = clock() + 1000 * 2 ** (attempts - 1)
+            // Wake up to skip the stale offer before it delays the next revision.
+            if (event.status === 'offered') due = Math.min(due, event.expiresAt)
           }
         }
       }

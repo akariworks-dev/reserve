@@ -118,7 +118,7 @@ On PostgreSQL the Payload adapter serializes waitlist changes per scope. The nat
 
 Configure one trusted HTTPS destination via `webhook: { endpoint, secret }` on the worker. Use a secret of at least 16 characters. Call `await worker.drain({ limit: 25 })` periodically. Each event contains a type such as `waitlist.offered`, an event ID, entry ID, revision, status and expiry. The signed JSON envelope contains `scope`, `event` and `deliveryId`. Verify `X-Reserve-Signature` as `sha256=` followed by the hexadecimal HMAC-SHA256 of the raw request body. Deduplicate by `Idempotency-Key`.
 
-The worker leases an event for 90 seconds and sends it outside the database transaction. Delivery is ordered per entry. A superseded or expired offer is skipped. Recheck the latest entry before contacting an owner. Transient errors retry after 1, 2, 4, 8, 16, 32 and 64 seconds. Permanent failures and the eighth failed attempt stop delivery for that event. Monitor the returned `stopped` and `lost` counts. A lost lease may result in redelivery.
+The worker leases an event for 90 seconds and sends it outside the database transaction. Delivery is ordered per entry. A superseded or expired offer is skipped. Recheck the latest entry before contacting an owner. Transient errors retry after 1, 2, 4, 8, 16, 32 and 64 seconds. An offer retry is due no later than its expiry so the next drain can skip the stale offer and process the expiry event. Permanent failures and the eighth failed attempt stop delivery for that event. Monitor the returned `stopped` and `lost` counts. A lost lease may result in redelivery.
 
 ## Verify
 
