@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-150) · [1.6 preview](#preview-the-16-upgrade) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-150) · [1.6 preview](#moving-to-the-16-preview) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
@@ -263,7 +263,7 @@ await admin.catalog.apply(patch)
 await admin.schedules.replace({ resourceId: 'worker-17', schedules, revision: 0 })
 ```
 
-### Limit the time to confirm a booking
+## Limit the time to confirm a booking
 
 The development build for 1.6 adds an optional server rule. For example,
 give the customer five minutes to accept a hold and the application two
@@ -977,14 +977,14 @@ promotion updates the deadline. Watch sustained retries and blocked revisions al
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
 
-## Preview the 1.6 upgrade
+## Moving to the 1.6 preview
 
 Upgrade the Reserve packages you use together, including the dependencies of
 background workers. Existing 1.5 routes and database schemas stay unchanged.
 Check the following in a staging environment before enabling either addition.
 
 1. Deploy the new code with `pendingMs` omitted. Once every writer runs the
-   matching version, enable the [confirmation window](#limit-the-time-to-confirm-a-booking)
+   matching version, enable the [confirmation window](./integration.md#limit-the-time-to-confirm-a-booking)
    consistently across the scope. New deadlines are stored as `expiresAt`.
    Inspect older pending bookings separately, since enabling the rule leaves
    their existing deadlines unchanged.

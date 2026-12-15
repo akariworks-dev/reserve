@@ -31,7 +31,7 @@ Włączenie reguły nie zmieniło starszej rezerwacji. Po powrocie do 1.5.0
 rezerwacja utworzona przez RC blokowała miejsce milisekundę przed terminem.
 Na granicy starszy adapter odtworzył oryginalny wynik komendy, odczytał
 status wygasły, odrzucił potwierdzenie i udostępnił termin.
-[Instrukcja aktualizacji](../../packages/integration.md#preview-the-16-upgrade)
+[Instrukcja aktualizacji](../../packages/integration.md#moving-to-the-16-preview)
 opisuje ograniczenia starszych procesów przy przenoszeniu rezerwacji.
 
 ## Archiwa i testy
