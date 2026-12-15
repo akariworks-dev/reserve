@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { names } from '../release.mjs'
+import { assertPromotion } from './promotion.js'
 
 test('fixed releases retain the optional Payload peer through two RCs and promotion', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'reserve-versions-'))
@@ -34,12 +35,20 @@ test('fixed releases retain the optional Payload peer through two RCs and promot
     assert.equal(pkg.peerDependencies[names.recurrence], version)
     assert.equal(pkg.peerDependenciesMeta[names.recurrence].optional, true)
     assert.ok(!(names.recurrence in pkg.dependencies))
+    return pkg
   }
   put('.changeset/first.md', '---\n"@akariworks/reserve-recurrence": minor\n---\n\nAdd series.\n')
   run('changeset', 'pre', 'enter', 'rc')
   check('1.4.0-rc.1')
   put('.changeset/second.md', '---\n"@akariworks/reserve": patch\n---\n\nFix scheduling.\n')
-  check('1.4.0-rc.2')
+  const rc = check('1.4.0-rc.2')
   run('changeset', 'pre', 'exit')
-  check('1.4.0')
+  const stable = check('1.4.0')
+  assertPromotion(rc, stable)
+  const changed = /changed beyond release versions/
+  assert.throws(() => assertPromotion(rc, { ...stable, peerDependenciesMeta: {} }), changed)
+  const peerDependencies = { ...stable.peerDependencies, payload: '*' }
+  assert.throws(() => assertPromotion(rc, { ...stable, peerDependencies }), changed)
+  rc.peerDependencies[names.recurrence] = '1.4.0-rc.1'
+  assert.throws(() => assertPromotion(rc, stable), /must pin the release candidate/)
 })
