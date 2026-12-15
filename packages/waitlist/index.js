@@ -1,0 +1,110 @@
+import { withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { bindWaitlist } from './adapter.js'
+export { createWaitlistHandler } from './http.js'
+
+export async function installWaitlist(pool) {
+  await pool.query(`
+    CREATE SCHEMA IF NOT EXISTS reserve_waitlist;
+    CREATE TABLE IF NOT EXISTS reserve_waitlist.entries (
+      scope text NOT NULL, entry_id text NOT NULL, owner_id text NOT NULL,
+      queue text NOT NULL, priority integer NOT NULL, joined_at bigint NOT NULL,
+      state jsonb NOT NULL, hold jsonb, due_at bigint,
+      PRIMARY KEY (scope, entry_id)
+    );
+    CREATE INDEX IF NOT EXISTS waiting_order ON reserve_waitlist.entries
+      (scope, queue, priority DESC, joined_at, entry_id) WHERE state->>'status'='waiting';
+    CREATE INDEX IF NOT EXISTS due_entries ON reserve_waitlist.entries
+      (scope, due_at, entry_id) WHERE due_at IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS reserve_waitlist.commands (
+      scope text NOT NULL, actor text NOT NULL, command_key text NOT NULL,
+      intent jsonb NOT NULL, receipt jsonb NOT NULL,
+      PRIMARY KEY (scope, actor, command_key)
+    );
+    CREATE TABLE IF NOT EXISTS reserve_waitlist.outbox (
+      event_id uuid PRIMARY KEY, scope text NOT NULL, entry_id text NOT NULL,
+      revision integer NOT NULL, status text NOT NULL, expires_at bigint,
+      UNIQUE (scope, entry_id, revision),
+      FOREIGN KEY (scope, entry_id) REFERENCES reserve_waitlist.entries
+    );
+    ALTER TABLE reserve_waitlist.outbox
+      ADD COLUMN IF NOT EXISTS due_at bigint DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS token uuid,
+      ADD COLUMN IF NOT EXISTS outcome text;
+    CREATE INDEX IF NOT EXISTS pending_events ON reserve_waitlist.outbox
+      (scope, due_at, event_id) WHERE due_at IS NOT NULL;`)
+}
+
+export function createWaitlist({ pool, scope, ...options }) {
+  return bindWaitlist({ ...options, scope }, work =>
+    withPostgresTransaction(pool, ({ client, storage }) => work(journal(client, storage(scope), scope))))
+}
+
+function journal(client, store, scope) {
+  const rows = async (sql, ...args) => (await client.query(sql, [scope, ...args])).rows
+  const one = async (...args) => (await rows(...args))[0]
+  return {
+    store,
+    async replay(actor, key) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [JSON.stringify(['reserve_waitlist.commands', scope, actor, key])])
+      return one(`SELECT intent, receipt FROM reserve_waitlist.commands
+        WHERE scope=$1 AND actor=$2 AND command_key=$3`, actor, key)
+    },
+    record(actor, key, intent, receipt) {
+      return rows(`INSERT INTO reserve_waitlist.commands (scope, actor, command_key, intent, receipt)
+        VALUES ($1,$2,$3,$4,$5)`, actor, key, intent, JSON.stringify(receipt))
+    },
+    read(owner, entryId, lock) {
+      return one(`SELECT state, hold FROM reserve_waitlist.entries
+        WHERE scope=$1 AND owner_id=$2 AND entry_id=$3` + (lock ? ' FOR UPDATE' : ''), owner, entryId)
+    },
+    insert(state, owner, queue, priority, joined, due) {
+      return rows(`INSERT INTO reserve_waitlist.entries
+        (scope, entry_id, owner_id, queue, priority, joined_at, state, due_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, state.entryId, owner, queue, priority, joined, state, due)
+    },
+    save(state, hold) {
+      return rows(`UPDATE reserve_waitlist.entries SET state=$3, hold=$4, due_at=$5
+        WHERE scope=$1 AND entry_id=$2`, state.entryId, state, hold, hold?.expiresAt ?? null)
+    },
+    enqueue({ eventId, entryId, revision, status, expiresAt }) {
+      return rows(`INSERT INTO reserve_waitlist.outbox (event_id, scope, entry_id, revision, status, expires_at)
+        VALUES ($2,$1,$3,$4,$5,$6)`, eventId, entryId, revision, status, expiresAt)
+    },
+    next(queue, now) {
+      // Wait for the first candidate. SKIP LOCKED could bypass a higher priority entry.
+      return one(`SELECT state, owner_id AS owner FROM reserve_waitlist.entries
+        WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
+        ORDER BY priority DESC, joined_at, entry_id LIMIT 1 FOR UPDATE`, queue, now)
+    },
+    due(now, limit) {
+      return rows(`SELECT state FROM reserve_waitlist.entries WHERE scope=$1 AND due_at <= $2
+        ORDER BY due_at, entry_id LIMIT $3 FOR UPDATE SKIP LOCKED`, now, limit)
+    },
+    page(after, now, limit) {
+      return rows(`SELECT DISTINCT ON (queue) queue, state FROM reserve_waitlist.entries
+        WHERE scope=$1 AND queue>$2 AND state->>'status'='waiting' AND due_at>$3
+        ORDER BY queue, priority DESC, joined_at, entry_id LIMIT $4`, after, now, limit)
+    },
+    async claim(now, until, token) {
+      const row = await one(`SELECT e.event_id AS "eventId", e.entry_id AS "entryId", e.revision,
+        e.status, e.expires_at AS "expiresAt", e.attempts, a.state->>'status' AS current
+        FROM reserve_waitlist.outbox e JOIN reserve_waitlist.entries a USING (scope,entry_id)
+        WHERE e.scope=$1 AND e.due_at <= $2 AND NOT EXISTS (
+          SELECT 1 FROM reserve_waitlist.outbox earlier WHERE earlier.scope=e.scope
+          AND earlier.entry_id=e.entry_id AND earlier.revision<e.revision AND earlier.due_at IS NOT NULL)
+        ORDER BY e.due_at, e.event_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED`, now)
+      if (!row) return
+      await rows(`UPDATE reserve_waitlist.outbox SET due_at=$3, token=$4, attempts=attempts+1
+        WHERE scope=$1 AND event_id=$2`, row.eventId, until, token)
+      const { attempts, current, ...event } = row
+      if (event.expiresAt !== null) event.expiresAt = Number(event.expiresAt)
+      return { event, current, attempts: attempts + 1 }
+    },
+    async finish(eventId, token, outcome, due) {
+      return !!await one(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5
+        WHERE scope=$1 AND event_id=$2 AND token=$3 RETURNING event_id`, eventId, token, outcome, due)
+    },
+  }
+}

@@ -9,6 +9,7 @@
   "include": [
     "consumer.ts",
     "calendar-example.ts",
-    "series-consumer.ts"
+    "series-consumer.ts",
+    "waitlist-consumer.ts"
   ]
 }

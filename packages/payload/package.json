@@ -11,6 +11,10 @@
     "./series": {
       "types": "./series.d.ts",
       "default": "./series.js"
+    },
+    "./waitlist": {
+      "types": "./waitlist.d.ts",
+      "default": "./waitlist.js"
     }
   },
   "dependencies": {
@@ -21,7 +25,8 @@
     "payload": "^3.86.0 || ^4.0.0-beta.14",
     "@payloadcms/db-sqlite": "^3.86.0 || ^4.0.0-beta.14",
     "@payloadcms/db-postgres": "^3.86.0 || ^4.0.0-beta.14",
-    "@akariworks/reserve-recurrence": "1.4.0"
+    "@akariworks/reserve-recurrence": "1.4.0",
+    "@akariworks/reserve-waitlist": "1.4.0"
   },
   "peerDependenciesMeta": {
     "@payloadcms/db-sqlite": {
@@ -31,6 +36,9 @@
       "optional": true
     },
     "@akariworks/reserve-recurrence": {
+      "optional": true
+    },
+    "@akariworks/reserve-waitlist": {
       "optional": true
     }
   },

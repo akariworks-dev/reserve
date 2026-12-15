@@ -91,6 +91,20 @@ function context(payload, scope, req, layout, names) {
   return {
     services: ids => catalog('services', ids),
     resources: ids => catalog('resources', ids),
+    waitlist() {
+      const collection = names.waitlist
+      return {
+        identity: (...parts) => identity(scope, ...parts),
+        one: key => one(collection, key),
+        insert: data => create(collection, data),
+        update: (id, data) => payload.update({ ...local, collection, id, data }),
+        async list(where, sort, limit) {
+          const { docs } = await payload.find({ ...local, collection, limit, sort,
+            where: { ...where, scope: equals(scope) } })
+          return docs
+        },
+      }
+    },
     series(actor, store) {
       return seriesJournal({
         store, actor, identity: (...parts) => identity(scope, ...parts),

@@ -11,7 +11,7 @@ adaptera Payload od pakietu serii. Kompilację wykonano na Node 24.22.3 i npm 12
 [Próba aktualizacji](../../packages/contract/upgrade.js) na PostgreSQL 16.16
 objęła osobno 1.3.0 i 1.4.0-rc.3. Dla każdej wersji porównano 480 decyzji
 planera, ponowiono osiem operacji i zweryfikowano powrót do starszego kodu
-po nowym zapisie. Obaj klienci SDK wykonali 13 operacji HTTP i osiem ponowień
+po nowym zapisie. Obie wersje SDK wykonały 13 operacji HTTP i osiem ponowień
 na nowych handlerach Payload z SQLite.
 
 [Próba odtworzenia](./recurrence-1.4.md#odtwarzanie-serii-z-kopii-postgresql)

@@ -10,6 +10,10 @@
     "./series": {
       "types": "./series.d.ts",
       "default": "./series.js"
+    },
+    "./waitlist": {
+      "types": "./waitlist.d.ts",
+      "default": "./waitlist.js"
     }
   },
   "dependencies": {

@@ -1,0 +1,121 @@
+# @akariworks/reserve-waitlist
+
+This server-side module runs from the Reserve source tree. It is not part of the 1.4.0 npm packages. The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) describes the proposed scope for 1.5.
+
+## Connect a host
+
+Provision the native Reserve schema and catalog first. Run `installWaitlist(pool)` once during setup. Include `reserve_waitlist` in the same backup as `reserve_core` and any series data.
+
+```js
+import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
+
+await installWaitlist(pool)
+const worker = createWaitlist({
+  pool, scope: 'clinic',
+  reserve: { rules: { holdMs: 300000 } },
+})
+const customer = worker.forOwner(ownerId, priority)
+const { entryId } = await customer.join({ plan, key: joinKey })
+```
+
+Derive the owner, scope and integer priority on the server. Pass the same Reserve configuration as regular checkout. For per-owner settings supply a synchronous `context(owner)` that returns the current timezone, policies, offering and provider snapshots. Load external data before entering the transaction. Only expose the owner methods through authenticated host routes.
+
+Use a concrete booking plan from the host, including consistent step IDs. The queue key covers the entire normalized plan. Higher priorities go first, then earlier join times, then entry IDs. Different plans competing for shared resources are separate queues. There is no priority guarantee across queues or against ordinary checkout.
+
+## Flexible starts
+
+For a single service, supply a start window instead of a fixed plan. Use ISO instants with explicit offsets. The engine searches the host's local calendar and picks the earliest available start on one listed resource. The lower bound is inclusive and the upper bound exclusive. A visit can end after the window. Windows span at most 88 elapsed days and accept up to 100 resource IDs. Use a fixed plan for multi-step visits.
+
+```js
+const window = {
+  from: '2032-01-05T09:00:00+01:00',
+  to: '2032-01-05T12:00:00+01:00',
+  serviceId: 'visit',
+  resourceIds: ['staff0', 'staff1'],
+  guestCount: 1,
+}
+const waiting = await customer.join({ window, key: joinKey })
+```
+
+The service, time bounds, sorted resource IDs, party size and optional `durationMinutes` determine queue membership. Overlapping windows have independent priority orders. A tentative search result must pass the engine's hold checks before the owner can receive an offer.
+
+## Offer and accept
+
+After capacity changes, call `worker.match({ plan, key })` with the affected plan or run a periodic scan. The host schedules each pass. A pass attempts at most one offer per distinct plan or window. A later pass may fill additional places. Each offer commits separately.
+
+```js
+let after
+do {
+  const page = await worker.poll({ after, limit: 25 })
+  for (const error of page.errors) console.warn(error.queue, error.code)
+  after = page.after
+} while (after)
+```
+
+A missing calendar or policy rejection leaves the first waiting entry in place. Other plans can proceed. Review persistent errors because they can block that queue. A scan expires up to the page limit of overdue offers and waiting entries whose first visit has started. The engine stops counting expired holds even before cleanup.
+
+```js
+const entry = await customer.get(entryId)
+if (entry.status === 'offered' && Date.now() < entry.expiresAt) {
+  // Run only after the owner accepts the displayed offer.
+  const result = await customer.accept({ entryId, revision: entry.revision, key: acceptKey })
+  console.log(result.booking.id, result.booking.status)
+}
+```
+
+Persist each command and its key before sending it. Replay that exact command after an uncertain result. A successful replay returns the original receipt even after later changes. An empty or occupied match returns null without recording a command. Use a fresh key for a new attempt. The server checks the expiry at acceptance. A pending booking still follows the host's confirmation flow.
+
+Use `decline` for an offer and `leave` for either a waiting entry or an active offer. Both take the same fields as `accept`. Decline, withdrawal and expiry close the entry. A new request joins at a new position.
+
+## HTTP and SDK
+
+Mount the Fetch handler on the server. Resolve the owner from a verified request and return null for anonymous requests. Supply the correct worker for the authorized tenant. Apply your application's CSRF protection when using cookies.
+
+```js
+import { createWaitlistHandler } from '@akariworks/reserve-waitlist'
+
+export const handle = createWaitlistHandler({
+  async resolveOwner(request, operation) {
+    const actor = await authorize(request, operation)
+    return actor ? workerFor(actor.scope).forOwner(actor.id, actor.priority) : null
+  },
+})
+```
+
+The SDK sends JSON POST requests to `/api/reserve/waitlist/` followed by `join`, `get`, `accept`, `decline` or `leave`. Only `join` returns 201. The other successful operations return 200. No worker routes are mounted.
+
+```js
+import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
+
+const client = createWaitlistClient()
+const entry = await client.get({ entryId })
+```
+
+## Payload 3 and 4
+
+Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
+
+```js
+import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
+
+const options = { layout: 'indexed', reserve: { rules: { holdMs: 300000 } } }
+const plugin = waitlistPlugin({
+  ...options,
+  authorizeWaitlist: req => req.user ? { scope: 'clinic', principal: String(req.user.id) } : null,
+})
+const worker = createPayloadWaitlist(payload, { ...options, scope: 'clinic' })
+```
+
+On PostgreSQL the Payload adapter serializes waitlist changes per scope. The native adapter locks individual entries. A request joining a Payload transaction propagates errors so the host can roll back all changes. Run worker operations independently of that transaction.
+
+## Webhooks
+
+Configure one trusted HTTPS destination via `webhook: { endpoint, secret }` on the worker. Use a secret of at least 16 characters. Call `await worker.drain({ limit: 25 })` periodically. Each event contains a type such as `waitlist.offered`, an event ID, entry ID, revision, status and expiry. The signed JSON envelope contains `scope`, `event` and `deliveryId`. Verify `X-Reserve-Signature` as `sha256=` followed by the hexadecimal HMAC-SHA256 of the raw request body. Deduplicate by `Idempotency-Key`.
+
+The worker leases an event for 90 seconds and sends it outside the database transaction. Delivery is ordered per entry. A superseded or expired offer is skipped. Recheck the latest entry before contacting an owner. Transient errors retry after 1, 2, 4, 8, 16, 32 and 64 seconds. Permanent failures and the eighth failed attempt stop delivery for that event. Monitor the returned `stopped` and `lost` counts. A lost lease may result in redelivery.
+
+## Verify
+
+From `packages/`, run `npm run check` and then `node --test contract/waitlist.test.js` with `RESERVE_TEST_PG` pointing to a disposable local PostgreSQL database named `reserve_contract` on `127.0.0.1`.
+
+[Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/waitlist) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
