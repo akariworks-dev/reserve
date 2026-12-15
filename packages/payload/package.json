@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-payload",
-  "version": "1.5.0-rc.1",
+  "version": "1.5.0-rc.2",
   "description": "Experimental Payload CMS 3 and 4 adapter and HTTP handlers for Reserve.",
   "type": "module",
   "exports": {
@@ -18,15 +18,15 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.5.0-rc.1",
-    "@akariworks/reserve-contracts": "1.5.0-rc.1"
+    "@akariworks/reserve": "1.5.0-rc.2",
+    "@akariworks/reserve-contracts": "1.5.0-rc.2"
   },
   "peerDependencies": {
     "payload": "^3.86.0 || ^4.0.0-beta.14",
     "@payloadcms/db-sqlite": "^3.86.0 || ^4.0.0-beta.14",
     "@payloadcms/db-postgres": "^3.86.0 || ^4.0.0-beta.14",
-    "@akariworks/reserve-recurrence": "1.5.0-rc.1",
-    "@akariworks/reserve-waitlist": "1.5.0-rc.1"
+    "@akariworks/reserve-recurrence": "1.5.0-rc.2",
+    "@akariworks/reserve-waitlist": "1.5.0-rc.2"
   },
   "peerDependenciesMeta": {
     "@payloadcms/db-sqlite": {

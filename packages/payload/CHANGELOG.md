@@ -1,5 +1,15 @@
 # @akariworks/reserve-payload
 
+## 1.5.0-rc.2
+
+### Patch Changes
+
+- Updated dependencies [93f8e15]
+  - @akariworks/reserve-waitlist@1.5.0-rc.2
+  - @akariworks/reserve-contracts@1.5.0-rc.2
+  - @akariworks/reserve@1.5.0-rc.2
+  - @akariworks/reserve-recurrence@1.5.0-rc.2
+
 ## 1.5.0-rc.1
 
 ### Minor Changes

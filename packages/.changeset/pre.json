@@ -15,6 +15,7 @@
     "@akariworks/reserve-waitlist": "1.4.0"
   },
   "changesets": [
+    "waitlist-expiry-retry",
     "waitlist"
   ]
 }

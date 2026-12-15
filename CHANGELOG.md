@@ -1,5 +1,9 @@
 # Reserve changelog
 
+## 1.5.0-rc.2
+
+- Limit webhook retry delays to the remaining offer lifetime. Once the offer expires, the next drain can skip the stale notification and deliver the expiry event in order.
+
 ## 1.5.0-rc.1
 
 - Join a [waitlist](./packages/waitlist/README.md) for a specific visit or a range of start times.
