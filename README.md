@@ -14,6 +14,17 @@ Reserve 1.3.0 includes two experimental integrations. The [calendar package](./p
 
 The [1.4.0-rc.3 preview](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
 
+## Two tabs, one room
+
+Two tabs try to hold the same 09:00 slot. One gets the hold and the other receives `slot_taken`. If the confirmation response gets lost, retrying the same conversion with the same key returns the original booking ID.
+
+<a href="https://akariworks.dev/reserve/playground/">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/booking-retry-demo.png">
+    <img src="assets/booking-retry-demo.gif" width="480" alt="Two tabs compete for one room. Tab A gets the hold and retries confirmation. Both responses show the same booking ID.">
+  </picture>
+</a>
+
 ## Development
 
 Use Node 24.22.3 or later on the 24.x line. The private root delegates to the ten npm workspaces under packages, the isolated Payload 3 fixture and the [site](./website/README.md).
