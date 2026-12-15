@@ -14,13 +14,12 @@ export interface WebhookOptions {
 }
 
 // A trusted host configures the destination. Delivery runs only in the outbox worker.
-export function webhooks({
-  name = 'webhooks',
+export function createWebhookSender({
   endpoint,
   secret,
   timeoutMs = 5000,
   fetch: send = globalThis.fetch,
-}: WebhookOptions): ReservePlugin {
+}: Omit<WebhookOptions, 'name'>) {
   const url = new URL(endpoint)
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
     throw new TypeError('Expected an HTTPS webhook endpoint without credentials or fragment')
@@ -35,37 +34,35 @@ export function webhooks({
   ) {
     throw new TypeError('Invalid webhook settings')
   }
-  return definePlugin({
-    name,
-    consumers: [
-      {
-        name,
-        async deliver(event, { scope, deliveryId, signal }) {
-          const key = createHash('sha256').update(deliveryId).digest('hex')
-          const body = JSON.stringify({ scope, event, deliveryId: key })
-          const signature = createHmac('sha256', secret).update(body).digest('hex')
-          const timeout = AbortSignal.timeout(timeoutMs)
-          const response = await send(url.href, {
-            method: 'POST',
-            redirect: 'error',
-            body,
-            headers: {
-              'Content-Type': 'application/json',
-              'Idempotency-Key': key,
-              'X-Reserve-Signature': 'sha256=' + signature,
-            },
-            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-          })
-          await response.body?.cancel()
-          if (!response.ok) {
-            const status = response.status
-            const message = 'Webhook delivery failed with HTTP ' + status
-            if (status >= 400 && status < 500 && ![408, 425, 429].includes(status))
-              throw new PermanentDeliveryError(message)
-            throw new Error(message)
-          }
-        },
+  return async (event: object, { scope, deliveryId, signal }: {
+    scope: string; deliveryId: string; signal?: AbortSignal
+  }) => {
+    const key = createHash('sha256').update(deliveryId).digest('hex')
+    const body = JSON.stringify({ scope, event, deliveryId: key })
+    const signature = createHmac('sha256', secret).update(body).digest('hex')
+    const timeout = AbortSignal.timeout(timeoutMs)
+    const response = await send(url.href, {
+      method: 'POST',
+      redirect: 'error',
+      body,
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': key,
+        'X-Reserve-Signature': 'sha256=' + signature,
       },
-    ],
-  })
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+    await response.body?.cancel()
+    if (!response.ok) {
+      const status = response.status
+      const message = 'Webhook delivery failed with HTTP ' + status
+      if (status >= 400 && status < 500 && ![408, 425, 429].includes(status))
+        throw new PermanentDeliveryError(message)
+      throw new Error(message)
+    }
+  }
+}
+
+export function webhooks({ name = 'webhooks', ...options }: WebhookOptions): ReservePlugin {
+  return definePlugin({ name, consumers: [{ name, deliver: createWebhookSender(options) }] })
 }

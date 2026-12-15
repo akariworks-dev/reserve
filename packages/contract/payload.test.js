@@ -1,3 +1,4 @@
+import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
 import { localRequest } from '../payload/request.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
@@ -19,9 +20,10 @@ import { testIntentStorage } from './intent-payload.js'
 test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
   assert.throws(() => reservationCollections({ collectionPrefix: '../bad' }), TypeError)
-  const payload = await start(configureSeries('indexed').collections)
+  const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections])
   t.after(() => payload.destroy())
   for (const [scope, layout] of [['alpha', 'indexed'], ['beta', 'embedded']]) {
+    await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
     await t.test(layout + ' transactional series and SDK', () => testSeries(payload, layout))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()

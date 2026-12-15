@@ -45,3 +45,8 @@ reservationSeriesPlugin({
   authorizeSeries: (req, operation) => req.user && operation !== 'cancel'
     ? { scope: 'org', principal: String(req.user.id) } : null,
 })
+
+import { waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
+waitlistPlugin({
+  authorizeWaitlist: req => req.user ? { scope: 'org', principal: String(req.user.id), priority: 1 } : null,
+})

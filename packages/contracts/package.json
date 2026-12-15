@@ -10,6 +10,10 @@
     "./series": {
       "types": "./dist/series.d.ts",
       "default": "./dist/series.js"
+    },
+    "./waitlist": {
+      "types": "./dist/waitlist.d.ts",
+      "default": "./dist/waitlist.js"
     }
   },
   "license": "MIT",

@@ -13,7 +13,7 @@ export function collectionNames(prefix = 'reserve') {
   if (typeof prefix !== 'string' || prefix.length > 24 || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(prefix)) {
     throw new TypeError('Invalid reservation collection prefix')
   }
-  return Object.fromEntries(['resources', 'services', 'claims', 'allocations', 'commands', 'events', 'deliveries', 'series']
+  return Object.fromEntries(['resources', 'services', 'claims', 'allocations', 'commands', 'events', 'deliveries', 'series', 'waitlist']
     .map(kind => [kind, prefix + '-' + kind]))
 }
 
@@ -47,4 +47,15 @@ export function reservationCollections({ collectionPrefix } = {}) {
 
 export function seriesCollection(prefix) {
   return collection(collectionNames(prefix).series, [identity(), { ...text('ref'), unique: true }, json()])
+}
+
+export function waitlistCollection(prefix) {
+  return collection(collectionNames(prefix).waitlist, [
+    identity(), text('kind'), json(),
+    { name: 'queueRef', type: 'text', index: true },
+    { name: 'priority', type: 'number', index: true },
+    { name: 'joinedAt', type: 'number', index: true },
+    { name: 'dueAt', type: 'number', index: true },
+    { name: 'entryRef', type: 'text', index: true },
+  ])
 }

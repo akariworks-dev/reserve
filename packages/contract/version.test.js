@@ -35,6 +35,9 @@ test('fixed releases retain the optional Payload peer through two RCs and promot
     assert.equal(pkg.peerDependencies[names.recurrence], version)
     assert.equal(pkg.peerDependenciesMeta[names.recurrence].optional, true)
     assert.ok(!(names.recurrence in pkg.dependencies))
+    assert.equal(pkg.peerDependencies[names.waitlist], version)
+    assert.equal(pkg.peerDependenciesMeta[names.waitlist].optional, true)
+    assert.ok(!(names.waitlist in pkg.dependencies))
     return pkg
   }
   put('.changeset/first.md', '---\n"@akariworks/reserve-recurrence": minor\n---\n\nAdd series.\n')

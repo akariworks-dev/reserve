@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createReserve, requireCalendar } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { changeOccurrence, createSeries, installSeries } from '@akariworks/reserve-recurrence'
-import { createWaitlist, installWaitlist } from '../waitlist/index.js'
+import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
+import { createWaitlistHandler, createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { installTestPostgres } from './postgres-setup.js'
 
@@ -23,6 +24,33 @@ test('waitlist rejects invalid inputs before acquiring a connection', async () =
   await assert.rejects(a.join({ plan: { steps: [] }, key: 'join' }), { code: 'invalid_input' })
   await assert.rejects(a.accept({ entryId: 'x', revision: 0, key: 'x' }), { code: 'invalid_input' })
   await assert.rejects(queue.expire({ key: 'x', limit: 101 }), { code: 'invalid_input' })
+})
+
+const window = { serviceId: 'visit', resourceIds: ['staff1', 'staff0'],
+  from: '2032-01-05T09:00Z', to: '2032-01-05T11:00Z' }
+
+function clientFor(owner) {
+  const handle = createWaitlistHandler({ resolveOwner: () => owner })
+  return createWaitlistClient({ baseURL: 'https://clinic.test/api', fetch: (url, init) => handle(new Request(url, init)) })
+}
+
+test('waitlist HTTP routes restrict actions and reject untrusted fields', async () => {
+  const owner = createWaitlist({ scope: 'clinic' }).forOwner('a')
+  const client = clientFor(owner)
+  await assert.rejects(clientFor(null).get({ entryId: 'x' }), { status: 401 })
+  await assert.rejects(client.get({ entryId: 'x', owner: 'other' }), { code: 'unknown_field' })
+  await assert.rejects(client.join({ window, key: 'a', scope: 'other' }), { code: 'unknown_field' })
+  await assert.rejects(client.join({ window, plan, key: 'a' }), { code: 'invalid_input' })
+  await assert.rejects(client.join({ key: 'a', window: { ...window, to: window.from } }), { code: 'invalid_range' })
+  const handle = createWaitlistHandler({ resolveOwner: () => owner })
+  const request = (path, method, type) => handle(new Request('https://clinic.test/api/reserve/waitlist/' + path,
+    { method, headers: { 'content-type': type } }))
+  for (const [path, method, type, status] of [['poll','POST','application/json',404],
+    ['join','GET','text/plain',405], ['join','POST','text/plain',415], ['join','POST','application/json',400]]) {
+    const response = await request(path, method, type)
+    assert.equal(response.status, status)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+  }
 })
 
 test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
@@ -149,6 +177,94 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     const entry = await a.join({ key: 'join', plan })
     assert.equal((await a.leave(change(entry))).status, 'withdrawn')
     assert.equal(await match('empty'), null)
+  })
+
+  await t.test('HTTP client finds the earliest available start in a half-open window', async () => {
+    const { a, queue, api } = await setup()
+    const client = clientFor(a)
+    await api('other').bookings.create({ key: 'block', plan })
+    const joined = await client.join({ key: 'join', window })
+    assert.deepEqual(await client.join({ key: 'join', window: { ...window,
+      from: '2032-01-05T10:00+01:00', resourceIds: ['staff0','staff1'] } }), joined)
+    const narrow = { ...window, to: '2032-01-05T10:00Z' }
+    await client.join({ key: 'narrow', window: narrow })
+    assert.equal(await queue.match({ key: 'none', window: narrow }), null)
+    const page = await queue.poll()
+    assert.deepEqual(page.errors, [])
+    assert.equal(page.offers.length, 1)
+    const { entryId } = joined
+    const offer = await client.get({ entryId })
+    assert.equal(offer.plan.steps[0].startTime, '2032-01-05T10:00:00.000Z')
+    assert.equal((await client.accept(change(offer))).status, 'accepted')
+  })
+
+  await t.test('a window crossing the Warsaw clock change respects local working hours', async () => {
+    const { scope } = await setup()
+    const worker = createWaitlist({ pool, scope, reserve: { clock }, context: () => ({ timezone: 'Europe/Warsaw' }) })
+    const input = { key: 'window', window: { ...window,
+      from: '2032-03-27T18:00+01:00', to: '2032-03-28T10:00+02:00' } }
+    await worker.forOwner('a').join(input)
+    const result = await worker.match(input)
+    assert.equal(result.plan.steps[0].startTime, '2032-03-28T07:00:00.000Z')
+  })
+
+  await t.test('signed webhooks preserve order, retry the same ID and skip stale offers', async () => {
+    const { scope } = await setup()
+    let time = clock()
+    const secret = 'example-signing-key'
+    const sent = []
+    const worker = createWaitlist({ pool, scope, reserve: { clock: () => time },
+      webhook: { endpoint: 'https://example.test/events', secret, fetch: async (url, init) => {
+        sent.push(init)
+        return new Response(null, { status: sent.length === 1 ? 503 : 204 })
+      } } })
+    const client = worker.forOwner('a')
+    await client.join({ key: 'j', plan })
+    const offer = await worker.match({ key: 'm', plan })
+    const drains = await Promise.all([worker.drain(), worker.drain()])
+    assert.equal(drains[0].retry + drains[1].retry, 1)
+    assert.equal(sent.length, 1)
+    await client.decline(change(offer))
+    time += 1000
+    const report = await worker.drain()
+    assert.equal(report.delivered, 2)
+    assert.equal(report.skipped, 1)
+    assert.deepEqual(sent[0].body, sent[1].body)
+    assert.deepEqual(sent.map(r => JSON.parse(r.body).event.type), ['waitlist.waiting', 'waitlist.waiting', 'waitlist.declined'])
+    for (const request of sent) {
+      const body = JSON.parse(request.body)
+      assert.equal(body.deliveryId, request.headers['Idempotency-Key'])
+      assert.equal(request.headers['X-Reserve-Signature'], 'sha256=' + createHmac('sha256', secret).update(request.body).digest('hex'))
+      assert.equal(body.scope, scope)
+      assert.equal(body.event.entryId, offer.entryId)
+      assert.equal(body.event.plan, undefined)
+    }
+  })
+
+  await t.test('permanent webhook failures stop, and a late worker cannot acknowledge a new lease', async () => {
+    const { scope } = await setup()
+    let time = clock()
+    let started, finish
+    const ready = new Promise(resolve => { started = resolve })
+    const pending = new Promise(resolve => { finish = resolve })
+    let calls = 0
+    const worker = createWaitlist({ pool, scope, reserve: { clock: () => time },
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key', fetch: async () => {
+        if (++calls === 1) {
+          started()
+          return pending
+        }
+        return new Response(null, { status: 410 })
+      } } })
+    await worker.forOwner('a').join({ key: 'join', plan })
+    const late = worker.drain({ limit: 1 })
+    await ready
+    time += 90000
+    assert.equal((await worker.drain()).stopped, 1)
+    finish(new Response(null, { status: 204 }))
+    assert.equal((await late).lost, 1)
+    await worker.drain()
+    assert.equal(calls, 2)
   })
 
   await t.test('independent accept keys race for one conversion', async () => {

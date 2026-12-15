@@ -60,9 +60,10 @@ test('new package bootstrap is opt-in and limited to RC staging', async () => {
 test('stable audit includes only the companion packages declared at each release', async () => {
   const { names } = await import('../release.mjs')
   const seen = new Set()
-  for (const version of ['1.2.0','1.3.0','1.4.0']) {
+  for (const version of ['1.2.0','1.3.0','1.4.0','1.5.0']) {
     const workspaces = Object.keys(names).filter(dir =>
-      (version !== '1.2.0' || dir !== 'calendar') && (version === '1.4.0' || dir !== 'recurrence'))
+      (version !== '1.2.0' || dir !== 'calendar') && (version >= '1.4.0' || dir !== 'recurrence') &&
+      (version === '1.5.0' || dir !== 'waitlist'))
     const packages = taggedNames(version, path => path === 'package.json'
       ? { workspaces } : { version, name:names[path.split('/')[0]] })
     seen.clear()
@@ -73,7 +74,8 @@ test('stable audit includes only the companion packages declared at each release
     })
     assert.equal(seen.size, workspaces.length)
     assert.equal(seen.has('@akariworks/reserve-calendar'), version !== '1.2.0')
-    assert.equal(seen.has('@akariworks/reserve-recurrence'), version === '1.4.0')
+    assert.equal(seen.has('@akariworks/reserve-recurrence'), version >= '1.4.0')
+    assert.equal(seen.has('@akariworks/reserve-waitlist'), version === '1.5.0')
   }
 })
 

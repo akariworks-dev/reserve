@@ -1,41 +1,31 @@
 import type { Pool } from 'pg'
-import type { BookingPlan, NormalizedPlan, Receipt, RequestContext, ReserveOptions } from '@akariworks/reserve'
+import type { RequestContext, ReserveOptions } from '@akariworks/reserve'
+import type { WebhookOptions } from '@akariworks/reserve-webhooks'
+import type { WaitlistApi, WaitlistEntry, Join, Offer, Closed } from '@akariworks/reserve-contracts/waitlist'
+export type * from '@akariworks/reserve-contracts/waitlist'
 
-type Entry = { entryId: string; revision: number; plan: NormalizedPlan }
-type Waiting = Entry & { status: 'waiting' }
-type Expired = Entry & { status: 'expired' }
-type Withdrawn = Entry & { status: 'withdrawn' }
-type Declined = Entry & { status: 'declined' }
-type Accepted = Entry & { status: 'accepted'; booking: Receipt }
-export type Offer = Entry & { status: 'offered'; expiresAt: number }
-export type WaitlistEntry = Waiting | Offer | Accepted | Declined | Withdrawn | Expired
-type Change = { entryId: string; revision: number; key: string }
-type Request = { key: string; plan: BookingPlan }
-
-export interface OwnerQueue {
-  join(input: Request): Promise<Waiting>
-  get(entryId: string): Promise<WaitlistEntry>
-  accept(input: Change): Promise<Accepted>
-  decline(input: Change): Promise<Declined>
-  leave(input: Change): Promise<Withdrawn>
-}
-
+export type OwnerQueue = Omit<WaitlistApi, 'get'> & { get(entryId: string): Promise<WaitlistEntry> }
 export interface Waitlist {
   forOwner(owner: string, priority?: number): OwnerQueue
-  match(input: Request): Promise<Offer | null>
-  expire(input: { key: string; limit?: number }): Promise<Expired[]>
+  match(input: Join): Promise<Offer | null>
+  expire(input: { key: string; limit?: number }): Promise<Closed<'expired'>[]>
   poll(input?: { after?: string; limit?: number }): Promise<{
-    expired: Expired[]
+    expired: Closed<'expired'>[]
     offers: Offer[]
     errors: { queue: string; code: string }[]
     after: string | null
   }>
+  drain(input?: { limit?: number }): Promise<Record<'delivered' | 'skipped' | 'retry' | 'stopped' | 'lost', number>>
 }
-
-export declare function installWaitlist(pool: Pool): Promise<void>
-export declare function createWaitlist(options: {
-  pool: Pool
+export interface WaitlistOptions {
   scope: string
   reserve?: Omit<ReserveOptions, 'storage'>
+  webhook?: Omit<WebhookOptions, 'name'>
   context?: (owner: string) => Omit<RequestContext, 'scope' | 'principal' | 'owner'>
-}): Waitlist
+}
+export declare function installWaitlist(pool: Pool): Promise<void>
+export declare function createWaitlist(options: WaitlistOptions & { pool: Pool }): Waitlist
+export declare function createWaitlistHandler(options: {
+  basePath?: string
+  resolveOwner(request: Request, operation: keyof WaitlistApi): OwnerQueue | null | Promise<OwnerQueue | null>
+}): (request: Request) => Promise<Response>

@@ -1,0 +1,52 @@
+{
+  "name": "@akariworks/reserve-waitlist",
+  "version": "1.4.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./adapter": {
+      "types": "./adapter.d.ts",
+      "default": "./adapter.js"
+    }
+  },
+  "dependencies": {
+    "@akariworks/reserve": "1.4.0",
+    "@types/pg": "^8.20.0",
+    "@akariworks/reserve-contracts": "1.4.0",
+    "@akariworks/reserve-postgres": "1.4.0",
+    "@akariworks/reserve-webhooks": "1.4.0"
+  },
+  "license": "MIT",
+  "files": [
+    "*.js",
+    "*.d.ts"
+  ],
+  "peerDependencies": {
+    "pg": "^8.0.0"
+  },
+  "description": "Transactional waitlists and time-limited offers for Reserve.",
+  "homepage": "https://akariworks.dev/reserve/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akariworks-dev/reserve.git",
+    "directory": "packages/waitlist"
+  },
+  "bugs": {
+    "url": "https://github.com/akariworks-dev/reserve/issues"
+  },
+  "keywords": [
+    "reserve",
+    "booking",
+    "scheduling",
+    "typescript",
+    "akariworks",
+    "postgres",
+    "waitlist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

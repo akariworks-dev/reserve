@@ -932,6 +932,11 @@ export declare const seriesOperations: readonly Readonly<{
     success: 201 | 200;
     validate(input: unknown): void;
 }>[];
+export declare const waitlistOperations: readonly Readonly<{
+    name: "join" | "get" | "accept" | "decline" | "leave";
+    path: string;
+    success: 201 | 200;
+}>[];
 export declare function fields(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown>;
 export declare function id(value: unknown): string;
 export declare function instant(value: unknown): string;
@@ -991,6 +996,20 @@ export interface SeriesApi {
         })[];
     }>;
 }
+export interface WaitlistApi {
+    join(input: Join): Promise<Waiting>;
+    get(input: {
+        entryId: string;
+    }): Promise<WaitlistEntry>;
+    accept(input: EntryChange): Promise<Accepted>;
+    decline(input: EntryChange): Promise<Closed<'declined'>>;
+    leave(input: EntryChange): Promise<Closed<'withdrawn'>>;
+}
+export type Accepted = Entry & {
+    status: 'accepted';
+    plan: NormalizedPlan;
+    booking: Receipt;
+};
 export type BookingPlan = {
     steps: BookingStep[];
     definition?: DefinitionRef;
@@ -1030,6 +1049,9 @@ export type CheckResult = {
     available: false;
     reason: string;
 };
+export type Closed<S extends 'expired' | 'declined' | 'withdrawn'> = Entry & Preference & {
+    status: S;
+};
 export type Convert = Change & {
     plan?: BookingPlan;
 };
@@ -1053,6 +1075,11 @@ export type DefinitionRef = {
     id: string;
     version: number;
 };
+export type EntryChange = {
+    entryId: string;
+    revision: number;
+    key: string;
+};
 export type Evaluate = {
     plan: BookingPlan;
     excludeReservationId?: string;
@@ -1067,6 +1094,9 @@ export type FindPlans = {
     };
     limit?: number;
     excludeReservationId?: string;
+};
+export type Join = Preference & {
+    key: string;
 };
 export type MoveInput = Omit<Change, 'key'> & ({
     plan: BookingPlan;
@@ -1096,6 +1126,11 @@ export type OccurrenceChange = SeriesRevision & {
     action: 'reschedule';
     startTime: string;
 });
+export type Offer = Entry & {
+    status: 'offered';
+    plan: NormalizedPlan;
+    expiresAt: number;
+};
 export type Offer = {
     plan: BookingPlan;
     date: string;
@@ -1119,6 +1154,13 @@ export type PlanRequirement = {
     guestCount?: number;
     durationMinutes?: number;
 } & StepDependency;
+export type Preference = {
+    plan: BookingPlan;
+    window?: never;
+} | {
+    window: StartWindow;
+    plan?: never;
+};
 export type Receipt = {
     id: string;
     revision: number;
@@ -1235,6 +1277,14 @@ export type SeriesView = SeriesRevision & {
         exception: boolean;
     }[];
 };
+export type StartWindow = {
+    from: string;
+    to: string;
+    serviceId: string;
+    resourceIds: string[];
+    guestCount?: number;
+    durationMinutes?: number;
+};
 export type StepDependency = {
     after?: string;
     minGapMinutes?: number;
@@ -1246,6 +1296,10 @@ export type StepDependency = {
     minGapMinutes?: never;
     maxGapMinutes?: never;
 };
+export type Waiting = Entry & Preference & {
+    status: 'waiting';
+};
+export type WaitlistEntry = Waiting | Offer | Accepted | Closed<'expired' | 'declined' | 'withdrawn'>;
 interface RequestOptions {
     serviceId: string;
     guestCount?: number;
@@ -1259,6 +1313,10 @@ type Batch<T> = SeriesRevision & {
 type Changed = {
     index: number;
     receipt: Receipt;
+};
+type Entry = {
+    entryId: string;
+    revision: number;
 };
 type Row<P> = P extends 'days' ? {
     date: string;
@@ -1276,6 +1334,10 @@ type Target = {
 JS seriesOperations:object
 TS CancellationPreview OccurrenceChange SeriesApi SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView seriesOperations
 
+@akariworks/reserve-contracts/waitlist
+JS waitlistOperations:object
+TS Accepted Closed EntryChange Join Offer Preference StartWindow Waiting WaitlistApi WaitlistEntry waitlistOperations
+
 @akariworks/reserve-payload
 JS CatalogCapacityError:function createPayloadStorage:function reservationCollections:function reservationPlugin:function
 TS CatalogCapacityError Operation Options Principal createPayloadStorage reservationCollections reservationPlugin
@@ -1289,6 +1351,7 @@ export declare function createPayloadStorage(payload: Payload, options: Options 
     seed(catalog: Catalog): Promise<void>;
     setSchedules(resourceId: string, schedules: Schedule[], revision: number): Promise<number>;
 };
+export declare function createPayloadWaitlist(payload: Payload, options: Options & WaitlistOptions): Waitlist;
 export declare function reservationCollections(options?: Pick<Options, 'collectionPrefix'>): CollectionConfig[];
 export declare function reservationPlugin(options: Options & Rules & Pick<ReserveOptions, 'plugins' | 'definitions' | 'outbox' | 'observe'> & Pick<EngineOptions, 'policies' | 'transitionPolicies'> & {
     authorize(req: PayloadRequest, operation: Operation, input: unknown): Principal | null | Promise<Principal | null>;
@@ -1296,17 +1359,29 @@ export declare function reservationPlugin(options: Options & Rules & Pick<Reserv
 export declare function reservationSeriesPlugin(options: Parameters<typeof reservationPlugin>[0] & {
     authorizeSeries(req: PayloadRequest, operation: keyof SeriesApi, input: unknown): SeriesPrincipal | null | Promise<SeriesPrincipal | null>;
 }): ReturnType<typeof reservationPlugin>;
+export declare function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'> & {
+    authorizeWaitlist(req: PayloadRequest, operation: keyof WaitlistApi): Actor | null | Promise<Actor | null>;
+}): (config: Config) => Config;
 export type Options = {
     collectionPrefix?: string;
     layout?: 'indexed' | 'embedded';
     serialize?: boolean;
 };
 export type Principal = RequestContext;
+type Actor = {
+    scope: string;
+    principal: string;
+    priority?: number;
+};
 type SeriesPrincipal = Omit<Principal, 'owner' | 'grants'>;
 
 @akariworks/reserve-payload/series
 JS reservationSeriesPlugin:function
 TS SeriesPrincipal reservationSeriesPlugin
+
+@akariworks/reserve-payload/waitlist
+JS createPayloadWaitlist:function waitlistPlugin:function
+TS Actor createPayloadWaitlist waitlistPlugin
 
 @akariworks/reserve-postgres
 JS createPostgresStorage:function installPostgres:function withPostgresTransaction:function
@@ -1398,8 +1473,15 @@ export declare function createSeriesClient(options?: {
     baseURL?: string;
     fetch?: typeof fetch;
 }): SeriesClient;
+export declare function createWaitlistClient(options?: {
+    baseURL?: string;
+    fetch?: typeof fetch;
+}): WaitlistClient;
 export type SeriesClient = {
     [K in keyof SeriesApi]: (input: Parameters<SeriesApi[K]>[0], signal?: AbortSignal) => ReturnType<SeriesApi[K]>;
+};
+export type WaitlistClient = {
+    [K in keyof WaitlistApi]: (input: Parameters<WaitlistApi[K]>[0], signal?: AbortSignal) => ReturnType<WaitlistApi[K]>;
 };
 type Client = {
     [G in keyof Engine]: {
@@ -1410,6 +1492,10 @@ type Client = {
 @akariworks/reserve-sdk/series
 JS ReserveApiError:function createSeriesClient:function
 TS CancellationPreview OccurrenceChange ReserveApiError SeriesApi SeriesClient SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView createSeriesClient seriesOperations
+
+@akariworks/reserve-sdk/waitlist
+JS ReserveApiError:function createWaitlistClient:function
+TS Accepted Closed EntryChange Join Offer Preference ReserveApiError StartWindow Waiting WaitlistApi WaitlistClient WaitlistEntry createWaitlistClient waitlistOperations
 
 @akariworks/reserve-testing
 JS memoryStorage:function verifyStorage:function
@@ -1429,12 +1515,104 @@ export declare function memoryStorage(seed: Catalog & {
 };
 export declare function verifyStorage(storage: Storage): Promise<void>;
 
+@akariworks/reserve-waitlist
+JS createWaitlist:function createWaitlistHandler:function installWaitlist:function
+TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations
+
+@akariworks/reserve-waitlist declarations
+export declare function bindWaitlist(options: WaitlistOptions, transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist;
+export declare function createWaitlist(options: WaitlistOptions & {
+    pool: Pool;
+}): Waitlist;
+export declare function createWaitlistHandler(options: {
+    basePath?: string;
+    resolveOwner(request: Request, operation: keyof WaitlistApi): OwnerQueue | null | Promise<OwnerQueue | null>;
+}): (request: Request) => Promise<Response>;
+export declare function installWaitlist(pool: Pool): Promise<void>;
+export declare function respond(request: Pick<Request, 'headers' | 'json'>, route: (typeof import('@akariworks/reserve-contracts/waitlist').waitlistOperations)[number], resolveOwner: (request: Pick<Request, 'headers' | 'json'>, name: keyof WaitlistApi) => OwnerQueue | null | Promise<OwnerQueue | null>, joined?: boolean): Promise<Response>;
+export interface Journal {
+    store: Storage;
+    replay(actor: string, key: string): Promise<{
+        intent: object;
+        receipt: unknown;
+    } | undefined>;
+    record(actor: string, key: string, intent: object, receipt: unknown): Promise<unknown>;
+    read(owner: string, entryId: string, lock: boolean): Promise<Row | undefined>;
+    insert(state: Waiting, owner: string, queue: string, priority: number, joined: number, due: number): Promise<unknown>;
+    save(state: WaitlistEntry, hold: Row['hold']): Promise<unknown>;
+    enqueue(event: Event): Promise<unknown>;
+    next(queue: string, now: number): Promise<{
+        owner: string;
+        state: Waiting;
+    } | undefined>;
+    due(now: number, limit: number): Promise<Row[]>;
+    page(after: string, now: number, limit: number): Promise<{
+        queue: string;
+        state: Waiting;
+    }[]>;
+    claim(now: number, until: number, token: string): Promise<{
+        event: Event;
+        current: string;
+        attempts: number;
+    } | undefined>;
+    finish(eventId: string, token: string, outcome: string, due: number | null): Promise<boolean>;
+}
+export interface Waitlist {
+    forOwner(owner: string, priority?: number): OwnerQueue;
+    match(input: Join): Promise<Offer | null>;
+    expire(input: {
+        key: string;
+        limit?: number;
+    }): Promise<Closed<'expired'>[]>;
+    poll(input?: {
+        after?: string;
+        limit?: number;
+    }): Promise<{
+        expired: Closed<'expired'>[];
+        offers: Offer[];
+        errors: {
+            queue: string;
+            code: string;
+        }[];
+        after: string | null;
+    }>;
+    drain(input?: {
+        limit?: number;
+    }): Promise<Record<'delivered' | 'skipped' | 'retry' | 'stopped' | 'lost', number>>;
+}
+export interface WaitlistOptions {
+    scope: string;
+    reserve?: Omit<ReserveOptions, 'storage'>;
+    webhook?: Omit<WebhookOptions, 'name'>;
+    context?: (owner: string) => Omit<RequestContext, 'scope' | 'principal' | 'owner'>;
+}
+export type OwnerQueue = Omit<WaitlistApi, 'get'> & {
+    get(entryId: string): Promise<WaitlistEntry>;
+};
+type Event = Pick<WaitlistEntry, 'entryId' | 'revision' | 'status'> & {
+    eventId: string;
+    expiresAt: number | null;
+};
+type Row = {
+    state: WaitlistEntry;
+    hold?: import('@akariworks/reserve').Receipt | null;
+};
+
+@akariworks/reserve-waitlist/adapter
+JS bindWaitlist:function respond:function
+TS Journal Waitlist WaitlistOptions bindWaitlist respond
+
 @akariworks/reserve-webhooks
-JS webhooks:function
-TS WebhookOptions webhooks
+JS createWebhookSender:function webhooks:function
+TS WebhookOptions createWebhookSender webhooks
 
 @akariworks/reserve-webhooks declarations
-export declare function webhooks({ name, endpoint, secret, timeoutMs, fetch: send, }: WebhookOptions): ReservePlugin;
+export declare function createWebhookSender({ endpoint, secret, timeoutMs, fetch: send, }: Omit<WebhookOptions, 'name'>): (event: object, { scope, deliveryId, signal }: {
+    scope: string;
+    deliveryId: string;
+    signal?: AbortSignal;
+}) => Promise<void>;
+export declare function webhooks({ name, ...options }: WebhookOptions): ReservePlugin;
 export interface WebhookOptions {
     name?: string;
     endpoint: string;

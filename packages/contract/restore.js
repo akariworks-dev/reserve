@@ -1,3 +1,4 @@
+import { prepareWaitlist } from './waitlist-recovery.js'
 // Logical backup rehearsal for the native adapter. Use a disposable local cluster.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -101,10 +102,12 @@ async function rehearse() {
   const original = await snapshot(source)
   const recoverClinic = await prepareClinic(source)
   const recoverSeries = await prepareSeries(source, snapshot)
+  const recoverWaitlist = await prepareWaitlist(source)
   const backup = run('pg_dump', [
     '-Fc',
     '--schema=reserve_core',
     '--schema=reserve_series',
+    '--schema=reserve_waitlist',
     '--schema=clinic',
     'reserve_contract',
   ])
@@ -113,6 +116,8 @@ async function rehearse() {
   try {
     run('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '-d', database], backup)
     assert.deepEqual(await snapshot(destination), original)
+    await recoverWaitlist(destination)
+    console.log('Recovered waitlist holds, receipts, pending webhooks and promotion after expiry.')
     await recoverSeries(destination)
     console.log('Recovered series history, exceptions, receipts, capacity and ordered outbox retries.')
     await recoverClinic(destination)

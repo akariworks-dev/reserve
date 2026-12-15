@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import type { BookingPlan } from '@akariworks/reserve'
-import { createWaitlist } from '../waitlist/index.js'
+import { createWaitlist } from '@akariworks/reserve-waitlist'
 
 export async function example(pool: Pool, plan: BookingPlan, owner: string) {
   const worker = createWaitlist({ pool, scope: 'clinic', reserve: { rules: { holdMs: 300000 } } })

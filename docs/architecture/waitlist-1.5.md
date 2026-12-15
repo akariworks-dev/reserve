@@ -4,9 +4,9 @@ Propozycja dla opcjonalnego pakietu `@akariworks/reserve-waitlist`. Nazwy operac
 
 ## Stan prototypu
 
-[Implementacja dla PostgreSQL](../../packages/waitlist/README.md) obsługuje konkretny plan wizyty. Host wywołuje `poll` okresowo lub po zmianie dostępności. Priorytet obowiązuje w obrębie tego samego znormalizowanego planu. Odmowa i wygaśnięcie kończą wpis. Nowe zgłoszenie zajmuje nowe miejsce w kolejce.
+[Implementacja dla PostgreSQL i Payload](../../packages/waitlist/README.md) obsługuje konkretny plan lub przedział rozpoczęcia wizyty dla jednej usługi i wybranych wykonawców. Czas rozpoczęcia musi należeć do przedziału `[from, to)`. Host określa strefę czasową grafiku, a klient przekazuje chwile z przesunięciem UTC. Host wywołuje `poll` okresowo lub po zmianie dostępności. Priorytet obowiązuje w obrębie identycznego planu lub zestawu preferencji. Odmowa i wygaśnięcie kończą wpis. Nowe zgłoszenie zajmuje nowe miejsce w kolejce.
 
-[Testy integracyjne](../../packages/contract/waitlist.test.js) obejmują między innymi wyścigi o ofertę, wycofanie transakcji po błędzie zapisu zdarzenia oraz zwolnienie miejsca przez anulowanie wizyty z serii. Elastyczne przedziały czasu, dostarczanie webhooków i publikacja pakietu pozostają do wykonania.
+[Testy integracyjne](../../packages/contract/waitlist.test.js) obejmują między innymi wyścigi o ofertę, wycofanie transakcji po błędzie zapisu zdarzenia oraz zwolnienie miejsca przez anulowanie wizyty z serii. Pięć operacji HTTP obsługuje moduł `@akariworks/reserve-sdk/waitlist`. Host uruchamia `drain` do wysyłania podpisanych webhooków. [Próba odtworzenia](../../packages/contract/waitlist-recovery.js) sprawdza wznowienie dostaw, zajętość i awans kolejnej osoby. Pakiet nie został jeszcze opublikowany.
 
 ## Przykład
 
@@ -21,6 +21,8 @@ Anna i Jan czekają na tę samą wizytę w piątek. Po anulowaniu wizyty z serii
 | `leave` | Właściciel | Wycofanie wpisu i zwolnienie aktywnej blokady |
 | `accept` | Właściciel | Wynik konwersji blokady na wizytę według polityki potwierdzania hosta |
 | `decline` | Właściciel | Zamknięcie oferty i zwolnienie blokady |
+| `poll` | Proces hosta | Wygaszenie wpisów i przegląd kolejnej strony kolejek |
+| `drain` | Proces hosta | Dostarczenie oczekujących webhooków |
 | `match` | Proces hosta | Wyszukanie kandydatów i utworzenie ofert dla dostępnej pojemności |
 | `expire` | Proces hosta | Zamknięcie przeterminowanych ofert i ponowne sprawdzenie kolejki |
 

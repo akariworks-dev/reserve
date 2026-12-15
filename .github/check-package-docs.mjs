@@ -79,6 +79,7 @@ const guides = {
   engine: 'getting-started/', contracts: 'rest-api/', sdk: 'rest-api/#typescript-sdk',
   testing: 'getting-started/', postgres: 'postgres/', payload: 'payload/', calendar: 'calendar/',
   'plugin-booking-window': 'policies/', 'plugin-webhooks': 'engine-delivery/#register-plugins',
+  waitlist: github + '/blob/main/docs/architecture/waitlist-1.5.md',
   recurrence: github + '/blob/main/docs/recurrence.md',
 }
 const workspaces = json('packages/package.json').workspaces

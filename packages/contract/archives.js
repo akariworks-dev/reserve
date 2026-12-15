@@ -30,6 +30,8 @@ try {
     `
     import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
     import { createSeriesClient, type SeriesInput } from '@akariworks/reserve-sdk/series'
+    import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
+    export const entry = (entryId: string) => createWaitlistClient().get({ entryId })
     export const preview = (input: SeriesInput) => createSeriesClient().preview(input)
     import type { BookingPlan, Receipt } from '@akariworks/reserve-contracts'
     const client = createReserveClient({ baseURL: '/api' })
@@ -69,6 +71,8 @@ try {
     import assert from 'node:assert/strict'
     import { createReserveClient } from '@akariworks/reserve-sdk'
     import { createSeriesClient } from '@akariworks/reserve-sdk/series'
+    import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
+    assert.equal(typeof createWaitlistClient().join, 'function')
     assert.equal(typeof createSeriesClient().previewMove, 'function')
     assert.equal(typeof createReserveClient().availability.findPlans, 'function')
     await assert.rejects(import('@akariworks/reserve'), { code: 'ERR_MODULE_NOT_FOUND' })
@@ -178,15 +182,26 @@ try {
   ])
   // npm ci can cache tarballs without the registry metadata for pg and @types/pg.
   // Allow fetching their dependency tree, then verify every Reserve package is local.
-  run([...install, '--prefer-offline', ...(await archives(['postgres', 'recurrence']))])
+  run([...install, '--prefer-offline', ...(await archives(['postgres', 'recurrence', 'waitlist']))])
   const lock = JSON.parse(await readFile(join(cwd, 'package-lock.json'), 'utf8'))
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (path.includes('node_modules/@akariworks/') && !entry.resolved?.startsWith('file:'))
       throw Error('Expected a local Reserve archive for ' + path)
   }
+  run(['--input-type=module', '-e', `
+    import assert from 'node:assert/strict'
+    import { createWaitlistHandler } from '@akariworks/reserve-waitlist'
+    import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
+    const handler = createWaitlistHandler({ resolveOwner: () => null })
+    const client = createWaitlistClient({
+      baseURL: 'https://test.invalid/api', fetch: (url, init) => handler(new Request(url, init)),
+    })
+    await assert.rejects(client.get({ entryId: 'private' }), { status: 401 })
+  `])
+  await cp('contract/waitlist-consumer.ts', join(cwd, 'waitlist-consumer.ts'))
   await cp('contract/series-consumer.ts', join(cwd, 'series-consumer.ts'))
   run([resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext',
-    '--target', 'ES2022', 'series-consumer.ts'])
+    '--target', 'ES2022', 'series-consumer.ts', 'waitlist-consumer.ts'])
   for (const test of ['preview', 'availability', 'http']) {
     const file = 'recurrence-' + test + '.test.js'
     await cp('contract/' + file, join(cwd, file))

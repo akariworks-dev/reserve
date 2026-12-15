@@ -42,7 +42,7 @@ npm test
 npm run benchmark
 ```
 
-The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs ten local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eleven local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
 
 ## Review a public API change
 
@@ -100,13 +100,15 @@ With Docker, set `RESERVE_PG_CONTAINER` to the PostgreSQL container ID to run
 the client tools inside it. If the published port differs from the internal
 port, set `RESERVE_PG_CONTAINER_PORT` to the internal port (usually `5432`).
 
-The test takes one logical snapshot of `reserve_core`, `reserve_series` and
+The test takes one logical snapshot of `reserve_core`, `reserve_series`, `reserve_waitlist` and
 `clinic`, then restores it into a temporary database on the same cluster. The
 [series rehearsal](./contract/series-recovery.js) compares all six core tables
 and both series tables, replays creation and four edits, verifies occupied and
 released slots, then appends another revision. It checks that acknowledged
 events stay delivered and failed deliveries retain their retry deadlines and
 per-visit ordering. The fixture uses a local consumer without external calls.
+
+The waitlist rehearsal restores an active offer, checks its command receipt and blocked capacity, then retries a signed webhook using the original delivery ID. Advancing the test clock promotes the next owner.
 
 The [clinic recovery test](./contract/clinic-recovery.js)
 also reopens browser sessions, replays checkout, protects occupied capacity,
