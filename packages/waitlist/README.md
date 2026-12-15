@@ -125,3 +125,30 @@ The worker leases an event for 90 seconds and sends it outside the database tran
 From `packages/`, run `npm run check` and then `node --test contract/waitlist.test.js` with `RESERVE_TEST_PG` pointing to a disposable local PostgreSQL database named `reserve_contract` on `127.0.0.1`.
 
 [Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/waitlist) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
+
+## Accept an offer in the host transaction
+
+The development build for 1.6 adds `waitlistOwnerInTransaction`. Use it when
+the application needs to save a booking reference or schedule work atomically
+with acceptance. For ordinary acceptance use `worker.forOwner(owner).accept`.
+
+```ts
+import { withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
+
+const result = await withPostgresTransaction(pool, async tx => {
+  const customer = waitlistOwnerInTransaction(tx, { scope, owner, reserve, context })
+  const accepted = await customer.accept({ entryId, revision, key })
+  await saveBookingReference(tx.client, accepted.booking)
+  return accepted
+})
+```
+
+Derive the owner and scope from a trusted request. Pass the same rules and
+per-owner context used by the queue. The bound object exposes only `get`
+and `accept` and is valid inside the callback. A failed operation aborts
+the transaction even if the callback catches the error. Make host writes
+idempotent too, since an acceptance replay returns its original receipt.
+Read current booking status before further work. Keep external calls outside
+this transaction. For paid offers, restrict all alternate acceptance and
+confirmation routes in the host application.

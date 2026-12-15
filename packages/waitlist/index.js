@@ -40,6 +40,15 @@ export function createWaitlist({ pool, scope, ...options }) {
     withPostgresTransaction(pool, ({ client, storage }) => work(journal(client, storage(scope), scope))))
 }
 
+// Enclose the entire journal operation in the joined transaction. A failed
+// outbox or receipt write must poison the host transaction even if caught.
+export function waitlistOwnerInTransaction(tx, { scope, owner, ...options }) {
+  const store = tx.storage(scope)
+  const { get, accept } = bindWaitlist({ ...options, scope }, work =>
+    store.transaction(() => work(journal(tx.client, store, scope)))).forOwner(owner)
+  return { get, accept }
+}
+
 function journal(client, store, scope) {
   const rows = async (sql, ...args) => (await client.query(sql, [scope, ...args])).rows
   const one = async (...args) => (await rows(...args))[0]

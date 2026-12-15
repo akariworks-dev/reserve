@@ -161,6 +161,8 @@ export type EngineOptions = {
   cancellationNoticeMinutes?: number
   rescheduleNoticeMinutes?: number
   holdMs?: number
+  /** Optional confirmation timeout in milliseconds, independent of the hold duration. */
+  pendingMs?: number
   allowDurationOverride?: boolean
   pendingUntil?: 'start' | 'end'
   rescheduleStatus?: 'preserve' | 'pending'
@@ -179,6 +181,7 @@ export type Rules = Pick<
   | 'maxActivePerOwner'
   | 'slotStepMinutes'
   | 'holdMs'
+  | 'pendingMs'
   | 'maxFlexibleDuration'
   | 'cancellationNoticeMinutes'
   | 'rescheduleNoticeMinutes'
@@ -207,10 +210,11 @@ export type Options = Required<
     | 'externalBusy'
     | 'storage'
     | 'slotStepMinutes'
+    | 'pendingMs'
     | 'maxActivePerOwner'
   >
 > &
-  Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+  Pick<EngineOptions, 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'> & {
     transitionPolicies: readonly CompiledTransition[]
     requiredCalendars: readonly CalendarRequirement[]
     outbox?: { scope: string; targets: readonly string[] }

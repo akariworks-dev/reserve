@@ -46,6 +46,20 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     return { ctx, counts, single }
   }
 
+  await t.test('short pending timeout cannot leave a partially expired series at commit', async () => {
+    const { ctx, counts } = await setup()
+    let now = clock()
+    const options = { ...ctx, rules: { pendingMs: 1000 }, clock: () => now,
+      observe: event => {
+        if (event.operation === 'bookings.create') now += 500
+      },
+    }
+    await assert.rejects(createSeries(options, input), { code: 'past', occurrence: 0 })
+    assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    const created = await createSeries({ ...ctx, rules: { pendingMs: 1000 } }, input)
+    assert.deepEqual(created.occurrences.map(o => o.receipt.expiresAt), Array(3).fill(clock() + 1000))
+  })
+
   await t.test('a first visit expiring during checkout rolls back the entire series', async () => {
     const { ctx, counts } = await setup()
     let now = clock()

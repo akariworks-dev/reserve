@@ -2,7 +2,7 @@
 
 Use this guide with the [standalone engine](./README.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-150) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-150) · [1.6 preview](#preview-the-16-upgrade) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
@@ -262,6 +262,39 @@ const admin = reserve.forAdmin({ scope: organizationId, grants: { manageCatalog:
 await admin.catalog.apply(patch)
 await admin.schedules.replace({ resourceId: 'worker-17', schedules, revision: 0 })
 ```
+
+### Limit the time to confirm a booking
+
+The development build for 1.6 adds an optional server rule. For example,
+give the customer five minutes to accept a hold and the application two
+minutes after conversion to confirm the booking.
+
+```ts
+const reserve = createReserve({
+  storage,
+  rules: { holdMs: 300_000, pendingMs: 120_000, pendingUntil: 'start' },
+})
+```
+
+Use a positive safe integer in milliseconds. Use the same rules in all
+writers for a scope, including workers, series and waitlist operations.
+For `createReservationEngine` or the Payload plugin, set `pendingMs` at
+the top level. Clients cannot supply it in a booking command.
+
+- The window starts at creation or conversion, including waitlist acceptance.
+  The booking can outlive the original hold. With `pendingUntil: 'start'`
+  the earliest step caps the deadline. The default `'end'` adds no start cutoff.
+- Moving an active pending booking keeps the earlier deadline. A confirmed
+  booking moved back to pending or an explicitly authorized move after
+  expiry starts a fresh window. Confirmation removes the deadline.
+- At `now >= expiresAt`, the pending booking stops consuming capacity and
+  owner quota. A late confirmation fails with `pending_expired`. Expiry is
+  computed on read, without an extra event or a revision change. Poll the
+  waitlist to offer the slot again. Replaying a command returns the original
+  receipt. Use `bookings.get` for current status.
+- Omitting the rule preserves the 1.5 behavior. Existing rows and historical
+  imports are not backfilled. No schema migration is required. The timeout
+  does not grant confirmation rights or override cancellation policies.
 
 ## How operations run
 
@@ -943,6 +976,31 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Preview the 1.6 upgrade
+
+Upgrade the Reserve packages you use together, including the dependencies of
+background workers. Existing 1.5 routes and database schemas stay unchanged.
+Check the following in a staging environment before enabling either addition.
+
+1. Deploy the new code with `pendingMs` omitted. Once every writer runs the
+   matching version, enable the [confirmation window](#limit-the-time-to-confirm-a-booking)
+   consistently across the scope. New deadlines are stored as `expiresAt`.
+   Inspect older pending bookings separately, since enabling the rule leaves
+   their existing deadlines unchanged.
+2. For native PostgreSQL, use [transactional offer acceptance](./waitlist/README.md#accept-an-offer-in-the-host-transaction)
+   when host data must commit with a booking. Keep the existing acceptance
+   path for ordinary requests. The helper requires a live transaction from
+   the matching PostgreSQL adapter. It adds no Payload or HTTP endpoint.
+3. Before rolling back, pause writers and remove the new rule and helper
+   from the host configuration and code. Version 1.5 reads the stored
+   deadline and rejects late confirmation, but cannot apply the new rule to
+   fresh bookings or preserve its time limit on reschedule. Drain or isolate
+   affected pending bookings before allowing moves on older workers.
+
+The [checkout experiment](./experiments/payments/README.md) runs separately.
+Neither addition installs a payment adapter or authorizes a client to confirm
+a paid booking.
 
 ## Moving to 1.5.0
 

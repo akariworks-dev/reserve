@@ -8,7 +8,7 @@ import { localRequest } from '../payload/request.js'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const collectionPrefix = 'calendar-v2'
-const reserve = { clock, rules: { holdMs: 300000 } }
+const reserve = { clock, rules: { holdMs: 300000, pendingMs: 120000 } }
 export function configureWaitlist(layout) {
   return waitlistPlugin({ collectionPrefix, layout, reserve, authorizeWaitlist: req => req.user })({})
 }
@@ -66,6 +66,7 @@ export async function testWaitlist(payload, layout) {
   const [a,b] = await Promise.all([sdk.accept(accept), sdk.accept(accept)])
   assert.deepEqual(a, b)
   assert.equal(a.booking.status, 'pending')
+  assert.equal(a.booking.expiresAt, clock() + 120000)
   await sdk.decline({ entryId: later.entryId, revision: 2, key: 'decline' })
   const result = await worker.drain()
   assert.equal(result.delivered, 4)

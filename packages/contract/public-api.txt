@@ -125,6 +125,7 @@ export declare function configure({ rules, plugins, policies, transitionPolicies
         pendingUntil: "start" | "end";
         rescheduleStatus: "pending" | "preserve";
         holdMs: number;
+        pendingMs: number | undefined;
         maxFlexibleDuration: number;
         maxActivePerOwner: number | undefined;
         cancellationNoticeMinutes: number;
@@ -545,6 +546,7 @@ export type EngineOptions = {
     cancellationNoticeMinutes?: number;
     rescheduleNoticeMinutes?: number;
     holdMs?: number;
+    pendingMs?: number;
     allowDurationOverride?: boolean;
     pendingUntil?: 'start' | 'end';
     rescheduleStatus?: 'preserve' | 'pending';
@@ -570,7 +572,7 @@ export type LockedCatalog = {
     resources: Map<string, Resource>;
     services: Map<string, Service>;
 };
-export type Options = Required<Omit<EngineOptions, 'transitionPolicies' | 'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'>> & Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+export type Options = Required<Omit<EngineOptions, 'transitionPolicies' | 'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'>> & Pick<EngineOptions, 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'> & {
     transitionPolicies: readonly CompiledTransition[];
     requiredCalendars: readonly CalendarRequirement[];
     outbox?: {
@@ -674,7 +676,7 @@ export type ReserveOptions = Pick<EngineOptions, 'observe' | 'clock' | 'newId' |
     rules?: Rules;
     storage(scope: string): Storage;
 };
-export type Rules = Pick<EngineOptions, 'maxActivePerOwner' | 'slotStepMinutes' | 'holdMs' | 'maxFlexibleDuration' | 'cancellationNoticeMinutes' | 'rescheduleNoticeMinutes' | 'pendingUntil' | 'rescheduleStatus'>;
+export type Rules = Pick<EngineOptions, 'maxActivePerOwner' | 'slotStepMinutes' | 'holdMs' | 'pendingMs' | 'maxFlexibleDuration' | 'cancellationNoticeMinutes' | 'rescheduleNoticeMinutes' | 'pendingUntil' | 'rescheduleStatus'>;
 export type Schedule = {
     active?: boolean;
     exceptions?: Array<{
@@ -1516,8 +1518,8 @@ export declare function memoryStorage(seed: Catalog & {
 export declare function verifyStorage(storage: Storage): Promise<void>;
 
 @akariworks/reserve-waitlist
-JS createWaitlist:function createWaitlistHandler:function installWaitlist:function
-TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations
+JS createWaitlist:function createWaitlistHandler:function installWaitlist:function waitlistOwnerInTransaction:function
+TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations waitlistOwnerInTransaction
 
 @akariworks/reserve-waitlist declarations
 export declare function bindWaitlist(options: WaitlistOptions, transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist;
@@ -1530,6 +1532,9 @@ export declare function createWaitlistHandler(options: {
 }): (request: Request) => Promise<Response>;
 export declare function installWaitlist(pool: Pool): Promise<void>;
 export declare function respond(request: Pick<Request, 'headers' | 'json'>, route: (typeof import('@akariworks/reserve-contracts/waitlist').waitlistOperations)[number], resolveOwner: (request: Pick<Request, 'headers' | 'json'>, name: keyof WaitlistApi) => OwnerQueue | null | Promise<OwnerQueue | null>, joined?: boolean): Promise<Response>;
+export declare function waitlistOwnerInTransaction(tx: Parameters<Parameters<typeof withPostgresTransaction>[1]>[0], options: Omit<WaitlistOptions, 'webhook'> & {
+    owner: string;
+}): Pick<OwnerQueue, 'get' | 'accept'>;
 export interface Journal {
     store: Storage;
     replay(actor: string, key: string): Promise<{

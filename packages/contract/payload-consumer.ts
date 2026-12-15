@@ -22,6 +22,7 @@ reservationPlugin({
   outbox: ['crm'],
   slotStepMinutes: 15,
   pendingUntil: 'start',
+  pendingMs: 120000,
   rescheduleStatus: 'pending',
   authorize: () => ({
     scope: 'org',

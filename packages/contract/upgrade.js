@@ -8,6 +8,8 @@ import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { operations } from '@akariworks/reserve-contracts'
+import { seriesOperations } from '@akariworks/reserve-contracts/series'
+import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const previous = process.argv[2]
@@ -50,15 +52,25 @@ for (const name of manifest('.').workspaces) {
   }
 }
 const routes = (list) =>
-  list.map(({ operation, path, success }) => [operation, path, success]).sort()
-assert.deepEqual(routes(operations), routes(modules.get('@akariworks/reserve-contracts').operations))
+  list.map(({ operation, name, path, success }) => [operation ?? name, path, success]).sort()
+let routeCount = 0
+for (const [suffix, field, current] of [
+  ['', 'operations', operations],
+  ['/series', 'seriesOperations', seriesOperations],
+  ['/waitlist', 'waitlistOperations', waitlistOperations],
+]) {
+  const prior = modules.get('@akariworks/reserve-contracts' + suffix)
+  if (suffix && !prior) continue // Older releases predate these optional endpoints.
+  assert.deepEqual(routes(current), routes(prior[field]), field)
+  routeCount += current.length
+}
 console.log(
   version,
   modules.size,
   'entry points,',
   exportsChecked,
   'runtime exports,',
-  operations.length,
+  routeCount,
   'routes',
 )
 
@@ -170,6 +182,14 @@ try {
   }
   await comparePlans(api, next, active.id)
   assert.deepEqual(await snapshot(), original)
+  if (/^1\.5\./.test(version)) {
+    const timed = createReserve({
+      clock, rules: { pendingMs: 1000 },
+      storage: (scope) => createPostgresStorage(pool, { scope }),
+    }).forRequest(request)
+    // Enabling the rule must not retroactively change an existing booking.
+    assert.deepEqual(await timed.bookings.get({ id: active.id }), await api.bookings.get({ id: active.id }))
+  }
   const change = { ...active, key: 'new-confirm' }
   const receipt = await next.bookings.confirm(change)
   // Reopen with the previous code, including its adapter, after a new write.
@@ -187,6 +207,35 @@ try {
   assert.deepEqual(new Set(delivered.map(([id]) => id)), new Set(events.map((row) => row.event_id)))
   assert.equal(new Set(delivered.map(([, key]) => key)).size, events.length)
   assert.equal((await old.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+  if (/^1\.5\./.test(version)) {
+    // Use a separate scope so the deadline test cannot affect outbox counts.
+    const scope = randomUUID()
+    let now = clock()
+    const timed = createReserve({
+      clock: () => now,
+      rules: { pendingMs: 1000 },
+      storage: (scope) => createPostgresStorage(pool, { scope }),
+    })
+    await timed.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const customer = { ...request, scope }
+    const input = { plan, key: 'timed' }
+    const pending = await timed.forRequest(customer).bookings.create(input)
+    assert.equal(pending.expiresAt, now + 1000)
+    const previous = oldEngine.createReserve({
+      clock: () => now,
+      storage: (scope) => before.createPostgresStorage(pool, { scope }),
+    }).forRequest(customer)
+    now = pending.expiresAt - 1
+    assert.equal((await previous.availability.evaluate({ plan })).available, false)
+    now++
+    assert.deepEqual(await previous.bookings.create(input), pending)
+    assert.equal((await previous.bookings.get({ id: pending.id })).status, 'expired')
+    await assert.rejects(previous.bookings.confirm({
+      id: pending.id, revision: pending.revision, key: 'late',
+    }), { code: 'pending_expired' })
+    assert.equal((await previous.availability.evaluate({ plan })).available, true)
+    console.log(version, 'existing booking unchanged, timed booking replay and expiry verified on rollback')
+  }
   console.log(
     version,
     receipts.length,

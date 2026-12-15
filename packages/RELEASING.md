@@ -105,10 +105,10 @@ workflow on the tagged commit. The preflight skips only matching versions
 with the correct integrity and channel. Investigate tag mismatches before
 retrying. Never overwrite a newer distribution tag.
 
-Before the first 1.5 candidate, prepare the npm package and Trusted Publisher
-for `@akariworks/reserve-waitlist` and verify the dry run for all eleven packages.
-The 1.4.0 versions in the initial Changesets baseline belong to the previous cycle.
-Never publish development archives under that stable version.
+Before the first 1.6 candidate, check the two minor changesets for the engine
+and waitlist. The fixed release includes the same eleven packages as 1.5.
+Keep the private payment experiment outside the published workspaces.
+Never publish development archives under the previous stable version.
 
 ## Start a new candidate cycle
 
@@ -118,9 +118,10 @@ Use `npm run version:packages` for both prereleases and stable promotion.
 The wrapper treats the optional Payload recurrence and waitlist peers as fixed internal
 dependencies during version calculation to prevent a spurious major bump.
 It restores both exact optional peers and starts RC numbering at 1.
-For the first 1.5 rehearsal, run the steps below in a disposable checkout
-and check `node tags.mjs reserve-v1.5.0-rc.1` before staging. Keep the
-version change off main until the new publisher has been configured.
+Rehearse the version change in a disposable checkout first. For 1.6, verify
+all initial versions are 1.5.0 and run `node tags.mjs reserve-v1.6.0-rc.1`
+after versioning. Run the [upgrade and rollback checks](./README.md#check-a-postgresql-upgrade)
+against an independent installation of 1.5.0 before merging the candidate.
 
 1. In RC mode run `npm run version:packages` for the
    next candidate, then `npm install --package-lock-only`. Review the lock,
