@@ -1,41 +1,30 @@
-# Architektura Reservation Engine
+# Reserve architecture
 
-## Propozycje dla 1.6
+## Reserve 1.6
 
-[Lokalna próba 1.6.0-rc.1](./rc-1.6-rehearsal.md) obejmuje archiwa npm, zgodność z 1.5.0 i powrót do starszego adaptera.
+- [Local RC1 rehearsal](./rc-1.6-rehearsal.md) covers npm archives, compatibility with 1.5.0 and rollback.
+- [Payment experiments](./payment-experiment.md) compare Stripe, PayFanout and Prism and report recovery tests.
+- [Library survey](./ecosystem.md) reviews payment integrations and related tools.
+- [Domain boundaries](./domain-boundaries.md) explains which decisions belong to Reserve and which belong to the host.
+- [External workflows](./external-workflows.md) covers permissions, retries and recovery.
+- [Payment design](./payments-1.6.md) covers deposits, two payment flows and cancellations.
 
-[Wyniki porównania Stripe, PayFanout i Prism](./payment-experiment.md) zawierają decyzję po prototypie.
+## Earlier releases
 
-1. [Rekonesans bibliotek](./ecosystem.md) porównuje gotowe rozwiązania dla płatności i pozostałych domen.
-2. [Granice odpowiedzialności](./domain-boundaries.md) rozdzielają decyzje silnika i aplikacji.
-3. [Procesy zewnętrzne](./external-workflows.md) opisują uprawnienia, ponowienia i odzyskiwanie.
-4. [Projekt płatności](./payments-1.6.md) obejmuje depozyty, dwa tryby pobrania i anulowanie.
+- [1.5.0 release review](./final-review-1.5.md) covers RC2 parity, the tag change, upgrades and restores.
+- [Waitlists in 1.5](./waitlist-1.5.md) describes queues, expiring offers and recurring bookings.
+- [1.4.0 release review](./final-review-1.4.md) covers compatibility with RC3 and 1.3.0, data recovery and lock measurements.
+- [Recurring bookings in 1.4.0](./recurrence-1.4.md) explains availability previews and atomic series creation in PostgreSQL.
+- [Calendars in 1.3.0-rc.5](./calendar-1.3.md) covers booking exports, Outlook, Google FreeBusy and storage in memory and PostgreSQL.
+- [Standalone engine in 1.2.0](./standalone.md) describes the booking model, module boundaries, locking, extensions and events. See the [integration guide](../../packages/integration.md) for API examples and migrations.
+- [1.2.0 release review](./final-review-1.2.md) compares archives with RC4 and covers the API freeze and backward compatibility.
+- [Post-RC3 audit for 1.2.0](./audit-1.2.md) covers automatic assignment, PostgreSQL locking costs and the local day boundary fix.
+- [Final review before 1.0.0](./final-review-1.0.md) covers the RC2 API freeze, five SDK versions and deployment requirements.
+- [Pre-1.0.0 audit](./audit-1.0.md) covers API compatibility, upgrade tests and deployment requirements.
 
-## Dotychczasowe wydania
+## Historical material
 
-[Weryfikacja wydania 1.5.0](./final-review-1.5.md) obejmuje zgodność z RC2, zmianę tagu, aktualizację i odtworzenie bazy.
+Measurements apply to the configurations described in each report.
 
-[Projekt list oczekujących w 1.5](./waitlist-1.5.md) opisuje kolejkę, czasowe oferty i współpracę z seriami wizyt.
-
-[Weryfikacja wydania 1.4.0](./final-review-1.4.md) obejmuje zgodność z RC3 i 1.3.0, odtwarzanie danych oraz pomiary blokad.
-
-[Serie wizyt w 1.4.0](./recurrence-1.4.md) obejmują podgląd dostępności i zapis całej serii w transakcji PostgreSQL.
-
-[Kalendarze 1.3.0-rc.5](./calendar-1.3.md) opisują eksport rezerwacji, Outlook, Google FreeBusy oraz magazyny w pamięci i w PostgreSQL.
-
-[Samodzielny silnik 1.2.0](./standalone.md) opisuje aktualny model rezerwacji, granice modułów, blokady, rozszerzenia i obsługę zdarzeń. [Instrukcja integracji](../../packages/integration.md) zawiera przykłady API i migracji.
-
-[Weryfikacja wydania 1.2.0](./final-review-1.2.md) obejmuje porównanie archiwów z RC4, zamrożenie API i zgodność z wcześniejszymi wersjami.
-
-[Audyt po 1.2.0-rc.3](./audit-1.2.md) obejmuje automatyczny przydział, koszty blokad PostgreSQL i poprawkę granicy lokalnej doby.
-
-[Przegląd końcowy przed 1.0.0](./final-review-1.0.md) opisuje zamrożenie API RC2, próby z pięcioma wersjami SDK i warunki wdrożenia.
-
-[Audyt przed 1.0.0](./audit-1.0.md) obejmuje zgodność API, wyniki prób aktualizacji i warunki wdrożenia.
-
-## Materiały historyczne
-
-Poniższe analizy dotyczą wcześniejszych wersji. Wyniki pomiarów odnoszą się do opisanych w nich konfiguracji.
-
-- [Projekt definicji ofert w 0.7.0](./booking-definitions.md)
-- [Archiwum analiz starej wtyczki Payload 3](https://github.com/akariworks-dev/reserve/tree/legacy/payload3-v5/docs/architecture)
+- [Booking definitions in 0.7.0](./booking-definitions.md)
+- [Legacy Payload 3 plugin research](https://github.com/akariworks-dev/reserve/tree/legacy/payload3-v5/docs/architecture)

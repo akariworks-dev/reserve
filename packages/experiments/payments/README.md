@@ -1,7 +1,9 @@
-# Porównanie adapterów Stripe i koordynator zakupu Reserve
+# Stripe adapter comparison and Reserve checkout coordinator
 
-Prywatny eksperyment poza listą pakietów workspace. [Wyniki i decyzja](../../../docs/architecture/payment-experiment.md).
-W katalogu głównym repozytorium z zainstalowanymi zależnościami Reserve uruchom
+This private experiment sits outside the npm workspaces. See the
+[results and decision](../../../docs/architecture/payment-experiment.md).
+On a clean checkout, run `npm ci --prefix packages` first. With Reserve dependencies
+installed, run these commands from the repository root.
 
 ```sh
 npm run build
@@ -9,101 +11,91 @@ npm ci --prefix packages/experiments/payments --ignore-scripts --no-audit --no-f
 npm test --prefix packages/experiments/payments
 ```
 
-Dla czystego repozytorium najpierw wykonaj `npm ci --prefix packages`.
-Sprawdzono na macOS arm64 i Node 26.14.0. Prism wymaga obsługiwanej
-platformy natywnej i około 550 MiB miejsca na swój katalog. Użyj dołączonego
-pliku blokady zależności. Nie konfiguruj kluczy operatorów.
+Tested on macOS arm64 with Node 26.14.0. Prism requires a supported native platform
+and about 550 MiB for its directory. Use the included lockfile. Do not configure
+provider credentials.
 
-- [Symulator](./simulator.js) przyjmuje wyłącznie określone operacje.
-  Zapisuje skutki przed symulowaną utratą odpowiedzi. Każdy test ma własny
-  stan, a rejestr kluczy nie wygasa. Nie symuluje wszystkich błędów Stripe.
-- [Adaptery](./adapters.js) uruchamiają kod SDK. Podstawiają transport przez
-  `createFetchHttpClient` i wewnętrzny punkt testowy `_intercept` Prism.
-  Podmiana Prism obejmuje proces testowy. Po zmianie wersji sprawdź ten
-  punkt i format odpowiedzi przed uruchomieniem.
-- [Scenariusze](./checkout.test.js) korzystają z zegara i katalogu testowego
-  Reserve. Próba tworzenia płatności jest oddzielna. Próby rezerwacji
-  zaczynają się z istniejącą płatnością. Funkcja `settle` jest sterownikiem
-  testowym dla jednej próby i jednego konta, bez trwałego dziennika.
+- The [simulator](./simulator.js) accepts a fixed set of operations. It records
+  effects before simulating a lost response. Tests have isolated state. Cached
+  keys persist until explicitly cleared. The simulator covers a subset of Stripe errors.
+- The [adapters](./adapters.js) run real SDK code with a substitute transport
+  through `createFetchHttpClient` and Prism's internal `_intercept` test hook.
+  The Prism hook affects the entire test process. Check the hook and response
+  format before running a new version.
+- The [scenarios](./checkout.test.js) use Reserve's test clock and catalog.
+  Payment creation has its own test. Booking tests start with an existing payment.
+  The `settle` test driver handles one attempt and one account without a durable journal.
 
-**Zielony test z napisem DUPLICATE reproduced potwierdza odtworzenie
-niepożądanego skutku.** Po aktualizacji biblioteki sprawdź nagłówki
-i liczbę skutków przed zmianą oczekiwań. Nie kopiuj celowego ponowienia
-operacji z tych testów do aplikacji.
+**A passing test labeled DUPLICATE reproduced means the test reproduced an unwanted
+effect.** After a dependency update, check headers and effect counts before changing
+expectations. Never copy those deliberate retries into application code.
 
-## Trwały koordynator w PostgreSQL
+## Durable PostgreSQL coordinator
 
-[Koordynator](./coordinator.js) jest prywatnym przykładem dla hosta, który
-przechowuje rezerwacje i próby zakupu w jednej bazie. [Testy](./postgres.js)
-korzystają z osobnych [procesów Node](./worker.js), natywnego adaptera Reserve
-i klienta Stripe podłączonego do symulatora w procesie nadrzędnym.
+The [coordinator](./coordinator.js) is a private example for hosts that store
+bookings and checkout attempts in the same database. The [tests](./postgres.js)
+use separate [Node processes](./worker.js), Reserve's native adapter and a Stripe
+client connected to the parent process's simulator.
 
-Po przygotowaniu zależności jak wyżej utwórz pustą, jednorazową bazę
-`reserve_contract` na `127.0.0.1`. Zestaw instaluje schematy `reserve_core`
-i `reserve_checkout` oraz zapisuje dane w losowych zakresach. Przykład
-dla lokalnego portu 5432 z katalogu głównego repozytorium
+After installing dependencies, create an empty disposable `reserve_contract`
+database on `127.0.0.1`. The suite installs the `reserve_core`, `reserve_waitlist`
+and `reserve_checkout` schemas and writes to random scopes. For local port 5432,
+run this command from the repository root.
 
 ```sh
 RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract npm run test:pg --prefix packages/experiments/payments
 ```
 
-Nie uruchamiaj testów na bazie aplikacji. Test przerwania procesu wysyła
-SIGKILL wyłącznie do własnego procesu potomnego. Domyślne `npm test`
-eksperymentu nie uruchamia prób PostgreSQL.
+Never use an application database. The interruption test sends SIGKILL only to
+its own child process. The experiment's default `npm test` excludes PostgreSQL tests.
 
-### Kontrakt hosta
+### Host contract
 
-- `installCheckout(pool)` tworzy tabele. Host konfiguruje `checkout` dla
-  jednego zakresu. Funkcja `reserve(owner, storage)` musi użyć przekazanego
-  magazynu transakcyjnego. Przy braku argumentu korzysta z magazynu tego
-  samego zakresu. W obu wariantach obowiązują te same uprawnienia i reguły.
-- `begin(terms)` przyjmuje zaufane dane serwera dla istniejącej płatności
-  i blokady lub oferty. Zapisuje właściciela, identyfikatory, rewizję, kwotę w
-  jednostkach najmniejszych, walutę, wersję ceny oraz `retryUntil` w ms UTC.
-  Identyczne wywołanie zwraca ten sam UUID. Inna treść dla tej samej
-  blokady albo ponowne użycie płatności na tym samym koncie powoduje konflikt.
-  W tym wariancie jedna blokada obsługuje jedną próbę przez cały okres jej życia.
-- `provider(account, payment)` wybiera konto i istniejącą płatność.
-  `read()` musi zwracać wiarygodne powiązanie płatności z zakresem oraz blokadą lub wpisem kolejki.
-  W przykładzie dane te pochodzą z metadanych i konfiguracji adaptera.
-  `capture(amount,key)`, `cancel(key)` i `refund(amount,key)` wymagają
-  idempotencji operatora. Tylko definitywna odmowa może zwrócić `declined`.
-  Błąd transportu pozostawia wynik nieznany.
-- Host wywołuje `runOne()` z własnego harmonogramu. Jeden przebieg obsługuje
-  jeden krok. `idle` oznacza brak dostępnego zadania, `stale` oznacza
-  spóźniony wynik. W testach większość opóźnień ustawiono na zero.
+- `installCheckout(pool)` creates the tables. Configure `checkout` for one scope.
+  `reserve(owner, storage)` must use the supplied transactional store. When
+  omitted, use a store for the same scope. Apply identical rules and permissions.
+- `begin(terms)` takes trusted server data for an existing payment and a hold or
+  offer. It stores owner, IDs, revision, amount in minor units, currency, price
+  version and `retryUntil` in UTC epoch milliseconds. Identical calls return the
+  same UUID. Changed terms for a hold or reuse of a payment on the same account
+  cause a conflict. Each hold supports one attempt over its lifetime.
+- `provider(account, payment)` selects the account and existing payment.
+  `read()` must reliably bind the payment to its scope and hold or waitlist entry.
+  The example uses metadata and adapter configuration. `capture(amount,key)`,
+  `cancel(key)` and `refund(amount,key)` require provider idempotency. Only a
+  definitive refusal can return `declined`. Transport errors leave the outcome unknown.
+- Schedule `runOne()` in the host. Each invocation handles one step. `idle` means
+  no work is available. `stale` indicates a late result. Most test delays are zero.
 
-### Trwałość i granice
+### Persistence and limits
 
-| Faza | Obserwacja lub działanie | Wynik |
+| Phase | Check or action | Result |
 | --- | --- | --- |
-| `verify` | Sprawdzenie płatności, konwersja blokady | `collect` i rewizja zapisane w transakcji konwersji |
-| `collect` | Odczyt wizyty i operatora, ewentualne pobranie | Potwierdzenie dopiero po odczycie pobranej kwoty |
-| `compensate` | Odczyt aktualnego stanu po utracie miejsca | Zwolnienie autoryzacji lub pełny zwrot |
-| `review` | Niezgodność, wyczerpanie prób lub konflikt zasad | Brak kolejnych automatycznych wywołań |
+| `verify` | Verify payment and convert the hold | Store `collect` and the revision in the conversion transaction |
+| `collect` | Read the booking and provider state, capture if needed | Confirm only after verifying the captured amount |
+| `compensate` | Read current state after losing the slot | Release authorization or refund in full |
+| `review` | Mismatch, exhausted retries or policy conflict | Stop automatic calls |
 
-Każdy przydział zapisuje w historii numer generacji i `started`.
-Wpis bez wyniku może oznaczać awarię po wykonaniu operacji. Po upływie
-dzierżawy kolejny proces odczytuje stan operatora. Klucze operacji zależą
-od UUID i działania, więc przeżywają zmianę procesu. Spóźniony wynik zostaje
-w historii z `applied=false`. Samo przejęcie zadania nie zatrzyma żądania
-wysłanego wcześniej do operatora.
+Each claim records its generation and `started` in history. A missing result may
+mean a crash after execution. Once the lease expires, the next worker reads provider
+state. Operation keys use the UUID and action so they survive process changes.
+History retains late results with `applied=false`. Taking over a job cannot stop a
+request already sent to the provider.
 
-Parametry prototypu to 30 s dzierżawy, 1 s opóźnienia i limit sześciu
-wykonań fazy. Host ustala konserwatywny termin ponowień, z zapasem na
-różnicę zegarów i transport. Koordynator sprawdza czas PostgreSQL i wymaga
-pokrycia całej dzierżawy przed zapisem finansowym. Produkcyjny adapter
-musi dodatkowo ograniczać czas żądania i własne ponowienia.
+The prototype uses a 30-second lease, a one-second delay and up to six executions
+per phase. Set a conservative retry deadline allowing for clock skew and transport
+latency. Before a financial write the coordinator checks PostgreSQL time and requires
+the retry window to cover the full lease. Production adapters also need bounded
+request timeouts and internal retries.
 
-Przykład dotyczy jednej wizyty. Nie obejmuje inicjowania płatności ani
-interfejsu do obsługi ręcznej. Host musi chronić publiczne komendy przed
-pominięciem decyzji koordynatora.
+The example covers a single visit. It excludes payment initiation and a staff
+review interface. Guard all public command paths against bypassing the coordinator.
 
-### Depozyt i zwroty po potwierdzeniu
+### Deposits and refunds after confirmation
 
-Host przekazuje do `begin` wycenę po stronie serwera. Poniżej wizyta kosztuje
-200 PLN, klient płaci 50 PLN, a przy późnym anulowaniu odzyskuje 25% wpłaty.
-Kwoty są w groszach. Zmienna `terms` zawiera dane zakupu opisane wyżej.
+Pass a server-side quote to `begin`. Here the visit costs PLN 200, the customer
+pays PLN 50 and a late cancellation refunds 25% of the payment. Amounts use
+minor units. The `terms` variable contains the checkout data described above.
 
 ```js
 const attempt = await worker.begin({
@@ -111,90 +103,87 @@ const attempt = await worker.begin({
   currency: 'PLN',
   policy: { total: 20000, deposit: 5000, version: 'v1', noticeMinutes: 1440, lateRefundBps: 2500 },
 })
-// Po potwierdzeniu wizyty przez runOne, na żądanie właściciela
+// After runOne confirms the booking, handle the owner's cancellation request.
 await worker.cancelPurchase({ attempt, owner: terms.owner, key: 'cancel-1', retryUntil })
-// W osobnym zadaniu harmonogramu
+// Run in a separate scheduled job.
 await worker.runRefund()
 ```
 
-Pominięcie `deposit` oznacza pełną przedpłatę. Jawne `amount` musi odpowiadać
-kwocie należnej teraz. Próby bez `policy` zachowują poprzednie zachowanie
-i nie udostępniają tych operacji. Po zmianie rewizji wizyty host musi
-rozstrzygnąć nowe warunki przed anulowaniem.
+Omitting `deposit` means full prepayment. An explicit `amount` must match the
+amount due now. Attempts without `policy` retain their previous behavior and
+lack these operations. If the booking revision changes, the host must resolve
+the new terms before cancellation.
 
-Reserve sprawdza prawo do anulowania. Host porównuje czas zdarzenia z początkiem
-najwcześniejszego etapu wizyty. Dokładnie na granicy zwraca całą wpłatę.
-Poniżej progu stosuje punkty bazowe i zaokrągla zwrot w dół do grosza.
-Zapisuje decyzję także dla zera. Niedoszła rezerwacja nadal podlega pełnej
-kompensacji niezależnie od polityki.
+Reserve checks cancellation permissions. The host compares the event time with
+the start of the earliest step. At the exact threshold it refunds the full payment.
+Below the threshold it applies basis points and rounds down to the smallest currency
+unit. It records even a zero refund decision. Failed bookings still receive full
+compensation regardless of policy.
 
-Przed anulowaniem uprawniony serwer może zlecić
+Before cancellation, an authorized server may call
 `worker.requestRefund({ attempt, owner, key, amount, retryUntil })`.
-Host odpowiada za autoryzację tej komendy i wyłączność nad zlecaniem zwrotów.
-Wszystkie wcześniejsze zlecenia pomniejszają kwotę do zwrotu przy anulowaniu.
-Po anulowaniu kolejne korekty wymagają osobnego rozstrzygnięcia.
+The host controls permissions and must coordinate all refund issuers. Earlier
+requests reduce the amount due at cancellation. Subsequent adjustments after
+cancellation require a separate decision.
 
-Dla każdego zlecenia ustal osobny termin `retryUntil` w milisekundach Unix,
-w granicach gwarancji idempotencji operatora. Zachowaj go przy ponowieniach
-z tym samym kluczem. Uruchamiaj `runRefund` cyklicznie. Stan `review` blokuje
-dalsze zwroty tej płatności. Po odtworzeniu bazy każda próba z wpisem
-w `reserve_checkout.refunds` wymaga ręcznego uzgodnienia, również gdy
-operator jeszcze nie wykazuje zwrotu.
+Set a separate `retryUntil` in Unix milliseconds for each request within the
+provider's idempotency guarantees. Preserve it when retrying the same key.
+Schedule `runRefund` periodically. A `review` blocks subsequent refunds for that
+payment. After a restore, every attempt with an entry in `reserve_checkout.refunds`
+requires manual reconciliation, even when the provider shows no refund yet.
 
-### Uzgadnianie zwrotów
+### Reconciling refunds
 
-Uruchom ponownie `installCheckout(pool)` po zmianie schematu. Adapter dla
-zwrotów po potwierdzeniu implementuje `listCredits()` (wszystkie strony)
-i `issueCredit(amount, operation)`. Obie metody używają rekordu
-`{ id, payment, amount, currency, status, operation? }`. Waluta jest zapisana
-wielkimi literami. Przykład Stripe dodaje identyfikator zlecenia do metadanych.
-Dostęp do ich edycji musi być zaufany.
+Rerun `installCheckout(pool)` after schema changes. The post-confirmation refund
+adapter implements `listCredits()` across all pages and `issueCredit(amount, operation)`.
+Both use records shaped as `{ id, payment, amount, currency, status, operation? }`.
+Use uppercase currency codes. The Stripe example adds the operation ID to metadata.
+Restrict write access to this metadata.
 
-Przed wysłaniem zlecenia `runRefund` porównuje wykaz z dziennikiem.
-Po utracie odpowiedzi pojedynczy pasujący zwrot z identyfikatorem operacji
-może zakończyć zlecenie nawet po wygaśnięciu klucza. Brak dowodu po
-wygaśnięciu blokuje zapis. Wykaz i zapis u operatora są osobnymi wywołaniami.
-Na czas uzgadniania wstrzymaj inne kanały zlecania zwrotów.
+Before submitting a request, `runRefund` compares the inventory with the journal.
+After a lost response, one matching refund with the operation ID can settle the
+request even after key expiry. Missing evidence after expiry blocks further writes.
+Listing and issuing refunds are separate provider calls. Pause other refund channels
+during reconciliation.
 
-1. Wywołaj `worker.inspectCredits(attempt)` dla potwierdzonego zakupu.
-   Wynik zawiera lokalne wpisy oraz `unmatched`. Wartość `null` sygnalizuje
-   niespójny lub nierozstrzygnięty wykaz, a pusta lista oznacza brak
-   dodatkowych zwrotów. Awaria pobierania przerywa operację.
-2. Zweryfikuj dokumentację sprawy. Host musi autoryzować pracownika
-   i pobrać jego identyfikator z sesji. Poniższe wywołanie wiąże najstarsze
-   nierozliczone zlecenie w stanie `review` z istniejącym zwrotem.
+1. Call `worker.inspectCredits(attempt)` for a confirmed purchase. The result
+   includes local entries and `unmatched`. A value of `null` indicates inconsistent
+   or unresolved evidence. An empty list means no additional refunds. A fetch
+   failure aborts the operation.
+2. Check the case records. Authorize the staff member and obtain their ID from
+   the session. This example links the oldest unresolved request in `review`
+   to an existing refund.
 
 ```js
 await worker.resolveCredit({
   attempt, credit, providerId: 're_0', amount: 1200,
-  reviewer: staff.id, reason: 'Zgłoszenie 42',
+  reviewer: staff.id, reason: 'Support case 42',
 })
 ```
 
-3. Pomiń pole `credit` tylko przy imporcie niezależnego zwrotu przed
-   anulowaniem, gdy nie ma otwartych zleceń. Import zmniejsza pozostały
-   limit. Decyzja i jej uzasadnienie trafiają do `reserve_checkout.credit_decisions`
-   w tej samej transakcji co powiązanie. Ponowne użycie referencji kończy
-   się konfliktem. Po utracie odpowiedzi sprawdź zapis przed kolejną decyzją.
+3. Omit `credit` only when importing an independent refund before cancellation
+   with no open requests. Import reduces the remaining balance. The mapping,
+   decision and reason in `reserve_checkout.credit_decisions` commit together.
+   Reusing a reference causes a conflict. Check the saved decision after a lost
+   response before making another one.
 
-Gdy jedno zlecenie rozliczono w kilku częściach, zastąp `providerId`
-polem `providerIds: ['re_0', 're_1']`. Podaj identyfikator lokalnego zlecenia
-w `credit` i całą jego kwotę w `amount`. Każda referencja musi być unikalna.
-Host zapisuje kwoty osobno i przy kolejnych kontrolach porównuje każdą
-część. Nie przyjmuje częściowego dopasowania ani ponownego użycia referencji.
-Polecenie nie wysyła pieniędzy.
+For a split refund, replace `providerId` with `providerIds: ['re_0', 're_1']`.
+Supply the local request ID in `credit` and its full amount in `amount`.
+Each reference must be unique. The host stores and compares individual amounts
+on later checks. It rejects incomplete matches and reused references.
+This command never transfers funds.
 
-### Ręczne rozliczenie po odtworzeniu
+### Manual reconciliation after restore
 
-Po [odtworzeniu bazy](#próba-odtworzenia-postgresql) sprawdź wpis
-`reserve_checkout.reconciliations`. Poniższe polecenie dotyczy tylko przejścia
-z `confirmed` do `review` z powodem `refund_journal`. Pobierz numer generacji
-z tego wpisu. Wstrzymaj inne kanały zwrotów i zmiany wizyty do końca kontroli.
+After a [database restore](#postgresql-restore-rehearsal), inspect the
+`reserve_checkout.reconciliations` record. This command applies only to a transition
+from `confirmed` to `review` with reason `refund_journal`. Use the generation from
+that record. Pause other refund channels and booking changes until review is complete.
 
 ```js
 await worker.reconcilePurchase({
-  attempt, generation, reviewer: staff.id, reason: 'Weryfikacja po awarii 17',
-  proof, // aktualne potwierdzenie z niezależnego dziennika hosta
+  attempt, generation, reviewer: staff.id, reason: 'Incident 17 review',
+  proof, // Current evidence from the independent host journal
   links: [
     { credit: firstCredit, providerIds: ['re_0', 're_1'] },
     { credit: secondCredit, providerIds: ['re_2'] },
@@ -202,119 +191,111 @@ await worker.reconcilePurchase({
 })
 ```
 
-Dane `proof` obejmują `attempt`, `scope`, `owner`, `account`, `payment`,
-`phase: 'confirmed'`, `approved: true`, `bookingId`, aktualne `status` i
-`revision` wizyty oraz wszystkie zlecenia w `credits` jako
-`{ id, amount, cancellation }`. Nie odtwarzaj dowodu z samej kopii.
-W `links` podaj wyłącznie nierozliczone zlecenia. Każde musi mieć pełne
-pokrycie w aktualnym wykazie operatora. Brak dowodu, zmiana wizyty poza
-obsługiwanym anulowaniem lub dodatkowe zwroty pozostawiają blokadę.
+Include `attempt`, `scope`, `owner`, `account`, `payment`, `phase: 'confirmed'`,
+`approved: true`, `bookingId`, current booking `status` and `revision` in `proof`.
+Include all requests in `credits` as `{ id, amount, cancellation }`. The backup
+alone cannot supply this proof. Include only unresolved requests in `links`.
+Each needs full coverage in the current provider inventory. Missing evidence,
+booking changes beyond the supported cancellation or additional refunds keep
+the purchase blocked.
 
-Po powodzeniu sprawdź wpis `journal_verified`. Stan zakupu wraca do
-`confirmed`. Stan wizyty pozostaje bez zmian, także po anulowaniu.
-Koordynator nie ponawia wypłat. Inne powody `review` i dawne rozliczenia
-bez referencji wymagają odrębnego wyjaśnienia.
+On success check for `journal_verified`. The purchase returns to `confirmed`.
+The booking retains its status, including cancellation. The coordinator issues
+no further payouts. Other `review` reasons and old settlements without references
+require separate investigation.
 
-### Zakup z listy oczekujących
+### Waitlist checkout
 
-Zainstaluj schemat `installWaitlist(pool)`. Przekaż koordynatorowi opcję
-`waitlist: { reserve, context }` z konfiguracją kolejki. Użyj w `begin`
-dokładnie jednego celu zakupu.
+Install the schema with `installWaitlist(pool)`. Supply the queue configuration as
+`waitlist: { reserve, context }` to the coordinator. Pass exactly one target to `begin`.
 
-| Cel | Identyfikator i rewizja | Powiązanie w metadanych płatności |
+| Target | ID and revision | Payment metadata |
 | --- | --- | --- |
-| Blokada | `hold` i rewizja blokady | `scope`, `hold` |
-| Oferta | `entryId` i rewizja oferty | `scope`, `entryId` |
+| Hold | `hold` and hold revision | `scope`, `hold` |
+| Offer | `entryId` and offer revision | `scope`, `entryId` |
 
-Host ustala identyfikatory i wycenę po stronie serwera. Wariant kolejki
-wykonuje `accept` na istniejącej ofercie. Identyfikator rezerwacji zapisuje
-w `booking_id` w tej samej transakcji. Po odmowie, wycofaniu lub wygaśnięciu
-oferty koordynator zwalnia autoryzację albo zwraca pobraną kwotę.
-Przyjęcie przez inną ścieżkę trafia do `review`. Host powinien zablokować
-takie ścieżki dla ofert wymagających płatności.
+The host determines IDs and prices on the server. Waitlist checkout calls `accept`
+on the existing offer and saves the booking ID in `booking_id` in the same transaction.
+After a decline, withdrawal or expiry, the coordinator releases authorization or
+refunds the captured amount. Acceptance through another path triggers `review`.
+Block such paths for offers that require payment.
 
-### Powiadomienia Stripe w trybie testowym
+### Stripe test-mode notifications
 
-Host przekazuje do [receiveStripeEvent](./inbox.js) niezmienione bajty
-żądania, nagłówek podpisu oraz konfigurację przypisaną do punktu odbioru.
+Pass the original request bytes, signature header and endpoint configuration to
+[receiveStripeEvent](./inbox.js).
 
 ```js
 await receiveStripeEvent({ pool, account, scope, secret }, rawBody, stripeSignature)
 ```
 
-Sekret i konto pochodzą z konfiguracji serwera. Dla zdarzeń bez pola
-`account` punkt odbioru musi jednoznacznie wskazywać konto. Funkcja
-obsługuje wybrane zdarzenia PaymentIntent w trybie testowym. Host może
-potwierdzić dostawę po zwróceniu `stored`, `duplicate` lub `ignored`.
-Konflikt tożsamości albo błąd zapisu zgłasza wyjątek.
+Read the secret and account from server configuration. If an event lacks `account`,
+the endpoint must identify exactly one account. The function supports selected
+test-mode PaymentIntent events. Acknowledge delivery after `stored`, `duplicate`
+or `ignored`. Identity conflicts and storage failures throw exceptions.
 
-Klucz deduplikacji to para konta i identyfikatora zdarzenia. W bazie
-pozostają identyfikatory, typ, czas odbioru i powiązanie z wykonaniem.
-Nie zapisujemy treści webhooka ani podpisu. Przydział zadania wiąże
-powiadomienia z generacją próby. Przerwanie procesu pozostawia dzierżawę
-do odzyskania. Kolejne zdarzenie nie przerywa aktywnej dzierżawy.
+Deduplicate by account and event ID. The database retains IDs, type, receipt time
+and execution reference. It stores neither webhook payloads nor signatures.
+Claiming a task associates notifications with the attempt generation. A crash
+leaves the lease available for recovery after expiry. Another event leaves an
+active lease intact.
 
-Po otrzymaniu zdarzenia host nadal wywołuje `runOne()`. Każdy pracownik
-odczytuje aktualny stan płatności. Skrzynka nie otwiera ponownie spraw
-zakończonych ani przekazanych do `review`. Wczesne zdarzenia oczekują na
-utworzenie próby. Niedopasowane i spóźnione wpisy wymagają monitorowania
-i polityki retencji hosta. Przykład nie wystawia publicznej trasy HTTP.
+Continue calling `runOne()` after delivery. Each worker reads current payment
+state. The inbox leaves completed and `review` cases closed. Early events wait
+for attempt creation. Monitor unmatched and late entries and define a retention
+policy. The example exposes no public HTTP endpoint.
 
-## Próba odtworzenia PostgreSQL
+## PostgreSQL restore rehearsal
 
-[Scenariusz](./restore.js) uruchamia `pg_dump` i `pg_restore` na dwóch
-tymczasowych bazach o losowych nazwach. Użytkownik testowego klastra musi
-mieć uprawnienie do tworzenia baz. Skrypt usuwa tylko bazy utworzone przez
-własny przebieg. Nie wykonuje połączeń z rzeczywistym operatorem płatności.
+The [rehearsal](./restore.js) runs `pg_dump` and `pg_restore` against two
+randomly named temporary databases. The test role needs permission to create
+databases. The script drops only databases created by its own run. It never
+contacts a real payment provider.
 
-Po przygotowaniu zależności i ustawieniu `RESERVE_TEST_PG` jak dla
-`test:pg` uruchom z katalogu głównego repozytorium
+Install dependencies and set `RESERVE_TEST_PG` as for `test:pg`. From the
+repository root, run the following command.
 
 ```sh
 npm run test:restore --prefix packages/experiments/payments
 ```
 
-Domyślnie narzędzia PostgreSQL są pobierane z PATH. Dla bazy w Dockerze
-ustaw `RESERVE_PG_CONTAINER` na nazwę lokalnego kontenera PostgreSQL.
-Narzędzia w kontenerze użyją portu 5432, chyba że podasz inny
-`RESERVE_PG_CONTAINER_PORT`. Adres w `RESERVE_TEST_PG` używa portu hosta.
+By default the script finds PostgreSQL tools on PATH. With Docker, set
+`RESERVE_PG_CONTAINER` to the local PostgreSQL container name. Tools inside
+the container use port 5432 unless you set `RESERVE_PG_CONTAINER_PORT`.
+The URL in `RESERVE_TEST_PG` uses the host port.
 
-### Kiedy wolno wznowić zakup
+### When to resume checkout
 
-1. Odizoluj bazę docelową. Zatrzymaj poprzednich pracowników i inne procesy
-   zapisujące dane wizyt lub płatności. Blokada w tym przykładzie obejmuje
-   tylko koordynator zakupów. Nie zatrzymuje poprzedniej instancji aplikacji,
-   żądań w drodze ani bezpośrednich wywołań Reserve.
-2. Wykonaj spójną kopię schematów `reserve_core`, `reserve_waitlist`,
-   `reserve_checkout` oraz pozostałych danych aplikacji. W kopii logicznej
-   **zachowaj tabelę aktywacji i pomiń jej wiersz** przez
-   `--exclude-table-data=reserve_checkout.activation`. Sprawdzenie nazwy i OID
-   bazy jest dodatkowe. Samo nie wykrywa wszystkich sposobów odtworzenia.
-   Kopie fizyczne i odtwarzanie do punktu w czasie są poza zakresem próby.
-3. Po odtworzeniu sprawdź, że tabela aktywacji jest pusta. W tym stanie
-   `begin` zgłasza błąd, a `runOne` zwraca `idle`. Ponowne wywołanie
-   `installCheckout` nie aktywuje odtworzonej tabeli. Przy aktualizacji starej
-   instalacji z próbami i bez tej tabeli wymagane jest uzgodnienie.
-4. Przekaż do [reconcileCheckout(pool, loadSnapshot)](./recovery.js) funkcję
-   pobierającą kompletny wykaz płatności dla wszystkich zakresów tej instalacji.
-   Trzeba uwzględnić także operacje powstałe po kopii. Dla każdej płatności
-   wymagane są pełna lista zwrotów, ich identyfikatory, kwoty w jednostkach
-   najmniejszych, waluty zapisane wielkimi literami oraz stany. Host dostarcza
-   osobny wykaz decyzji o wznowieniu z niezależnego źródła. Nie wyprowadzaj
-   zgody z odtworzonego wiersza ani z samego potwierdzenia zapłaty.
-5. Odczyty zewnętrzne kończą się przed transakcją. Błąd pobierania,
-   niekompletny wykaz, duplikaty lub brak odpowiednika płatności przerywają
-   uzgodnienie całej bazy. Ustal brakujące dane i ponów uzgodnienie.
-   Wpisy z nierozstrzygniętym stanem finansowym lub bez zgodnej decyzji hosta
-   trafiają do `review`. Decyzje, unieważnienie dzierżaw i aktywacja są
-   zatwierdzane razem. Sprawdź raport i `reserve_checkout.reconciliations`
-   przed uruchomieniem harmonogramu.
-6. Przywróć powiadomienia z kopii i poproś operatora o ponowne dostarczenie
-   brakujących zdarzeń z aktualnym podpisem. Skrzynka odrzuca duplikaty.
-   Nie rekonstruuje utraconych powiadomień na podstawie samego salda.
+1. Isolate the target database. Stop previous workers and other processes writing
+   bookings or payments. The example's gate covers only the checkout coordinator.
+   It cannot stop an old application instance, in-flight requests or direct Reserve calls.
+2. Take a consistent backup of `reserve_core`, `reserve_waitlist`,
+   `reserve_checkout` and the remaining application data. In logical dumps,
+   **keep the activation table and exclude its row** with
+   `--exclude-table-data=reserve_checkout.activation`. The database name and OID
+   check is an additional safeguard that cannot detect every restore. Physical
+   backups and point-in-time recovery are outside this rehearsal.
+3. After restore, verify that the activation table is empty. In this state `begin`
+   throws and `runOne` returns `idle`. Rerunning `installCheckout` leaves the
+   restored table inactive. An older installation with attempts and no activation
+   table requires reconciliation on upgrade.
+4. Pass [reconcileCheckout(pool, loadSnapshot)](./recovery.js) a loader for the
+   complete payment inventory across all scopes, including operations after the
+   backup. Each payment needs all refunds, their IDs, amounts in minor units,
+   uppercase currency codes and statuses. Supply a separate list of host decisions
+   from an independent source. Neither restored rows nor proof of payment alone
+   can authorize resumption.
+5. Finish external reads before opening the transaction. Fetch failures, incomplete
+   inventories, duplicates and unmatched payments abort reconciliation for the
+   entire database. Resolve missing data and retry. Unresolved payments or missing
+   matching host decisions lead to `review`. Decisions, lease invalidation and
+   activation commit together. Check the report and `reserve_checkout.reconciliations`
+   before restarting the scheduler.
+6. Restore notifications from backup and request redelivery of missing events with
+   fresh signatures. The inbox rejects duplicates. A balance alone cannot recover
+   lost notifications.
 
-To prototyp małej instalacji. Wczytuje wykaz do pamięci i blokuje wszystkie
-próby na czas lokalnego zapisu. Test symuluje wykaz operatora i osobny
-dziennik decyzji hosta w pamięci. Przed wdrożeniem potrzebne są trwałe,
-niezależne źródło decyzji, obsługa pobierania wszystkich stron wyników
-operatora i procedura wyłączenia starej instancji.
+This small-installation prototype loads the inventory into memory and locks every
+attempt during local writes. The test simulates the provider inventory and an
+independent host journal in memory. Production use requires durable independent
+decisions, complete provider pagination and a procedure for stopping old instances.

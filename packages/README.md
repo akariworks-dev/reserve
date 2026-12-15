@@ -130,17 +130,17 @@ The [clinic](./examples/clinic/server.js) offers a 30-minute consultation follow
 a 30-minute scan on the next five weekdays, using Europe/Warsaw time. The doctor, office,
 technician and scanner must all be available. The scanner has a ten-minute cleanup buffer.
 Open two separate browser sessions and choose the same offer. On the confirmation page,
-**Zmień termin** opens a new calendar. **Przenieś tutaj** moves both steps together.
+choose the rescheduling option to open the calendar. Select a new slot and confirm the move for both steps.
 If another customer has taken the new slot, the original booking remains in place.
 Reload the visit before cancelling if another tab has moved it.
 The second customer can reserve the released time. Retry keys are scoped to a session and offer.
 
-Choose **Seria wizyt** for 2–12 visits with the same doctor every 1, 2 or 4 weeks.
+Choose the recurring booking option for 2–12 visits with the same doctor every 1, 2 or 4 weeks.
 Pick the first slot to preview all dates in Warsaw time. A conflict blocks the entire series.
-Under **Moje serie**, move or cancel a visit, or change all remaining visits starting
+In the list of recurring bookings, move or cancel a visit, or change all remaining visits starting
 at a selected occurrence. Bulk edits skip individual exceptions and cancelled visits.
 Series reserve capacity as pending bookings. This demo has no confirmation step for
-series and keeps them separate from single-visit orders and **Moje wizyty**.
+series and keeps them separate from single-visit orders and the list of individual visits.
 Guest access ends with the session, even if the series still occupies capacity.
 
 The default demo uses synthetic data, an in-memory store and a 30-minute cookie.
@@ -213,8 +213,8 @@ node examples/clinic/postgres.js --check --patients
 node examples/clinic/postgres.js --patients
 ```
 
-Visit `https://127.0.0.1:4300/login` and enter the key. **Moje wizyty** lists
-this account's visits, including cancellations. Choose **Umów wizytę** to book.
+Visit `https://127.0.0.1:4300/login` and enter the key. The visits page lists
+this account's visits, including cancellations. Use the booking button to schedule a visit.
 Signing out invalidates this browser session. Signing back in with the same
 key restores access, even after 30 minutes or a restart. Earlier guest visits
 stay with their original sessions. To run the guest host, unset both TLS

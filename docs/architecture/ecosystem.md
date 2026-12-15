@@ -1,94 +1,86 @@
-# Gotowe biblioteki dla Reserve i aplikacji integrujących
+# Libraries for Reserve and host applications
 
-Po rekonesansie wykonaliśmy [próby integracji i awarii](./payment-experiment.md). Poniżej opisano etap wstępny.
+This survey records the initial assessment on December 15, 2026, using Reserve
+1.5.0 (`383c125`) as the baseline. The [integration and failure tests](./payment-experiment.md)
+followed the survey. These recommendations concern the prototype.
 
-Rekonesans z 15 grudnia 2026 r. Punktem odniesienia jest Reserve 1.5.0
-(`383c125`). Rekomendacja do prototypu, bez wyboru zależności produkcyjnej.
+**Defer starting an Akari Payments project.** Multi-provider libraries already
+exist. The main gap is deciding what to do with a specific booking after an
+uncertain payment result. That depends on Reserve semantics and needs
+[integration tests](./external-workflows.md).
 
-**Na razie nie zakładajmy projektu Akari Payments.** Istnieją biblioteki
-wielu operatorów. Największa luka dotyczy ustalenia, co zrobić z konkretną
-wizytą po niepewnym wyniku płatności. Ten fragment zależy od semantyki
-Reserve i wymaga [testów integracji](./external-workflows.md).
+## Evaluation criteria
 
-## Jak ocenialiśmy kandydatów
+We looked for a server-side Node.js and TypeScript library that leaves the CMS,
+database and client interface to the host. Other criteria included interchangeable
+adapters, explicit payment method limits, tokenized payments, status queries,
+operation keys, event verification and contract tests.
 
-Szukaliśmy biblioteki serwerowej dla Node.js i TypeScript, którą można osadzić
-bez narzucania CMS, bazy i interfejsu klienta. Ważne są też wymienne adaptery,
-jawne ograniczenia metod, obsługa bez danych karty, odczyt stanu, klucze
-operacji, weryfikacja zdarzeń i testy kontraktu.
+Versions and dates come from npm metadata. We inspected selected files in the
+PayFanout, Medusa Payment and Orvacon archives. During this static review we ran
+no provider code, vendor tests or sandbox accounts. Release dates and npm maintainer
+counts give limited evidence about maintenance. They cannot establish issue response
+times or active contributor counts.
 
-Daty i wersje pochodzą z metadanych npm. Linki w tabelach prowadzą do
-projektów i konkretnych wydań. Dla PayFanout, Medusy Payment i Orvacon
-sprawdziliśmy też wybrane pliki archiwów npm. To przegląd statyczny.
-Nie uruchamialiśmy kodu dostawców, ich testów ani kont testowych operatorów.
-Data publikacji i liczba opiekunów npm są sygnałami utrzymania. Nie mierzą
-czasu reakcji na błędy ani liczby aktywnych autorów.
+## Payments
 
-## Płatności
-
-| Kandydat | Wydanie npm i data | Co daje i gdzie jest granica |
+| Candidate | npm release and date | Use and limitations |
 | --- | --- | --- |
-| [Stripe Node](https://github.com/stripe/stripe-node), MIT | [23.3.0](https://registry.npmjs.org/stripe/23.3.0), 08.12.2026 | Oficjalny SDK jednego operatora, historia npm od 2011 r. Punkt odniesienia do próby z kartą i płatnością natychmiastową. Host utrwala przebieg zakupu. |
-| [PayFanout](https://github.com/donapulse/payfanout), MIT | [core 4.5.0](https://registry.npmjs.org/@payfanout/core/4.5.0), 30.09.2026, [Stripe 3.0.2](https://registry.npmjs.org/@payfanout/adapter-stripe-server/3.0.2), 01.10.2026 | Najlepszy kandydat do porównania w TypeScript. Osobne adaptery serwerowe, kontrakt możliwości i testy. Krótka historia od lipca 2026, jeden opiekun npm. |
-| [Hyperswitch Prism](https://github.com/juspay/connector-service), Apache-2.0 | [0.8.0](https://registry.npmjs.org/hyperswitch-prism/0.8.0), 24.11.2026 | Bezstanowa warstwa wielu operatorów. Dwa konta opiekunów npm, kod natywny, ok. 538 MiB po rozpakowaniu. Wymaga sprawdzenia platformy, zakresów Node i obsługi tokenów dla każdego operatora. Bez własnego mechanizmu ponowień. |
-| [Medusa Payment](https://github.com/medusajs/medusa/tree/develop/packages/modules/payment), MIT | [2.24.0](https://registry.npmjs.org/@medusajs/payment/2.24.0), 14.12.2026 | Model sesji, pobrań i zwrotów. Warto użyć w aplikacji z Medusą. Serwis korzysta z jej frameworka i transakcji. |
-| [Orvacon](https://github.com/orvacon/orvacon), MIT | [0.3.0](https://registry.npmjs.org/@orvacon/paykit/0.3.0), 22.06.2026 | Ciekawy podział możliwości operatora w `dist/connector.d.ts`. Cztery wydania w ciągu trzech dni, wczesny interfejs, udokumentowane próby głównie z Iyzico. |
-| [Payments SDK](https://github.com/aashahin/payments-sdk), MIT | [0.8.0](https://registry.npmjs.org/@abshahin/payments-sdk/0.8.0), 02.08.2026 | Obsługuje m.in. PayPal i Stripe. Kwoty jako liczby w jednostkach głównych wymagają konwersji. Deduplikacja zdarzeń po stronie hosta. |
+| [Stripe Node](https://github.com/stripe/stripe-node), MIT | [23.3.0](https://registry.npmjs.org/stripe/23.3.0), 2026-12-08 | Official single-provider SDK with npm history since 2011. Baseline for card and immediate payments. The host persists checkout progress. |
+| [PayFanout](https://github.com/donapulse/payfanout), MIT | [core 4.5.0](https://registry.npmjs.org/@payfanout/core/4.5.0), 2026-09-30, [Stripe 3.0.2](https://registry.npmjs.org/@payfanout/adapter-stripe-server/3.0.2), 2026-10-01 | Strongest TypeScript comparison candidate. Separate server adapters, capability contract and tests. Short history since July 2026 and one npm maintainer. |
+| [Hyperswitch Prism](https://github.com/juspay/connector-service), Apache-2.0 | [0.8.0](https://registry.npmjs.org/hyperswitch-prism/0.8.0), 2026-11-24 | Stateless multi-provider layer with two npm maintainers, native code and about 538 MiB unpacked. Check platform, Node version ranges and token support per provider. No built-in retries. |
+| [Medusa Payment](https://github.com/medusajs/medusa/tree/develop/packages/modules/payment), MIT | [2.24.0](https://registry.npmjs.org/@medusajs/payment/2.24.0), 2026-12-14 | Models sessions, captures and refunds. Suitable for existing Medusa applications because the service relies on its framework and transactions. |
+| [Orvacon](https://github.com/orvacon/orvacon), MIT | [0.3.0](https://registry.npmjs.org/@orvacon/paykit/0.3.0), 2026-06-22 | Useful capability breakdown in `dist/connector.d.ts`. Four releases over three days, an early interface and documented tests focused on Iyzico. |
+| [Payments SDK](https://github.com/aashahin/payments-sdk), MIT | [0.8.0](https://registry.npmjs.org/@abshahin/payments-sdk/0.8.0), 2026-08-02 | Supports PayPal and Stripe among others. Numeric major-unit amounts require conversion. The host deduplicates events. |
 
-### Co wynika z kodu
+### Findings from the code
 
-- W [adapterze Stripe](https://unpkg.com/@payfanout/adapter-stripe-server@3.0.2/src/adapter.ts)
-  domyślne pobranie jest automatyczne. Dla autoryzacji trzeba jawnie ustawić
-  `captureMethod: "manual"`. Adapter przekazuje klucze do Stripe i udostępnia
-  odczyt płatności. Wymaga `stripe ^22.6.2`, więc porównanie z bezpośrednim
-  SDK 23 wymaga osobnego sprawdzenia zgodności wersji.
-- [Testy serwerowe PayFanout](https://unpkg.com/@payfanout/conformance@3.1.0/src/server.ts)
-  obejmują m.in. powtórzenie klucza i zmiany w podpisanej treści. Zakres zależy
-  od danych testowych adaptera. Nadal trzeba zasymulować utratę odpowiedzi
-  po wykonaniu operacji oraz awarię między zapisem wizyty i zleceniem pobrania.
-  Adapter Adyen według projektu otrzymuje wynik przez webhook. Wspólny
-  interfejs nie może zakładać, że zawsze da się odpytać operatora.
-- W [Medusie](https://unpkg.com/@medusajs/payment@2.24.0/dist/services/payment-module.js)
-  warto prześledzić `refundPayment_`. Serwis serializuje zwroty, porównuje
-  kwotę przy powtórzeniu klucza i oddziela zapis od wywołania operatora.
-  To dobry wzorzec testów także dla hosta bez Medusy.
+- The [Stripe adapter](https://unpkg.com/@payfanout/adapter-stripe-server@3.0.2/src/adapter.ts)
+  defaults to automatic capture. Set `captureMethod: "manual"` for separate
+  authorization. It forwards keys to Stripe and supports payment lookup. It requires
+  `stripe ^22.6.2`, so check compatibility separately when comparing with SDK 23.
+- [PayFanout server tests](https://unpkg.com/@payfanout/conformance@3.1.0/src/server.ts)
+  include key replay and signed payload tampering. Coverage depends on adapter
+  fixtures. Simulate response loss after execution and a crash between booking
+  persistence and capture scheduling. The project describes Adyen as webhook-driven.
+  A common interface cannot assume every provider supports polling.
+- In [Medusa](https://unpkg.com/@medusajs/payment@2.24.0/dist/services/payment-module.js),
+  `refundPayment_` serializes refunds, checks amounts on key replay and separates
+  persistence from provider calls. Hosts can reuse these test cases independently.
 
-[PayKit](https://github.com/getpaykit/paykit) skupia się na rozliczeniach
-Stripe, subskrypcjach i uprawnieniach. Pełny [Hyperswitch](https://github.com/juspay/hyperswitch)
-to opcja dla hosta, który chce osobnej platformy płatniczej. Oba rozwiązania
-mają szerszy zakres wdrożeniowy niż adapter potrzebny do jednej wizyty.
+[PayKit](https://github.com/getpaykit/paykit) focuses on Stripe billing,
+subscriptions and entitlements. Full [Hyperswitch](https://github.com/juspay/hyperswitch)
+suits hosts seeking a separate payments platform. Both involve a broader deployment
+than an adapter for a single visit.
 
-### Polska i dostępność metod
+### Payment methods in Poland
 
-W Stripe [BLIK](https://docs.stripe.com/payments/blik) i
-[Przelewy24](https://docs.stripe.com/payments/p24) nie obsługują ręcznego
-pobrania. W [PayU Europe](https://developers.payu.com/europe/pl/docs/payment-flows/capture-and-cancel/)
-odbiór zależy m.in. od konfiguracji punktu płatności i statusu zamówienia.
-Nie przenośmy założeń między operatorami. Spośród sprawdzonych bibliotek
-[payu-pl 0.0.3](https://registry.npmjs.org/payu-pl/0.0.3) pochodzi z 2015 r.,
-a [SDK Przelewy24](https://github.com/zagi/przelewy24-ts-sdk) ma w npm
-[jedno wydanie](https://registry.npmjs.org/@zagi_14/przelewy24-ts-sdk) z maja 2026 r.
-Brakuje podstaw, aby uznać je za długoterminową zależność Reserve.
+Stripe's [BLIK](https://docs.stripe.com/payments/blik) and
+[Przelewy24](https://docs.stripe.com/payments/p24) integrations lack manual capture.
+With [PayU Europe](https://developers.payu.com/europe/pl/docs/payment-flows/capture-and-cancel/),
+capture depends in part on point-of-sale settings and order status. Verify each
+provider separately. [payu-pl 0.0.3](https://registry.npmjs.org/payu-pl/0.0.3)
+dates from 2015. The [Przelewy24 SDK](https://github.com/zagi/przelewy24-ts-sdk)
+had [one npm release](https://registry.npmjs.org/@zagi_14/przelewy24-ts-sdk)
+in May 2026. Neither has sufficient maintenance evidence for a long-term Reserve dependency.
 
-## Pozostałe domeny
+## Other domains
 
-| Potrzeba | Kandydat | Rekomendacja dla hosta |
+| Need | Candidate | Host recommendation |
 | --- | --- | --- |
-| Arytmetyka kwot | [Dinero.js](https://dinerojs.com/) [2.0.2](https://registry.npmjs.org/dinero.js/2.0.2), MIT, 13.03.2026 | Przydatne do podziałów i zaokrągleń. Przy jednej ustalonej kwocie wystarczy kontrola waluty i bezpiecznej liczby całkowitej. |
-| Cenniki | [Medusa Pricing](https://docs.medusajs.com/resources/commerce-modules/pricing) [2.24.0](https://registry.npmjs.org/@medusajs/pricing/2.24.0), MIT, 14.12.2026 | Wykorzystać istniejące listy cen i reguły w sklepach z Medusą. Dla gabinetu wystarczy wersjonowana wycena hosta. |
-| Powiadomienia | [Novu](https://github.com/novuhq/novu), [SDK 3.22.0](https://registry.npmjs.org/@novu/api/3.22.0), 14.12.2026 | Odbiorca zdarzeń Reserve przy wielu kanałach. Wymaga usługi lub własnego wdrożenia. Rdzeń MIT, część funkcji komercyjna. |
-| Zadania w tle | [pg-boss](https://github.com/timgit/pg-boss) [12.42.1](https://registry.npmjs.org/pg-boss/12.42.1), MIT, 15.12.2026 | Opcjonalna kolejka hosta korzystającego z PostgreSQL. Ponowienie zadania nadal wymaga klucza operacji u operatora. |
-| Trwałe procesy | [DBOS](https://github.com/dbos-inc/dbos-transact-ts) [5.7.0](https://registry.npmjs.org/@dbos-inc/dbos-sdk/5.7.0), MIT, 24.11.2026 | Rozważyć przy wielu długich procesach. Dla jednej wizyty zacząć od dziennika i istniejącego mechanizmu pracy w tle hosta. |
+| Money arithmetic | [Dinero.js](https://dinerojs.com/) [2.0.2](https://registry.npmjs.org/dinero.js/2.0.2), MIT, 2026-03-13 | Useful for splitting and rounding. For one fixed amount, validate the currency and a safe integer. |
+| Pricing | [Medusa Pricing](https://docs.medusajs.com/resources/commerce-modules/pricing) [2.24.0](https://registry.npmjs.org/@medusajs/pricing/2.24.0), MIT, 2026-12-14 | Reuse price lists and rules in Medusa stores. A clinic can store a versioned quote in the host. |
+| Notifications | [Novu](https://github.com/novuhq/novu), [SDK 3.22.0](https://registry.npmjs.org/@novu/api/3.22.0), 2026-12-14 | Consume Reserve events for multichannel delivery. Requires a managed service or self-hosting. MIT core with some commercial features. |
+| Background jobs | [pg-boss](https://github.com/timgit/pg-boss) [12.42.1](https://registry.npmjs.org/pg-boss/12.42.1), MIT, 2026-12-15 | Optional queue for PostgreSQL hosts. Retrying a job still requires a provider operation key. |
+| Durable workflows | [DBOS](https://github.com/dbos-inc/dbos-transact-ts) [5.7.0](https://registry.npmjs.org/@dbos-inc/dbos-sdk/5.7.0), MIT, 2026-11-24 | Consider for multiple long-running processes. Start with a journal and the existing job runner for a single visit. |
 
-## Decyzja po prototypie
+## Decision criteria after prototyping
 
-Porównać bezpośredni SDK i PayFanout na tych samych scenariuszach, najpierw
-z symulatorem, potem w środowisku testowym operatora. Wybrać PayFanout,
-jeśli przejdzie próby i drugi wymagany operator skorzysta z tego samego
-kontraktu bez utraty danych potrzebnych do odzyskiwania. Przy jednym
-operatorze preferować oficjalny SDK. Jeśli host już obsługuje płatności,
-najpierw podłączyć jego istniejącą usługę.
+Compare the direct SDK and PayFanout on identical scenarios in a simulator, then
+in a provider sandbox. Choose PayFanout if it passes and a second required provider
+can use the same contract without losing recovery data. Prefer the official SDK for
+one provider. Integrate an existing host payment service first when available.
 
-Osobną bibliotekę Akari Works rozważyć dopiero po wykazaniu powtarzalnej
-luki także poza rezerwacjami. Do wydzielenia integracji Reserve wystarczy
-wykazanie, że dwa niezależne wdrożenia powielają tę samą koordynację wizyt.
+Consider a separate Akari Works library once the same gap recurs outside booking.
+Extract a Reserve integration when two independent deployments duplicate the same
+booking coordination.

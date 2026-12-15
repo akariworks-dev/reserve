@@ -1,44 +1,41 @@
-# Granice odpowiedzialności Reserve
+# Reserve domain boundaries
 
-Propozycja dla 1.6. Reserve rozstrzyga, kto i kiedy może zająć zasób
-oraz jak długo zajęcie pozostaje ważne. Host to aplikacja korzystająca
-z silnika. To ona ustala, jakie zobowiązania handlowe wynikają z wizyty.
+In the 1.6 proposal, Reserve decides who can occupy a resource, when and for how long.
+The host application defines the commercial terms of the booking.
 
-| Decyzja | Właściciel | Co trafia do Reserve |
+| Decision | Owner | What Reserve receives |
 | --- | --- | --- |
-| Dostępność, wykonawca, kolizje, serie i kolejki | Reserve | Plan, zasoby, zakres i czas |
-| Ważność blokady i dopuszczalność zmiany wizyty | Reserve | Identyfikator, rewizja, komenda i kontekst uprawnień |
-| Kto może uruchomić komendę w aplikacji | Host | Tożsamość ustalona po stronie serwera |
-| Wysokość ceny, depozytu, rabatu i należnego zwrotu | Host lub system sprzedaży | Wyłącznie decyzja o odpowiedniej komendzie |
-| Stan autoryzacji, pobrania i zwrotu | Operator i integracja płatności hosta | Bez danych karty, kwot i kluczy operatora |
-| Związek zakupu z wizytą i reakcja na awarie | Koordynator w aplikacji hosta | Komendy ze stałymi kluczami i odczyt stanu |
-| Dostarczenie zdarzenia na adres hosta | Rozszerzenie webhooków Reserve | Zdarzenie z outbox |
-| Wiadomości dla klienta, faktury i CRM | Systemy hosta | Bez szablonów, faktur i profili klientów |
+| Availability, assignment, conflicts, series and waitlists | Reserve | Plan, resources, scope and time |
+| Hold validity and allowed booking changes | Reserve | ID, revision, command and authorization context |
+| Who may issue commands in the application | Host | Server-established identity |
+| Price, deposit, discount and refund amount | Host or commerce system | The resulting booking command |
+| Authorization, capture and refund status | Provider and host payment integration | No card data, amounts or provider keys |
+| Linking a purchase to a booking and recovering from failures | Host coordinator | Commands with stable keys and state queries |
+| Delivering events to a host endpoint | Reserve webhook extension | Outbox event |
+| Customer messages, invoices and CRM | Host systems | No templates, invoices or customer profiles |
 
-## Przykład graniczny
+## Example
 
-Przy anulowaniu 12 godzin przed wizytą silnik sprawdza okno anulowania.
-Dopiero po potwierdzonym anulowaniu przez klienta host wylicza zwrot według
-zapisanych warunków. Operator potwierdza jego wykonanie. Odmowa zwrotu
-wymaga wyjaśnienia finansowego. Automatyczne odtworzenie wizyty mogłoby
-zabrać miejsce kolejnej osobie.
+A customer cancels 12 hours before a visit. Reserve checks the cancellation window.
+Once the cancellation succeeds, the host calculates the refund from the terms saved
+at purchase. The provider confirms the refund. If the provider declines, the host
+investigates the payment. Automatically reinstating the booking could take a slot
+already offered to someone else.
 
-## Kiedy zmieniać rdzeń
+## When to change the engine
 
-1. Czy reguła dotyczy zajętości lub legalnego przejścia stanu wizyty?
-2. Czy można ją opisać bez konkretnego operatora, waluty i modelu sprzedaży?
-3. Czy test pokazuje, że obecne komendy, uprawnienia hosta i polityki
-   przejść nie wystarczają do zachowania spójności?
+1. Does the rule affect occupancy or an allowed booking transition?
+2. Can we describe it independently of the provider, currency and sales model?
+3. Does a test show that existing commands, host permissions and transition policies
+   cannot preserve consistency?
 
-Kandydatem do zmiany jest krótsza ważność oczekującej wizyty, potrzebna
-także przy akceptacji przez pracownika. Osobny status `paid` mieszałby
-stan finansowy z zajętością. Zwrot części opłaty nie zmienia terminu.
+A shorter pending window also helps when staff must approve a booking. A separate
+`paid` status would conflate payment and occupancy. A partial refund leaves the slot unchanged.
 
-## Zależności
+## Dependencies
 
-Host może uruchomić koordynator w tym samym procesie i w tej samej bazie.
-Koordynator zależy od publicznych komend Reserve i adaptera płatności.
-Rdzeń, kontrakty, SDK i adaptery baz pozostają użyteczne bez płatności.
-Przykład integracji powinien działać bez Payload. Nazwa
-`@akariworks/reserve-payments` pozostaje robocza do czasu powtórnego
-wykorzystania kodu. [Rekonesans](./ecosystem.md) opisuje alternatywy.
+The coordinator can share the host process and database. It depends on public Reserve
+commands and a payment adapter. The engine, contracts, SDK and storage adapters remain
+usable without payments. The example should run without Payload.
+`@akariworks/reserve-payments` is a working name pending evidence of reuse.
+See the [library survey](./ecosystem.md) for alternatives.

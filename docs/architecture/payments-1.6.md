@@ -1,142 +1,134 @@
-# Płatności, depozyty i anulowanie wizyt w Reserve 1.6
+# Payments, deposits and cancellations in Reserve 1.6
 
-[Prototyp z trzema bibliotekami](./payment-experiment.md) wskazuje bezpośredni SDK Stripe jako punkt odniesienia dla hosta.
+The [three-library prototype](./payment-experiment.md) uses the Stripe SDK directly
+as the reference implementation for the host.
 
-Wersja 1.5.0 nie pobiera opłat. Proponowany pierwszy
-scenariusz obejmuje jedną wizytę, jedną walutę i jedną kwotę do pobrania
-wyliczoną przez hosta. Pełna przedpłata i depozyt różnią się kwotą.
-Rozliczenie pozostałej części ceny wymaga odrębnej decyzji hosta.
+Reserve 1.5.0 does not collect payments. The proposed first use case covers one
+visit, one currency and one amount calculated by the host. Full prepayment and
+a deposit differ in the amount due now. The host decides how to collect the balance.
 
-## Rekomendowany zakres wydania po próbach
+## Recommended release scope
 
-Do 1.6.0 proponujemy dwa rozszerzenia publiczne. Opcjonalne `pendingMs`
-ogranicza czas oczekiwania na potwierdzenie niezależnie od przyczyny.
-`waitlistOwnerInTransaction` pozwala zapisać akceptację oferty razem
-z decyzją aplikacji w jednej transakcji PostgreSQL. Oba mechanizmy
-przydają się także przy weryfikacji uprawnień lub ręcznej akceptacji.
+Two public additions support workflows such as permission checks and staff approval.
+The optional `pendingMs` rule limits the time available for confirmation.
+`waitlistOwnerInTransaction` lets the host record its decision and accept an offer
+in one PostgreSQL transaction.
 
-[Przykład hosta](../../packages/experiments/payments/README.md) pozostaje
-prywatny. Cenniki, zasady zwrotów, identyfikatory operatora i decyzje
-pracowników zależą od aplikacji. Proponujemy pozostawić 11 pakietów
-i dotychczasowe trasy HTTP. Nie planujemy publikacji `reserve-payments`
-w tym wydaniu. Integracja z rzeczywistym operatorem wymaga osobnego
-sprawdzenia metadanych, stronicowania, terminów ponowień i spójności odczytów.
+The [host example](../../packages/experiments/payments/README.md) remains a private
+npm project. Each host controls prices, refund policies, provider references and staff
+decisions. The proposal keeps the existing 11 packages and HTTP routes. There is no
+planned `reserve-payments` package in this release. A live provider integration still
+needs tests for metadata, pagination, retry windows and read consistency.
 
-## Przykład
+## Example
 
-Wizyta kosztuje 200 PLN. Host ustala depozyt 50 PLN i zapisuje kwotę
-5000 groszy, walutę, wersję cennika oraz reguły anulowania. Klient dostaje
-identyfikator próby zakupu i termin ważności oferty. Zmiana cennika po
-autoryzacji nie zmienia kwoty tej próby.
+A visit costs PLN 200. The host sets a PLN 50 deposit and stores the amount in minor
+units (5000), the currency, the price list version and the cancellation terms. The
+customer receives a checkout attempt ID and offer deadline. Later price changes
+leave the authorized amount unchanged.
 
-Jeśli autoryzacja dotrze po wygaśnięciu blokady, host zleca jej zwolnienie.
-Nie zajmuje terminu ponownie. Kolejna osoba mogła już przyjąć ofertę.
+If authorization arrives after the hold expires, release it. Another customer may
+already have accepted the slot.
 
-## Podział odpowiedzialności
+## Responsibilities
 
-- Silnik sprawdza właściciela, rewizję, [ważność blokady](../../packages/engine/src/lifecycle.ts)
-  i dostępność. Nie przechowuje danych karty.
-- Host zapisuje warunki, identyfikator próby, powiązanie z wizytą i dziennik operacji.
-  Wylicza cenę po stronie serwera. Kontroluje uprawnienia do zwrotów.
-- Adapter operatora weryfikuje powiadomienia i sprawdza stan transakcji.
-  Przekierowanie przeglądarki do aplikacji nie potwierdza płatności.
+- The engine checks ownership, revision, [hold validity](../../packages/engine/src/lifecycle.ts)
+  and availability. It stores no card data.
+- The host records the terms, attempt ID, booking reference and operation journal.
+  It calculates prices on the server and controls refund permissions.
+- The provider adapter verifies notifications and checks transaction status.
+  A browser redirect back to the application cannot prove payment.
 
-## Kontrakt integracji
+## Integration contract
 
-Po [rekonesansie](./ecosystem.md) proponujemy prototyp po stronie hosta.
-[Granice domen](./domain-boundaries.md) i [reguły odzyskiwania](./external-workflows.md)
-obowiązują w obu wariantach. Tryb ustalamy przed rozpoczęciem próby według
-operatora, konta i metody. Odrzucamy nieobsługiwany wariant bez pobierania
-środków. Przeglądarka korzysta z formularza operatora lub jego tokenu.
+The [survey](./ecosystem.md) led to a host-side prototype. Both flows follow the
+same [domain boundaries](./domain-boundaries.md) and [recovery rules](./external-workflows.md).
+Select a flow before starting an attempt based on the provider, account and payment
+method. Reject unsupported combinations before charging. The browser uses a
+provider-hosted form or a provider token.
 
-| Operacja adaptera | Oczekiwany wynik |
+| Adapter operation | Expected result |
 | --- | --- |
-| Rozpoczęcie próby | Identyfikator operatora, ewentualna akcja klienta i stan |
-| Odczyt lub uzgodnienie | Dowód stanu i kwoty albo jawny brak rozstrzygnięcia |
-| Pobranie lub zwolnienie | Tylko dla odrębnej autoryzacji, z jej identyfikatorem |
-| Zwrot | Identyfikator zwrotu, kwota i stan, również oczekujący |
-| Weryfikacja powiadomienia | Zweryfikowane zdarzenie z kontem, identyfikatorem i powiązaniem z operacją |
+| Start an attempt | Provider ID, any required customer action and status |
+| Read or reconcile | Evidence of status and amount, or an explicit unknown outcome |
+| Capture or release | Applies only to a separate authorization identified by its reference |
+| Refund | Refund ID, amount and status, including pending |
+| Verify notification | Verified event with account, event ID and operation reference |
 
-Każda zmiana ma własny trwały klucz. Ten sam klucz z inną treścią to konflikt.
-Rozróżniamy wynik oczekujący, sukces, ostateczną odmowę i nieznany skutek
-wywołania. Stan wizyty przechowujemy osobno. Po utracie pierwszej odpowiedzi
-może brakować identyfikatora operatora. Wtedy korzystamy z klucza lub
-referencji hosta w zakresie gwarantowanym przez adapter. Poza tym zakresem
-wymagamy uzgodnienia lub obsługi ręcznej. Nie przełączamy operatora w trakcie
-nierozstrzygniętej próby. Przykładowo [Stripe API v1](https://docs.stripe.com/api/idempotent_requests)
-może usunąć klucz po 24 godzinach. Dotyczy to również wznowienia po odtworzeniu bazy.
+Give every mutation a durable key. Reusing the key with a different payload is a
+conflict. Distinguish pending, successful, definitively declined and unknown outcomes.
+Store booking status separately. If the first response is lost, the provider ID may
+be missing. Use the key or host reference within the adapter's guarantees. Otherwise
+reconcile or request manual review. Keep the same provider while the attempt is
+unresolved. For example, [Stripe API v1](https://docs.stripe.com/api/idempotent_requests)
+may prune keys after 24 hours. Retry limits still apply after a database restore.
 
-## Wariant A — osobna autoryzacja i pobranie
+## Flow A — separate authorization and capture
 
-Dostępny dla [wybranych metod](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method).
-Termin autoryzacji u operatora i termin blokady zasobu są niezależne.
+Only [some payment methods](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)
+support this flow. Authorization and resource holds expire independently.
 
-1. Zapisz próbę i klucze operacji. Utwórz blokadę albo użyj istniejącej oferty
-   z listy oczekujących. Nie zakładaj drugiej blokady na tę samą wizytę.
-2. Zleć autoryzację poza transakcją bazy. Po utracie odpowiedzi odczytaj wynik
-   u operatora przy użyciu zapisanego identyfikatora. Nie twórz drugiej płatności.
-3. Zweryfikuj konto operatora, zakres, identyfikator próby, kwotę i walutę.
-   Usuń duplikaty według konta operatora i identyfikatora zdarzenia.
-   Spóźnione zdarzenie nie może cofnąć potwierdzonego stanu.
-4. Dla aktywnej blokady wywołaj `holds.convert`, a dla oferty kolejki
-   `accept`. Po niepewnym wyniku ponów tę samą komendę z tym samym kluczem.
-   Dopiero potwierdzona odmowa konwersji pozwala zwolnić autoryzację.
-5. Zapisz wynik konwersji i zlecenie pobrania środków w jednej lokalnej
-   transakcji. Po awarii między konwersją w silniku a tym zapisem odtwórz
-   wynik z potwierdzenia komendy. Ponowienie z tym samym kluczem
-   jest dozwolone w granicach gwarancji operatora. Nie utrzymuj blokady bazy podczas połączeń z operatorem.
-6. W pierwszym wariancie po pobraniu środków host potwierdza wizytę
-   `pending`. Jeśli potwierdzenie stało się niemożliwe, zleca zwrot.
-   Przy trwałej odmowie pobrania anuluje oczekującą wizytę zgodnie z polityką.
-   Konflikt rewizji wymaga odczytu bieżącego stanu. Nierozstrzygnięte przypadki
-   trafiają do kolejki obsługi ręcznej.
+1. Record the attempt and operation keys. Create a hold or reuse the waitlist offer's
+   hold. Avoid a second hold for the same visit.
+2. Authorize outside the database transaction. If the response is lost, query the
+   provider using the saved ID. Do not create another payment.
+3. Verify the provider account, scope, attempt ID, amount and currency. Deduplicate
+   events by account and event ID. Ignore stale events that would reverse a confirmed state.
+4. Call `holds.convert` for an active hold or `accept` for a waitlist offer.
+   On an uncertain result, replay the same command with the same key. Release
+   authorization for a failed conversion only after verifying the failure.
+5. Save the conversion receipt and capture job in one local transaction. If the
+   engine committed before the host crashed, recover the result from the command
+   receipt. Retry with the same key within the provider's guarantees. Release
+   database locks before contacting the provider.
+6. Confirm the `pending` booking after capture. If confirmation becomes impossible,
+   request a refund. On definitive capture refusal, cancel the pending visit subject
+   to policy. Read current state on revision conflicts and escalate unresolved cases.
 
-## Wariant B — płatność bez osobnego pobrania
+## Flow B — payment without separate capture
 
-Przykłady to [BLIK](https://docs.stripe.com/payments/blik) oraz
-[Przelewy24](https://docs.stripe.com/payments/p24) w Stripe. Host może
-wyłączyć te metody, jeśli nie akceptuje ryzyka zwrotu po utracie terminu.
+Examples include [BLIK](https://docs.stripe.com/payments/blik) and
+[Przelewy24](https://docs.stripe.com/payments/p24) through Stripe. Hosts can disable
+these methods if they cannot accept the risk of refunding a lost slot.
 
-1. Zapisz próbę i blokadę jak w wariancie A. Uruchom płatność jednorazową.
-   Wynik oczekujący nie uprawnia do potwierdzenia ani przedłużenia blokady.
-2. Po zweryfikowaniu pobrania i powiązania z próbą wykonaj konwersję
-   lub przyjęcie oferty z trwałym kluczem. Nie wysyłaj drugiego pobrania.
-3. Jeśli wynik konwersji jest nieznany, odtwórz komendę przed decyzją
-   o zwrocie. Przy sukcesie sprawdź bieżący stan i potwierdź właściwą wizytę.
-4. Po definitywnej utracie miejsca zleć pełny zwrot pobranej kwoty,
-   także dla bezzwrotnego depozytu. To proponowana reguła dla niedoszłej
-   rezerwacji. Nie stosuj opłaty za anulowanie przez klienta. Śledź zwrot
-   do potwierdzenia lub wyjaśnienia. Nie twórz nowej blokady.
+1. Record the attempt and hold as in flow A. Initiate a one-time payment. A pending
+   result gives no permission to confirm the visit or extend the hold.
+2. Verify payment and its link to the attempt. Convert the hold or accept the offer
+   using a durable key. Do not issue another capture.
+3. Replay an uncertain conversion before deciding on a refund. On success, check the
+   current state and confirm the correct booking.
+4. If the slot is definitively lost, the proposed policy refunds the full captured
+   amount, even for a nonrefundable deposit. No customer cancellation fee applies
+   to a booking that never materialized. Track the refund until confirmed or
+   resolved. Do not create a replacement hold.
 
-## Anulowanie
+## Cancellation
 
-[Okno anulowania](../../packages/engine/src/constraints.ts) określa, czy
-wolno anulować wizytę. Osobna, zapisana przy zakupie reguła określa kwotę
-zwrotu. Dla przykładowego progu 24 godzin host zwraca cały depozyt przy
-co najmniej 24 godzinach do wizyty, a poniżej progu zatrzymuje go, o ile
-tak skonfigurowano tę ofertę. Porównanie dotyczy chwil w czasie.
-Przy potwierdzonej, niewykorzystanej autoryzacji zleć zwolnienie.
-Jeżeli pobranie jest w toku, zapisz żądanie anulowania i najpierw ustal
-wynik. Po pobraniu suma zwrotów wykonanych i zarezerwowanych nie może
-przekraczać pobranej kwoty. Sprawdzenie limitu i zapis zlecenia muszą
-być atomowe. Nie zwalniaj limitu po samym przekroczeniu czasu odpowiedzi.
+The [cancellation window](../../packages/engine/src/constraints.ts) determines whether
+the customer may cancel. The terms saved at purchase determine the refund. For
+example, a host may refund the full deposit with at least 24 hours remaining and
+retain it below that threshold. Compare actual instants.
 
-## Próby przed pierwszym RC
+Release a verified unused authorization. If capture is in progress, log the
+cancellation request and resolve capture first. Completed and reserved refunds
+together must stay within the captured amount. Check the limit and record the
+request atomically. A timeout alone cannot free the reserved amount.
 
-| Sytuacja | Oczekiwany wynik |
+## Tests before the first RC
+
+| Scenario | Expected result |
 | --- | --- |
-| Płatność natychmiastowa po przyjęciu terminu przez kolejną osobę | Jeden pełny zwrot, brak zmian w nowej wizycie |
-| Powtórzone i spóźnione zdarzenia o różnych identyfikatorach | Brak cofnięcia stanu i powielenia skutków |
-| Dwa zwroty po 3000 groszy przy pobraniu 5000 groszy | Najwyżej jedno zlecenie przyjęte |
-| Utrata pierwszej odpowiedzi i wygaśnięcie klucza operatora | Uzgodnienie lub ręczne wyjaśnienie bez nowej płatności |
-| Dwa procesy przyjmują tę samą autoryzację | Jedna wizyta i jedno pobranie |
-| Autoryzacja dokładnie w chwili wygaśnięcia | Brak nowej konwersji i zwolnienie autoryzacji |
-| Utrata odpowiedzi po konwersji lub pobraniu | Ten sam wynik po odtworzeniu, bez drugiego obciążenia |
-| Anulowanie podczas pobierania | Po ustaleniu wyniku jedno zwolnienie albo jeden zwrot |
-| Anulowanie tuż przed progiem, na progu i tuż po nim | Kwota zgodna z zapisaną regułą również w dniu zmiany czasu |
-| Błędna kwota, waluta lub konto operatora | Brak konwersji i wpis do wyjaśnienia |
-| Przywrócenie kopii po pobraniu | Uzgodnienie z operatorem przed wznowieniem zleceń |
+| Immediate payment arrives after another customer accepts the slot | One full refund, new booking unchanged |
+| Duplicate and late events with different IDs | No state regression or duplicate effects |
+| Two refunds of 3000 against a capture of 5000 minor units | At most one accepted request |
+| First response lost and provider key expired | Reconciliation or manual review without a new payment |
+| Two processes handle the same authorization | One booking and one capture |
+| Authorization at the exact expiry instant | No new conversion, authorization released |
+| Response lost after conversion or capture | Recovery returns the same result without another charge |
+| Cancellation during capture | One release or refund after determining the outcome |
+| Cancellation just before, at and after the threshold | Saved policy applies across daylight saving transitions |
+| Incorrect amount, currency or provider account | No conversion, case flagged for review |
+| Backup restored after capture | Reconciliation with the provider before resuming jobs |
 
-Poza zakresem prototypu pozostają ręczne zatwierdzanie wizyty przez personel,
-zmiana ceny po przeniesieniu terminu i rozliczanie serii. Wyniki prób opisuje
-[raport eksperymentu](./payment-experiment.md).
+Staff approval, repricing after rescheduling and series payments remain outside
+this prototype. See the [experiment report](./payment-experiment.md) for results.
