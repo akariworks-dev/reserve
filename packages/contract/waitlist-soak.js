@@ -115,13 +115,20 @@ try {
     }
     const elapsedMs = performance.now() - start
     const postgres = finish ? await finish() : undefined
+    if (wal) {
+      const { rows } = await pool.query(`
+        SELECT schemaname || '.' || relname AS name, pg_total_relation_size(relid) AS bytes
+        FROM pg_stat_user_tables WHERE schemaname IN ('reserve_core', 'reserve_waitlist')`)
+      postgres.tableBytes = Object.fromEntries(rows.map(row => [row.name, Number(row.bytes)]))
+    }
     const stats = await group.race({ operation: 'stats' })
     const latency = {}
     for (const [label, rows] of samples) {
       rows.sort((a, b) => a.total - b.total)
       const at = p => rows[Math.ceil(p * rows.length) - 1]
       // The stage values belong to the same attempt as the p95 total.
-      latency[label] = { n: rows.length, p50: at(.5).total, p95: at(.95), p99: at(.99).total }
+      latency[label] = { n: rows.length, p50: at(.5).total, p95: at(.95), p99: at(.99).total,
+        ...(diagnostic && { atP99: at(.99), slowest: rows.at(-1) }) }
     }
     console.log(JSON.stringify({ window, processes: count, diagnostic, queues, split, pollQueues, ...(intervalMs && { intervalMs }), races, stats, waits,
       elapsedMs, postgres, latency }))

@@ -52,7 +52,9 @@ if (import.meta.main && process.send) {
   process.on('disconnect', () => raw.end())
   process.on('message', async ({ operation, worker, count, width, clients, scope, choices, offers, winners, pollQueues }) => {
     if (operation === 'stats') {
-      process.send({ rss: process.memoryUsage().rss, loopP99Ms: delay.percentile(99) / 1e6 })
+      const { rss, heapUsed } = process.memoryUsage()
+      process.send({ rss, heapUsed, loopP99Ms: delay.percentile(99) / 1e6,
+        pool: { total: raw.totalCount, idle: raw.idleCount, waiting: raw.waitingCount } })
       delay.reset()
       return
     }

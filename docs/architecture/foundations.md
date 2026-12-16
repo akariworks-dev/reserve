@@ -524,6 +524,60 @@ workload does not cover expiry or webhook delivery. Keep the existing
 indexes and durability settings. For longer runs, correlate slow windows
 with host disk latency and CPU scheduling as well as database counters.
 
+## Paired contention over 65 minutes
+
+The [minute samples](./waitlist-soak.csv) cover 65 complete windows of
+the [paced eight-queue profile](../../packages/benchmarks.md#two-hour-contention-and-integrity-check).
+The application was at 54cc44e with additional benchmark diagnostics.
+Two Node 26.14.0 workers used 16 clients on a dedicated local PostgreSQL
+16.16 container with fsync and synchronous commit on, a five-minute
+checkpoint timeout and WAL timing enabled. Each race used a new scope,
+two contenders per queue and a fixed business clock. The target interval
+between race starts was 500 ms.
+
+We stopped the planned two-hour run between bursts after 65 full minutes.
+The 3,901.596 measured seconds cover 7,819 races and 500,416 calls.
+All measured races passed the driver's priority, acceptance, deadline,
+replay and count assertions. The database also contained one warm-up and
+36 races from the unfinished minute. The final [SQL audit](../../packages/contract/waitlist-integrity.sql)
+used 7,856 scopes and eight queues. It returned zero discrepancies across
+125,696 entries, 62,848 bookings, 62,848 allocations, 125,696 core events
+and 251,392 waitlist outbox rows. PostgreSQL reported zero deadlocks.
+
+Each value below summarizes the 65 individual window percentiles in ms.
+The last column is the slowest individual call.
+
+| Operation | Median p95 | Highest p95 | Median p99 | Highest p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Join | 13.75 | 15.77 | 15.54 | 45.05 | 67.83 |
+| Match, offer | 18.43 | 22.92 | 20.89 | 93.18 | 130.39 |
+| Match, empty | 22.18 | 26.99 | 25.79 | 110.10 | 166.69 |
+| Accept, winner | 16.25 | 25.25 | 19.38 | 92.62 | 136.20 |
+| Accept, stale revision | 16.57 | 26.04 | 19.76 | 101.87 | 136.32 |
+| Replay | 3.58 | 5.39 | 4.40 | 31.79 | 95.97 |
+
+Winning acceptance p99 exceeded 50 ms in two of 13 windows reporting a
+timed checkpoint and six of 52 other windows. No requested checkpoints
+were recorded. In window 17, the 92.62 ms acceptance included 32.3 ms
+in commit and 25.5 ms in other SQL. Counter lag and checkpoint work
+spanning windows prevent causal attribution. Row-locking statements were
+the longest measured stage of the p99 empty match and stale acceptance
+in every window. These durations include statement execution and transport.
+
+Window deltas totaled 1,891,736,599 WAL bytes. The two schemas grew
+from 14,163,968 bytes at the first boundary to 805,044,224 at the last
+because all fixtures were retained. All 130 worker samples reported
+eight idle connections and no waiters. Combined worker RSS peaked at
+316,882,944 bytes. Its median rose from 304,906,240 in the first ten
+windows to 315,998,208 in the last ten. Longer runs under deployment
+conditions are needed to assess sustained growth.
+
+The [RC1 joined run](./readiness-1.6.md#joined-acceptance-after-the-fix)
+recorded exact-match p95 of 100.04 ms and acceptance p95 of 36.36 ms
+with 16 clients competing for one offer. The process count, queue width,
+pacing and aggregation differ here. A version comparison needs the same
+driver and load on both builds before attributing changes to the refactor.
+
 ## Claim status and series deadlines
 
 The engine derives effective status in `domain/claimStatus.ts`. Reads,

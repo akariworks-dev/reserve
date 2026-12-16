@@ -600,3 +600,42 @@ Use a separate disposable PostgreSQL instance for the Payload contract
 suite. Its safety check requires the database name `reserve_contract`,
 and schema synchronization can try to drop views owned by
 `pg_stat_statements` when the extension is installed in `public`.
+
+### Two-hour contention and integrity check
+
+Use an empty, isolated PostgreSQL 16 database with the settings above. The
+following profile pairs 16 clients across eight queues. Each pair competes
+for one offer and retries the winning acceptance. The 500 ms interval is a
+target between race starts. The driver never overlaps races to catch up.
+
+```sh
+RESERVE_PROCESSES=2 RESERVE_QUEUES=8 RESERVE_WINDOWS=120 \
+  RESERVE_WINDOW_SECONDS=60 RESERVE_RACE_INTERVAL_MS=500 \
+  node contract/waitlist-soak.js --wal > soak.jsonl
+```
+
+Check the process exit status before inspecting the final database. With
+no other writers and no previous fixtures, run the following from
+`packages/`. The expected scope count includes the unmeasured warm-up.
+
+```sh
+scopes=$(node --input-type=module -e "
+  import { readFileSync } from 'node:fs'
+  const rows = readFileSync('soak.jsonl', 'utf8').trim().split('\\n').map(line => JSON.parse(line))
+  if (rows.length !== 120 || rows.some((r,i) => r.window !== i+1 || r.queues !== 8)) throw Error('Unexpected run')
+  console.log(1 + rows.reduce((total,row) => total + row.races, 0))
+") && psql -X "$RESERVE_TEST_PG" -v ON_ERROR_STOP=1 -v scopes="$scopes" -v queues=8 \
+  -f contract/waitlist-integrity.sql
+```
+
+The [read-only report](./contract/waitlist-integrity.sql) should return no
+rows. Each row describes a discrepancy. SQL execution alone can succeed
+even when the report finds inconsistencies. The report assumes direct
+matches with the split catalog and a single allocation per booking.
+
+Worker `heapUsed` and `rss` are bytes. The pool snapshot counts total, idle
+and waiting clients between windows. It cannot reveal peak demand during a
+burst. With diagnostics enabled, `atP99` and `slowest` contain the same
+stage detail as `p95`. With `--wal`, `postgres.tableBytes` includes indexes
+and TOAST at the end of each window. Retained scopes grow throughout the
+run. Window percentiles cannot be averaged to recover a run-wide percentile.
