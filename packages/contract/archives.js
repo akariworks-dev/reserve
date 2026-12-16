@@ -82,6 +82,11 @@ try {
     ...install, '--offline',
     ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks', 'calendar'])),
   ])
+  const guide = await readFile('../docs/getting-started.md', 'utf8')
+  const visit = guide.match(/^```js\n([\s\S]*?)^```/m)?.[1]
+  if (!visit) throw Error('Missing visit.mjs in the quick start')
+  await writeFile(join(cwd, 'visit.mjs'), visit)
+  run(['visit.mjs'])
   run([
     '--input-type=module',
     '-e',

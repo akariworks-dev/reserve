@@ -10,6 +10,8 @@ Reserve is a headless TypeScript booking engine. Your application supplies ident
 | Stable · 1.5.0 | [Waitlists](../packages/waitlist/README.md) with timed offers and signed webhooks |
 | Stable · 1.5.0 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
 
+The [1.6 preview](../packages/integration.md#moving-to-the-16-preview) covers the optional confirmation deadline and host transactions for waitlist acceptance. Use matching local archives to try these features. The stable installation examples target 1.5.0.
+
 ## Build a booking flow
 
 1. Run the [quick start](./getting-started.md) and try the [interactive examples](./examples.md).
@@ -18,4 +20,4 @@ Reserve is a headless TypeScript booking engine. Your application supplies ident
 4. Connect the [SDK](./rest-api.md) and [deliver committed events](../packages/integration.md#consume-committed-events).
 5. Review [Metrics](../packages/integration.md#observe-decisions-and-deliveries) and the [production checklist](./production.md).
 
-Moving an existing installation? Read the [upgrade notes](../packages/integration.md#moving-to-140) or the [legacy migration guide](./legacy.md).
+Moving an existing installation? Read the [upgrade notes](../packages/integration.md#moving-to-150) or the [legacy migration guide](./legacy.md).

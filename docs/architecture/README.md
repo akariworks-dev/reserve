@@ -3,6 +3,8 @@
 - [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
 - [Public API review](./public-api.md) inventories all entry points, shared exports and compatibility candidates.
 
+Use the [integration guide](../../packages/integration.md) for current setup instructions. The RC1 reports below describe the candidate before Foundations. Recheck compatibility after the refactor before making a release decision.
+
 ## Reserve 1.6
 
 - [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.
@@ -19,6 +21,7 @@
 - [Waitlists in 1.5](./waitlist-1.5.md) describes queues, expiring offers and recurring bookings.
 - [1.4.0 release review](./final-review-1.4.md) covers compatibility with RC3 and 1.3.0, data recovery and lock measurements.
 - [Recurring bookings in 1.4.0](./recurrence-1.4.md) explains availability previews and atomic series creation in PostgreSQL.
+- [Calendar audit for 1.3.0-rc.5](./audit-1.3.md) records provider failure handling and concurrency tests.
 - [Calendars in 1.3.0-rc.5](./calendar-1.3.md) covers booking exports, Outlook, Google FreeBusy and storage in memory and PostgreSQL.
 - [Standalone engine in 1.2.0](./standalone.md) describes the booking model, module boundaries, locking, extensions and events. See the [integration guide](../../packages/integration.md) for API examples and migrations.
 - [1.2.0 release review](./final-review-1.2.md) compares archives with RC4 and covers the API freeze and backward compatibility.
