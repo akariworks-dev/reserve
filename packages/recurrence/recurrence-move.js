@@ -1,6 +1,6 @@
 // Named-resource prototype. Never hide allocations outside the validated batch.
 import { fields, requireThat } from '@akariworks/reserve-contracts'
-import { memoryStorage } from '@akariworks/reserve-testing'
+import { proposals } from './proposals.js'
 import { addDaysToDayKey, getDayKeyInTimezone } from '@akariworks/reserve/series-support'
 import { localStartResolver } from './recurrence-preview.js'
 
@@ -37,32 +37,41 @@ export function moveSchedule(series, selection, shift, now) {
   return moves
 }
 
-// In preview the database is read-only and the engine saves into an in-memory
-// overlay. On commit each saved allocation immediately becomes visible in SQL.
+// Preview runs against a read-only snapshot. Each target is visited once with a
+// fresh key. Stage its allocation only after the entire command succeeds.
+function previewWriter(store) {
+  const overlay = proposals()
+  const ignore = async () => {}
+  return async work => {
+    let proposed
+    const receipt = await work({
+      claim: store.claim, services: store.services, resources: store.resources,
+      ownerClaims: store.ownerClaims, busy: overlay.busy,
+      lock: ignore, lockKey: ignore, lockCommand: ignore,
+      command: ignore, record: ignore, enqueue: ignore, queueHead: ignore, setDelivery: ignore,
+      async save(claim) { proposed = claim },
+    })
+    if (proposed) overlay.add(proposed)
+    return receipt
+  }
+}
+
 export function moveStorage(journal, moves, preview) {
   const { store } = journal
   const pending = new Set(moves.map(move => move.id))
-  const overlay = preview ? memoryStorage({ resources: [], services: [] }) : undefined
-  const writer = overlay ?? store
+  const transaction = preview ? previewWriter(store) : store.transaction.bind(store)
   return {
     ...store,
-    transaction: work => writer.transaction(tx => work({
+    transaction: work => transaction(tx => work({
       ...tx,
-      // Only the in-memory preview needs its reads redirected. A writer must
-      // retain the transaction's fresh claim read after locking resources.
-      ...(overlay && {
-        claim: store.claim, services: store.services,
-        resources: store.resources, ownerClaims: store.ownerClaims,
-      }),
       async busy(ids, from, to, now, exclude) {
         requireThat(pending.has(exclude), 'invalid_targets')
-        const busy = await journal.busy(ids, from, to, now, pending)
-        if (overlay) busy.push(...await tx.busy(ids, from, to, now, exclude))
-        return busy
+        const rows = await journal.busy(ids, from, to, now, pending)
+        return preview ? rows.concat(await tx.busy(ids, from, to, now)) : rows
       },
       async save(claim) {
         await tx.save(claim)
-        if (!overlay) pending.delete(claim.id)
+        if (!preview) pending.delete(claim.id)
       },
     })),
   }

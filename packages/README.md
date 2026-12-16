@@ -380,6 +380,13 @@ await withPostgresTransaction(pool, async ({ client, storage }) => {
 The callback owns one checkout. Use the supplied client for application SQL. Leave commit,
 rollback and connection release to the adapter. Keep scope names stable and use the same
 backend for every writer of a physical pool. Native tables and Payload collections are distinct.
+In this source build, a rejected booking or hold command on the supplied storage marks the native
+PostgreSQL checkout for rollback, including invalid input rejected before the first query.
+Catching the rejection inside the callback cannot commit earlier writes. Handle failures
+outside `withPostgresTransaction`. Read-only calls and errors raised by host code do not
+provide this guarantee. Propagate any error that should abort the checkout. For a joined
+Payload session the host remains responsible for rolling back.
+
 For a custom adapter implement the interfaces from `@akariworks/reserve/storage` and run
 `verifyStorage(emptyDisposableStore)` from `@akariworks/reserve-testing` against a fresh scope.
 

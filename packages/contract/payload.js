@@ -5,7 +5,7 @@ import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { reservationPlugin } from '@akariworks/reserve-payload'
 
 export const pg = process.env.RESERVE_TEST_PG
-export async function start(extraCollections = []) {
+export async function start(extraCollections = [], scope = 'alpha') {
   if (pg) {
     const url = new URL(pg)
     if (url.hostname !== '127.0.0.1' || url.pathname !== '/reserve_contract') {
@@ -19,7 +19,7 @@ export async function start(extraCollections = []) {
     db: pg ? postgresAdapter({ pool: { connectionString: pg }, push: true }) : sqliteAdapter({ client: { url: 'file::memory:?cache=shared' }, transactionOptions: {}, push: true }),
     plugins: [reservationPlugin({
       serialize: !pg, layout: 'indexed',
-      authorize: req => req.user ? { scope: 'alpha', principal: String(req.user.id) } : null,
+      authorize: req => req.user ? { scope, principal: String(req.user.id) } : null,
     })],
   })
   return getPayload({ config })

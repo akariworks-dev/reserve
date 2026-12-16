@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
+import { webhooks } from '@akariworks/reserve-webhooks'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createReserve, requireCalendar } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
@@ -195,6 +196,32 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal((await match('three')).entryId, second.entryId)
   })
 
+  await t.test('a locked head defers only its queue during poll and never promotes a lower priority', async () => {
+    const { scope, queue, a, match } = await setup(2)
+    const lower = await a.join({ key: 'low', plan })
+    const head = await queue.forOwner('priority', 10).join({ key: 'high', plan })
+    const other = await a.join({ key: 'other', plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]) })
+    const client = await pool.connect()
+    const bounded = new Pool({ connectionString: url, max: 1, statement_timeout: 2000 })
+    try {
+      await client.query('BEGIN')
+      await client.query('SELECT 1 FROM reserve_waitlist.entries WHERE scope=$1 AND entry_id=$2 FOR UPDATE',
+        [scope, head.entryId])
+      const scan = createWaitlist({ pool: bounded, scope, reserve: { clock } })
+      const page = await scan.poll()
+      assert.deepEqual(page.errors, [])
+      assert.deepEqual(page.offers.map(row => row.entryId), [other.entryId])
+      assert.deepEqual(await a.get(lower.entryId), lower)
+    } finally {
+      await client.query('ROLLBACK')
+      client.release()
+      await bounded.end()
+    }
+    const next = await queue.poll()
+    assert.deepEqual(next.offers.map(row => row.entryId), [head.entryId])
+    assert.equal((await match('second-place')).entryId, lower.entryId)
+  })
+
   await t.test('poll expires a hold, promotes the next owner and closes missed visits', async () => {
     const { a, b, queue, set } = await setup()
     const first = await a.join({ key: 'first', plan })
@@ -311,6 +338,50 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       assert.equal(body.event.entryId, offer.entryId)
       assert.equal(body.event.plan, undefined)
     }
+  })
+
+  await t.test('core and waitlist classify webhook failures consistently', async () => {
+    for (const status of [400, 408, 410, 425, 429, 503]) {
+      const { scope } = await setup()
+      const webhook = { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
+        fetch: async () => new Response(null, { status }) }
+      const core = createReserve({ clock, storage: () => createPostgresStorage(pool, { scope }),
+        outbox: ['webhooks'], plugins: [webhooks(webhook)] })
+      const queue = createWaitlist({ pool, scope, reserve: { clock }, webhook })
+      await core.forRequest({ scope, principal: 'customer' }).bookings.create({ key: 'book', plan })
+      await queue.forOwner('other').join({ key: 'join', plan })
+      assert.equal((await core.drainOutbox({ scope })).failures.length, 1)
+      const health = await core.inspectOutbox({ scope, consumer: 'webhooks' })
+      const report = await queue.drain()
+      assert.equal(report.stopped, health.dead)
+      assert.equal(report.retry, health.retrying)
+      assert.equal(report.stopped + report.retry, 1)
+    }
+  })
+
+  await t.test('a throwing error property cannot strand the waitlist lease', async () => {
+    const { scope, a, reserve, set } = await setup()
+    const ids = []
+    const worker = createWaitlist({ pool, scope, reserve,
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key', fetch: async (_, init) => {
+        ids.push(init.headers['Idempotency-Key'])
+        if (ids.length === 1) throw new Proxy(Error('network'), {
+          get(target, key) {
+            if (typeof key === 'symbol') throw Error('unreadable marker')
+            return Reflect.get(target, key)
+          },
+        })
+        return new Response(null, { status: 204 })
+      } } })
+    await a.join({ key: 'join', plan })
+    set(Number.MAX_SAFE_INTEGER)
+    await assert.rejects(worker.drain(), { code: 'invalid_clock' })
+    set(clock())
+    assert.equal((await worker.drain()).retry, 1)
+    set(clock() + 1000)
+    assert.equal((await worker.drain()).delivered, 1)
+    assert.equal(ids.length, 2)
+    assert.equal(ids[0], ids[1])
   })
 
   await t.test('offer retry backoff never blocks the expiry event past its deadline', async () => {

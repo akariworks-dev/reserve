@@ -2,6 +2,7 @@ import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { bindWaitlist } from './adapter.js'
 export { createWaitlistHandler } from './http.js'
 
+/** @param {import('pg').Pool} pool */
 export async function installWaitlist(pool) {
   await pool.query(`
     CREATE SCHEMA IF NOT EXISTS reserve_waitlist;
@@ -35,6 +36,7 @@ export async function installWaitlist(pool) {
       (scope, due_at, event_id) WHERE due_at IS NOT NULL;`)
 }
 
+/** @param {import('./index.js').WaitlistOptions & {pool: import('pg').Pool}} options */
 export function createWaitlist({ pool, scope, ...options }) {
   return bindWaitlist({ ...options, scope }, work =>
     withPostgresTransaction(pool, ({ client, storage }) => work(journal(client, storage(scope), scope))))
@@ -42,6 +44,7 @@ export function createWaitlist({ pool, scope, ...options }) {
 
 // Start the joined operation before input validation. Even a rejection before
 // the first journal read must roll back earlier writes if the host catches it.
+/** @type {typeof import('./index.js').waitlistOwnerInTransaction} */
 export function waitlistOwnerInTransaction(tx, { scope, owner, ...options }) {
   const store = tx.storage(scope)
   const customer = bindWaitlist({ ...options, scope }, work =>
@@ -52,9 +55,22 @@ export function waitlistOwnerInTransaction(tx, { scope, owner, ...options }) {
   }
 }
 
+const waitingHead = `FROM reserve_waitlist.entries
+  WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
+  ORDER BY priority DESC, joined_at, entry_id LIMIT 1`
+
+/** @typedef {import('./adapter.js').Journal} Journal */
+/**
+ * @param {import('pg').PoolClient} client
+ * @param {import('@akariworks/reserve').Storage} store
+ * @param {string} scope
+ * @returns {Journal & {tryNext: Journal['next']}}
+ */
 function journal(client, store, scope) {
+  /** @param {string} sql @param {...unknown} args */
   const rows = async (sql, ...args) => (await client.query(sql, [scope, ...args])).rows
-  const one = async (...args) => (await rows(...args))[0]
+  /** @param {string} sql @param {...unknown} args */
+  const one = async (sql, ...args) => (await rows(sql, ...args))[0]
   return {
     store,
     async replay(actor, key) {
@@ -85,10 +101,16 @@ function journal(client, store, scope) {
         VALUES ($2,$1,$3,$4,$5,$6)`, eventId, entryId, revision, status, expiresAt)
     },
     next(queue, now) {
-      // Wait for the first candidate. SKIP LOCKED could bypass a higher priority entry.
+      // Direct matches wait so competing calls can fill additional places.
+      return one(`SELECT state, owner_id AS owner ${waitingHead} FOR UPDATE`, queue, now)
+    },
+    tryNext(queue, now) {
+      // Select exactly one head before skipping locks. If it is locked or has
+      // changed state, defer the whole queue instead of bypassing priority.
       return one(`SELECT state, owner_id AS owner FROM reserve_waitlist.entries
-        WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
-        ORDER BY priority DESC, joined_at, entry_id LIMIT 1 FOR UPDATE`, queue, now)
+        WHERE scope=$1 AND entry_id=(SELECT entry_id ${waitingHead})
+          AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
+        FOR UPDATE SKIP LOCKED`, queue, now)
     },
     due(now, limit) {
       return rows(`SELECT state FROM reserve_waitlist.entries WHERE scope=$1 AND due_at <= $2

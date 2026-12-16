@@ -1,3 +1,4 @@
+import { proposals } from './proposals.js'
 import { id, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
   definitions, assignmentFor, ranked, calendarFacts, snapshot, shiftPlan,
@@ -47,12 +48,18 @@ async function planSeries({
   if (lock) {
     const catalog = await storage.transaction(async tx => {
       await tx.lockKey('owner', actor)
-      return tx.lock(ids, [...prepared.catalog.keys()])
+      const services = [...prepared.catalog.keys()]
+      // Some adapters acquire the locks without returning catalog rows.
+      // Keep fallback reads on that same transaction after the wait.
+      return await tx.lock(ids, services) ?? {
+        services: await tx.services(services), resources: await tx.resources(ids),
+      }
     })
     prepared = await prepare(storage, first, options, undefined, catalog.services)
     assignment = assignmentFor(prepared, autoAssign)
     resources = catalog.resources
-    requireThat(prepared.lines.every(line => resources.has(line.resource)), 'catalog_changed', 409)
+    requireThat(ids.every(id => resources.has(id)) &&
+      prepared.lines.every(line => resources.has(line.resource)), 'catalog_changed', 409)
   } else {
     resources = await storage.resources(ids)
     requireThat(ids.every(key => resources.has(key)), 'unknown_resource_or_service', 404)
@@ -124,7 +131,7 @@ async function evaluateSeries(storage, options, slots, template, autoAssign, sto
 async function evaluatePass(storage, options, slots, template, autoAssign, stopOnConflict) {
   const { actor } = options
   const accepted = []
-  const allocations = new Map()
+  const overlay = proposals()
   // Only successful proposals contribute to future occupancy and owner limits.
   const reader = {
     services: ids => storage.services(ids),
@@ -133,13 +140,7 @@ async function evaluatePass(storage, options, slots, template, autoAssign, stopO
       return [...await storage.ownerClaims(owner, now), ...accepted]
     },
     async busy(ids, from, to, now) {
-      const rows = [...await storage.busy(ids, from, to, now)]
-      for (const resource of ids) {
-        for (const row of allocations.get(resource) ?? []) {
-          if (row.blockedStart < to && row.blockedEnd > from) rows.push(row)
-        }
-      }
-      return rows
+      return [...await storage.busy(ids, from, to, now), ...await overlay.busy(ids, from, to, now)]
     },
   }
 
@@ -155,10 +156,7 @@ async function evaluatePass(storage, options, slots, template, autoAssign, stopO
       continue
     }
     accepted.push({ id: 'preview-' + slot.index, actor, status: 'pending', expiresAt: null, lines })
-    for (const line of lines) {
-      if (!allocations.has(line.resource)) allocations.set(line.resource, [])
-      allocations.get(line.resource).push(line)
-    }
+    overlay.add({ lines, expiresAt: null })
     occurrences.push({ ...slot, available: true, plan })
   }
   return { available: accepted.length === occurrences.length, occurrences }

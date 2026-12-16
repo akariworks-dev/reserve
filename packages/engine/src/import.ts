@@ -1,5 +1,7 @@
-import type { HistoricalClaim, Busy, Resource, Storage, Transaction } from './types.js'
+import type { ImportWriter } from './capabilities.js'
+import type { HistoricalClaim, Busy, Resource, Storage, Reader } from './types.js'
 import { activeVisits } from './quota.js'
+import { occupiesCapacity } from './domain/claimStatus.js'
 import type { Claim } from './lifecycle.js'
 import { capacityProfile } from './domain/capacity.js'
 import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'
@@ -104,13 +106,13 @@ function interval(row: Busy) {
 }
 
 async function checkCapacity(
-  tx: Transaction,
+  reader: Pick<Reader, 'busy'>,
   resources: Map<string, Resource>,
   additions: Claim[],
   now: number,
 ) {
   const future = additions
-    .filter((c) => c.status !== 'cancelled' && (c.expiresAt === null || c.expiresAt > now))
+    .filter((c) => occupiesCapacity(c, now))
     .flatMap((c) => c.lines)
     .filter((line) => line.blockedEnd > now)
   if (!future.length) return
@@ -124,7 +126,7 @@ async function checkCapacity(
       .get(line.resource)!
       .push(interval({ ...line, blockedStart: Math.max(now, line.blockedStart) }))
   }
-  const rows = await tx.busy([...byResource.keys()], now, end, now)
+  const rows = await reader.busy([...byResource.keys()], now, end, now)
   const occupied = new Map(
     [...byResource.keys()].map((k) => [k, [] as ReturnType<typeof interval>[]]),
   )
@@ -168,7 +170,7 @@ export async function importClaims(
   )
   const batch = claims.map((row) => normalizeClaim(row, pendingUntil))
   requireThat(unique(batch.map((row) => row.id)).length === batch.length, 'duplicate_claim')
-  return storage.transaction(async (tx) => {
+  return storage.transaction(async (tx: ImportWriter) => {
     const additions: Claim[] = []
     const lines = batch.flatMap((row) => row.lines)
     const resources = unique(lines.map((line) => line.resource))

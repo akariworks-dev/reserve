@@ -62,7 +62,7 @@ export type { CatalogIssue } from './catalogCheck.js'
 export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { capacityConflicts } from './impact.js'
-export { effectiveStatus } from './lifecycle.js'
+export { effectiveStatus } from './domain/claimStatus.js'
 export * from '@akariworks/reserve-contracts'
 
 export function createReservationEngine(input: EngineOptions): Engine {

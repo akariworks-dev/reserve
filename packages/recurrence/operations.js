@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { createReserveFactory } from '@akariworks/reserve'
+import { createReserveFactory, effectiveStatus } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { configure, shiftPlan } from '@akariworks/reserve/series-support'
 import { moveSchedule, moveStorage, normalizeShift } from './recurrence-move.js'
@@ -67,7 +67,7 @@ export async function createSeries(options, input) {
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     for (const { index, startTime, receipt } of occurrences) {
-      if (Date.parse(startTime) < now || (receipt.expiresAt !== null && receipt.expiresAt <= now)) {
+      if (Date.parse(startTime) < now || effectiveStatus(receipt, now) === 'expired') {
         const error = new ReservationError('past', 409)
         error.occurrence = index
         throw error
@@ -122,7 +122,9 @@ export async function changeOccurrence(options, input) {
     const receipt = action === 'cancel'
       ? await bookings.cancel(command)
       : await bookings.reschedule({ ...command, startTime })
-    return { index, receipt }
+    const change = { index, receipt }
+    if (receipt.expiresAt === null) return change
+    return { ...change, verify: () => requireLiveMoves([change], ctx.clock()) }
   })
 }
 
@@ -219,13 +221,20 @@ function deadlineIssue(now, minutes, source, destination = Infinity) {
   if (source - now < minutes * 60000) return 'notice_required'
 }
 
+function requireLiveMoves(moves, now) {
+  const expired = moves.find(({ receipt }) => effectiveStatus(receipt, now) === 'expired')
+  if (expired) throw Object.assign(new ReservationError('pending_expired', 409), { occurrence: expired.index })
+}
+
 // Re-evaluate the earliest source and destination after the last write.
 // A replay returns its committed receipt without applying today's deadlines.
-function batchDeadline(ctx, options, action, earliest, destination) {
+function batchDeadline(ctx, options, action, earliest, destination, moves = []) {
   const minutes = batchNotice(options, action)
   return () => {
-    const reason = deadlineIssue(ctx.clock(), minutes, earliest, destination)
+    const now = ctx.clock()
+    const reason = deadlineIssue(now, minutes, earliest, destination)
     requireThat(!reason, reason, 409)
+    requireLiveMoves(moves, now)
   }
 }
 
@@ -267,7 +276,7 @@ async function runMoves(ctx, journal, moves, preview) {
   for (const { id, revision, startTime, index } of moves) {
     try {
       const receipt = await bookings.reschedule({ id, revision, startTime, key: randomUUID() })
-      occurrences.push(preview ? { index, startTime, available: true } : { index, startTime, receipt })
+      occurrences.push({ index, startTime, receipt })
     } catch (error) {
       if (!(error instanceof ReservationError)) throw error
       error.occurrence = index
@@ -296,9 +305,11 @@ export async function previewSeriesMove(options, input) {
     const minutes = batchNotice(options, 'reschedule')
     const finished = ctx.clock()
     for (const [i, row] of occurrences.entries()) {
-      if (!row.available) continue
-      const reason = deadlineIssue(finished, minutes, moves[i].start, Date.parse(row.startTime))
-      if (reason) occurrences[i] = { ...row, available: false, reason }
+      if (!row.receipt) continue
+      const { index, startTime, receipt } = row
+      const reason = deadlineIssue(finished, minutes, moves[i].start, Date.parse(startTime)) ??
+        (effectiveStatus(receipt, finished) === 'expired' ? 'pending_expired' : undefined)
+      occurrences[i] = reason ? { index, startTime, available: false, reason } : { index, startTime, available: true }
     }
     const available = occurrences.length > 0 && occurrences.every(row => row.available)
     return { ...selection, available, occurrences }
@@ -321,6 +332,6 @@ export async function rescheduleSeries(options, input) {
     const occurrences = await runMoves(ctx, journal, moves, false)
     const earliest = Math.min(...moves.map(move => move.start))
     const destination = Math.min(...moves.map(move => Date.parse(move.startTime)))
-    return { occurrences, verify: batchDeadline(ctx, options, 'reschedule', earliest, destination) }
+    return { occurrences, verify: batchDeadline(ctx, options, 'reschedule', earliest, destination, occurrences) }
   })
 }

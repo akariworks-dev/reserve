@@ -8,7 +8,12 @@ export { respond } from './http.js'
 export function bindWaitlist({ scope, reserve = {}, context = () => ({}), webhook }, transaction) {
   id(scope)
   const bind = createReserveFactory(reserve)
-  const clock = reserve.clock ?? Date.now
+  const readClock = reserve.clock ?? Date.now
+  function clock(offset = 0) {
+    const now = readClock()
+    requireThat(Number.isSafeInteger(now) && Number.isSafeInteger(now + offset), 'invalid_clock')
+    return now + offset
+  }
   function command(actor, key, intent, work) {
     id(key)
     return transaction(async tx => {
@@ -90,11 +95,12 @@ export function bindWaitlist({ scope, reserve = {}, context = () => ({}), webhoo
     }
   }
 
-  async function match(input) {
+  async function matchEntry(input, polling) {
     const choice = preference(input)
     try {
       return await command('', input.key, { action: 'match', ...choice }, async (tx, engine) => {
-        const row = await tx.next(queueId(choice), clock())
+        const queue = queueId(choice)
+        const row = polling && tx.tryNext ? await tx.tryNext(queue, clock()) : await tx.next(queue, clock())
         if (!row) return null
         const { api, timezone } = engine(row.owner)
         const plan = await selectPlan(row.state, api, timezone, clock())
@@ -135,7 +141,7 @@ export function bindWaitlist({ scope, reserve = {}, context = () => ({}), webhoo
     const errors = []
     for (const { queue, state } of rows) {
       try {
-        const offer = await match({ key: randomUUID(), ...choiceOf(state) })
+        const offer = await matchEntry({ key: randomUUID(), ...choiceOf(state) }, true)
         if (offer) offers.push(offer)
       } catch (error) {
         if (!(error instanceof ReservationError)) throw error
@@ -145,5 +151,5 @@ export function bindWaitlist({ scope, reserve = {}, context = () => ({}), webhoo
     return { expired, offers, errors, after: rows.length === limit ? rows.at(-1).queue : null }
   }
 
-  return { forOwner, match, expire, poll, drain: delivery(transaction, scope, clock, webhook) }
+  return { forOwner, match: input => matchEntry(input, false), expire, poll, drain: delivery(transaction, scope, clock, webhook) }
 }

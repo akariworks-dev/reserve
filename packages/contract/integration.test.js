@@ -8,6 +8,23 @@ const at = hhmm => '2032-01-05T' + hhmm + ':00.000Z'
 const check = startTime => ({ resourceIds: ['staff0'], serviceId: 'visit', startTime })
 const command = (key, startTime) => ({ key, plan: visits([{ ...stage, startTime }]) })
 
+test('import releases expired pending capacity and counts visits separately from buffers', async () => {
+  const pending = { ...historical(), status: 'pending' }
+  const batch = { claims: [pending, historical('next')], maxActivePerOwner: 1,
+    pendingUntil: 'start', clock: () => Date.parse(at('09:00')) }
+  const storage = memoryStorage(catalog())
+  await assert.rejects(importClaims(storage, { ...batch, clock: () => batch.clock() - 1 }),
+    { code: 'owner_limit' })
+  assert.equal((await importClaims(storage, { ...batch, dryRun: false })).inserted, 2)
+
+  const next = historical('next')
+  for (const line of next.lines) line.endTime = at('09:35')
+  // The first visit has ended, but its cleanup buffer still occupies both resources.
+  await assert.rejects(importClaims(memoryStorage(catalog()), {
+    ...batch, claims: [historical(), next], clock: () => Date.parse(at('09:30')),
+  }), { code: 'import_conflict' })
+})
+
 test('grid starts at the intersection and applies to checks, holds, moves and conversion', async () => {
   const seed = catalog()
   const hours = structuredClone(seed.resources[0].schedules)

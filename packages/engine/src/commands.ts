@@ -1,6 +1,7 @@
+import type { LockingReader } from './capabilities.js'
 import { transitionIssue } from './transitions.js'
 import { bindPlan } from './definitions.js'
-import type { Reader, Transaction, Options, LockedCatalog } from './types.js'
+import type { Reader, Options, LockedCatalog } from './types.js'
 import type { BookingView, BookingPlan, MoveInput } from '@akariworks/reserve-contracts'
 import type { Claim, Transition } from './lifecycle.js'
 import {
@@ -10,7 +11,8 @@ import {
   requireThat,
   ReservationError,
 } from '@akariworks/reserve-contracts'
-import { effectiveStatus, nextState, requireTransition } from './lifecycle.js'
+import { effectiveStatus } from './domain/claimStatus.js'
+import { nextState, requireTransition } from './lifecycle.js'
 import { fingerprint, moveShape, shiftPlan } from './plan.js'
 import { unique } from './rules.js'
 import { current, decisionTime } from './facts.js'
@@ -18,7 +20,7 @@ import { assignmentFor } from './assignment.js'
 import { assess, prepare } from './planning.js'
 
 export type Action = Transition | 'create' | 'hold'
-export type CommandInput = {
+type CommandInput = {
   key?: string
   id?: string
   revision?: number
@@ -167,7 +169,7 @@ export async function previewReschedule(reader: Reader, options: Options, input:
 
 // The first read only determines the lock set. Always re-read the claim. Use
 // catalog rows from the locking statements or read them again under the locks.
-async function lockChange(tx: Transaction, options: Options, command: Change) {
+async function lockChange(tx: LockingReader, options: Options, command: Change) {
   const { old, prepared, assignment } = await loadChange(tx, options, command)
   const proposed = prepared?.lines ?? []
   const union = [...(old?.lines ?? []), ...proposed]
@@ -186,7 +188,7 @@ async function lockChange(tx: Transaction, options: Options, command: Change) {
   return locked
 }
 
-export async function applyCommand(tx: Transaction, options: Options, command: Change) {
+export async function applyCommand(tx: LockingReader, options: Options, command: Change) {
   const change = await lockChange(tx, options, command)
   const { status, expiresAt, lines, now, plan } = await evaluate(tx, change)
   const receipt = {

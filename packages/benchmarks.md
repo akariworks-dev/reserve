@@ -467,3 +467,111 @@ Percentiles use nearest rank. These are local observations, not service targets.
 | Window | 1 | 1.48 / 2.01 | 4.27 / 5.40 | 3.54 / 4.31 | 0.53 / 0.68 |
 | Window | 8 | 3.40 / 4.05 | 9.51 / 14.56 | 5.65 / 6.95 | 1.99 / 3.47 |
 | Window | 16 | 5.65 / 7.90 | 15.38 / 25.12 | 7.52 / 9.62 | 3.68 / 6.49 |
+
+## Waitlist contention across Node processes
+
+Run from `packages/` after `npm run build` on a disposable local PostgreSQL
+database named `reserve_contract`. Set `RESERVE_TEST_PG` as in the previous
+section. The [driver](./contract/waitlist-soak.js) keeps all fixtures.
+Use a dedicated database and check free space before a long test.
+
+```sh
+# Compare one process and two processes with the same worker connection budget.
+for n in 1 2; do
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+done
+
+# Six consecutive windows at maximum closed-loop throughput.
+RESERVE_WINDOWS=6 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+
+# Two hours of repeated bursts targeting one race start per second.
+RESERVE_WINDOWS=24 RESERVE_WINDOW_SECONDS=300 RESERVE_RACE_INTERVAL_MS=1000 \
+  node contract/waitlist-soak.js --diagnostic
+```
+
+The driver splits 16 worker connections evenly across 1, 2 (default), 4, 8
+or 16 processes. One additional connection provisions fixtures, reads final
+state and samples PostgreSQL. One warm-up race precedes the measured windows.
+The default is two 30-second windows with no delay between races.
+
+Each race uses a fresh scope and a single exact preference. The workers share
+one database and compete for one offer. The driver checks priority, a single
+successful conversion, the confirmation deadline, identical replay receipts,
+claim count and the waitlist event counts. Each of the four phases issues 16
+calls. Workers time individual calls locally, excluding IPC. The controller
+includes IPC and setup in window duration. The business clock is fixed.
+This workload does not measure HTTP, flexible preferences or webhook workers.
+
+Each line of JSON reports one window. Latency groups split successful matches
+and acceptances from empty matches and stale revisions. Values are in ms
+except worker RSS in bytes. Nearest-rank p50 and p99 are totals. The p95 object
+contains the total and, with `--diagnostic`, the stages of that specific call.
+They include pool checkout, BEGIN, advisory and row-locking statements, other
+SQL and COMMIT or ROLLBACK. Application work accounts for the remaining time.
+Individual stages are sums within one attempt, never sums of percentiles.
+
+Diagnostics sample active sessions in pg_stat_activity every 25 ms and count
+observed wait events. Worker event loop delay uses a 10 ms resolution. A sample
+can miss a short wait or observe the same wait repeatedly. Statement time
+includes scheduling, transport and execution. Keep the aggregate benchmark for
+historical comparisons. These runs differ in process topology and workload.
+
+### Comparing disjoint queues and competing scans
+
+```sh
+export RESERVE_WINDOW_SECONDS=10 RESERVE_WINDOWS=1
+for n in 1 4 16 16 4 1; do
+  RESERVE_QUEUES=$n node contract/waitlist-soak.js --diagnostic
+done
+node contract/waitlist-soak.js --diagnostic --poll
+```
+
+With RESERVE_QUEUES set, the driver uses a 16-person catalog without a
+mandatory shared room. Each queue has its own staff member. The same 16
+clients split evenly across the queues. Each queue must produce one offer
+for its highest priority owner, one accepted booking and identical replays.
+With 16 queues all clients succeed. There are no empty matches or stale
+revisions, and each race performs more durable writes than with one queue.
+
+Without RESERVE_QUEUES the original shared room fixture remains in use.
+The optional `--poll` mode replaces 16 direct matches with 16 competing
+scans of one queue. The match timing then covers the entire poll including
+expiry, page discovery and any offer attempt. Checkout and SQL stage totals
+span all transactions within that call. An empty scan may indicate that
+another worker already holds the head lock. Never use an empty scan as a
+global signal that the queue is empty.
+
+### PostgreSQL 16 WAL and checkpoint diagnostics
+
+Use a dedicated PostgreSQL 16 instance with `track_wal_io_timing=on`.
+Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag includes
+`--diagnostic` and reads cluster counters without resetting them. Set
+`RESERVE_TEST_PG` to the disposable local database described above.
+
+```sh
+RESERVE_QUEUES=16 RESERVE_WINDOWS=8 RESERVE_WINDOW_SECONDS=10 \
+  node contract/waitlist-soak.js --wal
+```
+
+For a checkpoint comparison, use separate fresh instances with the same
+settings except for `checkpoint_timeout`. The local experiment used 30 seconds
+and the 5-minute default. Both had `track_io_timing=on` and pg_stat_statements
+loaded for a separate, cumulative SQL review. The driver requires no extension.
+
+Each window includes the server settings and differences in pg_stat_wal and
+pg_stat_bgwriter counters. WAL bytes include setup writes within the window
+and other cluster activity. Statistics can lag. Checkpoint write and sync
+times may be reported in a different window from the start of a checkpoint.
+Do not interpret the write time as a pause experienced by each request.
+
+The driver separates write statements (INSERT, UPDATE, DELETE and the native
+claim-saving CTE) from other SQL for diagnostic runs. Earlier results include
+those writes in otherSql. The write and commit durations at p95 belong to the
+call whose **total** is at that percentile. The driver never emits SQL text,
+bound parameters or customer data.
+
+Use a separate disposable PostgreSQL instance for the Payload contract
+suite. Its safety check requires the database name `reserve_contract`,
+and schema synchronization can try to drop views owned by
+`pg_stat_statements` when the extension is installed in `public`.

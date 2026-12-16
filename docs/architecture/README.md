@@ -1,5 +1,7 @@
 # Reserve architecture
 
+- [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
+
 ## Reserve 1.6
 
 - [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.

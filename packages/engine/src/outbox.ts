@@ -1,3 +1,4 @@
+import type { QueueWriter } from './capabilities.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {
   DeliveryJob,
@@ -7,7 +8,6 @@ import type {
   OutboxHealth,
   ReservationEvent,
   Storage,
-  Transaction,
 } from './types.js'
 
 export function outboxTargets(names?: readonly string[]) {
@@ -24,12 +24,12 @@ export function deliveryKey(scope: string, eventId: string, consumer: string) {
 
 // Writers and acknowledgments share this lock. Without it, a concurrent append
 // could see a predecessor just as the worker checks for its successor.
-function lockQueue(tx: Transaction, consumer: string, claimId: string) {
+function lockQueue(tx: QueueWriter, consumer: string, claimId: string) {
   return tx.lockKey('outbox', JSON.stringify([consumer, claimId]))
 }
 
 export async function scheduleDeliveries(
-  tx: Transaction,
+  tx: QueueWriter,
   { scope, targets }: NonNullable<Options['outbox']>,
   event: ReservationEvent,
 ) {
@@ -53,7 +53,7 @@ export async function scheduleDeliveries(
 // Remove the indexed job and make the next pending revision visible atomically.
 // A gap in revision numbers is valid if a target was temporarily disabled.
 export async function acknowledge(
-  tx: Transaction,
+  tx: QueueWriter,
   scope: string,
   key: string,
   deliveredAt: number,

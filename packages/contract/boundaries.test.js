@@ -14,7 +14,7 @@ const allowed = {
     '@akariworks/reserve-postgres', '@akariworks/reserve-webhooks', 'node:crypto', 'node:util', 'pg'],
   recurrence: [
     '@akariworks/reserve', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
-    '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres', '@akariworks/reserve-testing',
+    '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres',
     'node:crypto', 'pg',
   ],
   'plugin-booking-window': ['@akariworks/reserve/extensions'],
@@ -24,6 +24,7 @@ const allowed = {
 test('standalone imports respect package boundaries, declared dependencies and public exports', () => {
   for (const name of workspaces) {
     const pkg = manifest(name)
+    assert.ok(!pkg.dependencies?.['@akariworks/reserve-testing'], name + ' requires test fixtures at runtime')
     const dir = resolve(root, name)
     const imports = new Set()
     for (const path of readdirSync(dir, { recursive: true })) {
@@ -95,4 +96,29 @@ test('all public entry points type-check their own declarations, including trans
 test('public imports, runtime exports and first-party declarations match the reviewed API', async () => {
   const expected = readFileSync(new URL('./public-api.txt', import.meta.url), 'utf8')
   assert.deepEqual((await publicApi()).split('\n'), expected.replaceAll('\r\n', '\n').split('\n'))
+})
+
+test('runtime modules reachable through public entry points are acyclic', () => {
+  const entries = new Map()
+  for (const workspace of workspaces) {
+    const pkg = manifest(workspace)
+    for (const [path, entry] of Object.entries(pkg.exports)) {
+      entries.set(pkg.name + path.slice(1), resolve(root, workspace, entry.default))
+    }
+  }
+  const done = new Set()
+  function visit(file, stack = []) {
+    if (done.has(file)) return
+    const cycle = stack.indexOf(file)
+    if (cycle >= 0) {
+      assert.fail([...stack.slice(cycle), file].map(path => path.slice(root.length)).join(' -> '))
+    }
+    const source = readFileSync(file, 'utf8')
+    for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+      const dep = fileName.startsWith('.') ? resolve(file, '..', fileName) : entries.get(fileName)
+      if (dep) visit(dep, [...stack, file])
+    }
+    done.add(file)
+  }
+  for (const file of entries.values()) visit(file)
 })

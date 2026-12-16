@@ -58,6 +58,13 @@ do {
 } while (after)
 ```
 
+In this source build, the native PostgreSQL poller defers a queue if another
+transaction has locked its highest-priority eligible entry. It can still
+process other queues on the page. A deferred queue produces no offer or
+error. Start the next scheduled scan from the beginning after finishing
+pagination. Direct `match` calls still wait for the queue head so concurrent
+calls can fill multiple places. Payload retains its own serialization rules.
+
 A missing calendar or policy rejection leaves the first waiting entry in place. Other plans can proceed. Review persistent errors because they can block that queue. A scan expires up to the page limit of overdue offers and waiting entries whose first visit has started. The engine stops counting expired holds even before cleanup.
 
 ```js

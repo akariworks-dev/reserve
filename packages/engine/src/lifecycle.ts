@@ -1,3 +1,4 @@
+import { effectiveStatus } from './domain/claimStatus.js'
 import { requireThat, type NormalizedPlan, type Receipt } from '@akariworks/reserve-contracts'
 import type { BookingPolicy, Transition } from './extensions.js'
 export type { Transition } from './extensions.js'
@@ -21,15 +22,6 @@ type Settings = {
   holdMs: number
   pendingMs?: number
   policies: readonly BookingPolicy[]
-}
-
-export function effectiveStatus(claim: Receipt, nowMs: number) {
-  requireThat(Number.isSafeInteger(nowMs), 'invalid_clock')
-  return (claim.status === 'held' || claim.status === 'pending') &&
-    claim.expiresAt !== null &&
-    claim.expiresAt <= nowMs
-    ? 'expired'
-    : claim.status
 }
 
 export function requireTransition(

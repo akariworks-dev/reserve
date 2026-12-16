@@ -1,3 +1,4 @@
+import type { CatalogWriter } from './capabilities.js'
 import { checkCatalog, type CatalogIssue, type CatalogOffering } from './catalogCheck.js'
 import { requireFlexibleDuration } from './rules.js'
 import type { CapacityConflict } from './impact.js'
@@ -49,7 +50,7 @@ async function syncCatalog(
   validateCatalog(patch)
   for (const service of patch.services) requireFlexibleDuration(service, maxFlexibleDuration)
   for (const kind of kinds) patch[kind].sort((a, b) => (a.id < b.id ? -1 : 1))
-  return transaction(async (tx) => {
+  return transaction(async (tx: CatalogWriter) => {
     const keys = (kind: keyof Catalog) => patch[kind].map((row) => row.id)
     const read = (kind: keyof Catalog, ids: string[]) => tx[kind](ids)
     const resources = await read('resources', keys('resources'))
