@@ -639,3 +639,40 @@ burst. With diagnostics enabled, `atP99` and `slowest` contain the same
 stage detail as `p95`. With `--wal`, `postgres.tableBytes` includes indexes
 and TOAST at the end of each window. Retained scopes grow throughout the
 run. Window percentiles cannot be averaged to recover a run-wide percentile.
+
+### Isolated Linux worker with 1 GiB RAM
+
+The [small worker script](./contract/waitlist-isolated.sh) runs one Node
+process with 16 clients across four queues, targeting a race every two
+seconds. Use it for stability checks. Its timings depend on CPU credits,
+storage and memory pressure and cannot be compared directly with the
+two-process profile. Run on a dedicated Linux VM with Docker, Bash, flock,
+timeout and passwordless sudo for Docker. Keep at least 10 GiB free.
+The script accepts 1 to 1440 minutes and prevents overlapping runs in the
+same directory. Check disk growth before extending a run.
+
+Prepare a standalone consumer from matching local archives. Include the
+engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
+Use a package.json with type module and copy fixtures.js, waitlist-soak.js,
+waitlist-workers.js, waitlist-diagnostics.js, waitlist-integrity.sql and
+waitlist-isolated.sh into contract/. Keep secrets outside this directory.
+Pre-pull the two images on the VM. Start with one minute from the consumer
+directory as a non-root user.
+
+```sh
+sudo docker pull postgres:16.16-alpine
+sudo docker pull node:24-bookworm-slim
+sudo systemd-run --unit=reserve-soak --collect --uid="$(id -un)" \
+  --working-directory="$PWD" /bin/bash contract/waitlist-isolated.sh 1
+sudo journalctl -u reserve-soak --no-pager -n 20
+```
+
+The transient service continues after SSH disconnects. Replace 1 with the
+desired duration after a successful smoke test. To stop it early, run
+`sudo systemctl stop reserve-soak`. Only completed windows reach
+`results/<UTC timestamp>/windows.jsonl`. A successful run also writes
+image IDs, an empty discrepancies file and a status file with the measured
+call count. The SQL check includes the unmeasured warm-up. The exit trap
+removes the worker and disposable PostgreSQL container with its anonymous
+volume. Check Docker after an abrupt VM shutdown or forced termination.
+Keep reports as needed and remove old runs manually.
