@@ -58,10 +58,7 @@ export function createEventDispatcher(consumers: readonly EventConsumer[], worke
   }
 }
 
-export function compileDelivery(
-  handlers: Handlers,
-  { delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>,
-) {
+function deliverySettings({ delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>) {
   configurationFields(delivery, 'delivery', [
     'leaseMs',
     'retryMs',
@@ -75,28 +72,19 @@ export function compileDelivery(
     'invalid_delivery',
   )
   const retry = retryPolicy(delivery)
+  return { clock, observe, retry, leaseMs, retryMs }
+}
+
+export function compileDelivery(handlers: Handlers, options: Omit<WorkerOptions, 'storage'>) {
+  const settings = deliverySettings(options)
   if (handlers.size === 0) return
-  return (open: WorkerOptions['storage']) =>
-    createDeliveryWorker(open, { handlers, clock, observe, retry, leaseMs, retryMs })
+  return (open: WorkerOptions['storage']) => createDeliveryWorker(open, handlers, settings)
 }
 
 function createDeliveryWorker(
   open: WorkerOptions['storage'],
-  {
-    handlers,
-    clock,
-    observe,
-    retry,
-    leaseMs,
-    retryMs,
-  }: {
-    handlers: Handlers
-    clock: () => number
-    observe: WorkerOptions['observe']
-    retry: ReturnType<typeof retryPolicy>
-    leaseMs: number
-    retryMs: number
-  },
+  handlers: Handlers,
+  { clock, observe, retry, leaseMs, retryMs }: ReturnType<typeof deliverySettings>,
 ) {
   function time(offset = 0) {
     const now = clock() + offset

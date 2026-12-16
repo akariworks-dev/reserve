@@ -101,14 +101,20 @@ encoding would let writers using different versions bypass one another.
 
 ## Recurrence and delivery
 
-The [series preview](../../packages/recurrence/recurrence-move.js) used the
-entire reserve-testing store for simulated writes. The new [proposal index](../../packages/recurrence/proposals.js)
-is local to a candidate or preview. Creation and movement share half-open
-occupancy checks. A preview stages each move until its command succeeds and
-discards journals and notifications. A real move keeps the adapter's own
-locked reads and writes. The [comparison tests](../../packages/contract/recurrence-overlay.test.js)
-cover 90 combinations of resource sets, deadlines and occupancy windows plus
-a failed staged write. Production packages no longer depend on reserve-testing.
+The [series preview](../../packages/recurrence/recurrence-move.js) now uses
+the same read-only evaluation as a single reschedule preview. The version-matched
+`series-support` entry point exposes `createMovePreview` so the adapter can
+stage successful allocations with their buffers, units and expiry in a local
+[proposal index](../../packages/recurrence/proposals.js). The HTTP and SDK
+responses omit these allocations. Observers now see `bookings.previewReschedule`
+for proposed moves and `bookings.reschedule` for actual commands.
+
+The preview excludes original allocations only for the selected visits.
+A rejected move adds nothing. [Tests](../../packages/contract/recurrence-overlay.test.js)
+cover 90 combinations of resources, deadlines and occupancy windows plus
+a rejected proposal followed by two competing moves. A real move keeps the
+adapter's locked reads and writes. Production packages no longer depend on
+reserve-testing.
 
 A batch move could cross a pending deadline after the first visit had been
 evaluated. The old preview returned available in the new regression scenario.
@@ -128,7 +134,7 @@ those domain decisions.
 
 ## Public API and dependency audit
 
-The 11 manifests expose 27 entry points and 106 runtime exports counted per
+The 11 manifests expose 27 entry points and 107 runtime exports counted per
 entry point. All existing declarations and runtime names match the reviewed
 [API snapshot](../../packages/contract/public-api.txt). A new test walks emitted
 runtime imports across public entry points and rejects cycles. It does not

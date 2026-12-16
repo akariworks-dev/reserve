@@ -532,7 +532,11 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     await rescheduleSeries(ctx, { ...fresh.command, key: 'move' })
     const again = await previewSeriesMove(ctx, move)
     assert.equal(again.available, false)
-    assert.deepEqual(again.skipped.slice(-2), [{ index: 4, reason: 'unchanged' }, { index: 5, reason: 'unchanged' }])
+    assert.deepEqual(again.skipped, [...skipped, { index: 4, reason: 'unchanged' }, { index: 5, reason: 'unchanged' }])
+    const mixed = await previewSeriesMove(ctx, { seriesId, shift: { time: '09:00' } })
+    assert.deepEqual(mixed.skipped, [{ index: 0, reason: 'unchanged' }, ...skipped])
+    assert.deepEqual(mixed.command.targets.map(row => row.index), [4, 5])
+    assert.equal('moves' in mixed, false)
     assert.equal((await getSeries(ctx, { seriesId })).occurrences[0].booking.revision, 1)
   })
 

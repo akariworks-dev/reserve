@@ -3,7 +3,6 @@ import { transitionIssue } from './transitions.js'
 import { bindPlan } from './definitions.js'
 import type { Reader, Options, LockedCatalog } from './types.js'
 import type { BookingView, BookingPlan, MoveInput } from '@akariworks/reserve-contracts'
-import type { Claim, Transition } from './lifecycle.js'
 import {
   id,
   instant,
@@ -12,14 +11,13 @@ import {
   ReservationError,
 } from '@akariworks/reserve-contracts'
 import { effectiveStatus } from './domain/claimStatus.js'
-import { nextState, requireTransition } from './lifecycle.js'
+import { nextState, requireTransition, type Action, type Claim } from './lifecycle.js'
 import { fingerprint, moveShape, shiftPlan } from './plan.js'
 import { unique } from './rules.js'
 import { current, decisionTime } from './facts.js'
 import { assignmentFor } from './assignment.js'
 import { assess, prepare } from './planning.js'
 
-export type Action = Transition | 'create' | 'hold'
 type CommandInput = {
   key?: string
   id?: string
@@ -110,61 +108,57 @@ async function evaluate(
   { command, old, prepared, resources, options, assignment }: LoadedChange,
 ) {
   const { action } = command
-  let lines = old?.lines
-  let plan = old?.plan
-  let now
-  if (prepared) {
-    const result = await assess(reader, prepared, command.claimId, resources, assignment)
-    plan = result.plan
-    now = result.now
-    if (old) {
-      requireThat(action !== 'hold' && action !== 'create')
-      requireTransition(old, action, now, options)
-    }
-    if (old && action === 'convert') {
-      requireThat(fingerprint(old.lines) === fingerprint(prepared.lines), 'hold_mismatch', 409)
-    }
-    if (result.reason) {
-      const error = new ReservationError(result.reason, result.policy ? 422 : 409)
-      if (result.policy) Object.defineProperty(error, 'cause', { value: { policy: result.policy } })
-      throw error
-    }
-    lines = result.lines
-    if (old && command.startTime) {
-      requireThat(
-        moveShape(old.lines, prepared.catalog) === moveShape(lines, prepared.catalog),
-        'catalog_changed',
-        409,
-      )
-    }
-    if (old && action === 'convert') {
-      requireThat(fingerprint(old.lines, true) === fingerprint(lines, true), 'hold_mismatch', 409)
-    }
-  } else {
-    now = decisionTime(options)
-    requireThat(old && action !== 'hold' && action !== 'create')
-    requireTransition(old, action, now, options)
+  const result = prepared
+    ? await assess(reader, prepared, command.claimId, resources, assignment)
+    : undefined
+  const now = result?.now ?? decisionTime(options)
+  const transition = action === 'hold' || action === 'create' ? undefined : action
+  if (transition) {
+    requireThat(old)
+    requireTransition(old, transition, now, options)
   }
+
+  // Check hold identity before reporting availability, then verify allocated units.
+  if (old && action === 'convert' && prepared)
+    requireThat(fingerprint(old.lines) === fingerprint(prepared.lines), 'hold_mismatch', 409)
+  if (result?.reason) reject(result.reason, result.policy ? 422 : 409, result.policy)
+  const lines = result?.lines ?? old?.lines
   requireThat(lines)
+  if (old && command.startTime && prepared)
+    requireThat(
+      moveShape(old.lines, prepared.catalog) === moveShape(lines, prepared.catalog),
+      'catalog_changed',
+      409,
+    )
+  if (old && action === 'convert')
+    requireThat(fingerprint(old.lines, true) === fingerprint(lines, true), 'hold_mismatch', 409)
+
   const next = nextState(action, old, lines, now, options)
-  if (old && action !== 'hold' && action !== 'create') {
-    const issue = transitionIssue(options.transitionPolicies, action, now, old, next)
-    if (issue) {
-      const error = new ReservationError(issue.reason, 403)
-      if (issue.policy) Object.defineProperty(error, 'cause', { value: { policy: issue.policy } })
-      throw error
-    }
+  if (old && transition) {
+    const issue = transitionIssue(options.transitionPolicies, transition, now, old, next)
+    if (issue) reject(issue.reason, 403, issue.policy)
   }
-  return { ...next, now, plan }
+  return { ...next, now, plan: result?.plan ?? old?.plan }
 }
 
-export async function previewReschedule(reader: Reader, options: Options, input: MoveInput) {
+function reject(reason: string, status: number, policy?: string): never {
+  const error = new ReservationError(reason, status)
+  if (policy) Object.defineProperty(error, 'cause', { value: { policy } })
+  throw error
+}
+
+export async function proposeMove(reader: Reader, options: Options, input: MoveInput) {
   const command = parseChange('reschedule', input)
   const change = await loadChange(reader, options, command)
   const { prepared } = change
   requireThat(prepared, 'plan_required', 409)
-  const { status, expiresAt } = await evaluate(reader, change)
-  return { status, expiresAt, plan: bindPlan(prepared.options, prepared.plan) }
+  const { status, expiresAt, lines } = await evaluate(reader, change)
+  return { status, expiresAt, lines, plan: bindPlan(prepared.options, prepared.plan) }
+}
+
+export async function previewReschedule(reader: Reader, options: Options, input: MoveInput) {
+  const { status, expiresAt, plan } = await proposeMove(reader, options, input)
+  return { status, expiresAt, plan }
 }
 
 // The first read only determines the lock set. Always re-read the claim. Use

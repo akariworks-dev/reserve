@@ -20,7 +20,7 @@ function subset(rows, ids) {
 }
 
 /** @param {Storage} store @returns {Storage} */
-export function snapshotReader(store) {
+function snapshotReader(store) {
   /**
    * @template T
    * @param {(ids: string[]) => Promise<Map<string, T>>} read

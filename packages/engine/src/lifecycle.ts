@@ -1,7 +1,6 @@
 import { effectiveStatus } from './domain/claimStatus.js'
 import { requireThat, type NormalizedPlan, type Receipt } from '@akariworks/reserve-contracts'
 import type { BookingPolicy, Transition } from './extensions.js'
-export type { Transition } from './extensions.js'
 import { HoldCutoffFailure, runPolicy } from './domain/bookingPolicies.js'
 import type { Allocation } from './plan.js'
 
@@ -12,7 +11,7 @@ export type Claim = Receipt & {
   bindings?: { key: string; stepId: string }[]
 }
 export type ProposedState = Pick<Claim, 'status' | 'expiresAt' | 'lines'>
-type Action = Transition | 'create' | 'hold'
+export type Action = Transition | 'create' | 'hold'
 type Settings = {
   allowExpiredReschedule: boolean
   cancellationNoticeMinutes: number

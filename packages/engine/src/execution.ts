@@ -1,3 +1,4 @@
+import type { Action } from './lifecycle.js'
 import type { BookingWriter } from './capabilities.js'
 import {
   id,
@@ -12,7 +13,6 @@ import {
   previewReschedule,
   parseCommand,
   applyCommand,
-  type Action,
 } from './commands.js'
 import { observeOperation, type OperationDetails, type ReserveObserver } from './observability.js'
 import { scheduleDeliveries } from './outbox.js'

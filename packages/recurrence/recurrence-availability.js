@@ -24,18 +24,23 @@ export function chooseCommonAssignee(context, input, slots) {
   return planSeries(context, input, slots, true)
 }
 
-async function planSeries({
-  storage, actor, clock = Date.now, timezone = 'UTC', providers = [],
-  rules, plugins, policies, definitions: offers, offering,
-}, input, slots, lock) {
+export function seriesOptions({
+  actor, clock = Date.now, timezone = 'UTC', providers = [],
+  rules, plugins, policies, transitionPolicies, definitions: offers, offering,
+}) {
   validateTimezone(timezone)
-  const { settings, defaults, calendars } = configure({ rules, plugins, policies })
-  const options = {
+  const { settings, defaults, calendars } = configure({ rules, plugins, policies, transitionPolicies })
+  return {
     ...settings, ...defaults, requiredCalendars: calendars,
-    actor: id(actor), principal: actor, clock, timezone,
+    actor: id(actor), principal: actor, clock, timezone, newId: () => globalThis.crypto.randomUUID(),
     providers: calendarFacts(providers), offering: definitions(offers).select(offering),
-    allowDurationOverride: false, allowOffGrid: false,
+    allowDurationOverride: false, allowOffGrid: false, allowExpiredReschedule: false,
   }
+}
+
+async function planSeries(context, input, slots, lock) {
+  const { storage, actor } = context
+  const options = seriesOptions(context)
   const template = normalizePlan(input.plan)
   const { autoAssign, sameAssignee } = seriesAssignment(input, template)
   if (!sameAssignee) return evaluateSeries(storage, options, slots, template, autoAssign)

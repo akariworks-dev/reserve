@@ -9,3 +9,28 @@ export {
   addDaysToDayKey, combineDayKeyAndTime, getDayKeyInTimezone,
   isValidDayKey, isValidTimezone, validateTimezone,
 } from './utilities/timezoneUtils.js'
+
+import { operations, type MoveInput } from '@akariworks/reserve-contracts'
+import type { Options, Reader } from './types.js'
+import type { ProposedState } from './lifecycle.js'
+import { proposeMove } from './commands.js'
+import { observeOperation, type ReserveObserver } from './observability.js'
+
+const preview = operations.find(route => route.operation === 'bookings.previewReschedule')!
+
+export function createMovePreview(
+  reader: Reader & { joined?: boolean },
+  options: Options,
+  observe?: ReserveObserver,
+): (input: MoveInput) => Promise<ProposedState> {
+  const run = async (input: MoveInput) => {
+    preview.validate(input)
+    const { status, expiresAt, lines } = await proposeMove(reader, options, input)
+    return { status, expiresAt, lines }
+  }
+  if (!observe) return run
+  return observeOperation(
+    observe, preview.operation, reader.joined === true,
+    [...options.policies, ...options.transitionPolicies], run,
+  )
+}
