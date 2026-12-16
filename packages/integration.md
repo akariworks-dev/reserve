@@ -81,7 +81,10 @@ never change a booking. Keep the same consumer name and binding across retries.
 In the examples, `createReserve` takes a storage factory while `importClaims`
 and `verifyStorage` take a store for one scope. Derive the scope, principal
 and grants from trusted server state. Keep transaction-bound instances inside
-their callback.
+their callback. Await every operation there, including work started by a
+helper. A retained transaction method can fail with `transaction_lost` (503)
+after commit or rollback. Open a new transaction for later work. When
+joining a Payload request, propagate errors to the host so it can roll back.
 
 ## Register storage once
 

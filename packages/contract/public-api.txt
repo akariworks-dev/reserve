@@ -192,6 +192,18 @@ export declare function prepare(reader: Reader, plan: NormalizedPlan, options: O
     from: number;
     to: number;
 }>;
+export declare function prepareSeriesRequest({ rules, plugins, policies, transitionPolicies, definitions, outbox, observe, clock, scope, actor, timezone, providers, offering, }: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
+    actor: string;
+    scope?: string;
+}): {
+    options: () => Options;
+    api: (storage: Storage) => Engine;
+    actor: string;
+    timezone: string;
+    offering: string | undefined;
+    clock: () => number;
+    observe: import("./observability.js").ReserveObserver | undefined;
+};
 export declare function ranked(assignment: Assignment, facts: Facts, resources: Map<string, Resource>): string[];
 export declare function requireCalendar({ code, maxAgeMs }: CalendarRequirement): ReservePlugin;
 export declare function rescheduleWindow({ hours }: {
@@ -1639,8 +1651,8 @@ JS ConfigurationError:function PermanentDeliveryError:function cancellationWindo
 TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicyStep ReservationEvent ReservePlugin Transition TransitionContext TransitionPolicy TransitionRule cancellationWindow definePlugin ownerQuota requireCalendar rescheduleWindow
 
 @akariworks/reserve/series-support
-JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function definitions:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function prepare:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
-TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview definitions getDayKeyInTimezone isValidDayKey isValidTimezone prepare ranked shiftPlan snapshot validateTimezone
+JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function definitions:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
+TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview definitions getDayKeyInTimezone isValidDayKey isValidTimezone prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
 JS ReservationError:function

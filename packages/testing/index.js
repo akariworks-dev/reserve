@@ -37,7 +37,7 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
         const draft = copy(state)
         let changes
         const edit = kind => (changes ??= copy(catalog))[kind]
-        const result = await work({
+        const tx = {
           ...reader(() => draft, () => changes ?? catalog),
           // The transaction queue already serializes all keys and catalog edits.
           lock: async () => {},
@@ -93,10 +93,20 @@ export function memoryStorage({ resources, services, beforeEnqueue, onRead }) {
             row.scheduleRevision = revision + 1
             return row.scheduleRevision
           },
-        })
-        state = draft
-        if (changes) catalog = changes
-        return result
+        }
+        let active = true
+        const bound = Object.fromEntries(Object.entries(tx).map(([name, fn]) => [name, async (...args) => {
+          if (!active) throw new ReservationError('transaction_lost', 503)
+          return fn(...args)
+        }]))
+        try {
+          const result = await work(bound)
+          state = draft
+          if (changes) catalog = changes
+          return result
+        } finally {
+          active = false
+        }
       })
       tail = job.catch(() => {})
       return job

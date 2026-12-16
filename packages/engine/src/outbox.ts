@@ -71,14 +71,18 @@ export async function acknowledge(
   })
 }
 
-export async function inspectOutbox(
+export function independentStorage(store: Storage) {
+  requireThat(store && !store.joined, 'independent_storage_required', 503)
+  return store
+}
+
+async function inspectOutbox(
   store: Storage,
   consumer: string,
-  clock: () => number = Date.now,
+  clock: () => number,
 ): Promise<OutboxHealth> {
   id(consumer)
-  requireThat(store && !store.joined, 'independent_storage_required', 503)
-  return store.transaction(async (tx) => {
+  return independentStorage(store).transaction(async (tx) => {
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     const { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt } =
@@ -97,24 +101,21 @@ export async function inspectOutbox(
   })
 }
 
-export function recovery(
+export function outboxManagement(
   storage: ReserveOptions['storage'],
   clock: () => number = Date.now,
-): Pick<Reserve, 'listDeadLetters' | 'resumeDelivery'> {
-  function independent(scope: string) {
-    const store = storage(id(scope))
-    requireThat(store && !store.joined, 'independent_storage_required', 503)
-    return store
-  }
+): Pick<Reserve, 'inspectOutbox' | 'listDeadLetters' | 'resumeDelivery'> {
   return {
+    inspectOutbox: ({ scope, consumer }) => inspectOutbox(storage(id(scope)), consumer, clock),
     async listDeadLetters({ scope, consumer, limit = 25 }) {
       requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
-      return independent(scope).transaction((tx) => tx.deadLetters(id(consumer), limit))
+      const store = independentStorage(storage(id(scope)))
+      return store.transaction((tx) => tx.deadLetters(id(consumer), limit))
     },
     async resumeDelivery({ scope, consumer, eventId, token }) {
       const key = deliveryKey(id(scope), id(eventId), id(consumer))
       id(token)
-      await independent(scope).transaction(async (tx) => {
+      await independentStorage(storage(scope)).transaction(async (tx) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(

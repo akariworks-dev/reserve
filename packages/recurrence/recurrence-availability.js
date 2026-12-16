@@ -1,8 +1,8 @@
 import { proposals } from './proposals.js'
 import { id, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
-  definitions, assignmentFor, ranked, calendarFacts, snapshot, shiftPlan,
-  prepare, assess, configure, validateTimezone,
+  assignmentFor, ranked, snapshot, shiftPlan,
+  prepare, assess, prepareSeriesRequest,
 } from '@akariworks/reserve/series-support'
 import { previewSeries } from './recurrence-preview.js'
 
@@ -16,31 +16,17 @@ export function seriesAssignment({ autoAssign, sameAssignee }, plan) {
 }
 
 export async function previewAvailability(context, input) {
-  return planSeries(context, input, previewSeries(input.rule), false)
+  const slots = previewSeries(input.rule)
+  return planSeries(context.storage, prepareSeriesRequest(context).options(), input, slots, false)
 }
 
 // Called only inside the joined series transaction, after receipt replay.
-export function chooseCommonAssignee(context, input, slots) {
-  return planSeries(context, input, slots, true)
+export function chooseCommonAssignee(storage, options, input, slots) {
+  return planSeries(storage, options, input, slots, true)
 }
 
-export function seriesOptions({
-  actor, clock = Date.now, timezone = 'UTC', providers = [],
-  rules, plugins, policies, transitionPolicies, definitions: offers, offering,
-}) {
-  validateTimezone(timezone)
-  const { settings, defaults, calendars } = configure({ rules, plugins, policies, transitionPolicies })
-  return {
-    ...settings, ...defaults, requiredCalendars: calendars,
-    actor: id(actor), principal: actor, clock, timezone, newId: () => globalThis.crypto.randomUUID(),
-    providers: calendarFacts(providers), offering: definitions(offers).select(offering),
-    allowDurationOverride: false, allowOffGrid: false, allowExpiredReschedule: false,
-  }
-}
-
-async function planSeries(context, input, slots, lock) {
-  const { storage, actor } = context
-  const options = seriesOptions(context)
+async function planSeries(storage, options, input, slots, lock) {
+  const { actor } = options
   const template = normalizePlan(input.plan)
   const { autoAssign, sameAssignee } = seriesAssignment(input, template)
   if (!sameAssignee) return evaluateSeries(storage, options, slots, template, autoAssign)

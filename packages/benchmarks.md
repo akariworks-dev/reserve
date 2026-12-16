@@ -343,6 +343,31 @@ baseline, copy `contract/planning-benchmark.js` into a built 0.12.0 workspace.
 This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
 Sparse calendars and restrictive policies may require scanning the entire range.
 
+### Foundations planning comparison
+
+Run `npm run benchmark:planning` from `packages/`. The added `fragmented`
+case gives two staff members and one mandatory pool 96 shifts each in
+one day. Each intersection fits one five-minute visit. The benchmark
+checks the count and first start before reporting timings.
+
+Local Node 26.14.0 results are the median of three process medians in ms.
+Each process discarded two warmups and measured eleven calls per case.
+The same script ran before and after the planner changes on Foundations.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| First available | 0.84 | 0.88 |
+| Late first available | 0.52 | 0.54 |
+| Daily summaries | 8.36 | 8.44 |
+| Five two-step plans | 1.10 | 1.18 |
+| Sparse branch | 9.21 | 6.95 |
+| Fragmented shifts | 9.17 | 5.08 |
+
+The two largest reductions occurred with fragmented schedules and sparse
+dependencies. The other medians increased by 0.02 to 0.08 ms. These short
+in-memory samples cannot establish the significance of small differences
+or predict end-to-end latency with storage and concurrent writers.
+
 ### Sparse dependencies
 
 The `sparse-branch` case in `npm run benchmark:planning` requests one three-step

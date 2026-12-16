@@ -12,38 +12,18 @@ import type {
   Offer,
   DaySummary,
 } from '@akariworks/reserve-contracts'
-import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
+import {
+  beforeCutoff, commonHours, exclusion, rangeResources, rangeService, rangeSnapshot, validateRange,
+} from './ranges.js'
 import { selections } from './requirements.js'
 import { candidates } from './domain/time.js'
-import {
-  addDaysToDayKey,
-  combineDayKeyAndTime,
-  getDayKeyInTimezone,
-} from './utilities/timezoneUtils.js'
+import { addDaysToDayKey, getDayKeyInTimezone } from './utilities/timezoneUtils.js'
 import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-contracts'
-import { required, unique, validateService } from './rules.js'
-import { durationFor, planIntent } from './plan.js'
-import { snapshot } from './facts.js'
+import { required, unique } from './rules.js'
+import { planIntent } from './plan.js'
 import { assess, prepare } from './planning.js'
 
 type Slot = { start: Date; end: Date }
-
-async function load(reader: Reader, options: Options, input: Search, choices: string[]) {
-  const serviceId = id(input.serviceId)
-  const exclude = await exclusion(reader, options, input.excludeReservationId)
-  const services = await reader.services([serviceId])
-  const service = services.get(serviceId)
-  validateService(service, options.maxFlexibleDuration)
-  const duration = durationFor(service, input.durationMinutes, options)
-  const ids = required(service, choices)
-  const catalog = await reader.resources(ids)
-  requireThat(
-    ids.every((key) => catalog.has(key)),
-    'unknown_resource',
-    404,
-  )
-  return { exclude, services, service, catalog, duration }
-}
 
 async function exact(
   reader: Reader,
@@ -114,22 +94,13 @@ export async function search(
   const choices = unique(groups.flatMap((g) => g.resources))
   requireThat(choices.length <= 100)
   const earliest = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
-  const { services, service, catalog, duration, exclude } = await load(
-    reader,
-    options,
-    input,
-    choices,
-  )
+  id(serviceId)
+  const exclude = await exclusion(reader, options, input.excludeReservationId)
+  const services = await reader.services([serviceId])
+  const { service, duration } = rangeService(services.get(serviceId), durationMinutes, options)
+  const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
-  const midnight = (day: string) => combineDayKeyAndTime(day, '00:00', options.timezone).getTime()
-  const data = await snapshot(
-    reader,
-    catalog,
-    midnight(from) - (service.bufferTimeBefore ?? 0) * 60000,
-    midnight(to) + (service.bufferTimeAfter ?? 0) * 60000,
-    options,
-    exclude,
-  )
+  const data = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
   // A fixed search changes only the instants, never the resources or units.
   // Build its template lazily, so groups without candidates do no planning.
   const selectionsByGroup = groups.map((selection) => {

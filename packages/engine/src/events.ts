@@ -12,7 +12,7 @@ import { configurationFields } from './configuration.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import { retryPolicy, isPermanentDeliveryError } from './retry.js'
 import { observeDelivery } from './observability.js'
-import { acknowledge, deliveryKey } from './outbox.js'
+import { acknowledge, deliveryKey, independentStorage } from './outbox.js'
 
 type WorkerOptions = Pick<ReserveOptions, 'storage' | 'clock' | 'delivery' | 'observe'>
 type Dispatch = { scope: string; event: ReservationEvent; signal?: AbortSignal }
@@ -92,12 +92,6 @@ function createDeliveryWorker(
     return now
   }
 
-  function storage(scope: string) {
-    const store = open(id(scope))
-    requireThat(store && !store.joined, 'independent_storage_required', 503)
-    return store
-  }
-
   const attempt = observeDelivery(observe, send)
 
   async function send(
@@ -138,7 +132,8 @@ function createDeliveryWorker(
       const now = time()
       requireThat(state?.status !== 'leased' || state.until <= now, 'delivery_in_progress', 409)
       requireThat(state?.status !== 'retry' || state.after <= now, 'retry_later', 409)
-      const until = time(leaseMs)
+      const until = now + leaseMs
+      requireThat(Number.isSafeInteger(until), 'invalid_clock')
       await tx.setDelivery(key, {
         status: 'leased',
         token,
@@ -178,7 +173,7 @@ function createDeliveryWorker(
 
   async function dispatch({ scope, event, signal }: Dispatch) {
     const eventId = id(event.eventId)
-    const store = storage(scope)
+    const store = independentStorage(open(id(scope)))
     await dispatchAll(handlers.keys(), signal, (name) =>
       attempt(store, scope, eventId, name, signal, false),
     )
@@ -188,7 +183,7 @@ function createDeliveryWorker(
   async function drainOutbox({ scope, limit = 25, signal }: DrainOptions): Promise<OutboxReport> {
     requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
     signal?.throwIfAborted()
-    const store = storage(scope)
+    const store = independentStorage(open(id(scope)))
     const jobs = await store.transaction((tx: DeliveryWorker) =>
       tx.dueDeliveries([...handlers.keys()], time(), limit),
     )

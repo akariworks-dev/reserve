@@ -122,19 +122,24 @@ function journal(client, store, scope) {
         ORDER BY queue, priority DESC, joined_at, entry_id LIMIT $4`, after, now, limit)
     },
     async claim(now, until, token) {
-      const row = await one(`SELECT e.event_id AS "eventId", e.entry_id AS "entryId", e.revision,
-        e.status, e.expires_at AS "expiresAt", e.attempts, a.state->>'status' AS current
+      // Lock only the earliest unfinished revision per entry. Return the
+      // incremented attempt count from the same statement that grants the lease.
+      const row = await one(`WITH candidate AS (
+        SELECT e.event_id, a.state->>'status' AS current
         FROM reserve_waitlist.outbox e JOIN reserve_waitlist.entries a USING (scope,entry_id)
         WHERE e.scope=$1 AND e.due_at <= $2 AND NOT EXISTS (
           SELECT 1 FROM reserve_waitlist.outbox earlier WHERE earlier.scope=e.scope
           AND earlier.entry_id=e.entry_id AND earlier.revision<e.revision AND earlier.due_at IS NOT NULL)
-        ORDER BY e.due_at, e.event_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED`, now)
+        ORDER BY e.due_at, e.event_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED
+      )
+      UPDATE reserve_waitlist.outbox e SET due_at=$3, token=$4, attempts=e.attempts+1
+      FROM candidate c WHERE e.scope=$1 AND e.event_id=c.event_id
+      RETURNING e.event_id AS "eventId", e.entry_id AS "entryId", e.revision,
+        e.status, e.expires_at AS "expiresAt", e.attempts, c.current`, now, until, token)
       if (!row) return
-      await rows(`UPDATE reserve_waitlist.outbox SET due_at=$3, token=$4, attempts=attempts+1
-        WHERE scope=$1 AND event_id=$2`, row.eventId, until, token)
       const { attempts, current, ...event } = row
       if (event.expiresAt !== null) event.expiresAt = Number(event.expiresAt)
-      return { event, current, attempts: attempts + 1 }
+      return { event, current, attempts }
     },
     async finish(eventId, token, outcome, due) {
       return !!await one(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5

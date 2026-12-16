@@ -5,24 +5,22 @@ export function addMinutes(date: Date, minutes: number): Date {
   return new Date(date.getTime() + minutes * 60_000)
 }
 
-/**
- * Intersect two lists of half-open [start, end) intervals.
- * Returns every non-empty overlap between an interval in `a` and one in `b`.
- * Fold over N lists to intersect more than two.
- */
-export function intersectIntervals(
-  a: Array<{ end: Date; start: Date }>,
-  b: Array<{ end: Date; start: Date }>,
-): Array<{ end: Date; start: Date }> {
-  const out: Array<{ end: Date; start: Date }> = []
-  for (const x of a) {
-    for (const y of b) {
-      const start = x.start > y.start ? x.start : y.start
-      const end = x.end < y.end ? x.end : y.end
-      if (start < end) {
-        out.push({ end, start })
-      }
-    }
+type Interval = { start: Date; end: Date }
+
+// Resource days are already merged and sorted. Once a window ends it
+// cannot overlap any later window on the opposite side.
+export function intersectIntervals(a: Interval[], b: Interval[]): Interval[] {
+  const out: Interval[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    const x = a[i]
+    const y = b[j]
+    const start = x.start > y.start ? x.start : y.start
+    const end = x.end < y.end ? x.end : y.end
+    if (start < end) out.push({ start, end })
+    if (x.end <= y.end) i++
+    if (y.end <= x.end) j++
   }
   return out
 }

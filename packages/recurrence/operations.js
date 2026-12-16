@@ -1,23 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { createReserveFactory, effectiveStatus } from '@akariworks/reserve'
+import { effectiveStatus } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { configure, shiftPlan } from '@akariworks/reserve/series-support'
+import { prepareSeriesRequest, shiftPlan } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
-import { chooseCommonAssignee, seriesAssignment, seriesOptions } from './recurrence-availability.js'
+import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
 import { previewSeries } from './recurrence-preview.js'
 
-function seriesContext({
-  transaction, scope, actor, timezone = 'UTC', providers = [], offering,
-  rules, plugins, policies, transitionPolicies, definitions, outbox, observe, clock = Date.now,
-}) {
-  const bind = createReserveFactory({ rules, plugins, policies, transitionPolicies, definitions, outbox, observe, clock })
-  const context = { scope: id(scope), principal: id(actor), timezone, providers, offering }
-  return { transaction, scope, actor, timezone, offering, clock, observe, api: store => bind(() => store).forRequest(context) }
+function seriesContext(options) {
+  const { transaction, scope, ...context } = options
+  return { transaction, ...prepareSeriesRequest({ ...context, scope: id(scope) }) }
 }
 
 export async function createSeries(options, input) {
-  const context = { ...options }
-  const { transaction, timezone, offering, api, clock } = seriesContext(context)
+  const ctx = seriesContext(options)
+  const { transaction, timezone, offering, api, clock } = ctx
   fields(input, ['key', 'rule', 'plan', 'autoAssign', 'sameAssignee'])
   const key = id(input.key)
   fields(input.rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
@@ -40,7 +36,7 @@ export async function createSeries(options, input) {
     // Replays use the stored instants even if time zone data changed.
     const slots = previewSeries(rule)
     const common = assignment.sameAssignee
-      ? await chooseCommonAssignee({ ...context, storage: store }, intent, slots)
+      ? await chooseCommonAssignee(store, ctx.options(), intent, slots)
       : undefined
     if (common) requireThat(common.available, common.reason, 409)
     const { bookings } = api(store)
@@ -222,11 +218,6 @@ function batchCommand(input, moving) {
   return { seriesId, key, revision, fromIndex, targets }
 }
 
-function batchNotice(options, action) {
-  const { settings } = configure({ rules: options.rules, plugins: options.plugins })
-  return action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
-}
-
 function deadlineIssue(now, minutes, source, destination = Infinity) {
   requireThat(Number.isSafeInteger(now), 'invalid_clock')
   if (source <= now || destination <= now) return 'stale_revision'
@@ -240,8 +231,9 @@ function requireLiveMoves(moves, now) {
 
 // Re-evaluate the earliest source and destination after the last write.
 // A replay returns its committed receipt without applying today's deadlines.
-function batchDeadline(ctx, options, action, earliest, destination, moves = []) {
-  const minutes = batchNotice(options, action)
+function batchDeadline(ctx, action, earliest, destination, moves = []) {
+  const settings = ctx.options()
+  const minutes = action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
   return () => {
     const now = ctx.clock()
     const reason = deadlineIssue(now, minutes, earliest, destination)
@@ -278,7 +270,7 @@ export async function cancelSeries(options, input) {
     }
     requireThat(occurrences.length === targets.length, 'stale_revision', 409)
     requireThat(occurrences.length > 0, 'no_eligible_occurrences', 409)
-    return { occurrences, verify: batchDeadline(ctx, options, 'cancel', earliest) }
+    return { occurrences, verify: batchDeadline(ctx, 'cancel', earliest) }
   })
 }
 
@@ -304,7 +296,7 @@ export async function previewSeriesMove(options, input) {
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
   const ctx = seriesContext(options)
-  const settings = seriesOptions(options)
+  const settings = ctx.options()
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
     const view = await seriesView(series, ctx.api(journal.store).bookings)
@@ -340,6 +332,6 @@ export async function rescheduleSeries(options, input) {
     const occurrences = await runMoves(ctx, journal, moves)
     const earliest = Math.min(...moves.map(move => move.start))
     const destination = Math.min(...moves.map(move => Date.parse(move.startTime)))
-    return { occurrences, verify: batchDeadline(ctx, options, 'reschedule', earliest, destination, occurrences) }
+    return { occurrences, verify: batchDeadline(ctx, 'reschedule', earliest, destination, occurrences) }
   })
 }

@@ -98,3 +98,12 @@ test('durable workers reject a joined transaction or an event absent in the targ
   })
   assert.equal(store.inspect().deliveries.size, 0)
 })
+
+test('an overflowing lease deadline never starts delivery or persists a lease', async () => {
+  const { worker, input, store, advance } = await setup([
+    { name: 'crm', deliver: () => assert.fail('unexpected delivery') },
+  ])
+  advance(Number.MAX_SAFE_INTEGER - clock())
+  await assert.rejects(worker().dispatch(input), { code: 'invalid_clock' })
+  assert.equal(store.inspect().deliveries.size, 0)
+})

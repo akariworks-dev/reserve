@@ -307,6 +307,54 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal(result.plan.steps[0].startTime, '2032-03-28T07:00:00.000Z')
   })
 
+  await t.test('a delivery uses one outbox statement to lease and one to finish', async t => {
+    const { scope, a, reserve } = await setup()
+    await a.join({ key: 'join', plan })
+    const measured = new Pool({ connectionString: url, max: 1 })
+    t.after(() => measured.end())
+    let statements = 0
+    measured.on('connect', client => {
+      const query = client.query.bind(client)
+      client.query = (sql, ...args) => {
+        if (typeof sql === 'string' && sql.includes('reserve_waitlist.outbox')) statements++
+        return query(sql, ...args)
+      }
+    })
+    const worker = createWaitlist({ pool: measured, scope, reserve,
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
+        fetch: async () => new Response(null, { status: 204 }) } })
+    assert.equal((await worker.drain({ limit: 1 })).delivered, 1)
+    assert.equal(statements, 2)
+    assert.equal((await worker.drain({ limit: 1 })).delivered, 0)
+    assert.equal(statements, 3)
+  })
+
+  await t.test('a locked event blocks its own successor but leaves other entries deliverable', async t => {
+    const { scope, a, b, reserve } = await setup()
+    const first = await a.join({ key: 'first', plan })
+    await a.leave(change(first))
+    const other = await b.join({ key: 'other', plan })
+    const independent = new Pool({ connectionString: url, max: 1, lock_timeout: 1000 })
+    t.after(() => independent.end())
+    const sent = []
+    const worker = createWaitlist({ pool: independent, scope, reserve,
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
+        fetch: async (_, init) => {
+          const { event } = JSON.parse(init.body)
+          sent.push([event.entryId, event.revision])
+          return new Response(null, { status: 204 })
+        } } })
+    await withPostgresTransaction(pool, async ({ client }) => {
+      const locked = await client.query(`SELECT event_id FROM reserve_waitlist.outbox
+        WHERE scope=$1 AND entry_id=$2 AND revision=1 FOR UPDATE`, [scope, first.entryId])
+      assert.equal(locked.rowCount, 1)
+      assert.equal((await worker.drain()).delivered, 1)
+      assert.deepEqual(sent, [[other.entryId, 1]])
+    })
+    assert.equal((await worker.drain()).delivered, 2)
+    assert.deepEqual(sent.slice(1), [[first.entryId, 1], [first.entryId, 2]])
+  })
+
   await t.test('signed webhooks preserve order, retry the same ID and skip stale offers', async () => {
     const { scope } = await setup()
     let time = clock()

@@ -118,6 +118,33 @@ test('same-assignee creation supports adapters that lock without returning catal
   assert.equal(storage.inspect().claims.size, 3)
 })
 
+test('common assignment and writes share one configuration, replay skips request facts', async () => {
+  const { storage, ...settings } = assignmentContext('least-loaded')
+  const rules = { maxActivePerOwner: 3 }
+  const providers = []
+  let saved
+  const context = {
+    ...settings, scope: 'series', rules, providers,
+    transaction: (_, run) => storage.transaction(tx => run({
+      store: { ...tx, joined: true, transaction: work => work(tx) },
+      creation: async () => {
+        if (saved) return { matches: true, receipt: saved }
+        rules.maxActivePerOwner = 1
+        settings.definitions[0].steps[0].resources.anyOf = ['staff1']
+      },
+      saveCreation: async (_, intent, receipt) => { saved = receipt },
+    })),
+  }
+  const command = { ...delegated, sameAssignee: true, key: 'team' }
+  const created = await executeSeries(context, 'create', command)
+  assert.equal(created.assignee, 'staff0')
+  assert.equal(created.occurrences.length, 3)
+  providers.push({})
+  assert.deepEqual(await executeSeries(context, 'create', command), created)
+  await assert.rejects(previewAvailability({ ...context, storage }, command), { code: 'invalid_provider' })
+  assert.equal(storage.inspect().claims.size, 3)
+})
+
 for (const strategy of ['round-robin', 'least-loaded', 'best-fit']) {
   test(strategy + ' selects per visit or finds a single available specialist across all dates', async () => {
     const ctx = assignmentContext(strategy)

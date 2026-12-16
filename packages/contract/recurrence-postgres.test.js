@@ -138,7 +138,11 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       const window = moving ? rescheduleWindow : cancellationWindow
       const plugins = [window({ hours: 1 }), { name: 'clinic', transitionPolicies: [{
         code: 'advance_clock', actions: [action], allows: ({ claim }) => {
-          if (claim.id === occurrences.at(-1).receipt.id) now = deadline + 1
+          if (claim.id === occurrences.at(-1).receipt.id) {
+            now = deadline + 1
+            // Replacing the host configuration must not relax the in-flight deadline.
+            plugins[0] = window({ hours: 0 })
+          }
           return true
         },
       }] }]
@@ -146,6 +150,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       await assert.rejects(run({ ...ctx, plugins, clock: () => now }, command), { code: 'notice_required' })
       assert.deepEqual(await counts(), before)
       assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+      plugins[0] = window({ hours: 1 })
       const result = await run({ ...ctx, plugins, clock: () => deadline }, command)
       assert.equal(result.revision, 2)
     })

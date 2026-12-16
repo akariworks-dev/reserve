@@ -1,6 +1,7 @@
 # Reserve architecture
 
 - [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
+- [Public API review](./public-api.md) inventories all entry points, shared exports and compatibility candidates.
 
 ## Reserve 1.6
 

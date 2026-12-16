@@ -1,3 +1,4 @@
+import { verifyTransactionLifetime } from './transaction-lifetime.js'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'
@@ -22,6 +23,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await installTestPostgres(pool)
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
     const scope = randomUUID()

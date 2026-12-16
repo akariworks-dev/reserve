@@ -4,7 +4,7 @@ import { memoryStorage } from '@akariworks/reserve-testing'
 import { proposals } from '../recurrence/proposals.js'
 import { createReservationEngine } from '@akariworks/reserve'
 import { moveOperation } from '../recurrence/recurrence-move.js'
-import { seriesOptions } from '../recurrence/recurrence-availability.js'
+import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 test('proposal occupancy matches the former memory store at exact buffer and expiry boundaries', async () => {
@@ -42,7 +42,7 @@ test('move previews use only reads and stage allocations only after policy appro
   const before = store.inspect()
   const journal = { busy: store.busy, store: { ...store, transaction: () => assert.fail('write') } }
   const events = []
-  const settings = seriesOptions({ ...options, transitionPolicies: [({ claim }) => claim.id !== moves[0].id] })
+  const settings = prepareSeriesRequest({ ...options, transitionPolicies: [({ claim }) => claim.id !== moves[0].id] }).options()
   const preview = moveOperation({ observe: event => events.push(event.operation) }, journal, moves, settings)
   await assert.rejects(preview(moves[0]), { code: 'transition_denied' })
   assert.deepEqual(await preview(moves[1]), { status: 'pending', expiresAt: null })

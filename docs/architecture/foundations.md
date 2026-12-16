@@ -99,6 +99,72 @@ require runtime integration tests. Extension lock namespaces such as series
 and the Payload waitlist journal remain adapter-specific. Changing their
 encoding would let writers using different versions bypass one another.
 
+### Transaction lifetime and locks
+
+[Reader](../../packages/engine/src/types.ts) exposes five reads. Storage adds
+a transaction callback and an optional joined flag. Transaction adds 17
+methods to Reader. Keep a single commit boundary for catalog locks, claims,
+receipts and events. Use the existing capability types to limit access within
+the engine. Changing the public method set would affect external adapters.
+
+| Adapter | Transaction owner | Serialization and expiry of the handle |
+| --- | --- | --- |
+| Native PostgreSQL | `withPostgresTransaction` owns the connection | Transaction-scoped advisory locks and ordered catalog row locks. The scoped query rejects calls after the outer transaction ends. |
+| Payload PostgreSQL | Local request or host request | Advisory keys include collection and scope. Check the original session before each transaction method and before returning control to the owner. |
+| Payload SQLite | Local request or host request | The adapter queues independent transactions per database instance. Host requests retain their own transaction responsibilities. |
+| Memory | Serialized callback | Publish the draft only on success. Disable retained methods on both completion paths. |
+
+The [lifetime test](../../packages/contract/transaction-lifetime.js) retains
+a receipt writer and reader, then calls them after commit and rollback.
+It checks for `transaction_lost` (503) and verifies in a fresh transaction
+that the late receipt is absent. Before the fix a detached Payload writer
+could run through the Local API after its request ended. A detached memory
+writer could mutate a published draft. Native PostgreSQL already passed.
+The tests cover independent transactions. For joined Payload requests the
+host still owns rollback on failure. Await all work inside the callback.
+
+Both PostgreSQL implementations lock resources before services. Normal
+booking operations share service locks and catalog edits take exclusive
+locks. Native storage orders by reference and Payload orders by primary key.
+Payload now shares one advisory lock helper across command and other keys
+while preserving each collection namespace and the existing JSON encoding.
+Keep the native SQL and Payload Drizzle statements separate because they
+target different schemas and use different key encodings.
+
+## Configuration lifetime
+
+The [public factories](../../packages/engine/src/index.ts) share [configuration](../../packages/engine/src/factory.ts), request
+defaults, timezone validation, policy registration and calendar snapshots.
+Keep the three public constructors for their distinct binding lifetimes.
+
+| Constructor | Prepared once | Supplied later |
+| --- | --- | --- |
+| `createReservationEngine` | Flat rules and one actor's options | Operation input |
+| `createReserve` | Factory configuration and scoped storage resolver | Request or admin context |
+| `createReserveFactory` | Constraints, default policies, consumers, outbox targets and definition graphs | Storage resolver, then request or admin context |
+
+An empty request policy list reuses the compiled registry. Additional rules
+are checked against default codes without changing other requests. Only
+the host grants permission to act for another owner. Storage resolution
+follows authorization. The clock stays callable at each decision point.
+
+The version-matched `series-support` export `prepareSeriesRequest` compiles
+once per series operation. It selects the offering and copies calendar
+facts on first use, so a saved command can replay before these checks.
+Common assignment, previews, writes and final notice checks share the
+resolved options. A move can bind a different storage overlay without
+rebuilding those options. A standalone availability preview needs no scope.
+Binding writes requires one.
+
+The [assignment test](../../packages/contract/recurrence-availability.test.js)
+changes the host rules and definition during receipt lookup. The
+[PostgreSQL tests](../../packages/contract/recurrence-postgres.test.js)
+replace a notice plugin during the last transition. The original constraint
+still applies when the clock advances and the batch rolls back. Changes
+to host configuration take effect on the next compilation. Callback closures
+can still read mutable host state. Avoid caching a series context across
+requests because hosts can resolve different policies and definitions per actor.
+
 ## Recurrence and delivery
 
 The [series preview](../../packages/recurrence/recurrence-move.js) now uses
@@ -132,9 +198,43 @@ The core has configurable jitter and dead-letter recovery. A shared table or
 a general-purpose queue would expand the migration surface without eliminating
 those domain decisions.
 
+### Outbox ownership and delivery order
+
+| Property | Core queued delivery | Waitlist |
+| --- | --- | --- |
+| Ordering | Per scope, consumer and claim | Per scope and entry |
+| Default lease | 30 seconds, configurable | 90 seconds |
+| Retry | Configurable exponential backoff and jitter | Exponential delay capped by offer expiry |
+| Permanent failure | A dead letter blocks later revisions until resumed | Stop the event and allow the next revision |
+| Recovery after a lost acknowledgment | Same delivery key, new lease token | Same event ID, new lease token |
+
+The core checks independent storage for dispatch, polling, health reads
+and dead-letter operations. The lease uses the same clock reading as the
+takeover decision. A worker finishing after takeover cannot overwrite the
+new token. Manual dispatch without a queued job retains its separate retry
+rules.
+
+The native [waitlist journal](../../packages/waitlist/index.js) locks one
+eligible event and updates its deadline, token and attempt count in one
+statement. Earlier unfinished revisions still block successors even if a
+worker skips the locked row. The [PostgreSQL test](../../packages/contract/waitlist.test.js)
+counts two outbox statements for a successful single-item drain, down
+from three. An empty poll uses one. Counts exclude transaction control.
+The number of row updates is unchanged. No WAL or latency reduction was
+measured here.
+
+Both workflows use the same webhook sender. Once the receiver has sent
+an HTTP status, failure to discard its unused response body no longer
+overrides that result. [Regression coverage](../../packages/contract/retry.test.js)
+checks success, permanent rejection and transient failure. A crash between
+an external effect and local acknowledgment can still cause redelivery.
+Receivers must deduplicate by the stable idempotency key. Retain delivered
+markers while their event IDs can be dispatched again. No automatic
+retention period is assumed.
+
 ## Public API and dependency audit
 
-The 11 manifests expose 27 entry points and 107 runtime exports counted per
+The 11 manifests expose 27 entry points and 108 runtime exports counted per
 entry point. All existing declarations and runtime names match the reviewed
 [API snapshot](../../packages/contract/public-api.txt). A new test walks emitted
 runtime imports across public entry points and rejects cycles. It does not
@@ -154,6 +254,136 @@ that all joined adapters have the same rollback semantics. Keep authenticated
 identity, grants and scope out of request bodies. Keep the distinction between
 a successful command and a committed transaction visible in integration guides.
 Do not add another factory or a universal workflow package.
+
+## Package boundaries after the configuration refactor
+
+The 11 manifests contain 18 direct dependencies between Reserve packages.
+Payload also declares two optional workflow peers. The table counts only
+first-party dependencies. External driver and CMS requirements remain in
+the manifests. See the [API inventory](./public-api.md) for individual paths.
+
+| Package | Direct Reserve dependencies | Decision |
+| --- | --- | --- |
+| contracts | None | Keep wire validation, normalization and route metadata usable without a server. Capacity, clocks and transitions belong in the engine. |
+| sdk | contracts | Keep clients independent of the engine, drivers and CMS. The archive test installs this pair first. |
+| engine | contracts | Share request compilation with recurrence. Bind admin operations at the root so planning helpers avoid catalog administration. |
+| postgres | engine | Keep the narrow storage import. The host supplies the pool. |
+| payload | engine, contracts | Load each workflow peer only through its corresponding subpath. Keep CMS transaction ownership here. |
+| testing | engine, contracts | Keep memory storage and contract verification out of production imports. |
+| booking-window | engine | Keep the optional plugin. Its inclusive lead-time boundary and hold expiry are a policy choice. Moving it to core would still require the old package for existing imports. |
+| webhooks | engine | Keep signing and HTTP delivery separate from domain events. Waitlist reuses the sender. |
+| calendar | engine, contracts | Use the extensions entry point for the permanent failure class. Snapshot readers and provider clients need no engine root import. |
+| recurrence | engine, contracts, postgres | Keep native persistence in the PostgreSQL entry path. The adapter shares planning with the engine and accepts a journal. |
+| waitlist | engine, contracts, postgres, webhooks | Keep transaction and journal binding separate from PostgreSQL. Retain the engine error constructor for checks against engine failures. |
+
+### Runtime imports
+
+The [boundary test](../../packages/contract/boundaries.test.js) follows
+emitted JavaScript from each manifest entry through relative files and
+Reserve subpaths. It checks dependency isolation alongside cycle detection.
+The counts include the starting file and count a shared file once per entry.
+They describe reachable first-party files before bundling. They do not
+measure startup latency or installed size.
+
+| Entry | After configuration refactor | After boundary review |
+| --- | ---: | ---: |
+| `reserve-calendar/export` | 45 | 8 |
+| `reserve/series-support` | 41 | 37 |
+| `reserve-recurrence/adapter` | 50 | 50 |
+| `reserve-waitlist/adapter` | 50 | 50 |
+
+Separate Node 26 processes confirmed the final counts with module load
+hooks. Neither calendar export nor series support loaded Node built-ins.
+Both workflow adapters loaded crypto and util. Neither loaded the native
+PostgreSQL adapter, pg or Payload. The package manifests still require
+the PostgreSQL adapter and pg peer for the native entry points. Consumers
+installing only for Payload can therefore still incur installation costs.
+The installation measurements below quantify that cost for SQLite.
+See [transaction lifetime and locks](#transaction-lifetime-and-locks) for the
+separate storage and host responsibilities.
+
+### Installed dependencies
+
+Run `npm run pack:local` and then `node contract/install-footprint.js` from
+`packages`. The [probe](../../packages/contract/install-footprint.js) installs
+each Reserve dependency closure from local archives in a fresh directory.
+It disables lifecycle scripts and uses the offline npm cache by default.
+Pass `--prefer-offline` to allow missing dependencies to download. Host
+versions come from the workspace lock. Transitive versions resolve afresh
+and can vary by cache, platform and date.
+
+This run used Darwin arm64, Node 26.14.0 and npm 12.2.3. External counts
+include installed package locations outside Reserve, including host packages
+and automatically installed peers. Archive bytes cover only Reserve tarballs.
+Installed bytes sum regular files in node_modules, excluding npm's hidden
+lockfile and symlinks. These figures exclude build outputs from install
+scripts and do not estimate bundle size or startup time.
+
+| Consumer | Reserve | External | Archive bytes | Installed bytes |
+| --- | ---: | ---: | ---: | ---: |
+| contracts | 1 | 0 | 6044 | 19973 |
+| engine | 2 | 0 | 62832 | 240350 |
+| sdk | 2 | 0 | 8743 | 26556 |
+| postgres | 3 | 17 | 68559 | 3455487 |
+| testing | 3 | 0 | 69645 | 260674 |
+| plugin-booking-window | 3 | 0 | 65119 | 245332 |
+| plugin-webhooks | 3 | 0 | 65513 | 246192 |
+| calendar | 3 | 0 | 76220 | 284700 |
+| recurrence | 4 | 17 | 84529 | 3509445 |
+| waitlist | 5 | 17 | 83747 | 3498564 |
+| payload | 3 | 93 | 74841 | 71981727 |
+| host | 0 | 93 | 0 | 71700417 |
+| sqlite | 0 | 134 | 0 | 141823832 |
+| sqlite-base | 3 | 134 | 74841 | 142105142 |
+| sqlite-workflows | 7 | 148 | 111726 | 142692187 |
+| sqlite-workflows-omit-peers | 7 | 143 | 111726 | 142507548 |
+
+The host includes Payload 4.0.0-beta.14 and GraphQL 16.15.0. The payload
+row adds reserve-payload. The sqlite row adds @payloadcms/db-sqlite at
+the matching beta to the host. Adding reserve-payload to either host
+cost 281,310 bytes and zero additional external packages. The two database
+peers and two workflow peers are optional.
+
+Adding recurrence and waitlist together to sqlite-base cost 587,045 bytes
+and 14 external package locations. npm selected pg and @types/pg 8.23.1.
+Postgres, recurrence and waitlist each declare a pg peer and depend on
+@types/pg for Pool declarations. The three share one installed driver.
+The boundary test now checks each direct dependency against source and
+declaration imports.
+
+Omitting all peers saved 184,639 bytes and five package locations in that
+consumer. It left @types/pg installed. This diagnostic changes resolution
+for the whole application and does not isolate a change to one manifest.
+Keep the existing peer contracts for 1.x. Making pg optional in just the
+workflow manifests would still leave the native adapter's peer. Revisit
+separate native entry packages if SQLite consumers need to exclude the
+driver entirely. Test both declaration resolution and native consumers
+before changing those contracts.
+
+## Availability planning
+
+[Search](../../packages/engine/src/search.ts) and
+[findPlans](../../packages/engine/src/planner.ts) share service validation,
+resource lookup and [buffered range reads](../../packages/engine/src/ranges.ts).
+Each query reads services, resources and occupancy once. Excluding a booking
+and enforcing an owner quota can require additional reads. Keep the second
+catalog check under the write lock because availability can change during
+the wait.
+
+Resource schedules are sorted and merged before intersection. Advancing
+the window that ends first makes each pairwise intersection linear in the
+two window counts. A touching endpoint contributes no time. Each evaluation
+resolves the local day and endpoints once per step while checking each
+resource's own schedule and capacity. The planner skips the duplicate
+conflict check for the first prefix of a multi-step plan. Complete plans
+still pass through the full evaluator, including host policies.
+
+The [parity test](../../packages/contract/parity.test.js) compares single-step
+plans per team against search, exact checks, evaluation and booking on a
+regular Warsaw date and both clock changes. The split-shift case exercises
+overlapping, unsorted and touching windows across staff and a required pool.
+See the [local benchmark](../../packages/benchmarks.md#foundations-planning-comparison)
+for both improvements and small increases in measured time.
 
 ## Contention measurements
 

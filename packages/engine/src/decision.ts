@@ -192,7 +192,7 @@ export function decision(
     const demands = new Map<string, Occupancy[]>()
     const scheduled = new Map<
       string,
-      { anchor: number; start: Date; line: PlannedLine; service: Service }
+      { anchor: number; start: number; end: number; date: string; service: Service }
     >()
     for (const line of lines) {
       const resource = resources.get(line.resource)
@@ -200,24 +200,29 @@ export function decision(
       if (!eligible(resource, line, service)) {
         return 'resource_unavailable'
       }
-      const start = new Date(line.startTime)
-      if (past(start.getTime())) return 'past'
-      const hours = day(line.resource, getDayKeyInTimezone(start, options.timezone))
+      // All allocations of a step share one time window, including its pools.
       const stage = line.stepId!
-      // The first instant of the intersection is the latest shift start.
-      // Capacity-only pools contribute no anchor, even when they are listed first.
-      const window = scheduled.get(stage) ?? { anchor: -Infinity, start, line, service }
+      let window = scheduled.get(stage)
+      if (!window) {
+        const start = Date.parse(line.startTime)
+        if (past(start)) return 'past'
+        const date = getDayKeyInTimezone(new Date(start), options.timezone)
+        window = { anchor: -Infinity, start, end: Date.parse(line.endTime), date, service }
+        scheduled.set(stage, window)
+      }
+      const { start, end, date } = window
+      const hours = day(line.resource, date)
+      // The grid starts at the latest shift start. Capacity-only pools add no anchor.
       if (hours.constrained) {
         const shift = hours.windows.find(
           (w) =>
-            w.start <= start &&
-            start < w.end &&
-            (service.durationType === 'full-day' || Date.parse(line.endTime) <= w.end.getTime()),
+            w.start.getTime() <= start &&
+            start < w.end.getTime() &&
+            (service.durationType === 'full-day' || end <= w.end.getTime()),
         )
         if (!shift) return 'outside_schedule'
         window.anchor = Math.max(window.anchor, shift.start.getTime())
       }
-      scheduled.set(stage, window)
       const list = demands.get(line.resource) ?? []
       list.push({
         blockedStart: new Date(line.blockedStart),
@@ -226,14 +231,12 @@ export function decision(
       })
       demands.set(line.resource, list)
     }
-    for (const { anchor, start, line, service } of scheduled.values()) {
+    for (const { anchor, start, end, service } of scheduled.values()) {
       if (!Number.isFinite(anchor)) return 'outside_schedule'
       if (options.allowOffGrid) continue
-      const offset = start.getTime() - anchor
+      const offset = start - anchor
       const duration =
-        service.durationType === 'fixed'
-          ? (Date.parse(line.endTime) - start.getTime()) / 60000
-          : service.duration
+        service.durationType === 'fixed' ? (end - start) / 60000 : service.duration
       const step = slotStep(duration, options.slotStepMinutes) * 60000
       if (service.durationType === 'full-day' ? offset !== 0 : offset % step !== 0)
         return 'off_grid'

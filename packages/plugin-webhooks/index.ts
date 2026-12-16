@@ -52,7 +52,11 @@ export function createWebhookSender({
       },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
-    await response.body?.cancel()
+    try {
+      await response.body?.cancel()
+    } catch {
+      // The receiver already returned a status. Cleanup cannot change that result.
+    }
     if (!response.ok) {
       const status = response.status
       const message = 'Webhook delivery failed with HTTP ' + status

@@ -1,4 +1,5 @@
 // Version-matched planning primitives for the optional recurrence adapter.
+export { prepareSeriesRequest } from './factory.js'
 export { definitions } from './definitions.js'
 export { assignmentFor, ranked } from './assignment.js'
 export { calendarFacts, snapshot } from './facts.js'
