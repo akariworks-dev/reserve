@@ -5,11 +5,11 @@ description: Changes in Reserve and its integrations.
 
 import { engineVersion } from "../../data/release";
 
-## 1.6.0-rc.1 preview
-
-The development build adds an optional [confirmation deadline](/engine-bookings/#limit-the-time-to-confirm-a-booking) and [waitlist acceptance inside a host transaction](/waitlist/#accept-an-offer-in-the-host-transaction) on PostgreSQL. Series move previews use read-only storage. The existing HTTP routes and database schema stay unchanged. [Update all writers](/engine-migrations/#moving-to-the-16-preview) before enabling the deadline.
-
 ## Standalone engine {engineVersion}
+
+Reserve 1.6.0 adds an optional [confirmation deadline](/engine-bookings/#limit-the-time-to-confirm-a-booking) and [waitlist acceptance inside a host transaction](/waitlist/#accept-an-offer-in-the-host-transaction) on PostgreSQL. Series move previews use read-only storage. The existing HTTP routes and database schema stay unchanged. [Update all writers](/engine-migrations/#moving-to-160) before enabling the deadline.
+
+## Standalone engine 1.5.0
 
 [Waitlists](/waitlist/) support timed offers for a specific visit or a range of start times. Use five customer operations with PostgreSQL or Payload. The host schedules matching, expiry and signed webhook delivery.
 

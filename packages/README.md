@@ -5,7 +5,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
 
 ```sh
-npm install @akariworks/reserve@1.5.0
+npm install @akariworks/reserve@1.6.0
 ```
 
 See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
@@ -13,11 +13,11 @@ See [Host integration](./integration.md) for adapter installation, local builds,
 Use the optional calendar package,
 [`@akariworks/reserve-calendar`](./integration.md#calendar-preview), for importing external busy time.
 
-Reserve 1.5.0 adds [waitlists](./waitlist/README.md) for individual visits, including places freed by series changes. See the [recurring bookings guide](../docs/recurrence.md) for the clinic demo, native PostgreSQL, Payload and SDK examples.
+Reserve supports [waitlists](./waitlist/README.md) for individual visits, including places freed by series changes. See the [recurring bookings guide](../docs/recurrence.md) for the clinic demo, native PostgreSQL, Payload and SDK examples.
 
 ## Package boundaries
 
-The 1.5.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-150) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.6.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-160) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -30,8 +30,8 @@ The 1.5.0 distribution covers the engine, shared contracts, SDK and native Postg
 | [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 | [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
-| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.5.0 |
-| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.5.0 |
+| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.6.0 |
+| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.6.0 |
 
 ## Running the workspace
 
