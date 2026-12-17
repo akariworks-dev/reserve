@@ -245,11 +245,13 @@ function context(payload, scope, req, layout, names, expected) {
         if (previous?.body.revision !== body.revision - 1) throw new ReservationError('stale_revision', 409)
         await payload.update({ ...local, collection: names.claims, id: previous.id, data })
         if (layout === 'indexed') {
-          const removed = await payload.delete({
-            ...local, collection: names.allocations, where: { scope: equals(scope), claimRef: equals(ref) },
-          })
-          if (removed.errors?.length || removed.docs.length !== previous.body.lines.length) {
+          // Payload 3 fans bulk deletes out across the same transaction connection.
+          const allocations = await find(names.allocations, { claimRef: equals(ref) })
+          if (allocations.length !== previous.body.lines.length) {
             throw new ReservationError('inconsistent_allocations', 503)
+          }
+          for (const { id } of allocations) {
+            await payload.delete({ ...local, collection: names.allocations, id })
           }
         }
       }

@@ -27,6 +27,29 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('a failure during indexed allocation replacement rolls back the claim and every allocation', async t => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
+    const before = await storage.claim(booked.id)
+    const input = { id: booked.id, revision: booked.revision, key: 'cancel' }
+    const remove = payload.delete.bind(payload)
+    let deletes = 0
+    const fault = t.mock.method(payload, 'delete', async args => {
+      if (args.collection === 'reserve-allocations' && ++deletes === 2) throw Error('allocation failure')
+      return remove(args)
+    })
+    await assert.rejects(api.bookings.cancel(input), /allocation failure/)
+    fault.mock.restore()
+    assert.deepEqual(await storage.claim(booked.id), before)
+    const start = Date.parse(stage.startTime)
+    const busy = () => storage.busy(['staff0', 'pool'], start, start + 1, clock())
+    assert.equal((await busy()).length, 2)
+    await api.bookings.cancel(input)
+    assert.equal((await busy()).length, 0)
+  })
   for (const [scope, layout] of [[alpha, 'indexed'], [beta, 'embedded']]) {
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
     await t.test(layout + ' transactional series and SDK', () => testSeries(payload, layout))
