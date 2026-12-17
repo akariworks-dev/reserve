@@ -2,6 +2,27 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Indexed allocation replacement
+
+Run from the repository root with built packages and a fresh disposable
+`RESERVE_TEST_PG` database named `reserve_contract` on `127.0.0.1`. The
+[benchmark](./contract/allocation-benchmark.js) installs Payload tables
+and leaves test data in random scopes. With no argument it measures the
+current adapter only. Pass an absolute path to a trusted baseline module
+to alternate implementations while keeping the engine and Payload fixed.
+
+```sh
+baseline=$(mktemp -d)
+git archive 07c17c3:packages/payload | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/allocation-benchmark.js "$baseline/storage.js"
+```
+
+Each variant moves one booking between two slots, with 8 warm-ups and
+40 timed moves per allocation count. The timer covers the engine command
+including commit. Each move checks revision, resource IDs, row count and
+start time outside the timer. See the [research results](../docs/architecture/api-core.md#payload-allocation-replacement).
+
 ## Recurring bookings on PostgreSQL
 
 From `packages/`, set `RESERVE_TEST_PG` to an empty, disposable database named

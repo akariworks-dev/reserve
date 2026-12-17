@@ -34,21 +34,62 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     const api = createReservationEngine({ storage, actor: 'owner', clock })
     const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
     const before = await storage.claim(booked.id)
-    const input = { id: booked.id, revision: booked.revision, key: 'cancel' }
-    const remove = payload.delete.bind(payload)
-    let deletes = 0
-    const fault = t.mock.method(payload, 'delete', async args => {
-      if (args.collection === 'reserve-allocations' && ++deletes === 2) throw Error('allocation failure')
-      return remove(args)
+    const input = { id: booked.id, revision: booked.revision, key: 'move', startTime: '2032-01-05T11:00:00.000Z' }
+    const create = payload.create.bind(payload)
+    let inserts = 0
+    const fault = t.mock.method(payload, 'create', async args => {
+      if (args.collection === 'reserve-allocations' && ++inserts === 2) throw Error('allocation failure')
+      return create(args)
     })
-    await assert.rejects(api.bookings.cancel(input), /allocation failure/)
+    await assert.rejects(api.bookings.reschedule(input), /allocation failure/)
     fault.mock.restore()
     assert.deepEqual(await storage.claim(booked.id), before)
     const start = Date.parse(stage.startTime)
     const busy = () => storage.busy(['staff0', 'pool'], start, start + 1, clock())
     assert.equal((await busy()).length, 2)
-    await api.bookings.cancel(input)
+    await api.bookings.reschedule(input)
     assert.equal((await busy()).length, 0)
+    const moved = Date.parse(input.startTime)
+    assert.equal((await storage.busy(['staff0', 'pool'], moved, moved + 1, clock())).length, 2)
+  })
+  await t.test('indexed deletes check the exact count and isolate identical claim references by scope', async () => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
+    const start = Date.parse(stage.startTime)
+    const collection = 'reserve-allocations'
+    const extra = scope => payload.create({ collection, overrideAccess: true, data: {
+      scope, claimRef: booked.id, resourceRef: 'staff0', low: start, high: start + 60000, units: 1,
+    } })
+    const other = await extra(randomUUID())
+    const duplicate = await extra(scope)
+    const input = { id: booked.id, revision: booked.revision, key: 'cancel' }
+    await assert.rejects(api.bookings.cancel(input), { code: 'inconsistent_allocations', status: 503 })
+    assert.equal((await storage.claim(booked.id)).revision, booked.revision)
+    assert.equal((await storage.busy(['staff0', 'pool'], start, start + 1, clock())).length, 3)
+    await payload.delete({ collection, id: duplicate.id, overrideAccess: true })
+    await api.bookings.cancel(input)
+    assert.equal((await payload.findByID({ collection, id: other.id, overrideAccess: true })).scope, other.scope)
+  })
+  await t.test('custom allocation delete hooks can reject the second delete and roll back both rows', async t => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
+    const hooks = payload.collections['reserve-allocations'].config.hooks
+    const original = hooks.beforeDelete
+    t.after(() => { hooks.beforeDelete = original })
+    let calls = 0
+    hooks.beforeDelete = [() => { if (++calls === 2) throw Error('hook failure') }]
+    const input = { id: booked.id, revision: booked.revision, key: 'cancel' }
+    await assert.rejects(api.bookings.cancel(input), /hook failure/)
+    const start = Date.parse(stage.startTime)
+    assert.equal((await storage.busy(['staff0', 'pool'], start, start + 1, clock())).length, 2)
+    await api.bookings.cancel(input)
+    assert.equal(calls, 4)
   })
   for (const [scope, layout] of [[alpha, 'indexed'], [beta, 'embedded']]) {
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))

@@ -26,17 +26,19 @@ function collectionTable(db, slug) {
   return db.tables[db.tableNameMap.get(key) ?? key]
 }
 
+function drizzle(db) {
+  if (db.name === 'sqlite') return import('@payloadcms/db-sqlite/drizzle')
+  if (db.name === 'postgres') return import('@payloadcms/db-postgres/drizzle')
+  throw new ReservationError('catalog_lock_unavailable', 503)
+}
+
 // Read the actual locked version on the request connection. A preceding
 // Local API lookup could go stale while waiting for a concurrent editor.
 async function lockCatalogRows(payload, req, expected, slug, scope, layout, ids, exclusive, readBody) {
   const db = payload.db
   const table = collectionTable(db, slug)
-  if (!table || !['sqlite', 'postgres'].includes(db.name)) {
-    throw new ReservationError('catalog_lock_unavailable', 503)
-  }
-  const { and, eq, inArray } = db.name === 'sqlite'
-    ? await import('@payloadcms/db-sqlite/drizzle')
-    : await import('@payloadcms/db-postgres/drizzle')
+  if (!table) throw new ReservationError('catalog_lock_unavailable', 503)
+  const { and, eq, inArray } = await drizzle(db)
   const tx = await session(payload, req, expected)
   const where = and(eq(table.scope, scope), inArray(table.ref, ids))
   const columns = { ref: table.ref, layout: table.layout, ...(readBody && { body: table.body }) }
@@ -59,6 +61,28 @@ function context(payload, scope, req, layout, names, expected) {
       ...local, collection, pagination: false, limit: 0, where: { scope: equals(scope), ...filters },
     })
     return docs
+  }
+  async function removeAllocations(ref, count) {
+    const collection = names.allocations
+    const hooks = payload.collections[collection].config.hooks
+    const inconsistent = () => new ReservationError('inconsistent_allocations', 503)
+    // Keep host collection hooks on the Local API. Payload 3 fans bulk deletes
+    // out on one connection, so delete these rows in sequence.
+    if (Object.values(hooks ?? {}).some(list => list?.length)) {
+      const rows = await find(collection, { claimRef: equals(ref) })
+      if (rows.length !== count) throw inconsistent()
+      for (const { id } of rows) await payload.delete({ ...local, collection, id })
+      return
+    }
+    // The default derived index needs one scoped statement on the locked session.
+    const table = collectionTable(payload.db, collection)
+    if (!table) throw inconsistent()
+    const { and, eq } = await drizzle(payload.db)
+    const tx = await session(payload, req, expected)
+    const removed = await tx.delete(table)
+      .where(and(eq(table.scope, scope), eq(table.claimRef, ref)))
+      .returning({ id: table.id })
+    if (removed.length !== count) throw inconsistent()
   }
   async function one(collection, key) {
     return (await find(collection, { identity: equals(key) }))[0]
@@ -87,9 +111,7 @@ function context(payload, scope, req, layout, names, expected) {
       if (!table || !['sqlite', 'postgres'].includes(db.name)) {
         throw new ReservationError('outbox_stats_unavailable', 503)
       }
-      const { sql, and, eq } = db.name === 'sqlite'
-        ? await import('@payloadcms/db-sqlite/drizzle')
-        : await import('@payloadcms/db-postgres/drizzle')
+      const { sql, and, eq } = await drizzle(db)
       const tx = await session(payload, req, expected)
       const status = db.name === 'sqlite'
         ? sql`json_extract(${table.body}, '$.status')`
@@ -245,14 +267,7 @@ function context(payload, scope, req, layout, names, expected) {
         if (previous?.body.revision !== body.revision - 1) throw new ReservationError('stale_revision', 409)
         await payload.update({ ...local, collection: names.claims, id: previous.id, data })
         if (layout === 'indexed') {
-          // Payload 3 fans bulk deletes out across the same transaction connection.
-          const allocations = await find(names.allocations, { claimRef: equals(ref) })
-          if (allocations.length !== previous.body.lines.length) {
-            throw new ReservationError('inconsistent_allocations', 503)
-          }
-          for (const { id } of allocations) {
-            await payload.delete({ ...local, collection: names.allocations, id })
-          }
+          await removeAllocations(ref, previous.body.lines.length)
         }
       }
       if (layout === 'indexed' && active(body)) {
