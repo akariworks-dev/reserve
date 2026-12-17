@@ -91,20 +91,96 @@ type-only dependencies, method changes, documentation and external users.
   A format change would need versioning and replay tests against old rows.
   Keep existing serialization.
 
-## Next experiments in order
+## Results on the research branch
 
-1. Switch waitlist validation imports to its existing contracts dependency.
-   Verify error identity and replay in both adapters. Preserve 1.x aliases.
-2. Prototype a single series planning session around the six planning
-   helpers listed in the inventory. Compare ordering, locks, exclusion of
-   moved visits, buffers and calendar coverage against the current path.
-3. Exercise credential timeout and rotation against real calendar clients.
-   Measure concurrent outbound calls across independent credentials.
-   Core has no global concurrency limit across keys. Evaluate existing
-   limiters if saturation appears. Require a second use case before building
-   a shared library.
-4. Rehearse a host and an adapter migration from packed 1.x artifacts.
-   Decide on a major version only after measuring the remaining changes.
+Waitlist now imports validation and errors from its direct contracts
+dependency. Only its adapter still imports engine runtime values, and
+only for the factory. The original four files shrink to one affected
+file. This removes three import migrations from the baseline above.
+
+The private recurrence planner exposes two operations, `rankTeam` and
+`assessVisit`. Preparation and assignment now share one implementation
+before and after lock acquisition. The write path reuses its normalized
+intent after checking the journal. Both paths keep the team read cache
+separate from each candidate's occupancy overlay. Tests cover assignment
+order, exclusion, buffers, calendar coverage and parallel writers. The
+read-count check still observes one services read, one resources read and
+four occupancy reads. The six underlying engine helpers remain available.
+The ordinary creation loop still uses `shiftPlan` directly.
+
+A TypeScript symbol comparison followed aliases in the declaration
+program. Of 67 type-only root names, 50 resolve to the same symbol through
+`reserve/storage`, `reserve/extensions` or `reserve-contracts`. Prefer
+those paths in adapter, plugin and transport examples. Keep host settings,
+request context and observer types easy to find at the root. Preserve
+the type aliases in 1.x. The prototype's three runtime names alone do
+not describe a complete TypeScript migration.
+
+### Package decisions
+
+| Package | Recommendation |
+| --- | --- |
+| Engine | Keep the reusable factory for scoped adapters. Group worker methods in the private host trial. |
+| Contracts | Keep validation and route definitions independent of storage and the engine. |
+| SDK | Keep the browser installation limited to contracts. The archive test runs without the engine. |
+| Testing | Keep fixtures and adapter verification outside runtime dependencies. |
+| PostgreSQL | Retain explicit transaction ownership and the separate pg peer. |
+| Payload | Keep CMS dependencies optional for other hosts. Exercise both supported major lines. |
+| Booking window | The strongest consolidation candidate. Trial an engine policy subpath before retiring a package. A forwarding package would still require releases. |
+| Webhooks | Keep signing and delivery reusable by waitlist and booking consumers. |
+| Calendar | Keep Google, Microsoft, export and PostgreSQL imports separate. Credential ownership stays with the host. |
+| Recurrence | Keep optional. Investigate separating pure previews from the native PostgreSQL entry before adding another package. |
+| Waitlist | Keep optional. Its journal, offer deadlines and queue ordering have their own transactional requirements. |
+
+### Payload allocation replacement
+
+The Payload 3 PostgreSQL test reproducibly emitted a pg warning during
+multi-line claim changes. Payload 3 maps bulk deletion over documents in
+parallel. Indexed updates now check the scoped row count before deleting
+rows sequentially through the Local API on the same request. The warning
+disappeared in the rerun. Injecting a failure on the second delete
+restored the original claim and both allocations, and retry succeeded.
+This costs one Local API delete per allocation. Benchmark large indexed
+claims before adopting this change in a release.
+
+### Private integration checks
+
+The shared loader receives a separate timeout signal per refresh.
+A Microsoft caller timing out left another caller free to complete with
+the same token. A cooperative loader aborted and the next call retried.
+A loader that ignores the signal can still hang. Both provider tests use
+mock HTTP. No real credentials were used.
+
+An isolated installation from locally generated tarballs exercised the
+host with the existing PostgreSQL and waitlist adapters. Acceptance and
+the booking read shared a transaction. The committed booking and retry
+matched. This proves interoperability with the current adapters. A
+migration that removes engine factories would still need adapter changes.
+
+| Check | Passed |
+| --- | ---: |
+| Main suite including PostgreSQL 17 and Payload 4 | 383/383 |
+| Payload 4 SQLite | 22/22 |
+| Payload 3 PostgreSQL | 32/32 |
+| Archive tests | 36/36 |
+| Archive checksums | 11/11 |
+| Isolated private host and Core tests | 11/11 |
+
+Suites overlap. The local packages retain the baseline version for
+testing and are separate from published artifacts.
+
+## Release recommendation
+
+Keep the 11 packages and existing entry points for 1.7. Prioritize a
+benchmark of indexed allocation writes, then test scoped adapter migration
+and a booking-window subpath in isolation. Consider a major release only
+if the resulting API eliminates real integration work.
+
+For observability, combine the existing metrics observer with optional
+listeners in the host. Measure concurrent outbound calls across independent
+credentials before adding a limiter. Core has no global limit across keys.
+Compare existing limiters and confirm a second consumer before building a
+new library.
 
 ## Reproduce
 
@@ -118,10 +194,9 @@ npm ci --ignore-scripts
 npm test
 ```
 
-The PostgreSQL test installs the schema and writes fixtures. Set
+The PostgreSQL tests install schemas and write fixtures. Set
 `RESERVE_TEST_PG` to an isolated disposable database at
-`127.0.0.1` named `reserve_contract` to include it. With PostgreSQL 17,
-strict TypeScript and all eight tests passed. Without the variable the
-database test skips. Coverage includes 13 core operations, grant checks,
+`127.0.0.1` named `reserve_contract` to include them. Without the variable both
+database tests skip. Coverage includes 13 core operations, grant checks,
 rollback, retry and replay. Series and waitlist HTTP calls are outside
 this prototype.

@@ -32,7 +32,7 @@ test('the narrow host entry keeps all 13 operations and the same errors', async 
 })
 
 const url = process.env.RESERVE_TEST_PG
-test('joined writes roll back, retry and replay without dispatching from the transaction', { skip: !url }, async () => {
+async function database(t) {
   const target = new URL(url)
   assert.equal(target.hostname, '127.0.0.1')
   assert.equal(target.pathname, '/reserve_contract')
@@ -40,29 +40,53 @@ test('joined writes roll back, retry and replay without dispatching from the tra
   const { Pool } = await import('pg')
   const { installPostgres, withPostgresTransaction, createPostgresStorage } = await import('@akariworks/reserve-postgres')
   const pool = new Pool({ connectionString: url })
+  t.after(() => pool.end())
+  await installPostgres(pool)
+  return { pool, withPostgresTransaction, createPostgresStorage }
+}
+
+test('joined writes roll back, retry and replay without dispatching from the transaction', { skip: !url }, async t => {
+  const { pool, withPostgresTransaction, createPostgresStorage } = await database(t)
   const ctx = { ...context, scope: crypto.randomUUID() }
   const reserve = host.createReserve({
     storage: scope => createPostgresStorage(pool, { scope }), clock, rules: { pendingMs: 120000 },
   })
-  try {
-    await installPostgres(pool)
-    await reserve.forAdmin({ scope: ctx.scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
-    const input = { plan: visits([stage]), key: 'checkout' }
-    let aborted
-    await assert.rejects(withPostgresTransaction(pool, async tx => {
-      const joined = reserve.inTransaction(tx)
-      assert.equal('outbox' in joined, false)
-      aborted = await joined.forRequest(ctx).bookings.create(input)
-      throw Error('host rollback')
-    }), /host rollback/)
-    const independent = reserve.forRequest(ctx)
-    await assert.rejects(independent.bookings.get({ id: aborted.id }), { code: 'not_found' })
-    const booked = await withPostgresTransaction(pool, tx =>
-      reserve.inTransaction(tx).forRequest(ctx).bookings.create(input))
-    assert.notEqual(booked.id, aborted.id)
-    assert.equal(booked.expiresAt, clock() + 120000)
-    assert.deepEqual(await independent.bookings.create(input), booked)
-  } finally {
-    await pool.end()
-  }
+  await reserve.forAdmin({ scope: ctx.scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+  const input = { plan: visits([stage]), key: 'checkout' }
+  let aborted
+  await assert.rejects(withPostgresTransaction(pool, async tx => {
+    const joined = reserve.inTransaction(tx)
+    assert.equal('outbox' in joined, false)
+    aborted = await joined.forRequest(ctx).bookings.create(input)
+    throw Error('host rollback')
+  }), /host rollback/)
+  const independent = reserve.forRequest(ctx)
+  await assert.rejects(independent.bookings.get({ id: aborted.id }), { code: 'not_found' })
+  const booked = await withPostgresTransaction(pool, tx =>
+    reserve.inTransaction(tx).forRequest(ctx).bookings.create(input))
+  assert.notEqual(booked.id, aborted.id)
+  assert.equal(booked.expiresAt, clock() + 120000)
+  assert.deepEqual(await independent.bookings.create(input), booked)
+})
+
+test('waitlist and host see the same booking before commit and on replay', { skip: !url }, async t => {
+  const { pool, createPostgresStorage } = await database(t)
+  const { installWaitlist, createWaitlist } = await import('@akariworks/reserve-waitlist')
+  const { checkout } = await import('./consumer.ts')
+  const scope = crypto.randomUUID()
+  const ctx = { scope, principal: 'customer' }
+  const settings = { clock, rules: { holdMs: 300000, pendingMs: 120000 } }
+  const options = { ...settings, storage: scope => createPostgresStorage(pool, { scope }) }
+  await installWaitlist(pool)
+  const reserve = host.createReserve(options)
+  await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+  const queue = createWaitlist({ pool, scope, reserve: settings })
+  const plan = visits([stage])
+  await queue.forOwner(ctx.principal).join({ plan, key: 'join' })
+  const { entryId, revision } = await queue.match({ plan, key: 'match' })
+  const offer = { entryId, revision, key: 'accept' }
+  const result = await checkout(pool, options, ctx, offer)
+  assert.equal(result.expiresAt, clock() + 120000)
+  assert.deepEqual(await reserve.forRequest(ctx).bookings.get({ id: result.id }), result)
+  assert.deepEqual(await checkout(pool, options, ctx, offer), result)
 })

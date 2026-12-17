@@ -1,20 +1,29 @@
-// Compile-time migration check for a server that also joins host transactions.
 import { createReserve, type RequestContext, type ReserveOptions } from './host.ts'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { waitlistOwnerInTransaction, type EntryChange } from '@akariworks/reserve-waitlist'
 import type { Pool } from 'pg'
 
-export function checkout(options: ReserveOptions, context: RequestContext, pool: Pool) {
+// A trusted host resolves the customer before entering this transaction.
+export function checkout(pool: Pool, options: ReserveOptions, { scope, principal }: Pick<RequestContext, 'scope' | 'principal'>, offer: EntryChange) {
   const reserve = createReserve(options)
-  const api = reserve.forRequest(context)
+  const { storage, ...settings } = options
+  return withPostgresTransaction(pool, async tx => {
+    const customer = reserve.inTransaction(tx).forRequest({ scope, principal })
+    const queue = waitlistOwnerInTransaction(tx, { scope, owner: principal, reserve: settings })
+    const { booking } = await queue.accept(offer)
+    return customer.bookings.get({ id: booking.id })
+  })
+}
+
+// Compile-time checks only.
+function checkSurface(reserve: ReturnType<typeof createReserve>, context: RequestContext) {
   // @ts-expect-error the booking API cannot change the catalog
-  api.forAdmin
+  reserve.forRequest(context).forAdmin
   // @ts-expect-error management has moved under outbox
   reserve.inspectOutbox
   reserve.outbox.inspectOutbox({ scope: context.scope, consumer: 'email' })
-  return withPostgresTransaction(pool, tx => {
-    const joined = reserve.inTransaction(tx)
+  return (joined: ReturnType<typeof reserve.inTransaction>) => {
     // @ts-expect-error the transaction must not run a delivery worker
     joined.outbox
-    return joined.forRequest(context).bookings.get({ id: 'existing' })
-  })
+  }
 }

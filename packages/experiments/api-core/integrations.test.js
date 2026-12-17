@@ -1,3 +1,5 @@
+import { microsoftSchedule } from '@akariworks/reserve-calendar/microsoft'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createSingleFlight } from '@akariworks/single-flight'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -109,4 +111,53 @@ test('sharing booking writes by key would hide key_reused', async () => {
   const results = await Promise.all([unsafe(first), unsafe(changed)])
   assert.equal(results[0].id, results[1].id)
   await assert.rejects(api.bookings.create(changed), { code: 'key_reused', status: 409 })
+})
+
+test('one Microsoft caller can time out while another still uses the shared credential', async () => {
+  const binding = { scope: 'clinic', bindingId: 'schedule' }
+  const input = { binding, coverage: { from: clock(), to: clock() + 60000 } }
+  const mailbox = 'staff@example.test'
+  const gate = Promise.withResolvers()
+  let loads = 0
+  let requests = 0
+  const accessToken = shareToken(async signal => {
+    loads++
+    await gate.promise
+    signal.throwIfAborted()
+    return 'shared'
+  })
+  const read = timeoutMs => microsoftSchedule({
+    binding, mailbox, accessToken, timeoutMs,
+    request: async (_, { headers }) => {
+      requests++
+      assert.equal(headers.Authorization, 'Bearer shared')
+      return Response.json({ value: [{ scheduleId: mailbox, scheduleItems: [] }] })
+    },
+  })(input)
+  const slow = read(10000)
+  // AbortSignal.timeout uses unreferenced timers. Keep the loader bounded in the test.
+  const watchdog = setTimeout(() => gate.reject(Error('deadline missed')), 2000)
+  try {
+    await assert.rejects(read(5), { name: 'TimeoutError' })
+  } finally {
+    clearTimeout(watchdog)
+    gate.resolve()
+  }
+  assert.equal((await slow).complete, true)
+  assert.equal(loads, 1)
+  assert.equal(requests, 1)
+})
+
+test('a cooperative refresh timeout clears the flight for a later attempt', async () => {
+  assert.throws(() => shareToken(async () => 'token', 0), RangeError)
+  let calls = 0
+  const load = shareToken(async signal => {
+    if (++calls === 1) await delay(2000, undefined, { signal })
+    return 'renewed'
+  }, 5)
+  const first = load()
+  assert.equal(load(), first)
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.equal(await load(), 'renewed')
+  assert.equal(calls, 2)
 })
