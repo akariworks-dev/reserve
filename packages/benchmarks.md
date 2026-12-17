@@ -513,6 +513,41 @@ Embedded keeps a single copy of each allocation and performed well for bookings 
 
 The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
 
+## Waitlist entry and event writes
+
+Run the [paired comparison](./contract/waitlist-writes.js) from the repository
+root after building the packages. Set `RESERVE_TEST_PG` to an isolated local
+`reserve_contract` database on `127.0.0.1`. Each command sequence leaves a
+new scope in the database. Omit the argument to measure the current version
+alone. Use a trusted baseline module for paired measurements.
+
+```sh
+baseline=$(mktemp -d)
+git archive 4f8db0b:packages/waitlist | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/waitlist-writes.js "$baseline/index.js"
+```
+
+The driver alternates variant order on one connection for eight warm-ups
+and 80 measured rounds. It times each complete command through commit.
+Catalog setup, receipt replays and checks of all three event revisions,
+statuses and offer deadlines run outside the timer.
+
+Local Node 24.22.3 and PostgreSQL 17.12 results, baseline / current.
+Calls include transaction boundaries. Times are milliseconds.
+
+| Operation | Calls | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| Join | 7 / 6 | 1.04 / 1.01 | 1.64 / 1.37 |
+| Match | 16 / 15 | 3.14 / 3.06 | 4.09 / 4.16 |
+| Accept | 18 / 17 | 3.46 / 3.36 | 4.41 / 4.55 |
+
+Each successful transition saves one client round trip. The p95 results
+were mixed. The combined statement still writes both rows and maintains
+the same indexes. Attribute its SQL time to both operations when comparing
+with historical outbox-only totals. This measurement cannot establish
+a reduction in WAL or server CPU.
+
 ## Waitlist contention on PostgreSQL
 
 From `packages/`, run `npm run build` then `node contract/waitlist-benchmark.js`

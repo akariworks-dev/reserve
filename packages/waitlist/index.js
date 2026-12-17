@@ -1,5 +1,5 @@
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { bindWaitlist } from './adapter.js'
+import { bindQueue as bindWaitlist } from './operations.js'
 export { createWaitlistHandler } from './http.js'
 
 /** @param {import('pg').Pool} pool */
@@ -59,18 +59,26 @@ const waitingHead = `FROM reserve_waitlist.entries
   WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
   ORDER BY priority DESC, joined_at, entry_id LIMIT 1`
 
-/** @typedef {import('./adapter.js').Journal} Journal */
+/** @typedef {import('./operations.js').NativeJournal} NativeJournal */
 /**
  * @param {import('pg').PoolClient} client
  * @param {import('@akariworks/reserve').Storage} store
  * @param {string} scope
- * @returns {Journal & {tryNext: Journal['next']}}
+ * @returns {NativeJournal}
  */
 function journal(client, store, scope) {
   /** @param {string} sql @param {...unknown} args */
   const rows = async (sql, ...args) => (await client.query(sql, [scope, ...args])).rows
   /** @param {string} sql @param {...unknown} args */
   const one = async (sql, ...args) => (await rows(sql, ...args))[0]
+  /** @param {import('./operations.js').EntryEvent} event @param {string} sql @param {...unknown} args */
+  async function write({ eventId, entryId, revision, status, expiresAt }, sql, ...args) {
+    const inserted = await rows(`WITH saved AS (${sql} RETURNING scope, entry_id)
+      INSERT INTO reserve_waitlist.outbox (scope, entry_id, event_id, revision, status, expires_at)
+      SELECT scope, entry_id, $3, $4, $5, $6 FROM saved RETURNING event_id`,
+    entryId, eventId, revision, status, expiresAt, ...args)
+    if (inserted.length !== 1) throw new Error('Waitlist write did not produce one event')
+  }
   return {
     store,
     async replay(actor, key) {
@@ -87,18 +95,14 @@ function journal(client, store, scope) {
       return one(`SELECT state, hold FROM reserve_waitlist.entries
         WHERE scope=$1 AND owner_id=$2 AND entry_id=$3` + (lock ? ' FOR UPDATE' : ''), owner, entryId)
     },
-    insert(state, owner, queue, priority, joined, due) {
-      return rows(`INSERT INTO reserve_waitlist.entries
+    insert(event, state, owner, queue, priority, joined, due) {
+      return write(event, `INSERT INTO reserve_waitlist.entries
         (scope, entry_id, owner_id, queue, priority, joined_at, state, due_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, state.entryId, owner, queue, priority, joined, state, due)
+        VALUES ($1,$2,$7,$8,$9,$10,$11,$12)`, owner, queue, priority, joined, state, due)
     },
-    save(state, hold) {
-      return rows(`UPDATE reserve_waitlist.entries SET state=$3, hold=$4, due_at=$5
-        WHERE scope=$1 AND entry_id=$2`, state.entryId, state, hold, hold?.expiresAt ?? null)
-    },
-    enqueue({ eventId, entryId, revision, status, expiresAt }) {
-      return rows(`INSERT INTO reserve_waitlist.outbox (event_id, scope, entry_id, revision, status, expires_at)
-        VALUES ($2,$1,$3,$4,$5,$6)`, eventId, entryId, revision, status, expiresAt)
+    save(event, state, hold) {
+      return write(event, `UPDATE reserve_waitlist.entries SET state=$7, hold=$8, due_at=$9
+        WHERE scope=$1 AND entry_id=$2`, state, hold, hold?.expiresAt ?? null)
     },
     next(queue, now) {
       // Direct matches wait so competing calls can fill additional places.

@@ -307,6 +307,44 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal(result.plan.steps[0].startTime, '2032-03-28T07:00:00.000Z')
   })
 
+  await t.test('each transition writes its entry and event together exactly once across replays', async t => {
+    const { scope, reserve } = await setup()
+    const measured = new Pool({ connectionString: url, max: 1 })
+    t.after(() => measured.end())
+    const writes = []
+    measured.on('connect', client => {
+      const query = client.query.bind(client)
+      client.query = (sql, ...args) => {
+        if (typeof sql === 'string' && /(?:INSERT INTO|UPDATE) reserve_waitlist\.(entries|outbox)/.test(sql))
+          writes.push(sql)
+        return query(sql, ...args)
+      }
+    })
+    const queue = createWaitlist({ pool: measured, scope, reserve })
+    const owner = queue.forOwner('customer')
+    const join = () => owner.join({ key: 'join', plan })
+    const match = () => queue.match({ key: 'offer', plan })
+    const entry = await join()
+    const offer = await match()
+    const accept = () => owner.accept(change(offer))
+    const result = await accept()
+    assert.deepEqual(await join(), entry)
+    assert.deepEqual(await match(), offer)
+    assert.deepEqual(await accept(), result)
+    assert.equal(writes.length, 3)
+    for (const sql of writes) {
+      assert.match(sql, /reserve_waitlist\.entries/)
+      assert.match(sql, /INSERT INTO reserve_waitlist\.outbox/)
+    }
+    const { rows } = await pool.query(`SELECT revision, status, expires_at FROM reserve_waitlist.outbox
+      WHERE scope=$1 AND entry_id=$2 ORDER BY revision`, [scope, entry.entryId])
+    assert.deepEqual(rows, [
+      { revision: 1, status: 'waiting', expires_at: null },
+      { revision: 2, status: 'offered', expires_at: String(offer.expiresAt) },
+      { revision: 3, status: 'accepted', expires_at: null },
+    ])
+  })
+
   await t.test('a delivery uses one outbox statement to lease and one to finish', async t => {
     const { scope, a, reserve } = await setup()
     await a.join({ key: 'join', plan })

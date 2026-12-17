@@ -299,6 +299,25 @@ use configurable jitter and can block successors until a dead letter is
 resumed. Preserve receipts for deduplication and events needed by pending
 jobs. The earlier waitlist WAL measurements cover a separate write path.
 
+## Waitlist entry and event writes
+
+The [shared commands](../../packages/waitlist/operations.js) build the event
+once from the new entry state. The [public adapter](../../packages/waitlist/adapter.js)
+keeps the existing insert or save followed by enqueue for Payload and custom
+journals. Native PostgreSQL inserts the event from the row returned by the
+entry write and requires exactly one event. The command receipt stays in the
+same transaction. Lease handling and priority selection are unchanged.
+
+The [comparison](../../packages/benchmarks.md#waitlist-entry-and-event-writes)
+reduced a successful join, match and accept sequence from 41 to 38 calls.
+The separate contention tests covered 126 measured races per transaction
+mode with exact plans and windows at 1, 8 and 16 clients. A 12-second
+diagnostic run used two processes, 16 clients and four queues. The
+[SQL audit](../../packages/contract/waitlist-integrity.sql) found zero
+discrepancies across 253 races plus one warm-up, including 4,064 entries,
+1,016 accepted bookings and 6,096 waitlist events. Longer paired runs
+are needed to assess sustained throughput and tail latency.
+
 ## Release recommendation
 
 Keep the 11 packages and current public paths for 1.7. Prioritize indexed
