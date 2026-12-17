@@ -7,12 +7,13 @@ import type { PlannedLine } from './plan.js'
 import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
 import { candidates } from './domain/time.js'
 import { selectionDenial } from './policies.js'
-import { snapshot } from './facts.js'
-import { durationFor, planIntent } from './plan.js'
-import { beforeCutoff, commonHours, exclusion, validateRange } from './ranges.js'
+import { planIntent } from './plan.js'
+import {
+  beforeCutoff, commonHours, exclusion, rangeResources, rangeService, rangeSnapshot, validateRange,
+} from './ranges.js'
 import { fields, instant, requireThat } from '@akariworks/reserve-contracts'
-import { required, unique, validateService } from './rules.js'
-import { addDaysToDayKey, combineDayKeyAndTime } from './utilities/timezoneUtils.js'
+import { required, unique } from './rules.js'
+import { addDaysToDayKey } from './utilities/timezoneUtils.js'
 
 type Candidate = { step: NormalizedStep; start: number; end: number; lines: PlannedLine[] }
 
@@ -77,9 +78,7 @@ export async function findPlans(
   if (definition && steps.length !== definition.graph.length) return []
   const services = await reader.services(unique(steps.map((s) => s.base.serviceId)))
   const specs = steps.map(({ base, groups, ...dependency }, index) => {
-    const service = services.get(base.serviceId)
-    validateService(service, options.maxFlexibleDuration)
-    const duration = durationFor(service, base.durationMinutes, options)
+    const { service, duration } = rangeService(services.get(base.serviceId), base.durationMinutes, options)
     return {
       ...dependency,
       base,
@@ -97,20 +96,9 @@ export async function findPlans(
   if (specs.some((s) => !s.groups.length)) return []
   const ids = unique(specs.flatMap((s) => s.groups.flatMap((g) => g.keys)))
   requireThat(ids.length <= maxPlannerResources, 'too_many_resources')
-  const resources = await reader.resources(ids)
-  requireThat(
-    ids.every((k) => resources.has(k)),
-    'unknown_resource',
-    404,
-  )
-  const midnight = (date: string) => combineDayKeyAndTime(date, '00:00', options.timezone).getTime()
-  const data = await snapshot(
-    reader,
-    resources,
-    midnight(from) - Math.max(...specs.map((s) => s.service.bufferTimeBefore ?? 0)) * 60000,
-    midnight(to) + Math.max(...specs.map((s) => s.service.bufferTimeAfter ?? 0)) * 60000,
-    options,
-    exclude,
+  const resources = await rangeResources(reader, ids)
+  const data = await rangeSnapshot(
+    reader, options, { from, to }, resources, specs.map((s) => s.service), exclude,
   )
 
   // Never mutate the graph shared across requests. Filter whole teams, including
@@ -193,7 +181,7 @@ export async function findPlans(
       if (end > start + span || (definition && !definition.fits(index, row.start, row.end, path)))
         continue
       path.push(row)
-      const lines = path.flatMap((c) => c.lines)
+      const lines = index === 0 ? row.lines : path.flatMap((c) => c.lines)
       spend(lines.length)
       if (index + 1 === specs.length) {
         const plan = { steps: path.map((c) => c.step) }
@@ -206,7 +194,8 @@ export async function findPlans(
             endTime: new Date(end).toISOString(),
           })
         }
-      } else if (!data.conflict(lines, services)) {
+      } else if (index === 0 || !data.conflict(lines, services)) {
+        // The candidate index already checked the first step in isolation.
         const retry = join(index + 1, end)
         if (retry < index) {
           path.pop()

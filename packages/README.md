@@ -73,9 +73,12 @@ npm run build
 RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract node contract/upgrade.js /path/to/previous-install
 ```
 
-This checks runtime export names and kinds, route paths and success codes,
+This checks runtime export names and kinds, operation names, paths and success
+codes for the core, series and waitlist routes present in the previous release,
 receipt replay, planner results, delivery of existing jobs and a return to
 the older code after a new write. The data checks exercise native PostgreSQL.
+For 1.5.x it also checks a booking created before enabling the confirmation
+window and a timed booking read by the old adapter on each side of its deadline.
 Test host migrations and backup restoration separately.
 
 To check an older SDK against the current experimental Payload handlers,
@@ -127,17 +130,17 @@ The [clinic](./examples/clinic/server.js) offers a 30-minute consultation follow
 a 30-minute scan on the next five weekdays, using Europe/Warsaw time. The doctor, office,
 technician and scanner must all be available. The scanner has a ten-minute cleanup buffer.
 Open two separate browser sessions and choose the same offer. On the confirmation page,
-**Zmień termin** opens a new calendar. **Przenieś tutaj** moves both steps together.
+choose the rescheduling option to open the calendar. Select a new slot and confirm the move for both steps.
 If another customer has taken the new slot, the original booking remains in place.
 Reload the visit before cancelling if another tab has moved it.
 The second customer can reserve the released time. Retry keys are scoped to a session and offer.
 
-Choose **Seria wizyt** for 2–12 visits with the same doctor every 1, 2 or 4 weeks.
+Choose the recurring booking option for 2–12 visits with the same doctor every 1, 2 or 4 weeks.
 Pick the first slot to preview all dates in Warsaw time. A conflict blocks the entire series.
-Under **Moje serie**, move or cancel a visit, or change all remaining visits starting
+In the list of recurring bookings, move or cancel a visit, or change all remaining visits starting
 at a selected occurrence. Bulk edits skip individual exceptions and cancelled visits.
 Series reserve capacity as pending bookings. This demo has no confirmation step for
-series and keeps them separate from single-visit orders and **Moje wizyty**.
+series and keeps them separate from single-visit orders and the list of individual visits.
 Guest access ends with the session, even if the series still occupies capacity.
 
 The default demo uses synthetic data, an in-memory store and a 30-minute cookie.
@@ -210,8 +213,8 @@ node examples/clinic/postgres.js --check --patients
 node examples/clinic/postgres.js --patients
 ```
 
-Visit `https://127.0.0.1:4300/login` and enter the key. **Moje wizyty** lists
-this account's visits, including cancellations. Choose **Umów wizytę** to book.
+Visit `https://127.0.0.1:4300/login` and enter the key. The visits page lists
+this account's visits, including cancellations. Use the booking button to schedule a visit.
 Signing out invalidates this browser session. Signing back in with the same
 key restores access, even after 30 minutes or a restart. Earlier guest visits
 stay with their original sessions. To run the guest host, unset both TLS
@@ -377,6 +380,13 @@ await withPostgresTransaction(pool, async ({ client, storage }) => {
 The callback owns one checkout. Use the supplied client for application SQL. Leave commit,
 rollback and connection release to the adapter. Keep scope names stable and use the same
 backend for every writer of a physical pool. Native tables and Payload collections are distinct.
+In this source build, a rejected booking or hold command on the supplied storage marks the native
+PostgreSQL checkout for rollback, including invalid input rejected before the first query.
+Catching the rejection inside the callback cannot commit earlier writes. Handle failures
+outside `withPostgresTransaction`. Read-only calls and errors raised by host code do not
+provide this guarantee. Propagate any error that should abort the checkout. For a joined
+Payload session the host remains responsible for rolling back.
+
 For a custom adapter implement the interfaces from `@akariworks/reserve/storage` and run
 `verifyStorage(emptyDisposableStore)` from `@akariworks/reserve-testing` against a fresh scope.
 

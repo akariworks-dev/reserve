@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto'
 // Named-resource prototype. Never hide allocations outside the validated batch.
 import { fields, requireThat } from '@akariworks/reserve-contracts'
-import { memoryStorage } from '@akariworks/reserve-testing'
-import { addDaysToDayKey, getDayKeyInTimezone } from '@akariworks/reserve/series-support'
+import { proposals } from './proposals.js'
+import { addDaysToDayKey, createMovePreview, getDayKeyInTimezone } from '@akariworks/reserve/series-support'
 import { localStartResolver } from './recurrence-preview.js'
 
 export function normalizeShift(input) {
@@ -13,57 +14,48 @@ export function normalizeShift(input) {
   return { days, time, fold }
 }
 
-export function moveSchedule(series, selection, shift, now) {
-  const { timeZone } = series.rule
-  const byIndex = new Map(series.occurrences.map(row => [row.index, row.booking]))
+export function moveResolver(timeZone, shift, now) {
   const resolve = localStartResolver(timeZone, shift.time, shift.fold)
-  const moves = []
-  for (const { index, revision } of selection.command.targets) {
-    const booking = byIndex.get(index)
+  return (booking, index) => {
     const start = Math.min(...booking.plan.steps.map(step => Date.parse(step.startTime)))
     const day = getDayKeyInTimezone(new Date(start), timeZone)
-    const first = addDaysToDayKey(day, shift.days)
-    const startTime = resolve(first, index)
-    if (Date.parse(startTime) === start) {
-      selection.skipped.push({ index, reason: 'unchanged' })
-      continue
-    }
-    requireThat(Date.parse(startTime) > now, 'past_start', 409)
-    moves.push({ index, revision, startTime, id: booking.id, start })
+    const startTime = resolve(addDaysToDayKey(day, shift.days), index)
+    const destination = Date.parse(startTime)
+    if (destination === start) return
+    requireThat(destination > now, 'past_start', 409)
+    return { start, startTime }
   }
-  selection.skipped.sort((a, b) => a.index - b.index)
-  selection.command.shift = shift
-  selection.command.targets = moves.map(({ index, revision, startTime }) => ({ index, revision, startTime }))
-  return moves
 }
 
-// In preview the database is read-only and the engine saves into an in-memory
-// overlay. On commit each saved allocation immediately becomes visible in SQL.
-export function moveStorage(journal, moves, preview) {
+// Preview excludes every original allocation and stages successful proposals.
+// During commit SQL takes over each moved visit as soon as its save succeeds.
+export function moveOperation(ctx, journal, moves, preview) {
   const { store } = journal
   const pending = new Set(moves.map(move => move.id))
-  const overlay = preview ? memoryStorage({ resources: [], services: [] }) : undefined
-  const writer = overlay ?? store
-  return {
+  const overlay = preview && proposals()
+  async function busy(ids, from, to, now, exclude) {
+    requireThat(pending.has(exclude), 'invalid_targets')
+    const rows = await journal.busy(ids, from, to, now, pending)
+    return overlay ? rows.concat(await overlay.busy(ids, from, to, now)) : rows
+  }
+  if (preview) {
+    const { claim, services, resources, ownerClaims, joined } = store
+    const propose = createMovePreview({ claim, services, resources, ownerClaims, busy, joined }, preview, ctx.observe)
+    return async input => {
+      const proposal = await propose(input)
+      overlay.add(proposal)
+      return { status: proposal.status, expiresAt: proposal.expiresAt }
+    }
+  }
+  const { bookings } = ctx.api({
     ...store,
-    transaction: work => writer.transaction(tx => work({
-      ...tx,
-      // Only the in-memory preview needs its reads redirected. A writer must
-      // retain the transaction's fresh claim read after locking resources.
-      ...(overlay && {
-        claim: store.claim, services: store.services,
-        resources: store.resources, ownerClaims: store.ownerClaims,
-      }),
-      async busy(ids, from, to, now, exclude) {
-        requireThat(pending.has(exclude), 'invalid_targets')
-        const busy = await journal.busy(ids, from, to, now, pending)
-        if (overlay) busy.push(...await tx.busy(ids, from, to, now, exclude))
-        return busy
-      },
+    transaction: work => store.transaction(tx => work({
+      ...tx, busy,
       async save(claim) {
         await tx.save(claim)
-        if (!overlay) pending.delete(claim.id)
+        pending.delete(claim.id)
       },
     })),
-  }
+  })
+  return input => bookings.reschedule({ ...input, key: randomUUID() })
 }

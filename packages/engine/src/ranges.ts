@@ -1,8 +1,11 @@
+import type { Claim } from './lifecycle.js'
+import { durationFor, type Service } from './plan.js'
 import type { Search } from '@akariworks/reserve-contracts'
-import type { Reader, Options } from './types.js'
-import { current, type snapshot } from './facts.js'
+import type { Reader, Options, Resource } from './types.js'
+import { validateService } from './rules.js'
+import { current, snapshot } from './facts.js'
 import { intersectIntervals } from './utilities/slotUtils.js'
-import { isValidDayKey } from './utilities/timezoneUtils.js'
+import { combineDayKeyAndTime, isValidDayKey } from './utilities/timezoneUtils.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 
 export async function exclusion(reader: Reader, options: Options, value?: string) {
@@ -22,6 +25,37 @@ export function validateRange(range: Search['range']) {
     'invalid_range',
   )
   return { from, to }
+}
+
+export function rangeService(service: Service | undefined, minutes: number | undefined, options: Options) {
+  validateService(service, options.maxFlexibleDuration)
+  return { service, duration: durationFor(service, minutes, options) }
+}
+
+export async function rangeResources(reader: Reader, ids: string[]) {
+  const resources = await reader.resources(ids)
+  requireThat(ids.every((key) => resources.has(key)), 'unknown_resource', 404)
+  return resources
+}
+
+// Include the widest buffers of the requested services at both local midnights.
+export function rangeSnapshot(
+  reader: Reader,
+  options: Options,
+  { from, to }: Search['range'],
+  resources: Map<string, Resource>,
+  services: Service[],
+  exclude?: Claim,
+) {
+  const midnight = (date: string) => combineDayKeyAndTime(date, '00:00', options.timezone).getTime()
+  return snapshot(
+    reader,
+    resources,
+    midnight(from) - Math.max(...services.map((s) => s.bufferTimeBefore ?? 0)) * 60000,
+    midnight(to) + Math.max(...services.map((s) => s.bufferTimeAfter ?? 0)) * 60000,
+    options,
+    exclude,
+  )
 }
 
 // Even a skipped wall date can only shift a local instant by one UTC offset.

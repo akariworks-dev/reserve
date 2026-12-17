@@ -28,7 +28,7 @@ function collectionTable(db, slug) {
 
 // Read the actual locked version on the request connection. A preceding
 // Local API lookup could go stale while waiting for a concurrent editor.
-async function lockCatalogRows(payload, req, slug, scope, layout, ids, exclusive, readBody) {
+async function lockCatalogRows(payload, req, expected, slug, scope, layout, ids, exclusive, readBody) {
   const db = payload.db
   const table = collectionTable(db, slug)
   if (!table || !['sqlite', 'postgres'].includes(db.name)) {
@@ -37,7 +37,7 @@ async function lockCatalogRows(payload, req, slug, scope, layout, ids, exclusive
   const { and, eq, inArray } = db.name === 'sqlite'
     ? await import('@payloadcms/db-sqlite/drizzle')
     : await import('@payloadcms/db-postgres/drizzle')
-  const tx = await session(payload, req, req.transactionID)
+  const tx = await session(payload, req, expected)
   const where = and(eq(table.scope, scope), inArray(table.ref, ids))
   const columns = { ref: table.ref, layout: table.layout, ...(readBody && { body: table.body }) }
   // PostgreSQL writers use the same primary-key order as catalog edits.
@@ -52,7 +52,7 @@ async function lockCatalogRows(payload, req, slug, scope, layout, ids, exclusive
   return locked
 }
 
-function context(payload, scope, req, layout, names) {
+function context(payload, scope, req, layout, names, expected) {
   const local = { overrideAccess: true, depth: 0, req }
   async function find(collection, filters) {
     const { docs } = await payload.find({
@@ -71,6 +71,16 @@ function context(payload, scope, req, layout, names) {
     if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
     return new Map(docs.map(doc => [doc.ref, doc.body]))
   }
+  // Keep the existing namespaces and key encoding across rolling upgrades.
+  // SQLite serializes writers. PostgreSQL must also lock keys before a row exists.
+  async function advisoryLock(collection, owner, key) {
+    if (payload.db.name === 'sqlite') return
+    if (payload.db.name !== 'postgres') throw new ReservationError('lock_unavailable', 503)
+    const { sql } = await import('@payloadcms/db-postgres/drizzle')
+    const tx = await session(payload, req, expected)
+    const encoded = JSON.stringify([collection, scope, owner, key])
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${encoded}::text, 0))`)
+  }
   async function deliveryQuery(consumer) {
       const db = payload.db
       const table = collectionTable(db, names.deliveries)
@@ -80,7 +90,7 @@ function context(payload, scope, req, layout, names) {
       const { sql, and, eq } = db.name === 'sqlite'
         ? await import('@payloadcms/db-sqlite/drizzle')
         : await import('@payloadcms/db-postgres/drizzle')
-      const tx = await session(payload, req, req.transactionID)
+      const tx = await session(payload, req, expected)
       const status = db.name === 'sqlite'
         ? sql`json_extract(${table.body}, '$.status')`
         : sql`(${table.body}->>'status')`
@@ -142,16 +152,8 @@ function context(payload, scope, req, layout, names) {
       })
       return rows.map(row => row.body).filter(body => body.actor === actor)
     },
-    async lockKey(kind, key) {
-      if (payload.db.name !== 'postgres') {
-        if (payload.db.name !== 'sqlite') throw new ReservationError('lock_unavailable', 503)
-        return
-      }
-      const { sql } = await import('@payloadcms/db-postgres/drizzle')
-      const tx = await session(payload, req, req.transactionID)
-      const lockKey = JSON.stringify([names.claims, scope, kind, key])
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`)
-    },
+    lockKey: (kind, key) => advisoryLock(names.claims, kind, key),
+    lockCommand: (actor, key) => advisoryLock(names.commands, actor, key),
     async queueHead(consumer, claimId) {
       const { docs } = await payload.find({
         ...local, collection: names.deliveries, limit: 1, sort: 'jobRevision',
@@ -214,21 +216,12 @@ function context(payload, scope, req, layout, names) {
       if (row) await payload.update({ ...local, collection: names.deliveries, id: row.id, data })
       else await create(names.deliveries, { identity: hash, ...data })
     },
-    async lockCommand(actor, key) {
-      // Serialize even the first use of a key, before a command row exists.
-      // Under READ COMMITTED the subsequent receipt query gets a fresh snapshot.
-      if (payload.db.name !== 'postgres') return
-      const { sql } = await import('@payloadcms/db-postgres/drizzle')
-      const tx = await session(payload, req, req.transactionID)
-      const lockKey = JSON.stringify([names.commands, scope, actor, key])
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`)
-    },
     async lock(resources, services, editing = false) {
       // Always acquire resources before services, on the same connection.
       const catalog = !editing && resources.length && services.length ? {} : undefined
       for (const [kind, ids] of [['resources', resources], ['services', services]]) {
         if (!ids.length) continue
-        const rows = await lockCatalogRows(payload, req, names[kind], scope, layout, ids,
+        const rows = await lockCatalogRows(payload, req, expected, names[kind], scope, layout, ids,
           editing || kind === 'resources', Boolean(catalog))
         if (catalog) catalog[kind] = rows
       }
@@ -301,16 +294,18 @@ export function createPayloadStorage(payload, {
   const names = collectionNames(collectionPrefix)
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
-  const expected = host?.transactionID
-  const api = context(payload, scope, host, layout, names)
-  // The host owns the lifetime of a joined transaction, including error handling.
-  // Validate the captured session on every operation, including detached reads.
-  const reader = host === undefined ? api : Object.fromEntries(
-    Object.entries(api).map(([name, fn]) => [name, async (...args) => {
-      await session(payload, host, expected)
+  // Payload may start a fresh transaction if a retained method runs after
+  // commit or rollback. Pin every transaction method to its original session.
+  function bind(req, expected) {
+    const api = context(payload, scope, req, layout, names, expected)
+    if (req === undefined) return api
+    return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, async (...args) => {
+      await session(payload, req, expected)
       return fn(...args)
-    }]),
-  )
+    }]))
+  }
+  const expected = host?.transactionID
+  const reader = bind(host, expected)
   const { services, resources, busy, claim, ownerClaims } = reader
   async function joined(work) {
     await session(payload, host, expected)
@@ -321,14 +316,15 @@ export function createPayloadStorage(payload, {
   async function attempt(work, snapshot) {
     const req = await localRequest(payload)
     if (!await initTransaction(req)) throw new ReservationError('transaction_required', 503)
+    const expected = req.transactionID
     try {
       if (snapshot && payload.db.name === 'postgres') {
         const { sql } = await import('@payloadcms/db-postgres/drizzle')
-        const tx = await session(payload, req, req.transactionID)
+        const tx = await session(payload, req, expected)
         await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`)
       }
-      const result = await work(context(payload, scope, req, layout, names))
-      if (req.transactionID == null) throw new ReservationError('transaction_lost', 503)
+      const result = await work(bind(req, expected))
+      await session(payload, req, expected)
       await commitTransaction(req)
       return result
     } catch (error) {

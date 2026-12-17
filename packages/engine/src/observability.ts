@@ -112,15 +112,15 @@ function failure(error: unknown, policies: readonly { code?: string }[]): Reject
   return result
 }
 
-type Handler = (input: never, details?: OperationDetails) => Promise<unknown>
+type Handler<I, R> = (input: I, details?: OperationDetails) => Promise<R>
 
-export function observeOperation(
+export function observeOperation<I, R>(
   observe: ReserveObserver,
   operation: Operation,
   joined: boolean,
   policies: readonly { code?: string }[],
-  run: Handler,
-): Handler {
+  run: Handler<I, R>,
+): Handler<I, R> {
   return async (input) => {
     const start = performance.now()
     const details: OperationDetails = {}
@@ -139,7 +139,7 @@ export function observeOperation(
         }),
         durationMs: performance.now() - start,
       })
-    let result: unknown
+    let result: R
     try {
       result = await run(input, details)
     } catch (error) {

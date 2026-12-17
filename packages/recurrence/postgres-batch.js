@@ -1,11 +1,33 @@
+/** @import { Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, Storage } from '@akariworks/reserve' */
+/** @import { SeriesCreated } from '@akariworks/reserve-contracts/series' */
+
 // One instance per PostgreSQL transaction. Snapshot reads may reuse catalog
 // rows. Writers may reuse only rows already locked by this transaction.
+/**
+ * @template T
+ * @param {Map<string, T>} rows
+ * @param {string[]} ids
+ */
 function subset(rows, ids) {
-  if (ids.every(id => rows.has(id))) return new Map(ids.map(id => [id, rows.get(id)]))
+  /** @type {Map<string, T>} */
+  const selected = new Map()
+  for (const id of ids) {
+    const row = rows.get(id)
+    if (row === undefined) return
+    selected.set(id, row)
+  }
+  return selected
 }
 
-export function snapshotReader(store) {
+/** @param {Storage} store @returns {Storage} */
+function snapshotReader(store) {
+  /**
+   * @template T
+   * @param {(ids: string[]) => Promise<Map<string, T>>} read
+   * @returns {(ids: string[]) => Promise<Map<string, T>>}
+   */
   function cached(read) {
+    /** @type {Map<string, T>} */
     const rows = new Map()
     return async ids => {
       const known = subset(rows, ids)
@@ -18,19 +40,34 @@ export function snapshotReader(store) {
   return { ...store, services: cached(store.services), resources: cached(store.resources) }
 }
 
+/**
+ * @param {import('pg').PoolClient} client
+ * @param {string} scope
+ * @param {Storage} base
+ * @param {boolean} readOnly
+ */
 export function postgresBatch(client, scope, base, readOnly) {
   const reader = readOnly ? snapshotReader(base) : base
+  /** @type {Set<string>} */
   const locked = new Set()
+  /** @type {Map<string, Resource>} */
   const resources = new Map()
+  /** @type {Map<string, Service>} */
   const services = new Map()
+  /** @type {{principal: string, key: string, body: CommandRecord}[]} */
   const commands = []
+  /** @type {ReservationEvent[]} */
   const events = []
+  /** @type {{key: string, body: DeliveryState}[]} */
   const deliveries = []
+  /** @type {SeriesCreated | undefined} */
   let series
+  /** @type {Map<string, Claim> | undefined} */
   let claims
 
   // Only the series view and the initial lock plan use this snapshot. Fetch
   // lazily so single exceptions and receipt replays need no series-wide read.
+  /** @param {string} id */
   async function claim(id) {
     if (!series) return reader.claim(id)
     if (!claims) {
@@ -42,13 +79,14 @@ export function postgresBatch(client, scope, base, readOnly) {
     return claims.get(id)
   }
 
-  function transaction(work) {
+  /** @type {Storage['transaction']} */
+  const transaction = work => {
     return base.transaction(tx => {
       let afterLock = false
       return work({
         ...tx,
-        claim: id => claims && !afterLock ? claims.get(id) : tx.claim(id),
-        services: ids => subset(services, ids) ?? tx.services(ids),
+        claim: async id => claims && !afterLock ? claims.get(id) : tx.claim(id),
+        services: async ids => subset(services, ids) ?? tx.services(ids),
         async lock(ids, serviceIds, editing = false) {
           afterLock = true
           if (!editing && ids.every(id => locked.has(id))) {
@@ -77,6 +115,7 @@ export function postgresBatch(client, scope, base, readOnly) {
 
   return {
     store: { ...reader, claim, transaction },
+    /** @param {SeriesCreated} receipt */
     setSeries(receipt) { series = receipt },
     async flush() {
       if (!commands.length) return

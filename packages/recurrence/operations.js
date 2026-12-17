@@ -1,23 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { createReserveFactory } from '@akariworks/reserve'
+import { effectiveStatus } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { configure, shiftPlan } from '@akariworks/reserve/series-support'
-import { moveSchedule, moveStorage, normalizeShift } from './recurrence-move.js'
+import { prepareSeriesRequest, shiftPlan } from '@akariworks/reserve/series-support'
+import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
 import { previewSeries } from './recurrence-preview.js'
 
-function seriesContext({
-  transaction, scope, actor, timezone = 'UTC', providers = [], offering,
-  rules, plugins, policies, transitionPolicies, definitions, outbox, observe, clock = Date.now,
-}) {
-  const bind = createReserveFactory({ rules, plugins, policies, transitionPolicies, definitions, outbox, observe, clock })
-  const context = { scope: id(scope), principal: id(actor), timezone, providers, offering }
-  return { transaction, scope, actor, timezone, offering, clock, api: store => bind(() => store).forRequest(context) }
+function seriesContext(options) {
+  const { transaction, scope, ...context } = options
+  return { transaction, ...prepareSeriesRequest({ ...context, scope: id(scope) }) }
 }
 
 export async function createSeries(options, input) {
-  const context = { ...options }
-  const { transaction, timezone, offering, api, clock } = seriesContext(context)
+  const ctx = seriesContext(options)
+  const { transaction, timezone, offering, api, clock } = ctx
   fields(input, ['key', 'rule', 'plan', 'autoAssign', 'sameAssignee'])
   const key = id(input.key)
   fields(input.rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
@@ -40,7 +36,7 @@ export async function createSeries(options, input) {
     // Replays use the stored instants even if time zone data changed.
     const slots = previewSeries(rule)
     const common = assignment.sameAssignee
-      ? await chooseCommonAssignee({ ...context, storage: store }, intent, slots)
+      ? await chooseCommonAssignee(store, ctx.options(), intent, slots)
       : undefined
     if (common) requireThat(common.available, common.reason, 409)
     const { bookings } = api(store)
@@ -67,7 +63,7 @@ export async function createSeries(options, input) {
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     for (const { index, startTime, receipt } of occurrences) {
-      if (Date.parse(startTime) < now || (receipt.expiresAt !== null && receipt.expiresAt <= now)) {
+      if (Date.parse(startTime) < now || effectiveStatus(receipt, now) === 'expired') {
         const error = new ReservationError('past', 409)
         error.occurrence = index
         throw error
@@ -122,7 +118,9 @@ export async function changeOccurrence(options, input) {
     const receipt = action === 'cancel'
       ? await bookings.cancel(command)
       : await bookings.reschedule({ ...command, startTime })
-    return { index, receipt }
+    const change = { index, receipt }
+    if (receipt.expiresAt === null) return change
+    return { ...change, verify: () => requireLiveMoves([change], ctx.clock()) }
   })
 }
 
@@ -172,21 +170,33 @@ function skipReason(booking, exception, now) {
 
 export async function previewCancellation(options, { seriesId, fromIndex = 0 }) {
   const series = await getSeries(options, { seriesId })
-  return selectRange(series, fromIndex, (options.clock ?? Date.now)())
+  const { command, skipped } = selectRange(series, fromIndex, (options.clock ?? Date.now)())
+  return { command, skipped }
 }
 
-function selectRange(series, fromIndex, now) {
-  const { seriesId } = series
-  requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < series.rule.count, 'invalid_index')
+function selectRange(series, fromIndex, now, shift) {
+  const { seriesId, revision, rule } = series
+  requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < rule.count, 'invalid_index')
+  const resolve = shift && moveResolver(rule.timeZone, shift, now)
   const targets = []
   const skipped = []
+  const moves = []
   for (const { index, booking, exception } of series.occurrences) {
     if (index < fromIndex) continue
     const reason = skipReason(booking, exception, now)
-    if (reason) skipped.push({ index, reason })
-    else targets.push({ index, revision: booking.revision })
+    const move = !reason && resolve?.(booking, index)
+    if (reason || (resolve && !move)) {
+      skipped.push({ index, reason: reason ?? 'unchanged' })
+      continue
+    }
+    const target = { index, revision: booking.revision }
+    if (move) {
+      target.startTime = move.startTime
+      moves.push({ ...target, id: booking.id, start: move.start })
+    }
+    targets.push(target)
   }
-  return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
+  return { command: { seriesId, revision, fromIndex, targets, ...(shift && { shift }) }, skipped, moves }
 }
 
 function batchCommand(input, moving) {
@@ -208,24 +218,27 @@ function batchCommand(input, moving) {
   return { seriesId, key, revision, fromIndex, targets }
 }
 
-function batchNotice(options, action) {
-  const { settings } = configure({ rules: options.rules, plugins: options.plugins })
-  return action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
-}
-
 function deadlineIssue(now, minutes, source, destination = Infinity) {
   requireThat(Number.isSafeInteger(now), 'invalid_clock')
   if (source <= now || destination <= now) return 'stale_revision'
   if (source - now < minutes * 60000) return 'notice_required'
 }
 
+function requireLiveMoves(moves, now) {
+  const expired = moves.find(({ receipt }) => effectiveStatus(receipt, now) === 'expired')
+  if (expired) throw Object.assign(new ReservationError('pending_expired', 409), { occurrence: expired.index })
+}
+
 // Re-evaluate the earliest source and destination after the last write.
 // A replay returns its committed receipt without applying today's deadlines.
-function batchDeadline(ctx, options, action, earliest, destination) {
-  const minutes = batchNotice(options, action)
+function batchDeadline(ctx, action, earliest, destination, moves = []) {
+  const settings = ctx.options()
+  const minutes = action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
   return () => {
-    const reason = deadlineIssue(ctx.clock(), minutes, earliest, destination)
+    const now = ctx.clock()
+    const reason = deadlineIssue(now, minutes, earliest, destination)
     requireThat(!reason, reason, 409)
+    requireLiveMoves(moves, now)
   }
 }
 
@@ -257,17 +270,17 @@ export async function cancelSeries(options, input) {
     }
     requireThat(occurrences.length === targets.length, 'stale_revision', 409)
     requireThat(occurrences.length > 0, 'no_eligible_occurrences', 409)
-    return { occurrences, verify: batchDeadline(ctx, options, 'cancel', earliest) }
+    return { occurrences, verify: batchDeadline(ctx, 'cancel', earliest) }
   })
 }
 
 async function runMoves(ctx, journal, moves, preview) {
-  const { bookings } = ctx.api(moveStorage(journal, moves, preview))
+  const move = moveOperation(ctx, journal, moves, preview)
   const occurrences = []
   for (const { id, revision, startTime, index } of moves) {
     try {
-      const receipt = await bookings.reschedule({ id, revision, startTime, key: randomUUID() })
-      occurrences.push(preview ? { index, startTime, available: true } : { index, startTime, receipt })
+      const receipt = await move({ id, revision, startTime })
+      occurrences.push({ index, startTime, receipt })
     } catch (error) {
       if (!(error instanceof ReservationError)) throw error
       error.occurrence = index
@@ -283,25 +296,25 @@ export async function previewSeriesMove(options, input) {
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
   const ctx = seriesContext(options)
+  const settings = ctx.options()
   return ctx.transaction(true, async journal => {
-    const store = journal.store
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
-    const view = await seriesView(series, ctx.api(store).bookings)
-    const now = ctx.clock()
-    const selection = selectRange(view, fromIndex, now)
-    const moves = moveSchedule(view, selection, shift, now)
-    const occurrences = await runMoves(ctx, journal, moves, true)
+    const view = await seriesView(series, ctx.api(journal.store).bookings)
+    const { moves, command, skipped } = selectRange(view, fromIndex, ctx.clock(), shift)
+    const occurrences = await runMoves(ctx, journal, moves, settings)
     // runMoves returns one row per move in selection order, including failures.
     // Preserve existing conflicts and only invalidate newly elapsed proposals.
-    const minutes = batchNotice(options, 'reschedule')
+    const minutes = settings.rescheduleNoticeMinutes
     const finished = ctx.clock()
     for (const [i, row] of occurrences.entries()) {
-      if (!row.available) continue
-      const reason = deadlineIssue(finished, minutes, moves[i].start, Date.parse(row.startTime))
-      if (reason) occurrences[i] = { ...row, available: false, reason }
+      if (!row.receipt) continue
+      const { index, startTime, receipt } = row
+      const reason = deadlineIssue(finished, minutes, moves[i].start, Date.parse(startTime)) ??
+        (effectiveStatus(receipt, finished) === 'expired' ? 'pending_expired' : undefined)
+      occurrences[i] = reason ? { index, startTime, available: false, reason } : { index, startTime, available: true }
     }
     const available = occurrences.length > 0 && occurrences.every(row => row.available)
-    return { ...selection, available, occurrences }
+    return { command, skipped, available, occurrences }
   })
 }
 
@@ -313,14 +326,12 @@ export async function rescheduleSeries(options, input) {
     timezone: ctx.timezone, offering: ctx.offering }
   return editSeries(ctx, seriesId, key, intent, async (series, bookings, journal) => {
     const view = await seriesView(series, bookings)
-    const now = ctx.clock()
-    const selection = selectRange(view, fromIndex, now)
-    const moves = moveSchedule(view, selection, shift, now)
-    requireThat(JSON.stringify(selection.command.targets) === JSON.stringify(targets), 'stale_revision', 409)
+    const { moves, command } = selectRange(view, fromIndex, ctx.clock(), shift)
+    requireThat(JSON.stringify(command.targets) === JSON.stringify(targets), 'stale_revision', 409)
     requireThat(moves.length, 'no_eligible_occurrences', 409)
-    const occurrences = await runMoves(ctx, journal, moves, false)
+    const occurrences = await runMoves(ctx, journal, moves)
     const earliest = Math.min(...moves.map(move => move.start))
     const destination = Math.min(...moves.map(move => Date.parse(move.startTime)))
-    return { occurrences, verify: batchDeadline(ctx, options, 'reschedule', earliest, destination) }
+    return { occurrences, verify: batchDeadline(ctx, 'reschedule', earliest, destination, occurrences) }
   })
 }

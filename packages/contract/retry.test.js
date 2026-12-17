@@ -131,3 +131,23 @@ test('permanent delivery errors survive separate module instances without matchi
   await temporary.poll()
   assert.equal(temporary.current().status, 'retry')
 })
+
+test('discarding the webhook body cannot override the HTTP delivery result', async () => {
+  for (const [status, outcome] of [[200, 'delivered'], [410, 'dead'], [503, 'retry']]) {
+    let cancelled = 0
+    const plugin = webhooks({
+      name: consumer,
+      endpoint: 'https://example.test/events',
+      secret: 'private-secret-key',
+      fetch: async () => new Response(new ReadableStream({
+        cancel() { cancelled++; throw Error('body cleanup failed') },
+      }), { status }),
+    })
+    const { poll, current } = await setup(undefined, undefined, plugin)
+    const result = await poll()
+    assert.equal(cancelled, 1)
+    assert.equal(current().status, outcome)
+    if (status === 200) assert.equal(result.delivered, 1)
+    else assert.match(result.failures[0].error.message, new RegExp('HTTP ' + status))
+  }
+})

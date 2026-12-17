@@ -14,7 +14,7 @@ const alternatives = [
   { id: 'b', resources: ['staff1'] },
   { id: 'both', resources: ['staff0', 'staff1'] },
 ]
-test('Same inputs | search vs check vs booking | Europe/Warsaw', async () => {
+test('Same inputs | search, findPlans, check, evaluate and booking | Europe/Warsaw', async () => {
   let decisions = 0, accepted = 0, summaries = 0
   for (const [from, to, midnight, hours] of dates) {
     const ms = min => Date.parse(midnight) + min * 60000
@@ -70,6 +70,14 @@ test('Same inputs | search vs check vs booking | Europe/Warsaw', async () => {
           }
         }
         assert.deepEqual(offers, expected)
+        for (const { id, resources } of alternatives) {
+          const plans = await availability.findPlans({
+            range: query.range, limit: 100,
+            steps: [{ ...common, id: 'visit', resources: { allOf: resources } }],
+          })
+          assert.deepEqual(plans, expected.filter(row => row.alternativeId === id)
+            .map(({ plan, startTime, endTime }) => ({ plan, startTime, endTime })))
+        }
         accepted += expected.length
         const starts = new Set(expected.map(row => row.startTime))
         assert.deepEqual(await availability.search({ ...query, projection: 'summary' }), [
@@ -80,4 +88,31 @@ test('Same inputs | search vs check vs booking | Europe/Warsaw', async () => {
     }
   }
   assert.deepEqual({ decisions, accepted, summaries }, { decisions: 3240, accepted: 252, summaries: 18 })
+})
+
+test('split shifts intersect in order across staff and a mandatory pool', async () => {
+  const seed = catalog()
+  seed.services[0].duration = 15
+  const from = '2032-01-05'
+  const range = { from, to: '2032-01-06' }
+  const shifts = [
+    [['11:00', '12:00'], ['09:00', '10:00'], ['09:45', '10:15']],
+    [['08:00', '09:00'], ['09:30', '09:45'], ['10:00', '11:30']],
+    [['09:00', '10:15'], ['10:30', '11:15'], ['11:30', '12:00']],
+  ]
+  for (const [i, resource] of seed.resources.entries()) {
+    resource.schedules = [{ scheduleType: 'manual', manualSlots: shifts[i].map(([startTime, endTime]) =>
+      ({ date: from, startTime, endTime })) }]
+  }
+  const storage = memoryStorage(seed)
+  const { availability, bookings } = createReservationEngine({
+    storage, actor: 'owner', clock: () => Date.parse('2032-01-01T00:00Z'),
+  })
+  const step = { serviceId: 'visit', resources: { allOf: ['staff0', 'staff1'] } }
+  const slots = await availability.search({ range, ...step })
+  const plans = await availability.findPlans({ range, steps: [{ ...step, id: 'visit' }] })
+  assert.deepEqual(slots.map(s => s.startTime), ['09:30', '10:00', '11:00'].map(t => from + 'T' + t + ':00.000Z'))
+  assert.deepEqual(plans.map(p => p.plan), slots.map(s => s.plan))
+  for (const { plan, startTime } of plans) await bookings.create({ plan, key: startTime })
+  assert.deepEqual(await availability.search({ range, ...step }), [])
 })

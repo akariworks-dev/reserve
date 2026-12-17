@@ -1,3 +1,4 @@
+import type { DeliveryWorker } from './capabilities.js'
 import type {
   DrainOptions,
   EventConsumer,
@@ -11,7 +12,7 @@ import { configurationFields } from './configuration.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import { retryPolicy, isPermanentDeliveryError } from './retry.js'
 import { observeDelivery } from './observability.js'
-import { acknowledge, deliveryKey } from './outbox.js'
+import { acknowledge, deliveryKey, independentStorage } from './outbox.js'
 
 type WorkerOptions = Pick<ReserveOptions, 'storage' | 'clock' | 'delivery' | 'observe'>
 type Dispatch = { scope: string; event: ReservationEvent; signal?: AbortSignal }
@@ -57,10 +58,7 @@ export function createEventDispatcher(consumers: readonly EventConsumer[], worke
   }
 }
 
-export function compileDelivery(
-  handlers: Handlers,
-  { delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>,
-) {
+function deliverySettings({ delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>) {
   configurationFields(delivery, 'delivery', [
     'leaseMs',
     'retryMs',
@@ -74,39 +72,24 @@ export function compileDelivery(
     'invalid_delivery',
   )
   const retry = retryPolicy(delivery)
+  return { clock, observe, retry, leaseMs, retryMs }
+}
+
+export function compileDelivery(handlers: Handlers, options: Omit<WorkerOptions, 'storage'>) {
+  const settings = deliverySettings(options)
   if (handlers.size === 0) return
-  return (open: WorkerOptions['storage']) =>
-    createDeliveryWorker(open, { handlers, clock, observe, retry, leaseMs, retryMs })
+  return (open: WorkerOptions['storage']) => createDeliveryWorker(open, handlers, settings)
 }
 
 function createDeliveryWorker(
   open: WorkerOptions['storage'],
-  {
-    handlers,
-    clock,
-    observe,
-    retry,
-    leaseMs,
-    retryMs,
-  }: {
-    handlers: Handlers
-    clock: () => number
-    observe: WorkerOptions['observe']
-    retry: ReturnType<typeof retryPolicy>
-    leaseMs: number
-    retryMs: number
-  },
+  handlers: Handlers,
+  { clock, observe, retry, leaseMs, retryMs }: ReturnType<typeof deliverySettings>,
 ) {
   function time(offset = 0) {
     const now = clock() + offset
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     return now
-  }
-
-  function storage(scope: string) {
-    const store = open(id(scope))
-    requireThat(store && !store.joined, 'independent_storage_required', 503)
-    return store
   }
 
   const attempt = observeDelivery(observe, send)
@@ -121,7 +104,7 @@ function createDeliveryWorker(
   ) {
     const key = deliveryKey(scope, eventId, name)
     const token = globalThis.crypto.randomUUID()
-    const event = await store.transaction(async (tx) => {
+    const event = await store.transaction(async (tx: DeliveryWorker) => {
       await tx.lockKey('delivery', key)
       const state = await tx.delivery(key)
       if (state?.status === 'delivered') return
@@ -149,7 +132,8 @@ function createDeliveryWorker(
       const now = time()
       requireThat(state?.status !== 'leased' || state.until <= now, 'delivery_in_progress', 409)
       requireThat(state?.status !== 'retry' || state.after <= now, 'retry_later', 409)
-      const until = time(leaseMs)
+      const until = now + leaseMs
+      requireThat(Number.isSafeInteger(until), 'invalid_clock')
       await tx.setDelivery(key, {
         status: 'leased',
         token,
@@ -160,7 +144,7 @@ function createDeliveryWorker(
     })
     if (!event) return false
     async function finish(success: boolean, permanent = false) {
-      await store.transaction(async (tx) => {
+      await store.transaction(async (tx: DeliveryWorker) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(state?.status === 'leased' && state.token === token, 'delivery_lease_lost', 409)
@@ -189,7 +173,7 @@ function createDeliveryWorker(
 
   async function dispatch({ scope, event, signal }: Dispatch) {
     const eventId = id(event.eventId)
-    const store = storage(scope)
+    const store = independentStorage(open(id(scope)))
     await dispatchAll(handlers.keys(), signal, (name) =>
       attempt(store, scope, eventId, name, signal, false),
     )
@@ -199,8 +183,8 @@ function createDeliveryWorker(
   async function drainOutbox({ scope, limit = 25, signal }: DrainOptions): Promise<OutboxReport> {
     requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
     signal?.throwIfAborted()
-    const store = storage(scope)
-    const jobs = await store.transaction((tx) =>
+    const store = independentStorage(open(id(scope)))
+    const jobs = await store.transaction((tx: DeliveryWorker) =>
       tx.dueDeliveries([...handlers.keys()], time(), limit),
     )
     const result: OutboxReport = { delivered: 0, skipped: 0, failures: [] }

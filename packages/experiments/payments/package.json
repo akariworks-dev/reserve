@@ -1,0 +1,15 @@
+{
+  "name": "reserve-payment-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.js",
+    "test:pg": "node --test postgres.js",
+    "test:restore": "node --test restore.js"
+  },
+  "dependencies": {
+    "@payfanout/adapter-stripe-server": "3.0.2",
+    "hyperswitch-prism": "0.8.0",
+    "stripe": "23.3.0"
+  }
+}

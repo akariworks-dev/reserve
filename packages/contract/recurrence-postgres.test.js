@@ -46,6 +46,69 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     return { ctx, counts, single }
   }
 
+  await t.test('single occurrence moves recheck pending expiry after the booking write', async () => {
+    const { ctx, counts } = await setup()
+    const rules = { pendingMs: 1000 }
+    const { seriesId } = await createSeries({ ...ctx, rules }, input)
+    const before = await counts()
+    const command = { seriesId, key: 'move', index: 1, revision: 1, bookingRevision: 1,
+      action: 'reschedule', startTime: '2032-01-06T11:00:00Z' }
+    let now = clock()
+    const options = { ...ctx, rules, clock: () => now, observe(event) {
+      if (event.operation === 'bookings.reschedule') now = clock() + 1000
+    } }
+    await assert.rejects(changeOccurrence(options, command),
+      { code: 'pending_expired', status: 409, occurrence: 1 })
+    assert.deepEqual(await counts(), before)
+    const series = await getSeries(ctx, { seriesId })
+    assert.equal(series.revision, 1)
+    assert.equal(series.occurrences[1].booking.revision, 1)
+    const result = await changeOccurrence({ ...ctx, rules, clock: () => clock() + 999 }, command)
+    assert.equal(result.receipt.expiresAt, clock() + 1000)
+    assert.deepEqual(await changeOccurrence(options, command), result)
+  })
+
+  await t.test('a pending deadline crossed during a batch move invalidates preview and commit', async () => {
+    const { ctx, counts } = await setup()
+    const rules = { pendingMs: 1000, maxActivePerOwner: 3 }
+    const { seriesId, occurrences } = await createSeries({ ...ctx, rules }, input)
+    const before = await counts()
+    let now = clock()
+    const options = { ...ctx, rules, clock: () => now, transitionPolicies: [{
+      code: 'late_move', actions: ['reschedule'], allows: ({ claim }) => {
+        if (claim.id === occurrences.at(-1).receipt.id) now += 1000
+        return true
+      },
+    }] }
+    const move = { seriesId, shift: { time: '11:00' } }
+    const preview = await previewSeriesMove(options, move)
+    assert.equal(preview.available, false)
+    assert.deepEqual(preview.occurrences.map(o => o.reason), Array(3).fill('pending_expired'))
+    now = clock()
+    const command = { ...preview.command, key: 'move' }
+    await assert.rejects(rescheduleSeries(options, command), { code: 'pending_expired', occurrence: 0 })
+    assert.deepEqual(await counts(), before)
+    assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+    const timely = { ...ctx, rules, clock: () => clock() + 999 }
+    const result = await rescheduleSeries(timely, command)
+    assert.deepEqual(result.occurrences.map(o => o.receipt.expiresAt), Array(3).fill(clock() + 1000))
+    assert.deepEqual(await rescheduleSeries(options, command), result)
+  })
+
+  await t.test('short pending timeout cannot leave a partially expired series at commit', async () => {
+    const { ctx, counts } = await setup()
+    let now = clock()
+    const options = { ...ctx, rules: { pendingMs: 1000 }, clock: () => now,
+      observe: event => {
+        if (event.operation === 'bookings.create') now += 500
+      },
+    }
+    await assert.rejects(createSeries(options, input), { code: 'past', occurrence: 0 })
+    assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    const created = await createSeries({ ...ctx, rules: { pendingMs: 1000 } }, input)
+    assert.deepEqual(created.occurrences.map(o => o.receipt.expiresAt), Array(3).fill(clock() + 1000))
+  })
+
   await t.test('a first visit expiring during checkout rolls back the entire series', async () => {
     const { ctx, counts } = await setup()
     let now = clock()
@@ -75,7 +138,11 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       const window = moving ? rescheduleWindow : cancellationWindow
       const plugins = [window({ hours: 1 }), { name: 'clinic', transitionPolicies: [{
         code: 'advance_clock', actions: [action], allows: ({ claim }) => {
-          if (claim.id === occurrences.at(-1).receipt.id) now = deadline + 1
+          if (claim.id === occurrences.at(-1).receipt.id) {
+            now = deadline + 1
+            // Replacing the host configuration must not relax the in-flight deadline.
+            plugins[0] = window({ hours: 0 })
+          }
           return true
         },
       }] }]
@@ -83,6 +150,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       await assert.rejects(run({ ...ctx, plugins, clock: () => now }, command), { code: 'notice_required' })
       assert.deepEqual(await counts(), before)
       assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
+      plugins[0] = window({ hours: 1 })
       const result = await run({ ...ctx, plugins, clock: () => deadline }, command)
       assert.equal(result.revision, 2)
     })
@@ -469,7 +537,11 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     await rescheduleSeries(ctx, { ...fresh.command, key: 'move' })
     const again = await previewSeriesMove(ctx, move)
     assert.equal(again.available, false)
-    assert.deepEqual(again.skipped.slice(-2), [{ index: 4, reason: 'unchanged' }, { index: 5, reason: 'unchanged' }])
+    assert.deepEqual(again.skipped, [...skipped, { index: 4, reason: 'unchanged' }, { index: 5, reason: 'unchanged' }])
+    const mixed = await previewSeriesMove(ctx, { seriesId, shift: { time: '09:00' } })
+    assert.deepEqual(mixed.skipped, [{ index: 0, reason: 'unchanged' }, ...skipped])
+    assert.deepEqual(mixed.command.targets.map(row => row.index), [4, 5])
+    assert.equal('moves' in mixed, false)
     assert.equal((await getSeries(ctx, { seriesId })).occurrences[0].booking.revision, 1)
   })
 

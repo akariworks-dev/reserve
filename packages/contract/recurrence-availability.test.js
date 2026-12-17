@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createReservationEngine, requireCalendar } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
+import { executeSeries } from '@akariworks/reserve-recurrence/adapter'
 import { previewAvailability } from '@akariworks/reserve-recurrence'
 
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
@@ -95,6 +96,54 @@ function assignmentContext(assignment) {
     key: 'doctor', serviceId: 'visit', resources: { anyOf: ['staff0', 'staff1'] }, assignment,
   }] }] }
 }
+
+test('same-assignee creation supports adapters that lock without returning catalog rows', async () => {
+  const { storage, ...settings } = assignmentContext('least-loaded')
+  let reads = 0
+  const context = {
+    ...settings, scope: 'series',
+    transaction: (_, run) => storage.transaction(tx => run({
+      store: { ...tx, joined: true, transaction: work => work({
+        ...tx, lock: async () => {},
+        services: async ids => { reads++; return tx.services(ids) },
+      }) },
+      creation: async () => undefined,
+      saveCreation: async () => {},
+    })),
+  }
+  const created = await executeSeries(context, 'create', { ...delegated, sameAssignee: true, key: 'team' })
+  assert.equal(created.assignee, 'staff0')
+  assert.equal(created.occurrences.length, 3)
+  assert.ok(reads > 0)
+  assert.equal(storage.inspect().claims.size, 3)
+})
+
+test('common assignment and writes share one configuration, replay skips request facts', async () => {
+  const { storage, ...settings } = assignmentContext('least-loaded')
+  const rules = { maxActivePerOwner: 3 }
+  const providers = []
+  let saved
+  const context = {
+    ...settings, scope: 'series', rules, providers,
+    transaction: (_, run) => storage.transaction(tx => run({
+      store: { ...tx, joined: true, transaction: work => work(tx) },
+      creation: async () => {
+        if (saved) return { matches: true, receipt: saved }
+        rules.maxActivePerOwner = 1
+        settings.definitions[0].steps[0].resources.anyOf = ['staff1']
+      },
+      saveCreation: async (_, intent, receipt) => { saved = receipt },
+    })),
+  }
+  const command = { ...delegated, sameAssignee: true, key: 'team' }
+  const created = await executeSeries(context, 'create', command)
+  assert.equal(created.assignee, 'staff0')
+  assert.equal(created.occurrences.length, 3)
+  providers.push({})
+  assert.deepEqual(await executeSeries(context, 'create', command), created)
+  await assert.rejects(previewAvailability({ ...context, storage }, command), { code: 'invalid_provider' })
+  assert.equal(storage.inspect().claims.size, 3)
+})
 
 for (const strategy of ['round-robin', 'least-loaded', 'best-fit']) {
   test(strategy + ' selects per visit or finds a single available specialist across all dates', async () => {

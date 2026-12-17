@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { initTransaction, killTransaction } from 'payload'
 import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
@@ -21,7 +22,7 @@ export async function testSeries(payload, layout) {
   assert.equal(reservationPlugin({ authorize })({}).endpoints.length, 13)
   const { endpoints } = configureSeries(layout)
   assert.equal(endpoints.length, 21)
-  const scope = 'series-' + layout
+  const scope = randomUUID()
   const owner = { scope, principal: 'customer' }
   const store = createPayloadStorage(payload, { scope, layout, collectionPrefix })
   await store.seed(catalog())

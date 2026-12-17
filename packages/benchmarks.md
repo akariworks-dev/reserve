@@ -343,6 +343,31 @@ baseline, copy `contract/planning-benchmark.js` into a built 0.12.0 workspace.
 This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
 Sparse calendars and restrictive policies may require scanning the entire range.
 
+### Foundations planning comparison
+
+Run `npm run benchmark:planning` from `packages/`. The added `fragmented`
+case gives two staff members and one mandatory pool 96 shifts each in
+one day. Each intersection fits one five-minute visit. The benchmark
+checks the count and first start before reporting timings.
+
+Local Node 26.14.0 results are the median of three process medians in ms.
+Each process discarded two warmups and measured eleven calls per case.
+The same script ran before and after the planner changes on Foundations.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| First available | 0.84 | 0.88 |
+| Late first available | 0.52 | 0.54 |
+| Daily summaries | 8.36 | 8.44 |
+| Five two-step plans | 1.10 | 1.18 |
+| Sparse branch | 9.21 | 6.95 |
+| Fragmented shifts | 9.17 | 5.08 |
+
+The two largest reductions occurred with fragmented schedules and sparse
+dependencies. The other medians increased by 0.02 to 0.08 ms. These short
+in-memory samples cannot establish the significance of small differences
+or predict end-to-end latency with storage and concurrent writers.
+
 ### Sparse dependencies
 
 The `sparse-branch` case in `npm run benchmark:planning` requests one three-step
@@ -435,6 +460,18 @@ with `RESERVE_TEST_PG` pointing to an isolated local `reserve_contract` database
 The script leaves fixtures in unique scopes. It measures the native adapter,
 without HTTP, Payload or webhook delivery.
 
+Use the default mode to compare releases that support waitlists. In 1.6,
+add `--joined` to run acceptance and replay in host PostgreSQL transactions
+with a two-minute confirmation deadline. This mode also checks the deadline
+on the winning receipt. Set `RESERVE_WAITLIST_ROUNDS` to a positive integer
+to override the default 21 measured rounds per combination. Two warm-up
+rounds per combination still run. For example, with the disposable database
+URL already set, run the following command for 3,600 measured races.
+
+```sh
+RESERVE_WAITLIST_ROUNDS=600 node contract/waitlist-benchmark.js --joined
+```
+
 Each round submits one entry per client for a single place, then races the
 same number of matching workers. All clients attempt to accept the winning
 offer with different keys. Finally each client repeats the successful command.
@@ -455,3 +492,187 @@ Percentiles use nearest rank. These are local observations, not service targets.
 | Window | 1 | 1.48 / 2.01 | 4.27 / 5.40 | 3.54 / 4.31 | 0.53 / 0.68 |
 | Window | 8 | 3.40 / 4.05 | 9.51 / 14.56 | 5.65 / 6.95 | 1.99 / 3.47 |
 | Window | 16 | 5.65 / 7.90 | 15.38 / 25.12 | 7.52 / 9.62 | 3.68 / 6.49 |
+
+## Waitlist contention across Node processes
+
+Run from `packages/` after `npm run build` on a disposable local PostgreSQL
+database named `reserve_contract`. Set `RESERVE_TEST_PG` as in the previous
+section. The [driver](./contract/waitlist-soak.js) keeps all fixtures.
+Use a dedicated database and check free space before a long test.
+
+```sh
+# Compare one process and two processes with the same worker connection budget.
+for n in 1 2; do
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+done
+
+# Six consecutive windows at maximum closed-loop throughput.
+RESERVE_WINDOWS=6 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+
+# Two hours of repeated bursts targeting one race start per second.
+RESERVE_WINDOWS=24 RESERVE_WINDOW_SECONDS=300 RESERVE_RACE_INTERVAL_MS=1000 \
+  node contract/waitlist-soak.js --diagnostic
+```
+
+The driver splits 16 worker connections evenly across 1, 2 (default), 4, 8
+or 16 processes. One additional connection provisions fixtures, reads final
+state and samples PostgreSQL. One warm-up race precedes the measured windows.
+The default is two 30-second windows with no delay between races.
+
+Each race uses a fresh scope and a single exact preference. The workers share
+one database and compete for one offer. The driver checks priority, a single
+successful conversion, the confirmation deadline, identical replay receipts,
+claim count and the waitlist event counts. Each of the four phases issues 16
+calls. Workers time individual calls locally, excluding IPC. The controller
+includes IPC and setup in window duration. The business clock is fixed.
+This workload does not measure HTTP, flexible preferences or webhook workers.
+
+Each line of JSON reports one window. Latency groups split successful matches
+and acceptances from empty matches and stale revisions. Values are in ms
+except worker RSS in bytes. Nearest-rank p50 and p99 are totals. The p95 object
+contains the total and, with `--diagnostic`, the stages of that specific call.
+They include pool checkout, BEGIN, advisory and row-locking statements, other
+SQL and COMMIT or ROLLBACK. Application work accounts for the remaining time.
+Individual stages are sums within one attempt, never sums of percentiles.
+
+Diagnostics sample active sessions in pg_stat_activity every 25 ms and count
+observed wait events. Worker event loop delay uses a 10 ms resolution. A sample
+can miss a short wait or observe the same wait repeatedly. Statement time
+includes scheduling, transport and execution. Keep the aggregate benchmark for
+historical comparisons. These runs differ in process topology and workload.
+
+### Comparing disjoint queues and competing scans
+
+```sh
+export RESERVE_WINDOW_SECONDS=10 RESERVE_WINDOWS=1
+for n in 1 4 16 16 4 1; do
+  RESERVE_QUEUES=$n node contract/waitlist-soak.js --diagnostic
+done
+node contract/waitlist-soak.js --diagnostic --poll
+```
+
+With RESERVE_QUEUES set, the driver uses a 16-person catalog without a
+mandatory shared room. Each queue has its own staff member. The same 16
+clients split evenly across the queues. Each queue must produce one offer
+for its highest priority owner, one accepted booking and identical replays.
+With 16 queues all clients succeed. There are no empty matches or stale
+revisions, and each race performs more durable writes than with one queue.
+
+Without RESERVE_QUEUES the original shared room fixture remains in use.
+The optional `--poll` mode replaces 16 direct matches with 16 competing
+scans of one queue. The match timing then covers the entire poll including
+expiry, page discovery and any offer attempt. Checkout and SQL stage totals
+span all transactions within that call. An empty scan may indicate that
+another worker already holds the head lock. Never use an empty scan as a
+global signal that the queue is empty.
+
+### PostgreSQL 16 WAL and checkpoint diagnostics
+
+Use a dedicated PostgreSQL 16 instance with `track_wal_io_timing=on`.
+Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag includes
+`--diagnostic` and reads cluster counters without resetting them. Set
+`RESERVE_TEST_PG` to the disposable local database described above.
+
+```sh
+RESERVE_QUEUES=16 RESERVE_WINDOWS=8 RESERVE_WINDOW_SECONDS=10 \
+  node contract/waitlist-soak.js --wal
+```
+
+For a checkpoint comparison, use separate fresh instances with the same
+settings except for `checkpoint_timeout`. The local experiment used 30 seconds
+and the 5-minute default. Both had `track_io_timing=on` and pg_stat_statements
+loaded for a separate, cumulative SQL review. The driver requires no extension.
+
+Each window includes the server settings and differences in pg_stat_wal and
+pg_stat_bgwriter counters. WAL bytes include setup writes within the window
+and other cluster activity. Statistics can lag. Checkpoint write and sync
+times may be reported in a different window from the start of a checkpoint.
+Do not interpret the write time as a pause experienced by each request.
+
+The driver separates write statements (INSERT, UPDATE, DELETE and the native
+claim-saving CTE) from other SQL for diagnostic runs. Earlier results include
+those writes in otherSql. The write and commit durations at p95 belong to the
+call whose **total** is at that percentile. The driver never emits SQL text,
+bound parameters or customer data.
+
+Use a separate disposable PostgreSQL instance for the Payload contract
+suite. Its safety check requires the database name `reserve_contract`,
+and schema synchronization can try to drop views owned by
+`pg_stat_statements` when the extension is installed in `public`.
+
+### Two-hour contention and integrity check
+
+Use an empty, isolated PostgreSQL 16 database with the settings above. The
+following profile pairs 16 clients across eight queues. Each pair competes
+for one offer and retries the winning acceptance. The 500 ms interval is a
+target between race starts. The driver never overlaps races to catch up.
+
+```sh
+RESERVE_PROCESSES=2 RESERVE_QUEUES=8 RESERVE_WINDOWS=120 \
+  RESERVE_WINDOW_SECONDS=60 RESERVE_RACE_INTERVAL_MS=500 \
+  node contract/waitlist-soak.js --wal > soak.jsonl
+```
+
+Check the process exit status before inspecting the final database. With
+no other writers and no previous fixtures, run the following from
+`packages/`. The expected scope count includes the unmeasured warm-up.
+
+```sh
+scopes=$(node --input-type=module -e "
+  import { readFileSync } from 'node:fs'
+  const rows = readFileSync('soak.jsonl', 'utf8').trim().split('\\n').map(line => JSON.parse(line))
+  if (rows.length !== 120 || rows.some((r,i) => r.window !== i+1 || r.queues !== 8)) throw Error('Unexpected run')
+  console.log(1 + rows.reduce((total,row) => total + row.races, 0))
+") && psql -X "$RESERVE_TEST_PG" -v ON_ERROR_STOP=1 -v scopes="$scopes" -v queues=8 \
+  -f contract/waitlist-integrity.sql
+```
+
+The [read-only report](./contract/waitlist-integrity.sql) should return no
+rows. Each row describes a discrepancy. SQL execution alone can succeed
+even when the report finds inconsistencies. The report assumes direct
+matches with the split catalog and a single allocation per booking.
+
+Worker `heapUsed` and `rss` are bytes. The pool snapshot counts total, idle
+and waiting clients between windows. It cannot reveal peak demand during a
+burst. With diagnostics enabled, `atP99` and `slowest` contain the same
+stage detail as `p95`. With `--wal`, `postgres.tableBytes` includes indexes
+and TOAST at the end of each window. Retained scopes grow throughout the
+run. Window percentiles cannot be averaged to recover a run-wide percentile.
+
+### Isolated Linux worker with 1 GiB RAM
+
+The [small worker script](./contract/waitlist-isolated.sh) runs one Node
+process with 16 clients across four queues, targeting a race every two
+seconds. Use it for stability checks. Its timings depend on CPU credits,
+storage and memory pressure and cannot be compared directly with the
+two-process profile. Run on a dedicated Linux VM with Docker, Bash, flock,
+timeout and passwordless sudo for Docker. Keep at least 10 GiB free.
+The script accepts 1 to 1440 minutes and prevents overlapping runs in the
+same directory. Check disk growth before extending a run.
+
+Prepare a standalone consumer from matching local archives. Include the
+engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
+Use a package.json with type module and copy fixtures.js, waitlist-soak.js,
+waitlist-workers.js, waitlist-diagnostics.js, waitlist-integrity.sql and
+waitlist-isolated.sh into contract/. Keep secrets outside this directory.
+Pre-pull the two images on the VM. Start with one minute from the consumer
+directory as a non-root user.
+
+```sh
+sudo docker pull postgres:16.16-alpine
+sudo docker pull node:24-bookworm-slim
+sudo systemd-run --unit=reserve-soak --collect --uid="$(id -un)" \
+  --working-directory="$PWD" /bin/bash contract/waitlist-isolated.sh 1
+sudo journalctl -u reserve-soak --no-pager -n 20
+```
+
+The transient service continues after SSH disconnects. Replace 1 with the
+desired duration after a successful smoke test. To stop it early, run
+`sudo systemctl stop reserve-soak`. Only completed windows reach
+`results/<UTC timestamp>/windows.jsonl`. A successful run also writes
+image IDs, an empty discrepancies file and a status file with the measured
+call count. The SQL check includes the unmeasured warm-up. The exit trap
+removes the worker and disposable PostgreSQL container with its anonymous
+volume. Check Docker after an abrupt VM shutdown or forced termination.
+Keep reports as needed and remove old runs manually.

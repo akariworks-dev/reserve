@@ -1,3 +1,5 @@
+import { verifyTransactionLifetime } from './transaction-lifetime.js'
+import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
 import { localRequest } from '../payload/request.js'
@@ -20,15 +22,20 @@ import { testIntentStorage } from './intent-payload.js'
 test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
   assert.throws(() => reservationCollections({ collectionPrefix: '../bad' }), TypeError)
-  const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections])
+  // Keep the HTTP principal and the seeded indexed catalog in the same fresh scope.
+  const alpha = randomUUID()
+  const beta = randomUUID()
+  const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
-  for (const [scope, layout] of [['alpha', 'indexed'], ['beta', 'embedded']]) {
+  for (const [scope, layout] of [[alpha, 'indexed'], [beta, 'embedded']]) {
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
     await t.test(layout + ' transactional series and SDK', () => testSeries(payload, layout))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' transaction lifetime', () =>
+      verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
       scope: scope + '-contract', serialize: !pg, layout,
     })))
@@ -191,7 +198,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     assert.equal(results.filter(r => r.reason?.code === 'slot_taken').length, 7)
   }
   await t.test('HTTP checkout retries and current state use the same plan', async () => {
-    const scope = 'checkout-http'
+    const scope = randomUUID()
     await createPayloadStorage(payload, { scope, serialize: !pg }).syncCatalog(catalog())
     await loopback(payload, scope, 'embedded', !pg, async api => {
       const [offer, next] = await api.availability.findPlans({ range: query.range, projection: 'starts', limit: 2, steps: [
@@ -213,7 +220,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     })
   })
   await t.test('SDK delegates a single step and converts the stored hold without replacing its assignee', async () => {
-    const scope = 'automatic-http'
+    const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, serialize: !pg })
     await storage.syncCatalog(catalog())
     const configure = options => reservationPlugin({
@@ -236,7 +243,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     }, configure)
   })
   await t.test('best-fit keeps the overlapping time free through SDK and Payload', async () => {
-    const scope = 'best-fit-http'
+    const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, serialize: !pg })
     await storage.syncCatalog(catalog())
     const configure = options => reservationPlugin({
@@ -257,7 +264,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     }, configure)
   })
   await t.test('server offering is enforced through the SDK even without a prior search', async () => {
-    const scope = 'definitions-http'
+    const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, serialize: !pg })
     await storage.syncCatalog(catalog())
     const definition = {
@@ -322,7 +329,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   assert.equal((await client({ id: 1 }).availability.search(query))[0].startTime, '2032-01-05T10:00:00.000Z')
   const [offer] = await api.availability.search({ ...query, projection: 'first' })
   assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
-  await assert.rejects(api.availability.evaluate({ plan: offer.plan, scope: 'beta' }), { status: 400 })
+  await assert.rejects(api.availability.evaluate({ plan: offer.plan, scope: beta }), { status: 400 })
   const held = await api.holds.create({ key: 'sdk-hold', plan: { steps: [{
     id: 'sdk', serviceId: 'visit', resourceIds: ['staff1'], startTime: '2032-01-05T12:00Z',
   }] } })

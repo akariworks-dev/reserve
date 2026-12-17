@@ -1,3 +1,4 @@
+import { verifyTransactionLifetime } from './transaction-lifetime.js'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'
@@ -22,6 +23,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await installTestPostgres(pool)
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
     const scope = randomUUID()
@@ -153,6 +155,28 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await assert.rejects(admin.schedules.replace({ resourceId: 'staff0', schedules, revision: 0 }), { code: 'stale_schedule' })
   const [offer] = await api.availability.search(query)
   const input = { plan: offer.plan, key: 'checkout' }
+  for (const [phase, invalid] of [
+    ['field validation', { ...input, unexpected: true }],
+    ['command parsing', { ...input, key: '' }],
+  ]) {
+    await t.test(`caught ${phase} failure rolls back earlier joined writes`, async () => {
+      const scope = randomUUID()
+      await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+      let rejection
+      await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
+        const bound = createReserve({ storage, clock, outbox: ['crm'] }).forRequest({ ...request, scope })
+        await bound.holds.create(input)
+        await assert.rejects(bound.bookings.create(invalid), error => {
+          rejection = error
+          return error.status === 400
+        })
+      }), error => rejection !== undefined && error === rejection)
+      for (const table of ['claims', 'commands', 'allocations', 'events', 'deliveries']) {
+        const result = await pool.query('SELECT 1 FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
+        assert.equal(result.rowCount, 0, table)
+      }
+    })
+  }
   await t.test('host rollback includes the receipt, allocation, event and queued deliveries', async () => {
     let bound
     const observed = []

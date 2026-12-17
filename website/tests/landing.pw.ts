@@ -213,7 +213,7 @@ test("stable install and preview features stay distinct", async ({page}) => {
   await expect(page.locator("main #install-from-npm")).toBeVisible();
   await expect(page.locator("main")).toContainText("@akariworks/reserve@" + version);
   await page.goto("/payload/");
-  await expect(page.locator("main")).toContainText("Payload 3 support starts with RC6");
+  await expect(page.locator("main")).toContainText("Payload 3 support starts with 1.3.0-rc.6");
   await expect(page.locator("nav.sidebar")).not.toContainText("Payload 3 plugin");
   await page.goto("/changelog/");
   await expect(page.locator("main")).toContainText("Standalone engine " + engineVersion);
@@ -222,6 +222,10 @@ test("stable install and preview features stay distinct", async ({page}) => {
 
 test("the stable guide links series operations and both storage adapters", async ({ page }) => {
   await page.goto("/guides/");
+  await expect(page.getByRole("main").getByRole("link", { name: "upgrade notes" }))
+    .toHaveAttribute("href", "/engine-migrations/#moving-to-150");
+  await expect(page.getByRole("main").getByRole("link", { name: "1.6 preview" }))
+    .toHaveAttribute("href", "/engine-migrations/#moving-to-the-16-preview");
   await page.locator("main table").getByRole("link", { name: "Waitlists" }).click();
   await expect(page.locator("h1")).toHaveText("Waitlists");
   await expect(page.locator("main")).toContainText("@akariworks/reserve-waitlist@" + version);

@@ -8,13 +8,13 @@ import { root, manifest, workspaces, program, workspaceOf, publicApi } from './p
 const allowed = {
   engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
-  calendar: ['@akariworks/reserve', '@akariworks/reserve-contracts'],
+  calendar: ['@akariworks/reserve', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series', '@akariworks/reserve-contracts/waitlist'],
   waitlist: ['@akariworks/reserve', '@akariworks/reserve-contracts/waitlist',
     '@akariworks/reserve-postgres', '@akariworks/reserve-webhooks', 'node:crypto', 'node:util', 'pg'],
   recurrence: [
     '@akariworks/reserve', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
-    '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres', '@akariworks/reserve-testing',
+    '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres',
     'node:crypto', 'pg',
   ],
   'plugin-booking-window': ['@akariworks/reserve/extensions'],
@@ -24,6 +24,7 @@ const allowed = {
 test('standalone imports respect package boundaries, declared dependencies and public exports', () => {
   for (const name of workspaces) {
     const pkg = manifest(name)
+    assert.ok(!pkg.dependencies?.['@akariworks/reserve-testing'], name + ' requires test fixtures at runtime')
     const dir = resolve(root, name)
     const imports = new Set()
     for (const path of readdirSync(dir, { recursive: true })) {
@@ -35,6 +36,12 @@ test('standalone imports respect package boundaries, declared dependencies and p
           assert.ok(target.startsWith(dir + sep), name + '/' + path + ' imports ' + fileName)
         } else imports.add(fileName)
       }
+    }
+    for (const dep of Object.keys(pkg.dependencies ?? {})) {
+      // The public Pool declarations need @types/pg even for type-only imports.
+      const source = dep === '@types/pg' ? 'pg' : dep
+      assert.ok([...imports].some(path => path === source || path.startsWith(source + '/')),
+        name + ' declares an unused dependency ' + dep)
     }
     for (const dep of imports) {
       if (allowed[name]) assert.ok(allowed[name].includes(dep), name + ' imports ' + dep)
@@ -95,4 +102,70 @@ test('all public entry points type-check their own declarations, including trans
 test('public imports, runtime exports and first-party declarations match the reviewed API', async () => {
   const expected = readFileSync(new URL('./public-api.txt', import.meta.url), 'utf8')
   assert.deepEqual((await publicApi()).split('\n'), expected.replaceAll('\r\n', '\n').split('\n'))
+})
+
+test('public re-exports preserve error constructors, route registries and helpers', async () => {
+  const reserve = await import('@akariworks/reserve')
+  const contracts = await import('@akariworks/reserve-contracts')
+  const extensions = await import('@akariworks/reserve/extensions')
+  const storage = await import('@akariworks/reserve/storage')
+  const admin = await import('@akariworks/reserve/admin')
+  const payload = await import('@akariworks/reserve-payload')
+  const sdk = await import('@akariworks/reserve-sdk')
+  const series = await import('@akariworks/reserve-sdk/series')
+  const waitlist = await import('@akariworks/reserve-sdk/waitlist')
+
+  for (const source of [contracts, extensions]) {
+    for (const name of Object.keys(source)) {
+      if (Object.hasOwn(reserve, name)) assert.equal(reserve[name], source[name], name)
+    }
+  }
+  assert.equal(storage.ReservationError, contracts.ReservationError)
+  assert.equal(payload.CatalogCapacityError, admin.CatalogCapacityError)
+  assert.equal(series.ReserveApiError, sdk.ReserveApiError)
+  assert.equal(waitlist.ReserveApiError, sdk.ReserveApiError)
+})
+
+test('runtime imports stay acyclic and optional integrations stay isolated', () => {
+  const entries = new Map()
+  for (const workspace of workspaces) {
+    const pkg = manifest(workspace)
+    for (const [path, entry] of Object.entries(pkg.exports)) {
+      entries.set(pkg.name + path.slice(1), resolve(root, workspace, entry.default))
+    }
+  }
+  const dependencies = new Map()
+  function visit(file, stack = []) {
+    if (dependencies.has(file)) return dependencies.get(file)
+    const cycle = stack.indexOf(file)
+    if (cycle >= 0) {
+      assert.fail([...stack.slice(cycle), file].map(path => path.slice(root.length)).join(' -> '))
+    }
+    const imports = new Set()
+    const source = readFileSync(file, 'utf8')
+    for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+      const dep = fileName.startsWith('.') ? resolve(file, '..', fileName) : entries.get(fileName)
+      if (!fileName.startsWith('.')) imports.add(fileName)
+      if (dep) for (const name of visit(dep, [...stack, file])) imports.add(name)
+    }
+    dependencies.set(file, imports)
+    return imports
+  }
+  for (const [entry, file] of entries) {
+    const imports = visit(file)
+    if (entry === '@akariworks/reserve/series-support' || entry.startsWith('@akariworks/reserve-calendar')) {
+      assert.ok(!imports.has('@akariworks/reserve'), entry + ' loads the full engine')
+      for (const name of imports) assert.ok(!name.startsWith('node:'), entry + ' loads ' + name)
+    }
+    if (entry.endsWith('/adapter')) {
+      for (const dep of ['@akariworks/reserve-postgres', 'pg', 'payload']) {
+        assert.ok(!imports.has(dep), entry + ' loads ' + dep)
+      }
+    }
+    if (entry === '@akariworks/reserve-payload') {
+      for (const name of imports) {
+        assert.doesNotMatch(name, /^@akariworks\/reserve-(recurrence|waitlist)(\/|$)/, entry + ' loads ' + name)
+      }
+    }
+  }
 })

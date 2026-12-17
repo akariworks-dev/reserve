@@ -1,5 +1,15 @@
 # @akariworks/reserve-calendar
 
+## 1.6.0-rc.1
+
+### Patch Changes
+
+- Load the export integration without pulling in the engine root.
+
+- Updated dependencies [35fa866]
+  - @akariworks/reserve@1.6.0-rc.1
+  - @akariworks/reserve-contracts@1.6.0-rc.1
+
 ## 1.5.0
 
 ### Patch Changes

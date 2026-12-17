@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
-import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
+import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
@@ -11,6 +11,10 @@ const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
 assert(['postgres:', 'postgresql:'].includes(url.protocol) && url.hostname === '127.0.0.1' &&
   url.pathname === '/reserve_contract' && !url.search, 'Use an isolated local reserve_contract database')
 const pool = new Pool({ connectionString: url.href, max: 16 })
+const joined = process.argv.includes('--joined')
+const bindOwner = joined ? (await import('@akariworks/reserve-waitlist')).waitlistOwnerInTransaction : null
+const rounds = Number(process.env.RESERVE_WAITLIST_ROUNDS ?? 21)
+assert(Number.isSafeInteger(rounds) && rounds > 0)
 const cases = {
   exact: { plan: visits([stage]) },
   window: { window: { from: stage.startTime, to: '2032-01-05T09:01Z',
@@ -32,7 +36,8 @@ async function race(round, kind, choice, count) {
   const scope = randomUUID()
   const storage = createPostgresStorage(pool, { scope })
   await createAdmin(storage).catalog.apply(catalog())
-  const queue = createWaitlist({ pool, scope, reserve: { clock } })
+  const reserve = joined ? { clock, rules: { pendingMs: 120000 } } : { clock }
+  const queue = createWaitlist({ pool, scope, reserve })
   const label = kind + ',' + count + ','
   const owners = Array.from({ length: count }, (_, i) => queue.forOwner('customer-' + i, i))
   const entries = await concurrent(count, i =>
@@ -42,7 +47,12 @@ async function race(round, kind, choice, count) {
   assert.equal(offers.filter(Boolean).length, 1)
   const offer = offers.find(Boolean)
   assert.equal(offer.entryId, entries.at(-1).entryId)
-  const accept = key => owners.at(-1).accept({ key, entryId: offer.entryId, revision: offer.revision })
+  const accept = key => {
+    const input = { key, entryId: offer.entryId, revision: offer.revision }
+    if (!joined) return owners.at(-1).accept(input)
+    return withPostgresTransaction(pool, tx =>
+      bindOwner(tx, { scope, reserve, owner: 'customer-' + (count - 1) }).accept(input))
+  }
   const results = await concurrent(count, i =>
     measure(round, label + 'accept', async () => {
       try {
@@ -54,6 +64,7 @@ async function race(round, kind, choice, count) {
     }))
   assert.equal(results.filter(Boolean).length, 1)
   const winner = results.findIndex(Boolean)
+  if (joined) assert.equal(results[winner].booking.expiresAt, clock() + reserve.rules.pendingMs)
   await concurrent(count, async () => {
     const replay = await measure(round, label + 'replay', () => accept('accept-' + winner))
     assert.deepEqual(replay, results[winner])
@@ -67,7 +78,7 @@ async function race(round, kind, choice, count) {
 try {
   await installPostgres(pool)
   await installWaitlist(pool)
-  for (let round = -2; round < 21; round++) {
+  for (let round = -2; round < rounds; round++) {
     for (const [kind, choice] of Object.entries(cases)) {
       for (const count of [1, 8, 16]) await race(round, kind, choice, count)
     }

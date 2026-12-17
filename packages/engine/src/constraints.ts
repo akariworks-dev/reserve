@@ -13,6 +13,7 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
     'pendingUntil',
     'rescheduleStatus',
     'holdMs',
+    'pendingMs',
     'maxFlexibleDuration',
   ])
   const {
@@ -20,6 +21,7 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
     pendingUntil = 'end',
     rescheduleStatus = 'preserve',
     holdMs = 300000,
+    pendingMs,
     maxFlexibleDuration = 1440,
   } = rules
   setting(
@@ -30,6 +32,10 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
   )
   setting(['start', 'end'].includes(pendingUntil), 'rules.pendingUntil')
   setting(['preserve', 'pending'].includes(rescheduleStatus), 'rules.rescheduleStatus')
+  setting(
+    pendingMs === undefined || (Number.isSafeInteger(pendingMs) && pendingMs > 0),
+    'rules.pendingMs',
+  )
   setting(Number.isSafeInteger(holdMs) && holdMs > 0, 'rules.holdMs')
   setting(
     Number.isSafeInteger(maxFlexibleDuration) &&
@@ -105,6 +111,7 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
       pendingUntil,
       rescheduleStatus,
       holdMs,
+      pendingMs,
       maxFlexibleDuration,
       maxActivePerOwner: limit,
       cancellationNoticeMinutes: cancel,

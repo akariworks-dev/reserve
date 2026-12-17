@@ -125,6 +125,7 @@ export declare function configure({ rules, plugins, policies, transitionPolicies
         pendingUntil: "start" | "end";
         rescheduleStatus: "pending" | "preserve";
         holdMs: number;
+        pendingMs: number | undefined;
         maxFlexibleDuration: number;
         maxActivePerOwner: number | undefined;
         cancellationNoticeMinutes: number;
@@ -141,6 +142,9 @@ export declare function createAdmin(storage: Storage, { clock, maxFlexibleDurati
     offerings?: readonly CatalogOffering[];
 }): Admin;
 export declare function createEventDispatcher(consumers: readonly EventConsumer[], worker?: WorkerOptions): ({ scope, event, signal }: Dispatch) => Promise<void>;
+export declare function createMovePreview(reader: Reader & {
+    joined?: boolean;
+}, options: Options, observe?: ReserveObserver): (input: MoveInput) => Promise<ProposedState>;
 export declare function createReservationEngine(input: EngineOptions): Engine;
 export declare function createReserve(config: ReserveOptions): Reserve;
 export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions["storage"]) => Reserve;
@@ -188,6 +192,18 @@ export declare function prepare(reader: Reader, plan: NormalizedPlan, options: O
     from: number;
     to: number;
 }>;
+export declare function prepareSeriesRequest({ rules, plugins, policies, transitionPolicies, definitions, outbox, observe, clock, scope, actor, timezone, providers, offering, }: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
+    actor: string;
+    scope?: string;
+}): {
+    options: () => Options;
+    api: (storage: Storage) => Engine;
+    actor: string;
+    timezone: string;
+    offering: string | undefined;
+    clock: () => number;
+    observe: import("./observability.js").ReserveObserver | undefined;
+};
 export declare function ranked(assignment: Assignment, facts: Facts, resources: Map<string, Resource>): string[];
 export declare function requireCalendar({ code, maxAgeMs }: CalendarRequirement): ReservePlugin;
 export declare function rescheduleWindow({ hours }: {
@@ -545,6 +561,7 @@ export type EngineOptions = {
     cancellationNoticeMinutes?: number;
     rescheduleNoticeMinutes?: number;
     holdMs?: number;
+    pendingMs?: number;
     allowDurationOverride?: boolean;
     pendingUntil?: 'start' | 'end';
     rescheduleStatus?: 'preserve' | 'pending';
@@ -570,7 +587,7 @@ export type LockedCatalog = {
     resources: Map<string, Resource>;
     services: Map<string, Service>;
 };
-export type Options = Required<Omit<EngineOptions, 'transitionPolicies' | 'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'maxActivePerOwner'>> & Pick<EngineOptions, 'slotStepMinutes' | 'maxActivePerOwner'> & {
+export type Options = Required<Omit<EngineOptions, 'transitionPolicies' | 'observe' | 'externalBusy' | 'storage' | 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'>> & Pick<EngineOptions, 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'> & {
     transitionPolicies: readonly CompiledTransition[];
     requiredCalendars: readonly CalendarRequirement[];
     outbox?: {
@@ -631,6 +648,7 @@ export type PolicyAllocation = Readonly<{
 export type PolicyStep = Readonly<Omit<NormalizedStep, 'resourceIds'> & {
     resourceIds: readonly string[];
 }>;
+export type ProposedState = Pick<Claim, 'status' | 'expiresAt' | 'lines'>;
 export type QueryWork = Readonly<SearchWork | PlanWork>;
 export type RequestContext = Pick<EngineOptions, 'timezone' | 'providers' | 'policies' | 'transitionPolicies'> & {
     scope: string;
@@ -674,7 +692,7 @@ export type ReserveOptions = Pick<EngineOptions, 'observe' | 'clock' | 'newId' |
     rules?: Rules;
     storage(scope: string): Storage;
 };
-export type Rules = Pick<EngineOptions, 'maxActivePerOwner' | 'slotStepMinutes' | 'holdMs' | 'maxFlexibleDuration' | 'cancellationNoticeMinutes' | 'rescheduleNoticeMinutes' | 'pendingUntil' | 'rescheduleStatus'>;
+export type Rules = Pick<EngineOptions, 'maxActivePerOwner' | 'slotStepMinutes' | 'holdMs' | 'pendingMs' | 'maxFlexibleDuration' | 'cancellationNoticeMinutes' | 'rescheduleNoticeMinutes' | 'pendingUntil' | 'rescheduleStatus'>;
 export type Schedule = {
     active?: boolean;
     exceptions?: Array<{
@@ -1516,8 +1534,8 @@ export declare function memoryStorage(seed: Catalog & {
 export declare function verifyStorage(storage: Storage): Promise<void>;
 
 @akariworks/reserve-waitlist
-JS createWaitlist:function createWaitlistHandler:function installWaitlist:function
-TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations
+JS createWaitlist:function createWaitlistHandler:function installWaitlist:function waitlistOwnerInTransaction:function
+TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations waitlistOwnerInTransaction
 
 @akariworks/reserve-waitlist declarations
 export declare function bindWaitlist(options: WaitlistOptions, transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist;
@@ -1530,6 +1548,9 @@ export declare function createWaitlistHandler(options: {
 }): (request: Request) => Promise<Response>;
 export declare function installWaitlist(pool: Pool): Promise<void>;
 export declare function respond(request: Pick<Request, 'headers' | 'json'>, route: (typeof import('@akariworks/reserve-contracts/waitlist').waitlistOperations)[number], resolveOwner: (request: Pick<Request, 'headers' | 'json'>, name: keyof WaitlistApi) => OwnerQueue | null | Promise<OwnerQueue | null>, joined?: boolean): Promise<Response>;
+export declare function waitlistOwnerInTransaction(tx: Parameters<Parameters<typeof withPostgresTransaction>[1]>[0], options: Omit<WaitlistOptions, 'webhook'> & {
+    owner: string;
+}): Pick<OwnerQueue, 'get' | 'accept'>;
 export interface Journal {
     store: Storage;
     replay(actor: string, key: string): Promise<{
@@ -1630,8 +1651,8 @@ JS ConfigurationError:function PermanentDeliveryError:function cancellationWindo
 TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicyStep ReservationEvent ReservePlugin Transition TransitionContext TransitionPolicy TransitionRule cancellationWindow definePlugin ownerQuota requireCalendar rescheduleWindow
 
 @akariworks/reserve/series-support
-JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function definitions:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function prepare:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
-TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure definitions getDayKeyInTimezone isValidDayKey isValidTimezone prepare ranked shiftPlan snapshot validateTimezone
+JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function definitions:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
+TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview definitions getDayKeyInTimezone isValidDayKey isValidTimezone prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
 JS ReservationError:function

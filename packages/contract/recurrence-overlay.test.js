@@ -1,0 +1,52 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { memoryStorage } from '@akariworks/reserve-testing'
+import { proposals } from '../recurrence/proposals.js'
+import { createReservationEngine } from '@akariworks/reserve'
+import { moveOperation } from '../recurrence/recurrence-move.js'
+import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
+import { catalog, clock, stage, visits } from './fixtures.js'
+
+test('proposal occupancy matches the former memory store at exact buffer and expiry boundaries', async () => {
+  const store = memoryStorage({ resources: [], services: [] })
+  const overlay = proposals()
+  for (const [id, expiresAt] of [['a', 100], ['b', null]]) {
+    const claim = { id, status: 'pending', expiresAt, lines: [
+      { resource: 'room', blockedStart: 10, blockedEnd: 30, units: 2 },
+      { resource: id, blockedStart: 15, blockedEnd: 25, units: 1 },
+    ] }
+    overlay.add(claim)
+    await store.transaction(tx => tx.save(claim))
+  }
+  for (const ids of [['a'], ['b'], ['room'], ['room', 'a', 'b'], ['other']]) {
+    for (const now of [99, 100, 101]) {
+      for (const [from, to] of [[0, 10], [0, 11], [12, 15], [25, 30], [30, 40], [0, 40]]) {
+        const sort = rows => rows.sort((a, b) => a.resource.localeCompare(b.resource))
+        assert.deepEqual(sort(await overlay.busy(ids, from, to, now)), sort(await store.busy(ids, from, to, now)))
+      }
+    }
+  }
+})
+
+test('move previews use only reads and stage allocations only after policy approval', async () => {
+  const store = memoryStorage(catalog())
+  const options = { clock, actor: 'owner' }
+  const { bookings } = createReservationEngine({ ...options, storage: store })
+  const at = hour => '2032-01-05T' + hour + ':00:00Z'
+  const moves = []
+  for (const hour of ['09', '10', '11']) {
+    const plan = visits([{ ...stage, startTime: at(hour) }])
+    const { id, revision } = await bookings.create({ key: hour, plan })
+    moves.push({ id, revision, startTime: at('14') })
+  }
+  const before = store.inspect()
+  const journal = { busy: store.busy, store: { ...store, transaction: () => assert.fail('write') } }
+  const events = []
+  const settings = prepareSeriesRequest({ ...options, transitionPolicies: [({ claim }) => claim.id !== moves[0].id] }).options()
+  const preview = moveOperation({ observe: event => events.push(event.operation) }, journal, moves, settings)
+  await assert.rejects(preview(moves[0]), { code: 'transition_denied' })
+  assert.deepEqual(await preview(moves[1]), { status: 'pending', expiresAt: null })
+  await assert.rejects(preview(moves[2]), { code: 'slot_taken' })
+  assert.deepEqual(events, Array(3).fill('bookings.previewReschedule'))
+  assert.deepEqual(store.inspect(), before)
+})

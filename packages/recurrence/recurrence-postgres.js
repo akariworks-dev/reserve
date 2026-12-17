@@ -92,7 +92,11 @@ function postgres({ pool, scope, actor }) {
   })
 }
 
-const bind = operation => (options, input) => operation({ ...options, transaction: postgres(options) }, input)
+export function postgresContext(options) {
+  return { ...options, transaction: postgres(options) }
+}
+
+const bind = operation => (options, input) => operation(postgresContext(options), input)
 export const createSeries = bind(operations.createSeries)
 export const getSeries = bind(operations.getSeries)
 export const changeOccurrence = bind(operations.changeOccurrence)

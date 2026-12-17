@@ -2,6 +2,7 @@ import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { bindWaitlist } from './adapter.js'
 export { createWaitlistHandler } from './http.js'
 
+/** @param {import('pg').Pool} pool */
 export async function installWaitlist(pool) {
   await pool.query(`
     CREATE SCHEMA IF NOT EXISTS reserve_waitlist;
@@ -35,14 +36,41 @@ export async function installWaitlist(pool) {
       (scope, due_at, event_id) WHERE due_at IS NOT NULL;`)
 }
 
+/** @param {import('./index.js').WaitlistOptions & {pool: import('pg').Pool}} options */
 export function createWaitlist({ pool, scope, ...options }) {
   return bindWaitlist({ ...options, scope }, work =>
     withPostgresTransaction(pool, ({ client, storage }) => work(journal(client, storage(scope), scope))))
 }
 
+// Start the joined operation before input validation. Even a rejection before
+// the first journal read must roll back earlier writes if the host catches it.
+/** @type {typeof import('./index.js').waitlistOwnerInTransaction} */
+export function waitlistOwnerInTransaction(tx, { scope, owner, ...options }) {
+  const store = tx.storage(scope)
+  const customer = bindWaitlist({ ...options, scope }, work =>
+    work(journal(tx.client, store, scope))).forOwner(owner)
+  return {
+    get: entryId => store.transaction(() => customer.get(entryId)),
+    accept: input => store.transaction(() => customer.accept(input)),
+  }
+}
+
+const waitingHead = `FROM reserve_waitlist.entries
+  WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
+  ORDER BY priority DESC, joined_at, entry_id LIMIT 1`
+
+/** @typedef {import('./adapter.js').Journal} Journal */
+/**
+ * @param {import('pg').PoolClient} client
+ * @param {import('@akariworks/reserve').Storage} store
+ * @param {string} scope
+ * @returns {Journal & {tryNext: Journal['next']}}
+ */
 function journal(client, store, scope) {
+  /** @param {string} sql @param {...unknown} args */
   const rows = async (sql, ...args) => (await client.query(sql, [scope, ...args])).rows
-  const one = async (...args) => (await rows(...args))[0]
+  /** @param {string} sql @param {...unknown} args */
+  const one = async (sql, ...args) => (await rows(sql, ...args))[0]
   return {
     store,
     async replay(actor, key) {
@@ -73,10 +101,16 @@ function journal(client, store, scope) {
         VALUES ($2,$1,$3,$4,$5,$6)`, eventId, entryId, revision, status, expiresAt)
     },
     next(queue, now) {
-      // Wait for the first candidate. SKIP LOCKED could bypass a higher priority entry.
+      // Direct matches wait so competing calls can fill additional places.
+      return one(`SELECT state, owner_id AS owner ${waitingHead} FOR UPDATE`, queue, now)
+    },
+    tryNext(queue, now) {
+      // Select exactly one head before skipping locks. If it is locked or has
+      // changed state, defer the whole queue instead of bypassing priority.
       return one(`SELECT state, owner_id AS owner FROM reserve_waitlist.entries
-        WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
-        ORDER BY priority DESC, joined_at, entry_id LIMIT 1 FOR UPDATE`, queue, now)
+        WHERE scope=$1 AND entry_id=(SELECT entry_id ${waitingHead})
+          AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
+        FOR UPDATE SKIP LOCKED`, queue, now)
     },
     due(now, limit) {
       return rows(`SELECT state FROM reserve_waitlist.entries WHERE scope=$1 AND due_at <= $2
@@ -88,19 +122,24 @@ function journal(client, store, scope) {
         ORDER BY queue, priority DESC, joined_at, entry_id LIMIT $4`, after, now, limit)
     },
     async claim(now, until, token) {
-      const row = await one(`SELECT e.event_id AS "eventId", e.entry_id AS "entryId", e.revision,
-        e.status, e.expires_at AS "expiresAt", e.attempts, a.state->>'status' AS current
+      // Lock only the earliest unfinished revision per entry. Return the
+      // incremented attempt count from the same statement that grants the lease.
+      const row = await one(`WITH candidate AS (
+        SELECT e.event_id, a.state->>'status' AS current
         FROM reserve_waitlist.outbox e JOIN reserve_waitlist.entries a USING (scope,entry_id)
         WHERE e.scope=$1 AND e.due_at <= $2 AND NOT EXISTS (
           SELECT 1 FROM reserve_waitlist.outbox earlier WHERE earlier.scope=e.scope
           AND earlier.entry_id=e.entry_id AND earlier.revision<e.revision AND earlier.due_at IS NOT NULL)
-        ORDER BY e.due_at, e.event_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED`, now)
+        ORDER BY e.due_at, e.event_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED
+      )
+      UPDATE reserve_waitlist.outbox e SET due_at=$3, token=$4, attempts=e.attempts+1
+      FROM candidate c WHERE e.scope=$1 AND e.event_id=c.event_id
+      RETURNING e.event_id AS "eventId", e.entry_id AS "entryId", e.revision,
+        e.status, e.expires_at AS "expiresAt", e.attempts, c.current`, now, until, token)
       if (!row) return
-      await rows(`UPDATE reserve_waitlist.outbox SET due_at=$3, token=$4, attempts=attempts+1
-        WHERE scope=$1 AND event_id=$2`, row.eventId, until, token)
       const { attempts, current, ...event } = row
       if (event.expiresAt !== null) event.expiresAt = Number(event.expiresAt)
-      return { event, current, attempts: attempts + 1 }
+      return { event, current, attempts }
     },
     async finish(eventId, token, outcome, due) {
       return !!await one(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5

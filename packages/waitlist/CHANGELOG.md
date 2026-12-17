@@ -1,5 +1,23 @@
 # @akariworks/reserve-waitlist
 
+## 1.6.0-rc.1
+
+### Minor Changes
+
+- 35fa866: Add `waitlistOwnerInTransaction` to read and accept an offer in a host's
+  existing Reserve PostgreSQL transaction. Host writes, booking conversion,
+  command receipts and outgoing events commit or roll back together.
+
+### Patch Changes
+
+- Let PostgreSQL polling skip blocked queues without bypassing the highest-priority entry. Claim webhook delivery leases in one statement.
+
+- Updated dependencies [35fa866]
+  - @akariworks/reserve@1.6.0-rc.1
+  - @akariworks/reserve-webhooks@1.6.0-rc.1
+  - @akariworks/reserve-postgres@1.6.0-rc.1
+  - @akariworks/reserve-contracts@1.6.0-rc.1
+
 ## 1.5.0
 
 ### Minor Changes

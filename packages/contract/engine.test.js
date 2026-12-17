@@ -10,6 +10,33 @@ function setup(seed = catalog(), options = {}) {
   return { storage, ...createReservationEngine({ storage, clock, actor: 'alice', ...options }) }
 }
 
+test('only joined writes enter the transaction before input validation', async () => {
+  for (const joined of [false, true]) {
+    let calls = 0
+    const storage = {
+      joined,
+      async transaction(run) {
+        calls++
+        return run({})
+      },
+    }
+    const { bookings, holds, availability } = createReservationEngine({ storage, clock, actor: 'alice' })
+    for (const write of [
+      bookings.create, bookings.confirm, bookings.cancel, bookings.reschedule,
+      holds.create, holds.convert, holds.release,
+    ]) {
+      for (const input of [{ unexpected: true }, { key: '' }]) {
+        const before = calls
+        await assert.rejects(write(input), { status: 400 })
+        assert.equal(calls - before, joined ? 1 : 0)
+      }
+    }
+    const before = calls
+    await assert.rejects(availability.search({ unexpected: true }), { status: 400 })
+    assert.equal(calls, before)
+  }
+})
+
 test('required pool is enforced by search, holds and bookings for every staff member', async () => {
   const e = setup()
   const cmd = { key: 'a', plan: visits([stage]) }

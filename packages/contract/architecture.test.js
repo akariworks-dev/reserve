@@ -1,7 +1,8 @@
+import { verifyTransactionLifetime } from './transaction-lifetime.js'
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createEventDispatcher, createReserve } from '@akariworks/reserve'
+import { capacityConflicts, createEventDispatcher, createReserve } from '@akariworks/reserve'
 import { operations } from '@akariworks/reserve-contracts'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
@@ -10,6 +11,19 @@ import { catalog, clock, query, stage, visits } from './fixtures.js'
 const identity = { scope: 'alpha', principal: 'customer' }
 const request = { ...query, resources: { allOf: ['staff0', 'staff1'] }, projection: 'first' }
 const parallel = visits([stage, { ...stage, resource: 'staff1' }])
+
+test('capacityConflicts reports future peaks only for the requested resources', () => {
+  const rows = [
+    { resource: 'staff', blockedStart: 0, blockedEnd: 10, units: 5 },
+    { resource: 'staff', blockedStart: 5, blockedEnd: 20, units: 2 },
+    { resource: 'staff', blockedStart: 15, blockedEnd: 25, units: 1 },
+    { resource: 'staff', blockedStart: 20, blockedEnd: 30, units: 2 },
+    { resource: 'other', blockedStart: 10, blockedEnd: 30, units: 4 },
+  ]
+  const check = quantity => capacityConflicts([{ id: 'staff', quantity }], rows, 10)
+  assert.deepEqual(check(2), [{ resource: 'staff', quantity: 2, peak: 3 }])
+  assert.deepEqual(check(3), [])
+})
 
 test('one offer is immediately usable for evaluation, hold and conversion without disclosing the pool', async () => {
   const store = memoryStorage(catalog())
@@ -143,4 +157,5 @@ test('SDK and engine expose exactly the operations in the browser contract', () 
   }
 })
 
+test('in-memory transaction lifetime', () => verifyTransactionLifetime(memoryStorage({ services: [], resources: [] })))
 test('in-memory storage contract', () => verifyStorage(memoryStorage({ services: [], resources: [] })))

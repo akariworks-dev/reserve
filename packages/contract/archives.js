@@ -82,6 +82,11 @@ try {
     ...install, '--offline',
     ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks', 'calendar'])),
   ])
+  const guide = await readFile('../docs/getting-started.md', 'utf8')
+  const visit = guide.match(/^```js\n([\s\S]*?)^```/m)?.[1]
+  if (!visit) throw Error('Missing visit.mjs in the quick start')
+  await writeFile(join(cwd, 'visit.mjs'), visit)
+  run(['visit.mjs'])
   run([
     '--input-type=module',
     '-e',
@@ -121,6 +126,8 @@ try {
     { recursive: true },
   )
   await cp('contract/fixtures.js', join(cwd, 'fixtures.js'))
+  await cp('contract/pending.test.js', join(cwd, 'pending.test.js'))
+  run(['--test', 'pending.test.js'])
   await writeFile(
     join(cwd, 'extension.ts'),
     `
@@ -190,7 +197,8 @@ try {
   }
   run(['--input-type=module', '-e', `
     import assert from 'node:assert/strict'
-    import { createWaitlistHandler } from '@akariworks/reserve-waitlist'
+    import { createWaitlistHandler, waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
+    assert.equal(typeof waitlistOwnerInTransaction, 'function')
     import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
     const handler = createWaitlistHandler({ resolveOwner: () => null })
     const client = createWaitlistClient({

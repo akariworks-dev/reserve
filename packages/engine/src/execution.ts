@@ -1,3 +1,5 @@
+import type { Action } from './lifecycle.js'
+import type { BookingWriter } from './capabilities.js'
 import {
   id,
   mapOperations,
@@ -11,8 +13,6 @@ import {
   previewReschedule,
   parseCommand,
   applyCommand,
-  type Action,
-  type CommandInput,
 } from './commands.js'
 import { observeOperation, type OperationDetails, type ReserveObserver } from './observability.js'
 import { scheduleDeliveries } from './outbox.js'
@@ -50,34 +50,30 @@ const handlers = {
   'holds.release': 'release',
 } satisfies Registry
 
-async function write(
-  storage: Storage,
+async function executeCommand(
+  tx: BookingWriter,
   options: Options,
-  action: Action,
-  input: CommandInput,
+  command: ReturnType<typeof parseCommand>,
   details?: OperationDetails,
 ): Promise<Receipt> {
   const { actor, principal } = options
-  const command = parseCommand(action, input, options)
-  const { key, intent } = command
-  return storage.transaction(async (tx) => {
-    await tx.lockCommand(principal, key)
-    const prior = await tx.command(principal, key)
-    if (prior) {
-      requireThat(prior.intent === intent, 'key_reused', 409)
-      if (details) details.replayed = true
-      return prior.receipt
-    }
+  const { action, key, intent } = command
+  await tx.lockCommand(principal, key)
+  const prior = await tx.command(principal, key)
+  if (prior) {
+    requireThat(prior.intent === intent, 'key_reused', 409)
+    if (details) details.replayed = true
+    return prior.receipt
+  }
 
-    if (options.maxActivePerOwner) await tx.lockKey('owner', actor)
-    const { claim, receipt, now } = await applyCommand(tx, options, command)
-    await tx.save(claim)
-    await tx.record(principal, key, { intent, receipt })
-    const event = { ...receipt, principal, eventId: id(options.newId()), action, occurredAt: now }
-    await tx.enqueue(event)
-    if (options.outbox) await scheduleDeliveries(tx, options.outbox, event)
-    return receipt
-  })
+  if (options.maxActivePerOwner) await tx.lockKey('owner', actor)
+  const { claim, receipt, now } = await applyCommand(tx, options, command)
+  await tx.save(claim)
+  await tx.record(principal, key, { intent, receipt })
+  const event = { ...receipt, principal, eventId: id(options.newId()), action, occurredAt: now }
+  await tx.enqueue(event)
+  if (options.outbox) await scheduleDeliveries(tx, options.outbox, event)
+  return receipt
 }
 
 export function bindOperations(
@@ -90,10 +86,22 @@ export function bindOperations(
   return mapOperations(({ operation, validate }) => {
     const handler = handlers[operation]
     const run = async (input: never, details?: OperationDetails) => {
-      validate(input)
-      return typeof handler === 'string'
-        ? write(storage, options, handler, input, details)
-        : handler(storage, options, input, details)
+      if (typeof handler !== 'string') {
+        validate(input)
+        return handler(storage, options, input, details)
+      }
+
+      const prepare = () => {
+        validate(input)
+        return parseCommand(handler, input, options)
+      }
+      // A joined transaction must see even pre-SQL failures. Standalone calls
+      // can reject malformed input before checking out a connection.
+      if (storage.joined) {
+        return storage.transaction(async (tx) => executeCommand(tx, options, prepare(), details))
+      }
+      const command = prepare()
+      return storage.transaction((tx) => executeCommand(tx, options, command, details))
     }
     return observe
       ? observeOperation(observe, operation, storage.joined === true, diagnostics, run)

@@ -1,20 +1,16 @@
+import { id, requireThat } from '@akariworks/reserve-contracts'
+import { createAdmin } from './admin.js'
 import { bindOperations } from './execution.js'
+import { compile } from './factory.js'
+import { outboxManagement } from './outbox.js'
+import type { Reserve, ReserveOptions } from './types.js'
+
 export type { QueryWork } from './queryWork.js'
 export type { ReserveObservation, ReserveObserver } from './observability.js'
 export { createReserveMetrics } from './metrics.js'
-import { constraints } from './constraints.js'
-import { configurationFields, setting } from './configuration.js'
 export { ConfigurationError } from './configuration.js'
-import { compileDelivery } from './events.js'
 export { PermanentDeliveryError } from './retry.js'
-import { inspectOutbox, outboxTargets, recovery } from './outbox.js'
-import { definitions, type Offering } from './definitions.js'
 export type { BookingDefinition } from './definitions.js'
-import type { EngineOptions, ReserveOptions, Reserve, Options } from './types.js'
-import { id, requireThat, type Engine } from '@akariworks/reserve-contracts'
-import { validateTimezone } from './utilities/timezoneUtils.js'
-import { calendarFacts } from './facts.js'
-import { createAdmin } from './admin.js'
 export type {
   BookingPolicy,
   TransitionRule,
@@ -23,7 +19,6 @@ export type {
   CalendarRequirement,
 } from './extensions.js'
 export { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from './constraints.js'
-import { configure, registry } from './plugins.js'
 
 export type {
   DeliveryState,
@@ -62,133 +57,38 @@ export type { CatalogIssue } from './catalogCheck.js'
 export { validateCatalog, validateSchedules } from './catalog.js'
 export { importClaims } from './import.js'
 export { capacityConflicts } from './impact.js'
-export { effectiveStatus } from './lifecycle.js'
+export { effectiveStatus } from './domain/claimStatus.js'
 export * from '@akariworks/reserve-contracts'
-
-export function createReservationEngine(input: EngineOptions): Engine {
-  return engine(input)
-}
-function engine(
-  {
-    storage,
-    observe,
-    actor,
-    timezone = 'UTC',
-    policies = [],
-    clock = Date.now,
-    allowDurationOverride = false,
-    allowOffGrid = false,
-    allowExpiredReschedule = false,
-    transitionPolicies = [],
-    principal = actor,
-    providers = [],
-    externalBusy,
-    newId = () => globalThis.crypto.randomUUID(),
-    ...localRules
-  }: EngineOptions,
-  offering?: Offering,
-  outbox?: Options['outbox'],
-  extensions?: Omit<ReturnType<typeof configure>, 'consumers'>,
-): Engine {
-  const { settings, calendars } = extensions ?? constraints(localRules, [])
-  validateTimezone(timezone)
-  const rules = registry(policies, transitionPolicies, extensions?.defaults)
-  requireThat(externalBusy === undefined, 'use_calendar_snapshots')
-  const options: Options = {
-    ...settings,
-    offering,
-    outbox,
-    allowDurationOverride,
-    allowOffGrid: allowOffGrid === true,
-    allowExpiredReschedule: allowExpiredReschedule === true,
-    ...rules,
-    requiredCalendars: calendars,
-    actor: id(actor),
-    clock,
-    timezone,
-    newId,
-    principal: id(principal),
-    providers: calendarFacts(providers),
-  }
-  return bindOperations(storage, options, observe)
-}
+export { createReservationEngine } from './factory.js'
 
 export function createReserve(config: ReserveOptions): Reserve {
   const { storage, ...options } = config
   return createReserveFactory(options)(storage)
 }
 
-// Request-bound adapters compile the registry once and inject a fresh transaction per request.
 export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
-  configurationFields(config, '', [
-    'clock',
-    'newId',
-    'observe',
-    'rules',
-    'definitions',
-    'delivery',
-    'outbox',
-    'plugins',
-    'policies',
-    'transitionPolicies',
-  ])
-  const { clock, newId, observe } = config
-  for (const [key, fn] of Object.entries({ clock, newId, observe })) {
-    setting(fn === undefined || typeof fn === 'function', key)
-  }
-  const { consumers, ...extensions } = configure(config)
-  const bindDelivery = compileDelivery(consumers, { clock, observe, delivery: config.delivery })
-  const targets = outboxTargets(config.outbox)
-  const { select, catalog } = definitions(config.definitions)
+  const { request, clock, observe, bindDelivery, catalog, settings } = compile(config)
   return (storage: ReserveOptions['storage']): Reserve => {
     requireThat(typeof storage === 'function', 'invalid_storage_factory')
     return {
-      ...recovery(storage, clock),
-      inspectOutbox: ({ scope, consumer }) => inspectOutbox(storage(id(scope)), consumer, clock),
+      ...outboxManagement(storage, clock),
       ...bindDelivery?.(storage),
-      forRequest({
-        scope,
-        principal,
-        owner = principal,
-        offering,
-        grants = {},
-        timezone,
-        providers,
-        externalBusy,
-        policies = [],
-        transitionPolicies = [],
-      }) {
+      forRequest(context) {
+        const { scope, principal, owner = principal, grants = {}, externalBusy } = context
         requireThat(externalBusy === undefined, 'use_calendar_snapshots')
         id(principal)
         id(owner)
         requireThat(principal === owner || grants.actForOwner === true, 'forbidden', 403)
-        return engine(
-          {
-            storage: storage(id(scope)),
-            actor: owner,
-            principal,
-            clock,
-            newId,
-            observe,
-            timezone,
-            providers,
-            policies,
-            transitionPolicies,
-            allowDurationOverride: grants.allowDurationOverride === true,
-            allowOffGrid: grants.allowOffGrid === true,
-            allowExpiredReschedule: grants.allowExpiredReschedule === true,
-          },
-          select(offering),
-          targets && { scope, targets },
-          extensions,
-        )
+        const store = storage(id(scope))
+        const options = request({ scope, principal, owner, grants }, context)
+        return bindOperations(store, options, observe)
       },
       forAdmin({ scope, grants }) {
         requireThat(grants?.manageCatalog === true, 'forbidden', 403)
         return createAdmin(storage(id(scope)), {
           clock,
           offerings: catalog,
-          maxFlexibleDuration: extensions.settings.maxFlexibleDuration,
+          maxFlexibleDuration: settings.maxFlexibleDuration,
         })
       },
     }
