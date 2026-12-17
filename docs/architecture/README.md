@@ -3,6 +3,7 @@
 - [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
 - [Public API review](./public-api.md) inventories all entry points, shared exports and compatibility candidates.
 - [Host API and Core experiments](./api-core.md) evaluates a narrower server API and four optional libraries.
+- [Integrated 2.0 trial](../../packages/experiments/api-v2/README.md) compares private archives, host migration and adapter compatibility.
 
 Use the [integration guide](../../packages/integration.md) for current setup instructions. The first rehearsal and early readiness review document earlier builds.
 
