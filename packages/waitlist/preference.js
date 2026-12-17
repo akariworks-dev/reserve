@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve'
+import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
 
 export function preference(input) {
   fields(input, ['key', 'plan', 'window'])

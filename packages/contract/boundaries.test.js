@@ -10,7 +10,7 @@ const allowed = {
   contracts: [],
   calendar: ['@akariworks/reserve', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series', '@akariworks/reserve-contracts/waitlist'],
-  waitlist: ['@akariworks/reserve', '@akariworks/reserve-contracts/waitlist',
+  waitlist: ['@akariworks/reserve', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
     '@akariworks/reserve-postgres', '@akariworks/reserve-webhooks', 'node:crypto', 'node:util', 'pg'],
   recurrence: [
     '@akariworks/reserve', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { requireThat } from '@akariworks/reserve'
+import { requireThat } from '@akariworks/reserve-contracts'
 import { createWebhookSender } from '@akariworks/reserve-webhooks'
 
 // Resolve the marker across engine copies. A hostile thrown object must never

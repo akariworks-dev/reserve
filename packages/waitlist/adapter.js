@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { createReserveFactory, fields, id, requireThat, ReservationError } from '@akariworks/reserve'
+import { createReserveFactory } from '@akariworks/reserve'
+import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
 import { delivery } from './delivery.js'
 export { respond } from './http.js'

@@ -1,9 +1,7 @@
 import { proposals } from './proposals.js'
 import { id, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import {
-  assignmentFor, ranked, snapshot, shiftPlan,
-  prepare, assess, prepareSeriesRequest,
-} from '@akariworks/reserve/series-support'
+import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
+import { assessVisit, rankTeam } from './series-planner.js'
 import { previewSeries } from './recurrence-preview.js'
 
 export function seriesAssignment({ autoAssign, sameAssignee }, plan) {
@@ -17,51 +15,20 @@ export function seriesAssignment({ autoAssign, sameAssignee }, plan) {
 
 export async function previewAvailability(context, input) {
   const slots = previewSeries(input.rule)
-  return planSeries(context.storage, prepareSeriesRequest(context).options(), input, slots, false)
+  const options = prepareSeriesRequest(context).options()
+  const plan = normalizePlan(input.plan)
+  const assignment = seriesAssignment(input, plan)
+  if (!assignment.sameAssignee) return evaluateSeries(context.storage, options, slots, plan, assignment.autoAssign)
+  return chooseCommonAssignee(context.storage, options, { plan, ...assignment }, slots, false)
 }
 
-// Called only inside the joined series transaction, after receipt replay.
-export function chooseCommonAssignee(storage, options, input, slots) {
-  return planSeries(storage, options, input, slots, true)
-}
-
-async function planSeries(storage, options, input, slots, lock) {
-  const { actor } = options
-  const template = normalizePlan(input.plan)
-  const { autoAssign, sameAssignee } = seriesAssignment(input, template)
-  if (!sameAssignee) return evaluateSeries(storage, options, slots, template, autoAssign)
-
-  const first = shiftPlan(template, slots[0].startTime)
-  let prepared = await prepare(storage, first, options)
-  let assignment = assignmentFor(prepared, autoAssign)
-  const ids = [...new Set([...assignment.ids, ...prepared.lines.map(line => line.resource)])]
-  let resources
-  if (lock) {
-    const catalog = await storage.transaction(async tx => {
-      await tx.lockKey('owner', actor)
-      const services = [...prepared.catalog.keys()]
-      // Some adapters acquire the locks without returning catalog rows.
-      // Keep fallback reads on that same transaction after the wait.
-      return await tx.lock(ids, services) ?? {
-        services: await tx.services(services), resources: await tx.resources(ids),
-      }
-    })
-    prepared = await prepare(storage, first, options, undefined, catalog.services)
-    assignment = assignmentFor(prepared, autoAssign)
-    resources = catalog.resources
-    requireThat(ids.every(id => resources.has(id)) &&
-      prepared.lines.every(line => resources.has(line.resource)), 'catalog_changed', 409)
-  } else {
-    resources = await storage.resources(ids)
-    requireThat(ids.every(key => resources.has(key)), 'unknown_resource_or_service', 404)
-  }
-  const reader = teamReader(storage, prepared.catalog, resources)
-  const facts = await snapshot(reader, resources, prepared.from, prepared.to, prepared.options, undefined, assignment)
-  // Rank on the first included visit. A candidate must pass the entire schedule
-  // with a fresh overlay, including overlaps between different occurrences.
-  for (const candidate of ranked(assignment, facts, resources)) {
+// Both paths pass a normalized plan. Creation requests locks only after receipt replay.
+export async function chooseCommonAssignee(storage, options, { plan: template, autoAssign }, slots, lock) {
+  const { reader, index, candidates } = await rankTeam(storage, options, template, slots[0].startTime, autoAssign, lock)
+  // Each candidate gets a fresh overlay for overlaps between occurrences.
+  for (const candidate of candidates) {
     const fixed = structuredClone(template)
-    fixed.steps[assignment.index].resourceIds = [candidate]
+    fixed.steps[index].resourceIds = [candidate]
     const result = await evaluateSeries(reader, options, slots, fixed, undefined, true)
     if (result.available) return { ...result, assignee: candidate }
   }
@@ -75,24 +42,6 @@ async function planSeries(storage, options, input, slots, lock) {
       index: row.index, day: row.day, startTime: row.startTime,
       available: false, reason: row.reason ?? 'no_common_assignee',
     })),
-  }
-}
-
-// Share only underlying reads within one search. Candidate-specific proposed
-// allocations and owner counts are held by evaluateSeries, never in this cache.
-function teamReader(storage, catalog, resources) {
-  const team = [...resources.keys()]
-  const windows = new Map()
-  let claims
-  return {
-    services: async () => catalog,
-    resources: async ids => new Map(ids.map(key => [key, resources.get(key)])),
-    ownerClaims: (actor, now) => claims ??= storage.ownerClaims(actor, now),
-    async busy(ids, from, to, now) {
-      const key = from + ':' + to
-      if (!windows.has(key)) windows.set(key, await storage.busy(team, from, to, now))
-      return windows.get(key).filter(row => ids.includes(row.resource))
-    },
   }
 }
 
@@ -137,10 +86,7 @@ async function evaluatePass(storage, options, slots, template, autoAssign, stopO
 
   const occurrences = []
   for (const slot of slots) {
-    const shifted = shiftPlan(template, slot.startTime)
-    const prepared = await prepare(reader, shifted, options)
-    const assignment = assignmentFor(prepared, autoAssign)
-    const { reason, lines, plan } = await assess(reader, prepared, undefined, undefined, assignment)
+    const { reason, lines, plan } = await assessVisit(reader, options, template, slot.startTime, autoAssign)
     if (reason) {
       if (stopOnConflict) return { available: false }
       occurrences.push({ ...slot, available: false, reason })
