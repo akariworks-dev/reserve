@@ -116,6 +116,40 @@ request context and observer types easy to find at the root. Preserve
 the type aliases in 1.x. The prototype's three runtime names alone do
 not describe a complete TypeScript migration.
 
+### Availability planning and adapter reads
+
+`search` and `findPlans` now use the same grid generator and step builder
+in `rangeService`. Search keeps its fast fixed-duration check. The planner
+retains multi-step backtracking and its work budget. Both exact queries
+already share preparation and assessment. Internal helpers for claim
+lookup, resource lookup and catalog checks accept only the reader methods
+they use. The public storage interfaces are unchanged.
+
+A local comparison against `1cceda9` matched all 2,160 structured results
+and work counters. The matrix covered four time zones (UTC, Warsaw, Lord
+Howe and New York), five dates around daylight saving transitions, three
+duration modes, two party sizes and two cutoffs. Each combination exercised
+five search projections and both planner projections on one and two steps.
+The existing parity suite separately checks actual booking decisions.
+
+Series availability and move previews share the catalog reader previously
+used only by native PostgreSQL. Repeated selections reuse services and
+resources within a single pass. A new preview starts with an empty cache.
+A caller supplying a custom reader must provide snapshot consistency if
+concurrent edits matter. The cache cannot make independent reads atomic.
+Writes keep their own locking and revalidation.
+
+- A 100-visit memory fixture went from 100 service and 100 resource reads
+  to one each. Occupancy was checked 100 times in both runs. A subsequent
+  preview saw a newly deactivated resource.
+- The Payload SDK tests count one Local API lookup per catalog collection
+  for a three-visit preview and again for a two-visit move. Both layouts
+  passed on Payload 3 and 4 with PostgreSQL and SQLite.
+- The [series benchmark](../../packages/benchmarks.md#recurring-bookings-on-postgresql)
+  ran 21 measured rounds on Node 24.22.3 and PostgreSQL 17.12. Median driver
+  calls for 1, 10 and 100 visits were 6, 15 and 105 for availability and
+  10, 19 and 109 for moves. This preserves the previous native query counts.
+
 ### Package decisions
 
 | Package | Recommendation |
@@ -170,7 +204,7 @@ The PostgreSQL warning was absent on the final Payload 3 run.
 
 Run `node packages/experiments/api-core/packaging.mjs` after building.
 It constructs a disposable consumer tree from compiled modules, checks
-strict TypeScript imports and runs 63 existing tests with rewritten
+strict TypeScript imports and runs 64 existing tests with rewritten
 imports. No published manifest changes. This is a source layout trial,
 separate from the archive test of the current distribution.
 
@@ -200,12 +234,12 @@ migration that removes engine factories would still need adapter changes.
 
 | Check | Passed |
 | --- | ---: |
-| Main suite including PostgreSQL 17 and Payload 4 | 385/385 |
+| Main suite including PostgreSQL 17 and Payload 4 | 386/386 |
 | Payload 4 SQLite | 24/24 |
 | Payload 3 SQLite | 24/24 |
 | Payload 3 PostgreSQL | 34/34 |
-| Trial package layout | 63/63 |
-| Archive tests | 36/36 |
+| Trial package layout | 64/64 |
+| Archive tests | 37/37 |
 | Archive checksums | 11/11 |
 | Isolated private host and Core tests | 11/11 |
 

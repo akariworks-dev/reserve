@@ -1,3 +1,4 @@
+import { previewCatalog } from './catalog.js'
 import { proposals } from './proposals.js'
 import { id, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
@@ -74,8 +75,7 @@ async function evaluatePass(storage, options, slots, template, autoAssign, stopO
   const overlay = proposals()
   // Only successful proposals contribute to future occupancy and owner limits.
   const reader = {
-    services: ids => storage.services(ids),
-    resources: ids => storage.resources(ids),
+    ...previewCatalog(storage),
     async ownerClaims(owner, now) {
       return [...await storage.ownerClaims(owner, now), ...accepted]
     },

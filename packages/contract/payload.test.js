@@ -93,7 +93,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   })
   for (const [scope, layout] of [[alpha, 'indexed'], [beta, 'embedded']]) {
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
-    await t.test(layout + ' transactional series and SDK', () => testSeries(payload, layout))
+    await t.test(layout + ' transactional series and SDK', t => testSeries(payload, layout, t))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }

@@ -1,53 +1,15 @@
 /** @import { Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, Storage } from '@akariworks/reserve' */
 /** @import { SeriesCreated } from '@akariworks/reserve-contracts/series' */
 
-// One instance per PostgreSQL transaction. Snapshot reads may reuse catalog
-// rows. Writers may reuse only rows already locked by this transaction.
-/**
- * @template T
- * @param {Map<string, T>} rows
- * @param {string[]} ids
- */
-function subset(rows, ids) {
-  /** @type {Map<string, T>} */
-  const selected = new Map()
-  for (const id of ids) {
-    const row = rows.get(id)
-    if (row === undefined) return
-    selected.set(id, row)
-  }
-  return selected
-}
+import { subset } from './catalog.js'
 
-/** @param {Storage} store @returns {Storage} */
-function snapshotReader(store) {
-  /**
-   * @template T
-   * @param {(ids: string[]) => Promise<Map<string, T>>} read
-   * @returns {(ids: string[]) => Promise<Map<string, T>>}
-   */
-  function cached(read) {
-    /** @type {Map<string, T>} */
-    const rows = new Map()
-    return async ids => {
-      const known = subset(rows, ids)
-      if (known) return known
-      const result = await read(ids)
-      for (const [id, row] of result) rows.set(id, row)
-      return result
-    }
-  }
-  return { ...store, services: cached(store.services), resources: cached(store.resources) }
-}
-
+// Writers may reuse only rows locked by this transaction.
 /**
  * @param {import('pg').PoolClient} client
  * @param {string} scope
  * @param {Storage} base
- * @param {boolean} readOnly
  */
-export function postgresBatch(client, scope, base, readOnly) {
-  const reader = readOnly ? snapshotReader(base) : base
+export function postgresBatch(client, scope, base) {
   /** @type {Set<string>} */
   const locked = new Set()
   /** @type {Map<string, Resource>} */
@@ -69,7 +31,7 @@ export function postgresBatch(client, scope, base, readOnly) {
   // lazily so single exceptions and receipt replays need no series-wide read.
   /** @param {string} id */
   async function claim(id) {
-    if (!series) return reader.claim(id)
+    if (!series) return base.claim(id)
     if (!claims) {
       const ids = series.occurrences.map(slot => slot.receipt.id)
       const { rows } = await client.query(
@@ -114,7 +76,7 @@ export function postgresBatch(client, scope, base, readOnly) {
   }
 
   return {
-    store: { ...reader, claim, transaction },
+    store: { ...base, claim, transaction },
     /** @param {SeriesCreated} receipt */
     setSeries(receipt) { series = receipt },
     async flush() {
