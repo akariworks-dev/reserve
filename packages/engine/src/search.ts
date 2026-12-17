@@ -16,7 +16,6 @@ import {
   beforeCutoff, commonHours, exclusion, rangeResources, rangeService, rangeSnapshot, validateRange,
 } from './ranges.js'
 import { selections } from './requirements.js'
-import { candidates } from './domain/time.js'
 import { addDaysToDayKey, getDayKeyInTimezone } from './utilities/timezoneUtils.js'
 import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-contracts'
 import { required, unique } from './rules.js'
@@ -97,27 +96,16 @@ export async function search(
   id(serviceId)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])
-  const { service, duration } = rangeService(services.get(serviceId), durationMinutes, options)
+  const base = { id: 'visit', serviceId, guestCount, ...(durationMinutes === undefined ? {} : { durationMinutes }) }
+  const { service, slots, step } = rangeService(services.get(serviceId), base, options, earliest)
   const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
   const data = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
   // A fixed search changes only the instants, never the resources or units.
   // Build its template lazily, so groups without candidates do no planning.
   const selectionsByGroup = groups.map((selection) => {
-    function planSlot({ start, end }: Slot) {
-      return bindPlan(options, {
-        steps: [
-          {
-            id: 'visit',
-            serviceId,
-            resourceIds: [...selection.resources],
-            guestCount,
-            startTime: start.toISOString(),
-            ...(service.durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
-            ...(durationMinutes === undefined ? {} : { durationMinutes }),
-          },
-        ],
-      })
+    function planSlot(slot: Slot) {
+      return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
     let accepts: ((slot: Slot) => boolean) | undefined
     function available(slot: Slot, sameDay: boolean) {
@@ -160,14 +148,7 @@ export async function search(
           : undefined
       if (shift && covered.has(shift)) continue
       let complete = true
-      for (const slot of candidates(
-        ranges,
-        service.durationType,
-        duration,
-        options.timezone,
-        options.slotStepMinutes,
-        earliest,
-      )) {
+      for (const slot of slots(ranges)) {
         work.candidates++
         const time = slot.start.getTime()
         if (projection === 'first' && time >= first) break

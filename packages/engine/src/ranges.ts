@@ -1,6 +1,7 @@
 import type { Claim } from './lifecycle.js'
 import { durationFor, type Service } from './plan.js'
-import type { Search } from '@akariworks/reserve-contracts'
+import { candidates } from './domain/time.js'
+import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
 import { validateService } from './rules.js'
 import { current, snapshot } from './facts.js'
@@ -8,7 +9,7 @@ import { intersectIntervals } from './utilities/slotUtils.js'
 import { combineDayKeyAndTime, isValidDayKey } from './utilities/timezoneUtils.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 
-export async function exclusion(reader: Reader, options: Options, value?: string) {
+export async function exclusion(reader: Pick<Reader, 'claim'>, options: Options, value?: string) {
   if (value === undefined) return
   const claim = await current(reader, { claimId: id(value) }, options)
   requireThat(claim && ['pending', 'confirmed'].includes(claim.status), 'not_found', 404)
@@ -27,12 +28,31 @@ export function validateRange(range: Search['range']) {
   return { from, to }
 }
 
-export function rangeService(service: Service | undefined, minutes: number | undefined, options: Options) {
+type Slot = { start: Date; end: Date }
+
+// Search and multi-step planning share the grid and the advertised step shape.
+// A full-day end is resolved from the local date again when the offer is booked.
+export function rangeService(
+  service: Service | undefined,
+  base: Pick<NormalizedStep, 'id' | 'serviceId' | 'guestCount' | 'durationMinutes'>,
+  options: Options,
+  earliest: number,
+) {
   validateService(service, options.maxFlexibleDuration)
-  return { service, duration: durationFor(service, minutes, options) }
+  const duration = durationFor(service, base.durationMinutes, options)
+  const { durationType } = service
+  return {
+    service,
+    slots: (ranges: Slot[]) =>
+      candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
+    step: (resourceIds: string[], { start, end }: Slot): NormalizedStep => ({
+      ...base, resourceIds, startTime: start.toISOString(),
+      ...(durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
+    }),
+  }
 }
 
-export async function rangeResources(reader: Reader, ids: string[]) {
+export async function rangeResources(reader: Pick<Reader, 'resources'>, ids: string[]) {
   const resources = await reader.resources(ids)
   requireThat(ids.every((key) => resources.has(key)), 'unknown_resource', 404)
   return resources

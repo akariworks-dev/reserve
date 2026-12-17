@@ -5,7 +5,6 @@ import type { FindPlans, NormalizedStep, PlanOffer } from '@akariworks/reserve-c
 import type { Options, Reader } from './types.js'
 import type { PlannedLine } from './plan.js'
 import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
-import { candidates } from './domain/time.js'
 import { selectionDenial } from './policies.js'
 import { planIntent } from './plan.js'
 import {
@@ -78,18 +77,17 @@ export async function findPlans(
   if (definition && steps.length !== definition.graph.length) return []
   const services = await reader.services(unique(steps.map((s) => s.base.serviceId)))
   const specs = steps.map(({ base, groups, ...dependency }, index) => {
-    const { service, duration } = rangeService(services.get(base.serviceId), base.durationMinutes, options)
+    const range = rangeService(services.get(base.serviceId), base, options, earliest)
     return {
       ...dependency,
       base,
-      service,
-      duration,
+      ...range,
       groups: (definition && steps !== definition.graph
         ? groups.filter((g) => definition.accepts(index, base.serviceId, g.resources))
         : groups
       ).map(({ resources }) => ({
         resources,
-        keys: required(service, resources),
+        keys: required(range.service, resources),
       })),
     }
   })
@@ -113,7 +111,7 @@ export async function findPlans(
   }
 
   let acceptedStart: number | undefined
-  const lists = specs.map(({ base, service, duration, groups }, index) => {
+  const lists = specs.map(({ slots, step: makeStep, groups }, index) => {
     function* orderedSlots() {
       let pending: Slot[] = []
       for (let date = from; date < to;) {
@@ -124,14 +122,7 @@ export async function findPlans(
         for (const { resources, keys } of groups) {
           spend(keys.length)
           const ranges = commonHours(data, keys, date)
-          for (const { start, end } of candidates(
-            ranges,
-            service.durationType,
-            duration,
-            options.timezone,
-            options.slotStepMinutes,
-            earliest,
-          )) {
+          for (const { start, end } of slots(ranges)) {
             work.candidates++
             spend(keys.length)
             if (end.getTime() - start.getTime() <= span) pending.push({ resources, start, end })
@@ -148,16 +139,12 @@ export async function findPlans(
         pending = pending.slice(i)
       }
     }
-    return candidateIndex(orderedSlots(), ({ resources, start, end }) => {
+    return candidateIndex(orderedSlots(), slot => {
+      const { resources, start, end } = slot
       // The first step is chronological and visited once. Later indexes are
       // reusable and must retain equal-time choices for other start instants.
       if (index === 0 && start.getTime() === acceptedStart) return
-      const step = {
-        ...base,
-        resourceIds: resources,
-        startTime: start.toISOString(),
-        ...(service.durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
-      }
+      const step = makeStep(resources, slot)
       const lines = planIntent({ steps: [step] }, services, options)
       // Full-plan policies may require multiple services.
       if (data.conflict(lines, services)) return
