@@ -1,6 +1,6 @@
 import type { Settings, JournalContext } from './context.js'
 import type { Pool } from 'pg'
-import type { Reader } from '@akariworks/reserve'
+import type { Reader } from '@akariworks/reserve/storage'
 import type { SeriesApi, SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
 export type * from '@akariworks/reserve-contracts/series'
 

@@ -1625,7 +1625,7 @@ type Event = Pick<WaitlistEntry, 'entryId' | 'revision' | 'status'> & {
 };
 type Row = {
     state: WaitlistEntry;
-    hold?: import('@akariworks/reserve').Receipt | null;
+    hold?: Receipt | null;
 };
 
 @akariworks/reserve-waitlist/adapter

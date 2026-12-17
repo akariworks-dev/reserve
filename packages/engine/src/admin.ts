@@ -2,7 +2,7 @@ import type { CatalogWriter } from './capabilities.js'
 import { checkCatalog, type CatalogIssue, type CatalogOffering } from './catalogCheck.js'
 import { requireFlexibleDuration } from './rules.js'
 import type { CapacityConflict } from './impact.js'
-import type { Storage, Catalog } from './types.js'
+import type { Storage, Catalog, Transaction } from './types.js'
 import type { Schedule } from './utilities/scheduleUtils.js'
 import { isDeepStrictEqual } from 'node:util'
 import { ReservationError, id, requireThat } from '@akariworks/reserve-contracts'
@@ -161,7 +161,7 @@ export function createAdmin(
         const copy = structuredClone(schedules)
         validateSchedules(copy)
         requireThat(Number.isSafeInteger(revision) && revision >= 0, 'invalid_schedule')
-        return transaction(async (tx) => {
+        return transaction(async (tx: Pick<Transaction, 'lock' | 'replaceSchedules'>) => {
           await tx.lock([resourceId], [])
           return tx.replaceSchedules(resourceId, copy, revision)
         })

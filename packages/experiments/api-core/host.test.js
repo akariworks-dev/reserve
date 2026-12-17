@@ -46,6 +46,18 @@ async function database(t) {
   return { pool, withPostgresTransaction, createPostgresStorage }
 }
 
+test('a first booking infers plugin, request and receipt types', { skip: !url }, async t => {
+  const { pool, createPostgresStorage } = await database(t)
+  const { firstBooking } = await import('./first-booking.ts')
+  const scope = crypto.randomUUID()
+  const reserve = host.createReserve({ storage: scope => createPostgresStorage(pool, { scope }), clock })
+  await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+  const book = firstBooking(pool, clock)
+  const receipt = await book(scope, 'customer', 'first', stage.startTime)
+  assert.equal(receipt.expiresAt, clock() + 120000)
+  assert.deepEqual(await book(scope, 'customer', 'first', stage.startTime), receipt)
+})
+
 test('joined writes roll back, retry and replay without dispatching from the transaction', { skip: !url }, async t => {
   const { pool, withPostgresTransaction, createPostgresStorage } = await database(t)
   const ctx = { ...context, scope: crypto.randomUUID() }

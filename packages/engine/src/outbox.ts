@@ -1,4 +1,4 @@
-import type { QueueWriter } from './capabilities.js'
+import type { DeliveryWriter, QueueAppender, QueueWriter } from './capabilities.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {
   DeliveryJob,
@@ -8,6 +8,7 @@ import type {
   OutboxHealth,
   ReservationEvent,
   Storage,
+  Transaction,
 } from './types.js'
 
 export function outboxTargets(names?: readonly string[]) {
@@ -33,7 +34,7 @@ function lockQueue(tx: QueueWriter, consumer: string, claimId: string) {
 }
 
 export async function scheduleDeliveries(
-  tx: QueueWriter,
+  tx: QueueAppender,
   { scope, targets }: NonNullable<Options['outbox']>,
   event: ReservationEvent,
 ) {
@@ -96,7 +97,7 @@ async function inspectOutbox(
   clock: () => number,
 ): Promise<OutboxHealth> {
   id(consumer)
-  return independentStorage(store).transaction(async (tx) => {
+  return independentStorage(store).transaction(async (tx: Pick<Transaction, 'outboxStats'>) => {
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     const { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt } =
@@ -124,12 +125,14 @@ export function outboxManagement(
     async listDeadLetters({ scope, consumer, limit = 25 }) {
       requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
       const store = independentStorage(storage(id(scope)))
-      return store.transaction((tx) => tx.deadLetters(id(consumer), limit))
+      return store.transaction((tx: Pick<Transaction, 'deadLetters'>) =>
+        tx.deadLetters(id(consumer), limit),
+      )
     },
     async resumeDelivery({ scope, consumer, eventId, token }) {
       const key = deliveryKey(id(scope), id(eventId), id(consumer))
       id(token)
-      await independentStorage(storage(scope)).transaction(async (tx) => {
+      await independentStorage(storage(scope)).transaction(async (tx: DeliveryWriter) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(

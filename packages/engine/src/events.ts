@@ -1,4 +1,4 @@
-import type { DeliveryWorker } from './capabilities.js'
+import type { DeliveryWriter, LeaseWriter } from './capabilities.js'
 import type {
   DrainOptions,
   EventConsumer,
@@ -6,6 +6,7 @@ import type {
   ReservationEvent,
   ReserveOptions,
   Storage,
+  Transaction,
 } from './types.js'
 import { registerConsumers, type Handlers } from './plugins.js'
 import { configurationFields } from './configuration.js'
@@ -104,7 +105,7 @@ function createDeliveryWorker(
   ) {
     const key = deliveryKey(scope, eventId, name)
     const token = globalThis.crypto.randomUUID()
-    const event = await store.transaction(async (tx: DeliveryWorker) => {
+    const event = await store.transaction(async (tx: LeaseWriter) => {
       await tx.lockKey('delivery', key)
       const state = await tx.delivery(key)
       if (state?.status === 'delivered') return
@@ -144,7 +145,7 @@ function createDeliveryWorker(
     })
     if (!event) return false
     async function finish(success: boolean, permanent = false) {
-      await store.transaction(async (tx: DeliveryWorker) => {
+      await store.transaction(async (tx: DeliveryWriter) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(state?.status === 'leased' && state.token === token, 'delivery_lease_lost', 409)
@@ -184,7 +185,7 @@ function createDeliveryWorker(
     requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
     signal?.throwIfAborted()
     const store = independentStorage(open(id(scope)))
-    const jobs = await store.transaction((tx: DeliveryWorker) =>
+    const jobs = await store.transaction((tx: Pick<Transaction, 'dueDeliveries'>) =>
       tx.dueDeliveries([...handlers.keys()], time(), limit),
     )
     const result: OutboxReport = { delivered: 0, skipped: 0, failures: [] }

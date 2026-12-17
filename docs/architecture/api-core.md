@@ -108,13 +108,71 @@ read-count check still observes one services read, one resources read and
 four occupancy reads. The six underlying engine helpers remain available.
 The ordinary creation loop still uses `shiftPlan` directly.
 
-A TypeScript symbol comparison followed aliases in the declaration
-program. Of 67 type-only root names, 50 resolve to the same symbol through
-`reserve/storage`, `reserve/extensions` or `reserve-contracts`. Prefer
-those paths in adapter, plugin and transport examples. Keep host settings,
-request context and observer types easy to find at the root. Preserve
-the type aliases in 1.x. The prototype's three runtime names alone do
-not describe a complete TypeScript migration.
+### TypeScript migration trial
+
+From a built Git checkout, run `node packages/contract/type-surface.js`.
+The [report generator](../../packages/contract/type-surface.js) emits JSON
+with all entry points, the proposed root names and the import paths of
+each TypeScript symbol. It follows aliases in the declaration program.
+File references cover named imports, named re-exports and qualified
+`import()` types in tracked TypeScript and JavaScript, including JSDoc
+under `packages/`. Namespace access, generated consumers, inferred types
+and external applications can add migration work.
+
+Across 27 paths, 261 names have no matching runtime value at that path.
+They resolve to 130 distinct symbols. Of those, 121 are types and nine
+are values forwarded through type-only exports. For example, the SDK
+allows `typeof` on a type-only import of `operations`. A caller that
+executes or iterates it must import the value from contracts.
+
+| Root type-only names | Count | Suggested import |
+| --- | ---: | --- |
+| Booking plans, inputs, receipts and other wire contracts | 27 | `reserve-contracts` |
+| Readers, transactions, rows and events | 16 | `reserve/storage` |
+| Plugin and policy types excluding the shared event | 7 | `reserve/extensions` |
+| Root only | 17 | Keep accessible to hosts during migration |
+
+The 50 aliases refer to the same underlying declarations. Eight library
+files moved to the specific paths. The probe maps the engine root to a
+virtual declaration retaining 17 type-only names and all 24 runtime values.
+All first-party public declarations compile with that mapping. As a
+negative control, also removing `ReserveOptions` produced TS2305 in
+the Payload declaration. This trial is independent of the three-value
+host prototype. It does not change installed exports.
+
+Three checked-in consumers still exercise 1.x aliases. A migration would
+move `Storage` in the calendar example to `reserve/storage`, and
+`BookingStep` and `BookingPlan` in the engine and waitlist examples
+to contracts. Preserve these imports in 1.x. There is no runtime size
+saving from deleting type aliases.
+
+The [first booking](../../packages/experiments/api-core/first-booking.ts)
+uses a PostgreSQL pool, a configured catalog and a trusted principal.
+It imports zero named Reserve types. Contextual typing supplies the plugin
+callback, request and receipt. The isolated test checks the confirmation
+deadline and idempotent replay. Policy codes remain runtime validated.
+A hyphen in a policy code passed string type checking and failed at startup.
+The policy declarations now show the accepted pattern.
+
+| Interface | Members | Required |
+| --- | ---: | --- |
+| `ReserveOptions` | 11 | `storage` |
+| `RequestContext` | 10 | `scope`, `principal` |
+| `Rules` | 9 | None |
+| `ReservePlugin` | 5 | `name` |
+| `EngineOptions` | 23 | `actor`, `storage` |
+| `Reader` | 5 | All five reads |
+| `Storage` | 7 | Five reads and `transaction` |
+| `Transaction` | 23 | 22 methods, with optional `appendDeliveries` |
+
+Keep the public transaction intact so a booking and its delivery jobs
+share the same commit. Narrow the callback types internally. Polling,
+health and dead-letter listing each see one method. A schedule replacement
+sees two. Leasing and completing a delivery each see four, with event
+lookup reserved for leasing and head lookup for completion. Only the
+append path uses the optional bulk write. The
+[compile checks](../../packages/contract/capabilities.ts) reject access
+across responsibilities. These restrictions apply at compile time only.
 
 ### Availability planning and adapter reads
 
@@ -294,14 +352,14 @@ migration that removes engine factories would still need adapter changes.
 
 | Check | Passed |
 | --- | ---: |
-| Main suite including PostgreSQL 17 and Payload 4 | 386/386 |
+| Main suite including PostgreSQL 17 and Payload 4 | 390/390 |
 | Payload 4 SQLite | 24/24 |
 | Payload 3 SQLite | 24/24 |
 | Payload 3 PostgreSQL | 34/34 |
 | Trial package layout | 64/64 |
 | Archive tests | 37/37 |
 | Archive checksums | 11/11 |
-| Isolated private host and Core tests | 11/11 |
+| Isolated private host and Core tests | 12/12 |
 
 Suites overlap. The local packages retain the baseline version for
 testing and are separate from published artifacts.
@@ -401,7 +459,7 @@ npm test
 
 The PostgreSQL tests install schemas and write fixtures. Set
 `RESERVE_TEST_PG` to an isolated disposable database at
-`127.0.0.1` named `reserve_contract` to include them. Without the variable both
+`127.0.0.1` named `reserve_contract` to include them. Without the variable the three
 database tests skip. Coverage includes 13 core operations, grant checks,
 rollback, retry and replay. Series and waitlist HTTP calls are outside
 this prototype.

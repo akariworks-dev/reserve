@@ -62,7 +62,7 @@ const waitingHead = `FROM reserve_waitlist.entries
 /** @typedef {import('./operations.js').NativeJournal} NativeJournal */
 /**
  * @param {import('pg').PoolClient} client
- * @param {import('@akariworks/reserve').Storage} store
+ * @param {import('@akariworks/reserve/storage').Storage} store
  * @param {string} scope
  * @returns {NativeJournal}
  */

@@ -723,7 +723,9 @@ export const clinicRules = definePlugin({
 Pass `plugins: [clinicRules]` to `createReserve` or `createReserveFactory`.
 `definePlugin` validates a single declaration and returns it. The host validates the
 merged configuration again, including plain objects. This catches duplicate names
-and policy codes across plugins. Handle `ConfigurationError` at startup and use its
+and policy codes across plugins. Booking and transition policy codes must match
+`^[a-z][a-z0-9_]{0,63}$`. Use `group_size` for a policy code. Hyphens are valid
+in plugin names such as `clinic-rules`. Handle `ConfigurationError` at startup and use its
 `path` and `code` to locate a mistake. Indices start at zero.
 
 | Extension type | What the callback receives | Expected result |

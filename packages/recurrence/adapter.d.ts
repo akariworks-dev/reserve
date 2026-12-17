@@ -1,4 +1,4 @@
-import type { Busy, Storage } from '@akariworks/reserve'
+import type { Busy, Storage } from '@akariworks/reserve/storage'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesApi, SeriesCreated } from '@akariworks/reserve-contracts/series'
 import type { JournalContext } from './context.js'

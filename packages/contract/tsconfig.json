@@ -8,6 +8,7 @@
   },
   "include": [
     "consumer.ts",
+    "capabilities.ts",
     "calendar-example.ts",
     "series-consumer.ts",
     "waitlist-consumer.ts"
