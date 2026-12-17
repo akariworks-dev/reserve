@@ -1,0 +1,79 @@
+--- a/examples/clinic/model.js
++++ b/examples/clinic/model.js
+@@ -1,4 +1,4 @@
+-import { createReserveFactory } from '@akariworks/reserve'
+-import { bookingWindow } from '@akariworks/reserve-booking-window'
++import { createReserve } from '@akariworks/reserve'
++import { bookingWindow } from '@akariworks/reserve/booking-window'
+
+ export const scope = 'clinic'
+@@ -77,5 +77,5 @@
+ }
+
+-export function clinicFactory(clock, options) {
+-  return createReserveFactory(clinicOptions(clock, options))
++export function createClinic(storage, clock, options) {
++  return createReserve({ storage, ...clinicOptions(clock, options) })
+ }
+--- a/examples/clinic/server.js
++++ b/examples/clinic/server.js
+@@ -4,5 +4,5 @@
+ import { readFileSync } from 'node:fs'
+ import { ReservationError } from '@akariworks/reserve'
+-import { catalog, clinicFactory, doctors, scope } from './model.js'
++import { catalog, createClinic, doctors, scope } from './model.js'
+ import { memoryStorage } from '@akariworks/reserve-testing'
+
+@@ -15,5 +15,5 @@
+ function inMemory(clock) {
+   const storage = memoryStorage(catalog())
+-  const reserve = clinicFactory(clock)(() => storage)
++  const reserve = createClinic(() => storage, clock)
+   const sessions = new Map()
+   return {
+--- a/examples/clinic/postgres.js
++++ b/examples/clinic/postgres.js
+@@ -3,5 +3,5 @@
+ import { createSeriesHandler, installSeries } from '@akariworks/reserve-recurrence'
+ import { createSeriesClient } from '@akariworks/reserve-sdk/series'
+-import { catalog, clinicFactory, clinicOptions, scope } from './model.js'
++import { catalog, createClinic, clinicOptions, scope } from './model.js'
+ import { checkClinic, operationsServer } from './operations.js'
+ import { newPatient, patientPortal, patientTLS, provisionPatients } from './patients.js'
+@@ -28,5 +28,5 @@
+     );
+   `)
+-  const reserve = clinicFactory(Date.now)((scope) => createPostgresStorage(pool, { scope }))
++  const reserve = createClinic(scope => createPostgresStorage(pool, { scope }), Date.now)
+   await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+ }
+@@ -62,6 +62,5 @@
+     },
+   }
+-  const bind = clinicFactory(clock, options)
+-  const reserve = bind((scope) => createPostgresStorage(pool, { scope }))
++  const reserve = createClinic(scope => createPostgresStorage(pool, { scope }), clock, options)
+   return {
+     reserve,
+@@ -129,8 +128,8 @@
+     async write(context, run) {
+       try {
+-        const result = await withPostgresTransaction(pool, async ({ client, storage }) => {
+-          const receipt = await run(bind(storage).forRequest(context))
++        const result = await withPostgresTransaction(pool, async tx => {
++          const receipt = await run(reserve.inTransaction(tx).forRequest(context))
+           // Replaying the original checkout after cancellation must not reopen an order.
+-          await client.query(
++          await tx.client.query(
+             `INSERT INTO clinic.orders(visit,actor,revision,status) VALUES($1,$2,$3,$4)
+             ON CONFLICT (visit) DO UPDATE SET revision=excluded.revision,status=excluded.status
+@@ -147,7 +146,7 @@
+       }
+     },
+-    drain: () => reserve.drainOutbox({ scope, limit: 100 }),
++    drain: () => reserve.outbox.drainOutbox({ scope, limit: 100 }),
+     async diagnostics() {
+-      const queue = await reserve.inspectOutbox({ scope, consumer: consumerName })
++      const queue = await reserve.outbox.inspectOutbox({ scope, consumer: consumerName })
+       return {
+         writes: { ...writes },

@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { names } from '../../release.mjs'
+import { compareClinic } from './clinic.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const read = file => readFileSync(file, 'utf8')
@@ -125,8 +126,16 @@ function install(tmp, name, archives, deps = {}, lockfile) {
 }
 
 function trial(tmp) {
-  const archives = new Map(Object.keys(names).filter(key => key !== 'plugin-booking-window')
+  const clinic = process.argv.includes('--clinic')
+  const keys = clinic ? ['contracts', 'engine', 'testing', 'sdk', 'postgres', 'recurrence']
+    : Object.keys(names).filter(key => key !== 'plugin-booking-window')
+  const archives = new Map(keys
     .map(key => [key, pack(tmp, key)]))
+  const lock = json(join(root, 'package-lock.json')).packages
+  if (clinic) {
+    const app = install(tmp, 'clinic', [...archives.values()], { pg: lock['node_modules/pg'].version })
+    return compareClinic(root, app)
+  }
   const lean = install(tmp, 'lean', ['contracts', 'engine', 'postgres', 'plugin-webhooks', 'recurrence', 'waitlist']
     .map(key => archives.get(key)))
   const modules = json(join(lean, 'package-lock.json')).packages
@@ -144,7 +153,6 @@ function trial(tmp) {
   node(lean, 'check.ts')
   console.log('Driver-free installation passed')
 
-  const lock = json(join(root, 'package-lock.json')).packages
   const deps = json(join(root, 'experiments/api-core/package.json')).dependencies
   for (const name of ['pg', '@types/pg', '@types/node', 'payload', 'graphql',
     '@payloadcms/db-postgres', '@payloadcms/db-sqlite']) deps[name] = lock['node_modules/' + name].version
@@ -202,7 +210,7 @@ if (process.env.RESERVE_TEST_PG) {
 }
 const tmp = mkdtempSync(join(tmpdir(), 'reserve-v2-'))
 try {
-  trial(tmp)
+  await trial(tmp)
 } finally {
   rmSync(tmp, { recursive: true, force: true })
 }

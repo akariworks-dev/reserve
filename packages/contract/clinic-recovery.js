@@ -127,13 +127,14 @@ export async function prepareClinic(pool) {
   assert.equal(queue.pending, 3)
   assert.equal(queue.retrying, 1)
   assert.equal(queue.blocked, 2)
-  return async (destination) => {
-    await checkClinic(destination)
+  // The receiving application can use a different installation after a migration.
+  return async (destination, target = { checkClinic, postgresClinic, listen }) => {
+    await target.checkClinic(destination)
     assert.deepEqual(await hostState(destination), state)
     let now = clinicClock()
     const clock = () => now
-    const recovered = postgresClinic(destination, clock)
-    const server = await listen(recovered, clock)
+    const recovered = target.postgresClinic(destination, clock)
+    const server = await target.listen(recovered, clock)
     try {
       assert.deepEqual((await recovered.diagnostics()).queue, queue)
       assert.equal((await recovered.drain()).delivered, 0)
@@ -183,6 +184,6 @@ export async function prepareClinic(pool) {
     } finally {
       await server.close()
     }
-    await recoverPatients(destination)
+    await recoverPatients(destination, target)
   }
 }

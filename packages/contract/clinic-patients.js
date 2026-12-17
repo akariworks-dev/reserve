@@ -89,12 +89,13 @@ export async function preparePatients(source) {
   await provisionPatients(source)
   await provisionPatients(source)
   const key = await newPatient(source)
-  return async (pool) => {
-    await checkClinic(pool, true)
+  return async (pool, { checkClinic: check = checkClinic, postgresClinic: open = postgresClinic,
+    clinicServer: serve = clinicServer, patientPortal: portal = patientPortal } = {}) => {
+    await check(pool, true)
     let now = clinicClock()
     const clock = () => now
     const tls = certificate()
-    const server = clinicServer(clock, postgresClinic(pool, clock), patientPortal(pool, tls))
+    const server = serve(clock, open(pool, clock), portal(pool, tls))
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     try {
