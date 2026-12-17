@@ -6,10 +6,10 @@ TypeScript engine for resource availability, slot holds and bookings. Provide a 
 
 [Playground](https://akariworks.dev/reserve/playground/) · [AI & Agents](https://akariworks.dev/ai/#reserve-booking)
 
-Stable 1.5.0 is available as [@akariworks/reserve](https://www.npmjs.com/package/@akariworks/reserve) on npm.
+Stable 1.6.0 is available as [@akariworks/reserve](https://www.npmjs.com/package/@akariworks/reserve) on npm.
 
 ```sh
-npm install @akariworks/reserve@1.5.0
+npm install @akariworks/reserve@1.6.0
 ```
 
 ```ts

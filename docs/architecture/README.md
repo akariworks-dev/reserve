@@ -7,6 +7,7 @@ Use the [integration guide](../../packages/integration.md) for current setup ins
 
 ## Reserve 1.6
 
+- [1.6.0 pre-publication review](./final-review-1.6.md) records the stable build, upgrade and rollback checks.
 - [RC1 after Foundations](./rc-1.6-foundations.md) covers the new archive builds, compatibility, rollback and release decision.
 - [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.
 - [Local RC1 rehearsal](./rc-1.6-rehearsal.md) covers npm archives, compatibility with 1.5.0 and rollback.

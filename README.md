@@ -5,12 +5,14 @@ Headless TypeScript booking engine for multi-step visits, shared resources and t
 [Documentation](https://akariworks.dev/reserve/) · [Playground](https://akariworks.dev/reserve/playground/) · [AI & Agents](https://akariworks.dev/ai/#reserve-booking)
 
 ```sh
-npm install @akariworks/reserve@1.5.0
+npm install @akariworks/reserve@1.6.0
 ```
 
 [Quick start](./docs/getting-started.md) · [Guides](./docs/README.md) · [Packages](./packages/README.md) · [HTTP and SDK](./docs/rest-api.md) · [Changelog](./CHANGELOG.md)
 
-Reserve 1.5.0 includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3.86 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
+Reserve 1.6.0 adds [confirmation deadlines](./packages/integration.md#limit-the-time-to-confirm-a-booking) and [transactional waitlist acceptance](./packages/waitlist/README.md#accept-an-offer-in-the-host-transaction). [Upgrade all writers](./packages/integration.md#moving-to-160) before enabling `pendingMs`.
+
+Reserve includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3.86 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
 
 The [series API](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
 
