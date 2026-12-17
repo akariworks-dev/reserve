@@ -4,10 +4,11 @@
 
 ### Patch Changes
 
+- Use read-only storage for move previews and share series execution across adapters. Roll back single-occurrence moves that cross the confirmation deadline. Remove the runtime dependency on reserve-testing.
+
 - Updated dependencies [35fa866]
   - @akariworks/reserve@1.6.0-rc.1
   - @akariworks/reserve-postgres@1.6.0-rc.1
-  - @akariworks/reserve-testing@1.6.0-rc.1
   - @akariworks/reserve-contracts@1.6.0-rc.1
 
 ## 1.5.0

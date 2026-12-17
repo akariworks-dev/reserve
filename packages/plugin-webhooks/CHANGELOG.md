@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- Keep the HTTP delivery outcome when response body cleanup fails.
+
 - Updated dependencies [35fa866]
   - @akariworks/reserve@1.6.0-rc.1
 

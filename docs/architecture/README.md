@@ -3,10 +3,11 @@
 - [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
 - [Public API review](./public-api.md) inventories all entry points, shared exports and compatibility candidates.
 
-Use the [integration guide](../../packages/integration.md) for current setup instructions. The RC1 reports below describe the candidate before Foundations. Recheck compatibility after the refactor before making a release decision.
+Use the [integration guide](../../packages/integration.md) for current setup instructions. The first rehearsal and early readiness review document earlier builds.
 
 ## Reserve 1.6
 
+- [RC1 after Foundations](./rc-1.6-foundations.md) covers the new archive builds, compatibility, rollback and release decision.
 - [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.
 - [Local RC1 rehearsal](./rc-1.6-rehearsal.md) covers npm archives, compatibility with 1.5.0 and rollback.
 - [Payment experiments](./payment-experiment.md) compare Stripe, PayFanout and Prism and report recovery tests.

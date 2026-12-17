@@ -1,5 +1,7 @@
 # Reserve 1.6.0-rc.1 local rehearsal
 
+For the updated candidate, see [RC1 after Foundations](./rc-1.6-foundations.md).
+
 On December 15, 2026, we ran Changesets from 1.5.0 to 1.6.0-rc.1 in a separate
 source copy. The rehearsal left the main working directory's versions unchanged.
 It created no Git tag or npm release.

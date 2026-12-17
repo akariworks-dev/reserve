@@ -1,5 +1,7 @@
 # Reserve 1.6.0-rc.1 readiness review
 
+For the updated candidate, see [RC1 after Foundations](./rc-1.6-foundations.md).
+
 This review covers [PR #22](https://github.com/akariworks-dev/reserve/pull/22)
 through `629e277` and the follow-up fix below. The candidate is unpublished.
 The 1.5.0 baseline and the original candidate come from the

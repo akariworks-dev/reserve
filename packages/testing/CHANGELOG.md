@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- Enforce transaction lifetimes in memory storage, including retained methods.
+
 - Updated dependencies [35fa866]
   - @akariworks/reserve@1.6.0-rc.1
   - @akariworks/reserve-contracts@1.6.0-rc.1

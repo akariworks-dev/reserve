@@ -10,6 +10,8 @@
 
 ### Patch Changes
 
+- Let PostgreSQL polling skip blocked queues without bypassing the highest-priority entry. Claim webhook delivery leases in one statement.
+
 - Updated dependencies [35fa866]
   - @akariworks/reserve@1.6.0-rc.1
   - @akariworks/reserve-webhooks@1.6.0-rc.1

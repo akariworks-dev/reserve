@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- Prevent a joined transaction from committing earlier changes after a failed Reserve command, including failures before the first SQL statement.
+
 - Updated dependencies [35fa866]
   - @akariworks/reserve@1.6.0-rc.1
 
