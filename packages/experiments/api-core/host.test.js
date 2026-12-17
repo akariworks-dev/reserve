@@ -5,6 +5,7 @@ import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from '../../contract/fixtures.js'
 import { exerciseOperations } from '../../contract/operation-scenario.js'
 import * as host from './host.ts'
+import { measureTransaction } from './integrations.ts'
 
 const context = { scope: 'clinic', principal: 'customer', timezone: 'UTC' }
 
@@ -48,22 +49,34 @@ async function database(t) {
 test('joined writes roll back, retry and replay without dispatching from the transaction', { skip: !url }, async t => {
   const { pool, withPostgresTransaction, createPostgresStorage } = await database(t)
   const ctx = { ...context, scope: crypto.randomUUID() }
+  const operations = []
+  const samples = []
+  const transact = work => measureTransaction(() => withPostgresTransaction(pool, work), sample => {
+    samples.push(sample)
+    throw Error('exporter unavailable')
+  })
   const reserve = host.createReserve({
+    observe: event => operations.push(event),
     storage: scope => createPostgresStorage(pool, { scope }), clock, rules: { pendingMs: 120000 },
   })
   await reserve.forAdmin({ scope: ctx.scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
   const input = { plan: visits([stage]), key: 'checkout' }
   let aborted
-  await assert.rejects(withPostgresTransaction(pool, async tx => {
+  await assert.rejects(transact(async tx => {
     const joined = reserve.inTransaction(tx)
     assert.equal('outbox' in joined, false)
     aborted = await joined.forRequest(ctx).bookings.create(input)
     throw Error('host rollback')
   }), /host rollback/)
+  assert.equal(operations.at(-1).joined, true)
+  assert.equal(operations.at(-1).outcome, 'success')
+  assert.equal(samples[0].outcome, 'rejected')
   const independent = reserve.forRequest(ctx)
   await assert.rejects(independent.bookings.get({ id: aborted.id }), { code: 'not_found' })
-  const booked = await withPostgresTransaction(pool, tx =>
+  const booked = await transact(tx =>
     reserve.inTransaction(tx).forRequest(ctx).bookings.create(input))
+  assert.deepEqual(samples.map(row => row.outcome), ['rejected', 'resolved'])
+  assert.ok(samples.every(row => row.durationMs >= 0))
   assert.notEqual(booked.id, aborted.id)
   assert.equal(booked.expiresAt, clock() + 120000)
   assert.deepEqual(await independent.bookings.create(input), booked)
@@ -72,7 +85,7 @@ test('joined writes roll back, retry and replay without dispatching from the tra
 test('waitlist and host see the same booking before commit and on replay', { skip: !url }, async t => {
   const { pool, createPostgresStorage } = await database(t)
   const { installWaitlist, createWaitlist } = await import('@akariworks/reserve-waitlist')
-  const { checkout } = await import('./consumer.ts')
+  const { createCheckout } = await import('./consumer.ts')
   const scope = crypto.randomUUID()
   const ctx = { scope, principal: 'customer' }
   const settings = { clock, rules: { holdMs: 300000, pendingMs: 120000 } }
@@ -85,8 +98,9 @@ test('waitlist and host see the same booking before commit and on replay', { ski
   await queue.forOwner(ctx.principal).join({ plan, key: 'join' })
   const { entryId, revision } = await queue.match({ plan, key: 'match' })
   const offer = { entryId, revision, key: 'accept' }
-  const result = await checkout(pool, options, ctx, offer)
+  const checkout = createCheckout(pool, options)
+  const result = await checkout(ctx, offer)
   assert.equal(result.expiresAt, clock() + 120000)
   assert.deepEqual(await reserve.forRequest(ctx).bookings.get({ id: result.id }), result)
-  assert.deepEqual(await checkout(pool, options, ctx, offer), result)
+  assert.deepEqual(await checkout(ctx, offer), result)
 })

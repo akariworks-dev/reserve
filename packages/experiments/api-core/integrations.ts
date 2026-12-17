@@ -23,3 +23,19 @@ export function diagnostics() {
     },
   }
 }
+
+// Observe the entire host call including pool acquisition and commit. A rejected
+// call can have an unknown commit outcome after a lost connection.
+type TransactionSample = Readonly<{ outcome: 'resolved' | 'rejected'; durationMs: number }>
+export async function measureTransaction<T>(work: () => Promise<T>, record: (sample: TransactionSample) => void) {
+  const started = performance.now()
+  let outcome: TransactionSample['outcome'] = 'rejected'
+  try {
+    const result = await work()
+    outcome = 'resolved'
+    return result
+  } finally {
+    const sample = Object.freeze({ outcome, durationMs: performance.now() - started })
+    void Promise.resolve().then(() => record(sample)).catch(() => {})
+  }
+}

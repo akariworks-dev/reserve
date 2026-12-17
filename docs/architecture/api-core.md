@@ -134,14 +134,55 @@ not describe a complete TypeScript migration.
 
 ### Payload allocation replacement
 
-The Payload 3 PostgreSQL test reproducibly emitted a pg warning during
-multi-line claim changes. Payload 3 maps bulk deletion over documents in
-parallel. Indexed updates now check the scoped row count before deleting
-rows sequentially through the Local API on the same request. The warning
-disappeared in the rerun. Injecting a failure on the second delete
-restored the original claim and both allocations, and retry succeeded.
-This costs one Local API delete per allocation. Benchmark large indexed
-claims before adopting this change in a release.
+Payload 3 issued concurrent queries on one PostgreSQL connection during
+bulk deletion. Serial Local API calls removed the warning but raised the
+Payload 4 median for 12 allocations from 53.62 to 98.00 ms in the initial
+comparison. The research branch now deletes the default derived rows in
+one statement on the request transaction, scoped by tenant and claim.
+The returned count must equal the previous allocation count. A collection
+with configured hooks retains sequential Local API deletes.
+
+The [final comparison](../../packages/benchmarks.md#indexed-allocation-replacement)
+used Node 24.22.3, Payload 4.0.0-beta.14 and PostgreSQL 17 in Docker.
+The baseline is the adapter from `07c17c3`, before serialization. Both
+columns in each pair come from the same run. Each row represents 40
+measured reschedules per variant and one sequential client.
+
+| Allocations | Baseline p50 ms | Current p50 ms | Baseline p95 ms | Current p95 ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 21.73 | 18.66 | 30.92 | 23.72 |
+| 4 | 29.82 | 26.16 | 36.13 | 34.17 |
+| 12 | 46.06 | 42.48 | 53.48 | 49.25 |
+
+All 288 moves including warm-ups passed the occupancy assertions. These
+short local runs cannot establish production tail latency. They cover
+the default collection. Custom collection hooks retain the slower path.
+The SQL path bypasses the Local API, including any external wrappers on
+`payload.delete`. Treat the allocation collection as an internal index.
+Use booking events for business integrations.
+
+Tests cover an error on the second replacement insert, an unexpected
+extra row, another scope with an identical claim reference and rejection
+by the second delete hook. Each failure rolled back and allowed retry.
+The PostgreSQL warning was absent on the final Payload 3 run.
+
+### Trial package layout
+
+Run `node packages/experiments/api-core/packaging.mjs` after building.
+It constructs a disposable consumer tree from compiled modules, checks
+strict TypeScript imports and runs 63 existing tests with rewritten
+imports. No published manifest changes. This is a source layout trial,
+separate from the archive test of the current distribution.
+
+- The engine can expose `reserve/booking-window` without changing the
+  plugin implementation. Retiring the old path would break imports.
+  Keep the standalone package in 1.7. Revisit at a major release if
+  retiring the package reduces actual maintenance.
+- `reserve-recurrence/preview` and the journal adapter worked without
+  `pg`, its types or the PostgreSQL adapter. The preview declaration
+  needs a context independent of the pool. The trial removes the native
+  root entirely. A compatible release still needs to retain it and prove
+  optional peer installation before claiming installation savings.
 
 ### Private integration checks
 
@@ -159,9 +200,11 @@ migration that removes engine factories would still need adapter changes.
 
 | Check | Passed |
 | --- | ---: |
-| Main suite including PostgreSQL 17 and Payload 4 | 383/383 |
-| Payload 4 SQLite | 22/22 |
-| Payload 3 PostgreSQL | 32/32 |
+| Main suite including PostgreSQL 17 and Payload 4 | 385/385 |
+| Payload 4 SQLite | 24/24 |
+| Payload 3 SQLite | 24/24 |
+| Payload 3 PostgreSQL | 34/34 |
+| Trial package layout | 63/63 |
 | Archive tests | 36/36 |
 | Archive checksums | 11/11 |
 | Isolated private host and Core tests | 11/11 |
@@ -169,18 +212,45 @@ migration that removes engine factories would still need adapter changes.
 Suites overlap. The local packages retain the baseline version for
 testing and are separate from published artifacts.
 
+## Observability and concurrency
+
+Keep `createReserveMetrics` for operations, conflicts, planner work and
+delivery attempts. The host prototype now records the time around the
+entire transaction call, including pool acquisition and commit. A joined
+booking operation can succeed while the enclosing call rejects and rolls
+back. The PostgreSQL test verifies both observations and retry even when
+the exporter throws. A rejected call during a disconnect may have an
+unknown commit outcome. Never label every rejection as a rollback.
+
+The private sample exposes duration and a bounded outcome only. Keep
+scope, booking IDs and command keys out of metric labels. Track lock
+waits and commit duration separately in adapter diagnostics before
+adding public metrics. Keep asynchronous exporters off the write path.
+
+A local probe submitted 32 independent mocked Google availability reads
+with distinct credentials and one event loop turn per HTTP call. Peak
+in-flight requests were 32 unbounded, 4 with p-limit 2.3.0 and 4 with
+p-map 2.1.0 at concurrency four. All returned the expected bindings.
+These versions were already installed transitively. No new dependency
+is required by the engine. A host should declare its chosen library directly.
+
+- [p-limit](https://github.com/sindresorhus/p-limit) fits independent
+  jobs sharing a process-wide cap when the host reuses one limiter.
+- [p-map](https://github.com/sindresorhus/p-map) fits one bounded batch.
+- [p-queue](https://github.com/sindresorhus/p-queue) also supports a cap on
+  starts per time interval. This option was reviewed only.
+
+None of these local limits coordinates multiple processes. Defer a Core
+limiter until real provider traffic demonstrates a remaining requirement.
+
 ## Release recommendation
 
-Keep the 11 packages and existing entry points for 1.7. Prioritize a
-benchmark of indexed allocation writes, then test scoped adapter migration
-and a booking-window subpath in isolation. Consider a major release only
-if the resulting API eliminates real integration work.
-
-For observability, combine the existing metrics observer with optional
-listeners in the host. Measure concurrent outbound calls across independent
-credentials before adding a limiter. Core has no global limit across keys.
-Compare existing limiters and confirm a second consumer before building a
-new library.
+Keep the 11 packages and current public paths for 1.7. Prioritize indexed
+write integrity and host-side transaction diagnostics. The private Host
+type separates requests and worker methods. The sample checkout reuses
+one configured factory across requests, binding storage on each transaction.
+A smaller root remains a possible major-version change. Retain all current
+aliases until a complete application migration demonstrates a net benefit.
 
 ## Reproduce
 
