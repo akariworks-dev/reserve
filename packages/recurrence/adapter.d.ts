@@ -1,7 +1,7 @@
 import type { Busy, Storage } from '@akariworks/reserve'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesApi, SeriesCreated } from '@akariworks/reserve-contracts/series'
-import type { SeriesContext } from './index.js'
+import type { JournalContext } from './context.js'
 
 type Edit = Awaited<ReturnType<SeriesApi['changeOccurrence' | 'cancel' | 'reschedule']>>
 type Replay<T> = { matches: boolean; receipt: T } | undefined
@@ -18,7 +18,7 @@ export interface SeriesJournal {
   busy(ids: string[], from: number, to: number, now: number, pending: Set<string>): Promise<Busy[]>
 }
 export declare function executeSeries<K extends keyof SeriesApi>(
-  context: Omit<SeriesContext, 'pool'> & {
+  context: JournalContext & {
     transaction<T>(readOnly: boolean, work: (journal: SeriesJournal) => Promise<T>): Promise<T>
   },
   operation: K,

@@ -1,6 +1,7 @@
 import type { Storage } from '@akariworks/reserve'
-import type { OwnerQueue, WaitlistOptions, Waitlist, WaitlistApi, WaitlistEntry, Waiting } from './index.js'
-export type { WaitlistOptions, Waitlist } from './index.js'
+import type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
+import type { WaitlistApi, WaitlistEntry, Waiting } from '@akariworks/reserve-contracts/waitlist'
+export type { WaitlistOptions, Waitlist } from './options.js'
 type Row = { state: WaitlistEntry; hold?: import('@akariworks/reserve').Receipt | null }
 type Event = Pick<WaitlistEntry, 'entryId' | 'revision' | 'status'> & { eventId: string; expiresAt: number | null }
 export interface Journal {

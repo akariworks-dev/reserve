@@ -1441,7 +1441,7 @@ export declare function createSeriesHandler(options: {
     basePath?: string;
     resolveContext(request: Request, operation: keyof SeriesApi): SeriesContext | null | Promise<SeriesContext | null>;
 }): (request: Request) => Promise<Response>;
-export declare function executeSeries<K extends keyof SeriesApi>(context: Omit<SeriesContext, 'pool'> & {
+export declare function executeSeries<K extends keyof SeriesApi>(context: JournalContext & {
     transaction<T>(readOnly: boolean, work: (journal: SeriesJournal) => Promise<T>): Promise<T>;
 }, operation: K, input: Parameters<SeriesApi[K]>[0]): ReturnType<SeriesApi[K]>;
 export declare function installSeries(pool: Pool): Promise<void>;
@@ -1461,9 +1461,14 @@ export interface SeriesJournal {
     resources(ids: string[]): Promise<string[]>;
     busy(ids: string[], from: number, to: number, now: number, pending: Set<string>): Promise<Busy[]>;
 }
-export type SeriesContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & {
+export type JournalContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & {
     scope: string;
+};
+export type SeriesContext = JournalContext & {
     pool: Pool;
+};
+export type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
+    actor: string;
 };
 type Call<K extends keyof SeriesApi, Context = SeriesContext> = (context: Context, input: Parameters<SeriesApi[K]>[0]) => ReturnType<SeriesApi[K]>;
 type Edit = Awaited<ReturnType<SeriesApi['changeOccurrence' | 'cancel' | 'reschedule']>>;
@@ -1471,9 +1476,6 @@ type Replay<T> = {
     matches: boolean;
     receipt: T;
 } | undefined;
-type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
-    actor: string;
-};
 
 @akariworks/reserve-recurrence/adapter
 JS executeSeries:function

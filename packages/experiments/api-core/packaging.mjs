@@ -28,10 +28,9 @@ try {
       `)
       await write(target + '/preview.d.ts', `
         import type { Reader } from '@akariworks/reserve/storage'
-        import type { ReserveOptions, RequestContext } from '@akariworks/reserve'
+        import type { Settings } from './context.js'
         import type { SeriesApi, SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
-        export type PreviewContext = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> &
-          Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & { actor: string; storage: Reader }
+        export type PreviewContext = Settings & { storage: Reader }
         export declare function previewSeries(rule: SeriesRule): SeriesSlot[]
         export declare function previewAvailability(context: PreviewContext,
           input: Parameters<SeriesApi['preview']>[0]): ReturnType<SeriesApi['preview']>
@@ -49,14 +48,7 @@ try {
     } else {
       for (const file of await readdir(join(root, dir))) {
         if (!/\.(js|d.ts)$/.test(file) || (dir === 'recurrence' && /postgres|^index|^http/.test(file))) continue
-        let source = await read(dir + '/' + file)
-        if (dir === 'recurrence' && file === 'adapter.d.ts') {
-          source = source.replace("import type { SeriesContext } from './index.js'",
-            "import type { PreviewContext } from './preview.js'")
-            .replace("Omit<SeriesContext, 'pool'>",
-              "Omit<PreviewContext, 'storage'> & Pick<import('@akariworks/reserve').ReserveOptions, 'outbox' | 'transitionPolicies'> & { scope: string }")
-        }
-        await write(target + '/' + file, source)
+        await write(target + '/' + file, await read(dir + '/' + file))
       }
     }
   }

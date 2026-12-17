@@ -214,9 +214,69 @@ separate from the archive test of the current distribution.
   retiring the package reduces actual maintenance.
 - `reserve-recurrence/preview` and the journal adapter worked without
   `pg`, its types or the PostgreSQL adapter. The preview declaration
-  needs a context independent of the pool. The trial removes the native
-  root entirely. A compatible release still needs to retain it and prove
-  optional peer installation before claiming installation savings.
+  now uses the same pool-independent settings as the native root. This
+  layout trial removes the native root. The [archive trial](#installation-cost-and-driver-types)
+  below retains it and checks both adapter and native consumers.
+
+### Installation cost and driver types
+
+Run `npm run pack:local` and `node contract/install-footprint.js --trial`
+from `packages`. The [probe](../../packages/contract/install-footprint.js)
+uses a fresh consumer per row, disables lifecycle scripts and defaults
+to offline npm. The trial uses tar to repack three local archives in a
+temporary directory. It makes both pg and @types/pg optional peers in
+PostgreSQL, recurrence and waitlist. Shipping manifests stay unchanged.
+
+[All 11 package measurements and controls](./api-core-install.csv) used
+Darwin arm64, Node 24.22.3, npm 11.19.1 and TypeScript 5.9.3. Installed
+bytes count regular files excluding npm's hidden lockfile. External
+counts include host packages. Each row includes the dependency closure.
+
+| Consumer | External packages | Installed bytes |
+| --- | ---: | ---: |
+| Contracts | 0 | 19,973 |
+| SDK | 0 | 26,556 |
+| Engine | 0 | 241,382 |
+| Testing | 0 | 261,706 |
+| Booking window | 0 | 246,364 |
+| Webhooks | 0 | 247,224 |
+| Calendar | 0 | 285,732 |
+| PostgreSQL | 17 | 3,458,004 |
+| Recurrence | 17 | 3,513,001 |
+| Waitlist | 17 | 3,502,998 |
+| Payload with GraphQL | 93 | 71,989,919 |
+
+Payload adds 283,609 bytes and zero external packages to its host.
+The SDK needs only contracts. Neither the engine nor its standalone
+plugins need an external runtime library. Keep the existing dependencies.
+
+Both workflow adapter declarations used to reference native roots for
+shared types. They now resolve through internal declarations. Strict
+compilation with automatic type inclusion disabled checks that neither
+adapter pulls in PostgreSQL or Node types. Both runtime imports also
+worked in an extracted tree without the driver. This change alone adds
+438 installed bytes across the two packages and leaves npm resolution
+unchanged.
+
+| Combined installation | Current bytes | Optional peers trial | Difference |
+| --- | ---: | ---: | ---: |
+| Recurrence and waitlist, using adapter paths | 3,557,995 | 361,169 | −3,196,826 |
+| Payload SQLite with both workflows | 142,704,820 | 142,233,121 | −471,699 |
+
+The trial kept all six Reserve packages in the first row, including
+the native PostgreSQL adapter. External packages fell from 17 to zero.
+SQLite already shared several dependencies. External packages fell
+from 148 to the 134 in the base SQLite host. These checks cover installation
+and strict compilation of the workflow adapters. The SQLite runtime
+suite uses the normal workspace installation.
+
+Keep automatic installation in 1.x. Both native roots compiled with
+the default pg and @types/pg 8.23.1 and with the trial's explicitly
+installed 8.20.0 pair. In an isolated negative control, native imports
+without pg failed with TS2307. Supplying only pg 8.20.0 failed with
+TS7016. Optional peers would shift a required installation step to
+existing TypeScript consumers. Revisit this trade-off for a major
+release or a separate native distribution.
 
 ### Private integration checks
 

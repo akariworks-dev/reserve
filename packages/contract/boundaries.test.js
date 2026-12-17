@@ -59,6 +59,20 @@ test('standalone imports respect package boundaries, declared dependencies and p
   }
 })
 
+test('workflow adapter declarations resolve without PostgreSQL or ambient Node types', () => {
+  const adapters = ['recurrence', 'waitlist'].map(dir => resolve(root, dir, 'adapter.d.ts'))
+  const consumer = ts.createProgram(adapters, {
+    module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, types: [], strict: true, noEmit: true,
+  })
+  const diagnostics = ts.getPreEmitDiagnostics(consumer)
+  assert.deepEqual(diagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), [])
+  for (const file of consumer.getSourceFiles()) {
+    assert.notEqual(workspaceOf(file), 'postgres')
+    assert.doesNotMatch(file.fileName.replaceAll('\\', '/'),
+      /\/node_modules\/(?:@types\/(?:pg|node)|pg|@akariworks\/reserve-postgres)\//)
+  }
+})
+
 test('decision, definition and lifecycle runtime dependencies stay independent of I/O', () => {
   const rootDir = resolve(root, 'engine/dist')
   const visited = new Set()
