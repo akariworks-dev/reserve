@@ -2,7 +2,7 @@ import type { Reader, Transaction } from './types.js'
 
 // Internal views over one storage transaction. Adapters keep their existing API.
 export type LockingReader = Reader & Pick<Transaction, 'lock'>
-export type QueueWriter = Pick<Transaction, 'lockKey' | 'queueHead' | 'setDelivery'>
+export type QueueWriter = Pick<Transaction, 'lockKey' | 'queueHead' | 'setDelivery' | 'appendDeliveries'>
 export type BookingWriter = LockingReader &
   QueueWriter &
   Pick<Transaction, 'lockCommand' | 'command' | 'save' | 'record' | 'enqueue'>

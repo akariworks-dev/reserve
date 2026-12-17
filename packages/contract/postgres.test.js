@@ -338,6 +338,63 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       assert.equal(result.rowCount,3)
     }
   })
+  await t.test('bulk append sees an acknowledgment committed during the queue lock wait', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const { bookings } = createReserve({ storage, clock, outbox: ['mail', 'crm'] })
+      .forRequest({ scope, principal: 'customer' })
+    const { id } = await bookings.create({ key: 'book', plan: visits([stage]) })
+    let pending
+    try {
+      await withPostgresTransaction(pool, async host => {
+        await host.storage(scope).transaction(async tx => {
+          await tx.lockKey('outbox', JSON.stringify(['mail', id]))
+          const head = await tx.queueHead('mail', id)
+          await tx.setDelivery(JSON.stringify([scope, head.eventId, 'mail']),
+            { status: 'delivered', deliveredAt: clock() })
+        })
+        const { rows: [{ pid }] } = await host.client.query('SELECT pg_backend_pid() AS pid')
+        pending = bookings.confirm({ id, revision: 1, key: 'confirm' })
+        pending.catch(() => {})
+        for (let i = 0; i < 100; i++) {
+          const { rowCount } = await pool.query(
+            "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
+          if (rowCount) return
+          await sleep(10)
+        }
+        assert.fail('append missed the pending acknowledgment')
+      })
+      await pending
+    } finally {
+      await pending?.catch(() => {})
+    }
+    await storage(scope).transaction(async tx => {
+      const mail = await tx.queueHead('mail', id)
+      assert.equal(mail.revision, 2)
+      assert.equal(mail.dueAt, clock())
+      assert.equal((await tx.queueHead('crm', id)).revision, 1)
+      assert.equal((await tx.outboxStats('crm', clock())).blocked, 1)
+    })
+  })
+  await t.test('one inconsistent queue rolls back the entire bulk append and booking change', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const { bookings } = createReserve({ storage, clock, outbox: ['crm', 'mail'] })
+      .forRequest({ scope, principal: 'customer' })
+    const { id } = await bookings.create({ key: 'book', plan: visits([stage]) })
+    await storage(scope).transaction(async tx => {
+      const head = await tx.queueHead('mail', id)
+      await tx.setDelivery(JSON.stringify([scope, head.eventId, 'mail']),
+        { status: 'queued', job: { ...head, dueAt: null } })
+    })
+    await assert.rejects(bookings.confirm({ id, revision: 1, key: 'confirm' }),
+      { code: 'inconsistent_outbox', status: 503 })
+    await storage(scope).transaction(async tx => assert.equal((await tx.claim(id)).revision, 1))
+    for (const table of ['commands', 'events', 'deliveries']) {
+      const { rowCount } = await pool.query('SELECT 1 FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
+      assert.equal(rowCount, table === 'deliveries' ? 2 : 1)
+    }
+  })
   await t.test('an acknowledgment waits for a concurrent append before promoting the next revision', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

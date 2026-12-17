@@ -382,6 +382,13 @@ export interface Storage extends Reader {
 }
 export interface Transaction extends Reader {
     lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>;
+    appendDeliveries?(claimId: string, queues: readonly {
+        consumer: string;
+        lockKey: string;
+    }[], build: (consumer: string, head?: DeliveryJob) => {
+        key: string;
+        body: DeliveryState;
+    }): Promise<void>;
     queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>;
     dueDeliveries(consumers: string[], now: number, limit: number): Promise<DeliveryJob[]>;
     deadLetters(consumer: string, limit: number): Promise<DeadLetter[]>;

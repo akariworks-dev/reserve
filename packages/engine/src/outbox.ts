@@ -24,8 +24,12 @@ export function deliveryKey(scope: string, eventId: string, consumer: string) {
 
 // Writers and acknowledgments share this lock. Without it, a concurrent append
 // could see a predecessor just as the worker checks for its successor.
+function queueKey(consumer: string, claimId: string) {
+  return JSON.stringify([consumer, claimId])
+}
+
 function lockQueue(tx: QueueWriter, consumer: string, claimId: string) {
-  return tx.lockKey('outbox', JSON.stringify([consumer, claimId]))
+  return tx.lockKey('outbox', queueKey(consumer, claimId))
 }
 
 export async function scheduleDeliveries(
@@ -34,19 +38,29 @@ export async function scheduleDeliveries(
   event: ReservationEvent,
 ) {
   const { id: claimId, eventId, revision, occurredAt } = event
-  // Targets are sorted at startup so that all writers lock them in the same order.
-  for (const consumer of targets) {
-    await lockQueue(tx, consumer, claimId)
-    const head = await tx.queueHead(consumer, claimId)
+  function build(consumer: string, head?: DeliveryJob) {
     requireThat(
       !head || ((head.dead || head.dueAt !== null) && head.revision < revision),
       'inconsistent_outbox',
       503,
     )
-    await tx.setDelivery(deliveryKey(scope, eventId, consumer), {
-      status: 'queued',
-      job: { claimId, eventId, revision, consumer, dueAt: head ? null : occurredAt },
-    })
+    return {
+      key: deliveryKey(scope, eventId, consumer),
+      body: {
+        status: 'queued' as const,
+        job: { claimId, eventId, revision, consumer, dueAt: head ? null : occurredAt },
+      },
+    }
+  }
+  // Targets are sorted at startup so that all writers lock them in the same order.
+  if (targets.length > 1 && tx.appendDeliveries) {
+    const queues = targets.map(consumer => ({ consumer, lockKey: queueKey(consumer, claimId) }))
+    return tx.appendDeliveries(claimId, queues, build)
+  }
+  for (const consumer of targets) {
+    await lockQueue(tx, consumer, claimId)
+    const { key, body } = build(consumer, await tx.queueHead(consumer, claimId))
+    await tx.setDelivery(key, body)
   }
 }
 

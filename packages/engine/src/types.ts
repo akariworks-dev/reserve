@@ -114,6 +114,13 @@ export type LockedCatalog = {
 export interface Transaction extends Reader {
   /** Serialize first use within a scope and namespace, until transaction end. */
   lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>
+  /** Optional bulk append. Lock in input order, then read heads from a fresh
+   * snapshot and build one row per queue. Keep all locks until transaction end. */
+  appendDeliveries?(
+    claimId: string,
+    queues: readonly { consumer: string; lockKey: string }[],
+    build: (consumer: string, head?: DeliveryJob) => { key: string; body: DeliveryState },
+  ): Promise<void>
   /** Earliest outstanding revision for this consumer and claim, including blocked jobs. */
   queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>
   /** Return at most limit jobs ordered by dueAt, ignoring null deadlines and other consumers. */

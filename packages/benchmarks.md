@@ -2,6 +2,45 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Booking outbox writes
+
+Run the [outbox benchmark](./contract/outbox-benchmark.js) from the repository
+root with built packages and a disposable PostgreSQL database. Set
+`RESERVE_TEST_PG` to a connection URL for `reserve_contract` on `127.0.0.1`.
+The script installs the schema and leaves fixtures in random scopes.
+Omit the argument for the current adapter alone. To compare adapters
+on the same engine, supply a trusted baseline module.
+
+```sh
+baseline=$(mktemp -d)
+git archive 26d60f1:packages/postgres | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/outbox-benchmark.js "$baseline/index.js"
+```
+
+One connection rotates through all variants for eight warm-up rounds
+and 60 measured rounds. Each round creates and cancels a booking, then
+replays creation outside the timer. The benchmark checks the receipt,
+event count, due heads and blocked successors. Calls count client queries
+including transaction boundaries. Times include commit.
+
+Local Node 24.22.3 and PostgreSQL 17.12 results in milliseconds, with
+each pair showing baseline / current.
+
+| Consumers | Calls per command | Create p50 | Create p95 | Cancel p50 | Cancel p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 10 / 10 | 2.45 / 2.33 | 4.63 / 4.87 | 2.19 / 2.04 | 4.37 / 4.01 |
+| 1 | 13 / 13 | 3.29 / 3.03 | 6.28 / 5.65 | 2.79 / 2.59 | 5.59 / 4.61 |
+| 4 | 22 / 13 | 4.77 / 3.20 | 7.77 / 5.97 | 4.29 / 2.87 | 9.08 / 5.73 |
+| 16 | 58 / 13 | 10.86 / 3.63 | 21.97 / 6.02 | 10.68 / 3.19 | 30.13 / 6.53 |
+
+A repeat on a fresh instance reproduced the 58 to 13 call reduction
+with 16 consumers. Median creation took 10.90 / 3.61 ms.
+The zero and one consumer paths are unchanged and illustrate timing noise.
+Rows and locks still scale with consumer count. This short run measures
+booking writes only. Worker throughput, waitlist webhooks and tail latency
+under sustained contention require separate measurements.
+
 ## Indexed allocation replacement
 
 Run from the repository root with built packages and a fresh disposable

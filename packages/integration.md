@@ -791,6 +791,18 @@ transactions. For SQLite run a single serialized writer in the same process as t
   Use one dispatch strategy for each subscription. Manual dispatch targets all installed
   consumers, including those outside the writer's queue configuration.
 
+### Optional adapter support for multiple consumers
+
+For two or more targets the engine uses `Transaction.appendDeliveries`
+when present. Existing adapters can keep the per-consumer implementation.
+Acquire every supplied key in order in the same `outbox` namespace as
+`lockKey`. Hold locks through transaction completion. Read the queue heads
+after acquiring all locks so concurrent acknowledgments are visible.
+Call `build` once per consumer with its earliest unfinished job or
+`undefined`. Persist all returned rows in this transaction and propagate
+any error. Wrappers that intercept individual writes should omit the
+bulk method unless they also intercept the entire batch.
+
 ## Recover stopped deliveries
 
 Queued jobs default to eight failed sends per cycle. The first retry waits 750–1000 ms.

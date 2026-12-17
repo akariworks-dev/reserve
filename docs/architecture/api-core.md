@@ -277,6 +277,28 @@ is required by the engine. A host should declare its chosen library directly.
 None of these local limits coordinates multiple processes. Defer a Core
 limiter until real provider traffic demonstrates a remaining requirement.
 
+## Booking outbox writes
+
+The optional `Transaction.appendDeliveries` method adds one TypeScript
+adapter capability. Existing implementations can keep the per-row loop.
+Native PostgreSQL takes ordered advisory locks, reads heads in a new
+READ COMMITTED statement and writes all jobs in a third statement.
+Combining the first two would let a waiting writer use a stale snapshot.
+The engine owns revision checks, delivery keys and deadlines on both paths.
+A series journal that spreads the native transaction retains individual
+writes because the native bulk method is non-enumerable.
+
+The [paired benchmark](../../packages/benchmarks.md#booking-outbox-writes)
+reduced client calls from 58 to 13 with 16 consumers. No schema change
+or new runtime export is required. Review this optional contract with
+adapter authors before release, particularly wrappers that forward methods.
+
+Keep waitlist delivery separate. Its 90-second lease, expiry-aware retries
+and stale offer checks address time-limited offers. Booking deliveries
+use configurable jitter and can block successors until a dead letter is
+resumed. Preserve receipts for deduplication and events needed by pending
+jobs. The earlier waitlist WAL measurements cover a separate write path.
+
 ## Release recommendation
 
 Keep the 11 packages and current public paths for 1.7. Prioritize indexed
