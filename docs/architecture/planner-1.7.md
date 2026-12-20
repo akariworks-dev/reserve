@@ -214,20 +214,33 @@ benefited from dropping the conversions. A separate seeded comparison
 matched 100,000 peak queries and 100,000 multi-demand checks against
 `687417f`. Both PostgreSQL suites passed 402 tests each.
 
+### Payload read cost
+
+The [2,000-row profile](../../packages/benchmarks.md#payload-busy-read-breakdown)
+on PostgreSQL 16 and 17 places most busy time in the database adapter
+outside the pool call and in Local API document processing. Reserve's own
+filtering and mapping took under 0.35 ms at the median in each run.
+Embedded claims transferred about 4.1 times as many bytes as indexed rows,
+but their lower document processing costs narrowed the total difference.
+
+Keep the Local API boundary for host hooks, projections and transaction
+context. This fixture provides no evidence for another capacity index,
+a shared occupancy cache or changing the default layout. Future adapter
+experiments should measure how many documents reach Payload when a query
+includes unrelated or expired allocations and preserve hook behavior.
+
 ### Remaining release gates
 
-1. Profile Payload busy reads further. Separate row transfer and claim
-   decoding before considering any additional capacity data structure.
-2. Correlate slow windows with CPU throttling, disk latency, WAL and
+1. Correlate slow windows with CPU throttling, disk latency, WAL and
    checkpoints on a longer run. Preserve receipt replay and undelivered
    events in retention experiments.
-3. Reuse existing query counters and outbox observations. Measure the cost
+2. Reuse existing query counters and outbox observations. Measure the cost
    of additional instrumentation and limit label cardinality. Test rollback,
    lease takeover and duplicate delivery with multiple workers.
-4. Trial `reserve.inTransaction(tx).forRequest(context)` additively. Require
+3. Trial `reserve.inTransaction(tx).forRequest(context)` additively. Require
    equivalent scope isolation, rollback, transaction lifetime and consumer
    types before adopting it. Keep existing aliases.
-5. Refresh Reserve Booking agent instructions against the selected API.
+4. Refresh Reserve Booking agent instructions against the selected API.
    Repeat Payload 3, upgrade and rollback, browser and archive checks
    following the [release procedure](../../packages/RELEASING.md).
    Publication requires a separate decision.

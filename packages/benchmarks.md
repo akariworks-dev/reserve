@@ -410,8 +410,8 @@ Each cell shows the counts in 0.17.0, 0.18.0 and 1.2.0-rc.4, in order.
 | Payload, indexed | 7 → 3 → 3 | 0 → 0 → 0 | 7 → 3 → 3 | 2 → 1 → 1 |
 
 These runs used PostgreSQL 17.12 and Node 24.22.3. To reproduce the baseline,
-copy [the benchmark](./contract/catalog-benchmark.js) into a built 0.17.0
-workspace and run `node contract/catalog-benchmark.js` without the assertion
+copy [the benchmark](./contract/catalog-benchmark.ts) into a built 0.17.0
+workspace and run `node contract/catalog-benchmark.ts` without the assertion
 flag. A new plan write needs one lookup to determine the initial lock set
 plus one locking statement in native PostgreSQL or two in Payload. These counts exclude receipt, occupancy, quota and
 event queries. They do not measure end-to-end latency.
@@ -488,6 +488,56 @@ The separate `npm run benchmark:layouts` HTTP test passed all 640 measured
 requests. With eight relevant visits among 192, p50 was 5.72 ms indexed
 and 14.30 ms embedded. With no overlaps it was 5.49 and 5.85 ms respectively.
 These HTTP timings cover only the changed build.
+
+### Payload busy read breakdown
+
+Run `npm run benchmark:planning:postgres -- --profile` against a fresh
+disposable database as above. This mode exercises both Payload layouts
+without a baseline module or native schema. The [probe](./contract/planning-reads.ts)
+reuses the planner's actual busy arguments. It requires a dedicated process,
+an idle pool and the current node-postgres array-mode SELECT. It temporarily
+wraps the Local API, database adapter and pool, restores them before SQL
+replay and verifies all occupancy rows against an uninstrumented read.
+
+Node 24.22.3 and Payload 4.0.0-beta.14, one local run per server (16.16 and
+17.12), 2,000 rows, four warmups and 40 measured calls per layout. Times
+are milliseconds. Each layer excludes its nested call except the pool,
+which includes the complete client query. Subtraction happens per sample.
+The independently reported medians need not sum to the total.
+
+| PG / layout | Busy p50 | Busy p95 | Pool p50 | DB outside pool p50 | Local API outside DB p50 | Reserve outside Local API p50 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 indexed | 25.596 | 28.137 | 3.074 | 10.662 | 11.625 | 0.321 |
+| 16 embedded | 26.277 | 29.291 | 6.027 | 9.187 | 10.629 | 0.336 |
+| 17 indexed | 24.506 | 26.792 | 2.780 | 10.212 | 11.049 | 0.260 |
+| 17 embedded | 24.214 | 26.258 | 4.888 | 8.622 | 10.347 | 0.240 |
+
+The second pass replays the captured SELECT and parameters in a read-only
+transaction. Server times come from separate EXPLAIN ANALYZE runs with
+node timing disabled. PostgreSQL 17 additionally measures execution with
+SERIALIZE TEXT. The text fetch uses identity type parsers. The probe then
+applies the original field parsers in memory and checks every decoded row
+against normal driver output. Field parsing includes array mapping and JSON
+decoding where applicable.
+
+| PG / layout | Plan | Execute | Execute with output | Text fetch | First chunk | Receive span | Parse fields |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 indexed | 0.035 | 0.829 | — | 2.262 | 1.076 | 0.967 | 0.189 |
+| 16 embedded | 0.088 | 0.833 | — | 4.315 | 1.105 | 3.114 | 1.677 |
+| 17 indexed | 0.030 | 0.676 | 1.046 | 2.087 | 0.918 | 0.958 | 0.188 |
+| 17 embedded | 0.043 | 0.886 | 3.194 | 4.205 | 1.049 | 3.113 | 1.615 |
+
+All replay columns are medians. Text fetch includes SQL, transport, protocol
+processing, UTF-8 conversion and row construction. First chunk measures time
+from query submission to the first socket data event. Receive span measures
+the interval from first to last data event. Server output, transfer and client
+processing overlap, so the span cannot isolate network latency. Do not add
+these figures to the pool time.
+
+Both servers returned 163,998 bytes indexed and 674,974 embedded including
+PostgreSQL framing (93,783 and 644,890 bytes of field text). Each run
+produced the same 100 ordered offers and work counters across layouts.
+These dense fixtures do not predict the relative cost of selective queries.
 
 ## Planning and search in memory
 
