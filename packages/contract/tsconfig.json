@@ -14,6 +14,7 @@
     "../examples/clinic/series-memory.ts",
     "transaction-lifetime.ts",
     "postgres-lock.ts",
+    "postgres-boundary.ts",
     "series-lock.ts",
     "extension-lock.ts",
     "upgrade-deadline.ts",

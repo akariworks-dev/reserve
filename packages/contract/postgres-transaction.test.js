@@ -103,3 +103,20 @@ test('a disconnect during BEGIN prevents the host callback from starting', async
   assert.deepEqual(releases, [true])
   assert.equal(client.listenerCount('error'), 0)
 })
+
+test('finishing a second scope cannot hide an unfinished joined callback', async () => {
+  const { pool, commands, releases } = fixture()
+  const resume = Promise.withResolvers()
+  let unfinished
+  try {
+    await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
+      unfinished = storage('first').transaction(() => resume.promise)
+      await storage('second').transaction(async () => {})
+    }), { code: 'transaction_lost', status: 503 })
+    assert.deepEqual(commands, ['BEGIN ISOLATION LEVEL READ COMMITTED', 'ROLLBACK'])
+    assert.deepEqual(releases, [false])
+  } finally {
+    resume.resolve()
+    await unfinished
+  }
+})

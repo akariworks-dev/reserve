@@ -1,3 +1,4 @@
+import { verifyPostgresBoundary } from './postgres-boundary.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { raceSharedPool } from './planning-race.ts'
 import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
@@ -183,6 +184,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(views.map(view=>view.plan.steps[0].resourceIds[0]), ['staff0','staff0','staff1'])
   })
   await testPostgresFaults(t, pool)
+  await verifyPostgresBoundary(t, url)
   await t.test('independent pools recover outbox rollback, takeover and lost commit response', async t => {
     const scope = randomUUID()
     const other = new Pool({ connectionString: url, max: 1, lock_timeout: 1000 })
