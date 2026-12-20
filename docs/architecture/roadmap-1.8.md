@@ -351,3 +351,38 @@ The higher tail latencies warrant repeated paired runs with SQL and commit
 timings before attributing a regression to the migration. The [joined
 waitlist results](waitlist-paired-1.8.csv) did not reproduce the sequential
 slowdown for window matching at 16 clients.
+
+## Waitlist commands after e260b30
+
+All executable waitlist sources now use strict TypeScript. The public
+journal still supports separate entry and event writes. The native journal
+combines them in SQL. Both paths use the same event constructor and command
+logic. Saving an offer requires a held receipt with a numeric expiration.
+The engine result and stored offer are checked before use.
+
+A waiting entry may contain a plan with optional fields. An offer promises
+a normalized plan. The regression test removes guestCount from a stored
+step to simulate a valid adapter response. At e260b30 the returned offer
+omitted guestCount. Normalizing at selection now supplies 1 and preserves
+the value on readback. The standard join path already supplies defaults.
+
+One assertion remains at command replay. The adapter returns an unknown
+receipt and the command checks the stored intent, including its action,
+before returning the receipt. A future adapter contract could tie each
+action to its result type. Persisted JSON would still need runtime checks.
+
+Relative to e260b30, waitlist implementation and declarations changed by
++221/-199 lines, ignore rules by +6 and contract tests by +10. Benchmark
+sources are unchanged. The eleven workspaces retain 18 tracked JS files
+and 10 manual declarations. The public API snapshot is unchanged.
+
+The [paired run](waitlist-commands-1.8.csv) compared e260b30 with f5a61f0
+in joined mode on Node 24 and PostgreSQL 17 over 21 measured rounds.
+At 16 clients, median match latency went from 18.67 to 17.67 ms for
+exact plans and from 17.34 to 17.58 ms for windows. One run cannot
+establish a performance change.
+
+Verification passed with 308 default tests and five database skips,
+30 Payload 3 SQLite tests, 40 Payload 3 and 78 extension tests on
+PostgreSQL 16.16, and 149 tests on PostgreSQL 17 including Payload 4.
+All eleven npm archives matched a clean build and passed consumer tests.
