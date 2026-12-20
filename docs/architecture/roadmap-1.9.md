@@ -182,7 +182,7 @@ are fixtures with a fixed identity and no production authentication.
 
 | Priority | Next decision | Evidence required | Risk |
 | --- | --- | --- | --- |
-| P1 | Check planner simplification against the 1.8 oracle | Require identical candidate order, assignment, expiry and calendar coverage | High |
+| P1 | Check any candidate pruning changes against the 1.8 oracle | Require identical candidate order, assignment, expiry and calendar coverage | High |
 | P1 | Repeat outbox measurements under sustained load | Alternate run order, report SQL, lock wait, COMMIT, WAL, heap, index growth and retention independently | Medium |
 | P1 | Pilot the new examples with independent hosts | Count setup failures, time to first conversion and custom glue, including real authorization | Low |
 | P2 | Convert touched JS fixtures and simplify release tooling | Retain ESM, archive verification, provenance and clean installs | Low |
@@ -193,6 +193,39 @@ and [2.0 trial](../../packages/experiments/api-v2/README.md) private to
 development. Revisit grouping worker methods or removing root aliases only
 if host trials show a measurable benefit worth migrating existing clients.
 No new business modules, dependency or infrastructure are needed here.
+
+## Planner time and schedule cleanup
+
+The planner now checks flexible duration bounds when validating the plan.
+Schedule resolution checks exceptions once per resource day and merges
+shifts in the same module. Candidate selection and pruning are unchanged.
+Compared with `1efc31a`, the engine lost 119 lines and two private modules.
+The tests gained 21 lines covering millisecond limits and exception dates.
+
+A local comparison across 96 cases in UTC, Warsaw and Apia produced
+identical results for five search and two planning projections, including
+the same work counters. Both revisions passed the timezone and validation
+tests. The public API snapshot stayed unchanged.
+
+Local `npm run benchmark:planning` timings on Node 24.22.3 showed no
+consistent speedup. Each value is the median of six run medians in ms,
+alternating the original and updated engine in three ABBA rounds.
+
+| Case | Original | Updated |
+| --- | ---: | ---: |
+| first | 0.965 | 0.900 |
+| late-first | 0.550 | 0.560 |
+| summary | 9.325 | 9.000 |
+| two-step | 1.230 | 1.225 |
+| sparse-branch | 6.600 | 6.720 |
+| fragmented | 5.180 | 5.285 |
+| empty-pool | 1.865 | 1.910 |
+| busy-pool | 2.610 | 2.610 |
+
+Keep standalone validation before connection checkout. In a joined
+transaction, validation must mark the transaction as failed even if the
+host catches the error. Keep the claim lookup after lock acquisition
+because a competing writer can commit while the caller waits.
 
 ## Series occupancy
 
