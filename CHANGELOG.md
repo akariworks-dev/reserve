@@ -1,13 +1,13 @@
 # Reserve changelog
 
-## 1.6.0-rc.1 (unreleased)
+## 1.6.0
 
 - Set a server-side [confirmation deadline](./packages/integration.md#limit-the-time-to-confirm-a-booking) with `pendingMs`. An expired pending booking releases capacity and owner quota. A move cannot extend an active deadline while the rule is enabled.
 - Use [transactional waitlist acceptance](./packages/waitlist/README.md#accept-an-offer-in-the-host-transaction) to save a booking, its receipt, events and host data together on native PostgreSQL.
 - Share configuration and planning across bookings and series. Series move previews use read-only storage. A move that crosses the confirmation deadline rolls back.
 - Protect joined PostgreSQL transactions after failed commands and reject stale transaction handles in Payload and memory storage. Waitlist polling can progress on independent queues while preserving priority.
 
-Upgrade the Reserve packages you use together, including workers. [Deploy every writer](./packages/integration.md#moving-to-the-16-preview) before enabling `pendingMs`. No schema migration is required. The 26 HTTP operations are unchanged.
+Upgrade the Reserve packages you use together, including workers. [Deploy every writer](./packages/integration.md#moving-to-160) before enabling `pendingMs`. No schema migration is required. The 26 HTTP operations are unchanged.
 
 ## 1.5.0
 

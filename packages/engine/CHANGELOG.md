@@ -1,5 +1,18 @@
 # @akariworks/reserve
 
+## 1.6.0
+
+### Minor Changes
+
+- Add an optional server-side `pendingMs` confirmation window. The timeout starts
+  when a booking enters pending status, including hold conversions and waitlist
+  acceptance. Moving an active pending booking cannot extend its deadline while
+  the rule is enabled. Existing configurations retain their previous behavior.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.6.0
+
 ## 1.6.0-rc.1
 
 ### Minor Changes

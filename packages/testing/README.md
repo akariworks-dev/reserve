@@ -2,10 +2,10 @@
 
 In-memory storage and storage contract checks for Reserve tests. Use disposable in-memory data in tests. Production deployments require durable storage.
 
-Stable 1.5.0 is available as [@akariworks/reserve-testing](https://www.npmjs.com/package/@akariworks/reserve-testing) on npm.
+Stable 1.6.0 is available as [@akariworks/reserve-testing](https://www.npmjs.com/package/@akariworks/reserve-testing) on npm.
 
 ```sh
-npm install -D @akariworks/reserve-testing@1.5.0
+npm install -D @akariworks/reserve-testing@1.6.0
 ```
 
 ```ts

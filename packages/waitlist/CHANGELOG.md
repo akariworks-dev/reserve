@@ -1,5 +1,21 @@
 # @akariworks/reserve-waitlist
 
+## 1.6.0
+
+### Minor Changes
+
+- Add `waitlistOwnerInTransaction` to read and accept an offer in a host's
+  existing Reserve PostgreSQL transaction. Host writes, booking conversion,
+  command receipts and outgoing events commit or roll back together.
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@1.6.0
+  - @akariworks/reserve-webhooks@1.6.0
+  - @akariworks/reserve-postgres@1.6.0
+  - @akariworks/reserve-contracts@1.6.0
+
 ## 1.6.0-rc.1
 
 ### Minor Changes

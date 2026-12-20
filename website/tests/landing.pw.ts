@@ -206,7 +206,7 @@ test("the collapsed tile covers only day 14", async ({ page }) => {
   }
 });
 
-test("stable install and preview features stay distinct", async ({page}) => {
+test("stable install and release notes match the engine", async ({page}) => {
   await page.goto("/");
   await expect(page.locator(".brand .version")).toContainText(version);
   await page.getByRole("link", { name: /Install Reserve from npm/ }).click();
@@ -223,9 +223,9 @@ test("stable install and preview features stay distinct", async ({page}) => {
 test("the stable guide links series operations and both storage adapters", async ({ page }) => {
   await page.goto("/guides/");
   await expect(page.getByRole("main").getByRole("link", { name: "upgrade notes" }))
-    .toHaveAttribute("href", "/engine-migrations/#moving-to-150");
-  await expect(page.getByRole("main").getByRole("link", { name: "1.6 preview" }))
-    .toHaveAttribute("href", "/engine-migrations/#moving-to-the-16-preview");
+    .toHaveAttribute("href", "/engine-migrations/#moving-to-160");
+  await expect(page.getByRole("main").getByRole("link", { name: "1.6.0 upgrade guide" }))
+    .toHaveAttribute("href", "/engine-migrations/#moving-to-160");
   await page.locator("main table").getByRole("link", { name: "Waitlists" }).click();
   await expect(page.locator("h1")).toHaveText("Waitlists");
   await expect(page.locator("main")).toContainText("@akariworks/reserve-waitlist@" + version);
@@ -233,11 +233,11 @@ test("the stable guide links series operations and both storage adapters", async
   await page.goto("/guides/");
   await page.locator("main table").getByRole("link", { name: "Recurring bookings" }).click();
   await expect(page.locator("h1")).toHaveText("Recurring bookings");
-  await expect(page.locator("main")).toContainText("Stable · 1.5.0");
+  await expect(page.locator("main")).toContainText("Stable · 1.6.0");
   await expect(page.locator("main")).toContainText("installSeries(pool)");
   await expect(page.locator("main")).toContainText("reservationSeriesPlugin");
   await expect(page.locator("main tbody tr")).toHaveCount(8);
   await page.locator("main").getByRole("link", { name: "booking operations" }).click();
-  await page.locator("main").getByRole("link", { name: "1.5.0 series API" }).click();
+  await page.locator("main").getByRole("link", { name: "1.6.0 series API" }).click();
   await expect(page).toHaveURL(/\/recurrence\/#edit-a-series$/);
 });

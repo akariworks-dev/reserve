@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-waitlist",
-  "version": "1.6.0-rc.1",
+  "version": "1.6.0",
   "type": "module",
   "exports": {
     ".": {
@@ -13,11 +13,11 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.6.0-rc.1",
+    "@akariworks/reserve": "1.6.0",
     "@types/pg": "^8.20.0",
-    "@akariworks/reserve-contracts": "1.6.0-rc.1",
-    "@akariworks/reserve-postgres": "1.6.0-rc.1",
-    "@akariworks/reserve-webhooks": "1.6.0-rc.1"
+    "@akariworks/reserve-contracts": "1.6.0",
+    "@akariworks/reserve-postgres": "1.6.0",
+    "@akariworks/reserve-webhooks": "1.6.0"
   },
   "license": "MIT",
   "files": [
