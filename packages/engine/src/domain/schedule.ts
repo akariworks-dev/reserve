@@ -5,7 +5,7 @@ import { isExceptionDate, resolveScheduleForDate } from '../utilities/scheduleUt
 type Range = { end: Date; start: Date }
 
 /** Merge overlapping or touching ranges so a window can span two schedules. */
-export function mergeRanges(ranges: Range[]): Range[] {
+function mergeRanges(ranges: Range[]): Range[] {
   const sorted = [...ranges].sort((a, b) => a.start.getTime() - b.start.getTime())
   const out: Range[] = []
   for (const r of sorted) {
