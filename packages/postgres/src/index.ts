@@ -6,7 +6,7 @@ import type {
 import { ReservationError } from '@akariworks/reserve/storage'
 
 // Run explicitly during provisioning. These tables are independent of Payload.
-export async function installPostgres(pool: Pool): Promise<void> {
+export async function installPostgres(pool: Pool | PoolClient): Promise<void> {
   await pool.query(`
     CREATE SCHEMA IF NOT EXISTS reserve_core;
     CREATE TABLE IF NOT EXISTS reserve_core.catalog (
