@@ -2,7 +2,7 @@ import type { BookingView, Engine, Receipt } from '@akariworks/reserve-contracts
 import type {
   CancellationPreview, SeriesApi, SeriesCreated, SeriesMovePreview, SeriesRevision, SeriesRule, SeriesView,
 } from '@akariworks/reserve-contracts/series'
-import type { executeSeries, SeriesJournal } from '../adapter.js'
+import type { Edit, executeSeries, SeriesJournal } from './adapter.js'
 import { randomUUID } from 'node:crypto'
 import { effectiveStatus } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
@@ -15,7 +15,6 @@ type Context = Parameters<typeof executeSeries>[0]
 type Request = ReturnType<typeof seriesContext>
 type Input<K extends keyof SeriesApi> = Parameters<SeriesApi[K]>[0]
 type Result<K extends keyof SeriesApi> = Awaited<ReturnType<SeriesApi[K]>>
-type Edit = Result<'cancel' | 'changeOccurrence' | 'reschedule'>
 type Target = CancellationPreview['command']['targets'][number]
 type Move = SeriesMovePreview['command']['targets'][number] & { id: string; start: number }
 type Loaded = Awaited<ReturnType<typeof loadSeries>>

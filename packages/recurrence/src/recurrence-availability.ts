@@ -1,7 +1,7 @@
 import type { Claim, Reader, Storage } from '@akariworks/reserve/storage'
 import type { NormalizedPlan } from '@akariworks/reserve-contracts'
 import type { SeriesInput, SeriesPreview, SeriesSlot } from '@akariworks/reserve-contracts/series'
-import type { Settings } from '../context.js'
+import type { Settings } from './context.js'
 import type { Options } from './series-planner.js'
 import { previewCatalog } from './catalog.js'
 import { proposals } from './proposals.js'
@@ -19,13 +19,17 @@ export function seriesAssignment({ autoAssign, sameAssignee }: SeriesInput, plan
   return { autoAssign: id(autoAssign), sameAssignee: sameAssignee ?? false }
 }
 
-export async function previewAvailability(context: Settings & { storage: Reader }, input: SeriesInput): Promise<SeriesPreview> {
+export function previewAvailability(context: Settings & { storage: Reader }, input: SeriesInput) {
+  return previewWithReader(context, input, context.storage)
+}
+
+export async function previewWithReader(context: Settings, input: SeriesInput, storage: Reader): Promise<SeriesPreview> {
   const slots = previewSeries(input.rule)
   const options = prepareSeriesRequest(context).options()
   const plan = normalizePlan(input.plan)
   const assignment = seriesAssignment(input, plan)
-  if (!assignment.sameAssignee) return evaluateSeries(context.storage, options, slots, plan, assignment.autoAssign)
-  return chooseCommonAssignee(context.storage, options, { plan, ...assignment }, slots, false)
+  if (!assignment.sameAssignee) return evaluateSeries(storage, options, slots, plan, assignment.autoAssign)
+  return chooseCommonAssignee(storage, options, { plan, ...assignment }, slots, false)
 }
 
 // Both paths pass a normalized plan. Creation requests locks only after receipt replay.

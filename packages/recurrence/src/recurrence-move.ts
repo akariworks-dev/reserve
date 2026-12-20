@@ -2,7 +2,7 @@ import type { MoveInput, BookingPlan, Receipt } from '@akariworks/reserve-contra
 import type { SeriesShift } from '@akariworks/reserve-contracts/series'
 import type { Reader } from '@akariworks/reserve/storage'
 import type { prepareSeriesRequest } from '@akariworks/reserve/series-support'
-import type { SeriesJournal } from '../adapter.js'
+import type { SeriesJournal } from './adapter.js'
 import { previewCatalog } from './catalog.js'
 import { randomUUID } from 'node:crypto'
 import { fields, requireThat } from '@akariworks/reserve-contracts'

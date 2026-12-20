@@ -1,9 +1,3 @@
-/catalog.js
-/postgres-batch.js
-/recurrence-postgres.js
-/proposals.js
-/recurrence-preview.js
-/series-planner.js
-/recurrence-availability.js
-/recurrence-move.js
-/operations.js
+/*.js
+/*.d.ts
+!/context.d.ts

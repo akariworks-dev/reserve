@@ -5,7 +5,9 @@
     "strict": true,
     "types": ["node"],
     "rootDir": "src",
+    "rootDirs": ["src", "."],
     "outDir": ".",
+    "declaration": true,
     "noEmitOnError": true
   },
   "include": ["src/*.ts"],

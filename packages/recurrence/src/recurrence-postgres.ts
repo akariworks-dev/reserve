@@ -3,8 +3,8 @@ import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import type { Pool } from 'pg'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
-import type { SeriesContext } from '../index.js'
-import type { SeriesJournal, executeSeries } from '../adapter.js'
+import type { SeriesContext } from './index.js'
+import type { SeriesJournal, executeSeries } from './adapter.js'
 
 type ReplayRow<K extends 'creation' | 'change'> = NonNullable<Awaited<ReturnType<SeriesJournal[K]>>>
 type SeriesTransaction = Parameters<typeof executeSeries>[0]['transaction']

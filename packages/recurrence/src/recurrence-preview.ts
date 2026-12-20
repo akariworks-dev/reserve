@@ -51,9 +51,8 @@ export function localStartResolver(timeZone: string, time: string, fold: SeriesR
   }
 }
 
-export function previewSeries({
-  first, time, timeZone, frequency, count, interval = 1, fold = 'earlier', exclude = [],
-}: SeriesRule): SeriesSlot[] {
+export function previewSeries(rule: SeriesRule): SeriesSlot[] {
+  const { first, time, timeZone, frequency, count, interval = 1, fold = 'earlier', exclude = [] } = rule
   requireRule(typeof first === 'string' && isValidDayKey(first) && first >= '0100-01-01', 'first')
   requireRule(validTime(time), 'time')
   requireRule(typeof timeZone === 'string' && !/^[+-]/.test(timeZone) && isValidTimezone(timeZone), 'timeZone')

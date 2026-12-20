@@ -1,14 +1,21 @@
+import type { SeriesContext } from './index.js'
+import type { SeriesApi } from '@akariworks/reserve-contracts/series'
 import { ReservationError } from '@akariworks/reserve-contracts'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import { SeriesRuleError } from './recurrence-preview.js'
 import { executeSeries } from './adapter.js'
 import { postgresContext } from './recurrence-postgres.js'
 
-function json(body, status, headers) {
+function json(body: unknown, status: number, headers?: Record<string, string>) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
 }
 
-export function createSeriesHandler({ basePath = '/api', resolveContext }) {
+export function createSeriesHandler(options: {
+  basePath?: string
+  resolveContext(request: Request, operation: keyof SeriesApi):
+    SeriesContext | null | Promise<SeriesContext | null>
+}): (request: Request) => Promise<Response> {
+  const { basePath = '/api', resolveContext } = options
   if (typeof resolveContext !== 'function') throw new TypeError('Expected resolveContext')
   const root = basePath.replace(/\/+$/, '')
   const routes = new Map(seriesOperations.map(route => [root + route.path, route]))
@@ -27,8 +34,9 @@ export function createSeriesHandler({ basePath = '/api', resolveContext }) {
     } catch (error) {
       if (error instanceof SeriesRuleError) error = error.toReservationError()
       if (error instanceof ReservationError) {
-        const body = { error: error.code }
-        if (Number.isInteger(error.occurrence)) body.occurrence = error.occurrence
+        const body: { error: string; occurrence?: number } = { error: error.code }
+        if ('occurrence' in error && typeof error.occurrence === 'number' && Number.isInteger(error.occurrence))
+          body.occurrence = error.occurrence
         return json(body, error.status)
       }
       return json({ error: 'internal_error' }, 500)
