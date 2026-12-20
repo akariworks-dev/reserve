@@ -1,3 +1,4 @@
+import { raceSharedPool } from './planning-race.ts'
 import { verifyTransactionLifetime } from './transaction-lifetime.js'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
@@ -23,6 +24,8 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await installTestPostgres(pool)
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
+  await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
