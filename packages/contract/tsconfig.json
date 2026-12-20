@@ -12,6 +12,7 @@
   "include": [
     "consumer.ts",
     "planning-benchmark.ts",
+    "outbox-benchmark.ts",
     "planning-race.ts",
     "waitlist-diagnostics.ts",
     "capabilities.ts",
