@@ -1,7 +1,9 @@
+import type { Reserve } from '@akariworks/reserve'
+import type { Join, Preference, Waiting } from '@akariworks/reserve-contracts/waitlist'
 import { createHash } from 'node:crypto'
 import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
 
-export function preference(input) {
+export function preference(input: Join) {
   fields(input, ['key', 'plan', 'window'])
   requireThat((input.plan === undefined) !== (input.window === undefined))
   if (input.plan !== undefined) return { plan: normalizePlan(input.plan) }
@@ -20,19 +22,19 @@ export function preference(input) {
     ...(durationMinutes === undefined ? {} : { durationMinutes }) } }
 }
 
-export const queueId = choice => createHash('sha256')
+export const queueId = (choice: Preference) => createHash('sha256')
   .update(JSON.stringify(choice.plan ?? choice)).digest('hex')
 
-export function deadline({ plan, window }) {
+export function deadline({ plan, window }: Preference) {
   return window ? Date.parse(window.to) : Math.min(...plan.steps.map(step => Date.parse(step.startTime)))
 }
 
-export function choiceOf(state) {
+export function choiceOf(state: Preference): Preference {
   return state.window ? { window: state.window } : { plan: state.plan }
 }
 
-export async function selectPlan(state, api, timezone, now) {
-  if (state.plan) return state.plan
+export async function selectPlan(state: Waiting, api: ReturnType<Reserve['forRequest']>, timezone: string, now: number) {
+  if (state.plan) return normalizePlan(state.plan)
   const { from, to, serviceId, resourceIds, guestCount, durationMinutes } = state.window
   const start = Math.max(Date.parse(from), now + 1)
   if (start >= Date.parse(to)) return null

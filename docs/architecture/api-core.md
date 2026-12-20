@@ -419,8 +419,8 @@ jobs. The earlier waitlist WAL measurements cover a separate write path.
 
 ## Waitlist entry and event writes
 
-The [shared commands](../../packages/waitlist/operations.js) build the event
-once from the new entry state. The [public adapter](../../packages/waitlist/adapter.js)
+The [shared commands](../../packages/waitlist/src/operations.ts) build the event
+once from the new entry state. The [public adapter](../../packages/waitlist/src/adapter.ts)
 keeps the existing insert or save followed by enqueue for Payload and custom
 journals. Native PostgreSQL inserts the event from the row returned by the
 entry write and requires exactly one event. The command receipt stays in the

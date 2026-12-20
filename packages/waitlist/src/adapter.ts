@@ -1,7 +1,8 @@
+import { bindQueue } from './operations.js'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { Storage } from '@akariworks/reserve/storage'
-import type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
-import type { WaitlistApi, WaitlistEntry, Waiting } from '@akariworks/reserve-contracts/waitlist'
+import type { WaitlistOptions, Waitlist } from './options.js'
+import type { WaitlistEntry, Waiting } from '@akariworks/reserve-contracts/waitlist'
 export type { WaitlistOptions, Waitlist } from './options.js'
 type Row = { state: WaitlistEntry; hold?: Receipt | null }
 type Event = Pick<WaitlistEntry, 'entryId' | 'revision' | 'status'> & { eventId: string; expiresAt: number | null }
@@ -19,9 +20,9 @@ export interface Journal {
   claim(now: number, until: number, token: string): Promise<{ event: Event; current: string; attempts: number } | undefined>
   finish(eventId: string, token: string, outcome: string, due: number | null): Promise<boolean>
 }
-export declare function bindWaitlist(options: WaitlistOptions,
-  transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist
-export declare function respond(request: Pick<Request, 'headers' | 'json'>,
-  route: (typeof import('@akariworks/reserve-contracts/waitlist').waitlistOperations)[number],
-  resolveOwner: (request: Pick<Request, 'headers' | 'json'>, name: keyof WaitlistApi) => OwnerQueue | null | Promise<OwnerQueue | null>,
-  joined?: boolean): Promise<Response>
+export { respond } from './http.js'
+
+export function bindWaitlist(options: WaitlistOptions,
+  transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist {
+  return bindQueue(options, transaction)
+}

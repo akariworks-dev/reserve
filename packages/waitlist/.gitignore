@@ -4,3 +4,9 @@
 /http.d.ts
 /delivery.js
 /delivery.d.ts
+/operations.js
+/operations.d.ts
+/adapter.js
+/adapter.d.ts
+/preference.js
+/preference.d.ts

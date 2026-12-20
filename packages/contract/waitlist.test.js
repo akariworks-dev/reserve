@@ -95,6 +95,16 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await events(), ['waiting'])
   })
 
+  await t.test('a stored plan without an optional guest count produces a normalized offer', async () => {
+    const { scope, a, match } = await setup()
+    const { entryId } = await a.join({ key: 'join', plan })
+    await pool.query(`UPDATE reserve_waitlist.entries SET state = state #- '{plan,steps,0,guestCount}'
+      WHERE scope=$1 AND entry_id=$2`, [scope, entryId])
+    const offer = await match('offer')
+    assert.equal(offer.plan.steps[0].guestCount, 1)
+    assert.deepEqual(await a.get(entryId), offer)
+  })
+
   await t.test('joined offer acceptance rolls back with host writes and replays after commit', async () => {
     const { scope, reserve, a, match, events, set } = await setup()
     await a.join({ key: 'join', plan })

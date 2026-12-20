@@ -7,7 +7,10 @@ function json(body: unknown, status: number, headers?: Record<string, string>) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
 }
 
-export const respond: typeof import('./adapter.js').respond = async (request, route, resolveOwner, joined = false) => {
+export async function respond(request: Pick<Request, 'headers' | 'json'>,
+  route: (typeof import('@akariworks/reserve-contracts/waitlist').waitlistOperations)[number],
+  resolveOwner: (request: Pick<Request, 'headers' | 'json'>, name: keyof WaitlistApi) => OwnerQueue | null | Promise<OwnerQueue | null>,
+  joined = false): Promise<Response> {
   try {
     if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ReservationError('unsupported_media_type', 415)
