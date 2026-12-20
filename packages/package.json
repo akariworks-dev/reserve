@@ -23,7 +23,7 @@
     "demo:clinic:postgres": "npm run build && node examples/clinic/postgres.js",
     "benchmark:clinic": "npm run build && node contract/clinic-soak.js",
     "prebuild": "node -e \"for (const name of require('./package.json').workspaces) require('node:fs').rmSync(name+'/dist',{recursive:true,force:true})\"",
-    "build": "tsc -p contracts && tsc -p engine/tsconfig.json && tsc -p postgres && tsc -p recurrence && tsc -p payload && tsc -p testing && tsc -p plugin-booking-window && tsc -p plugin-webhooks && tsc -p calendar",
+    "build": "tsc -p contracts && tsc -p engine/tsconfig.json && tsc -p postgres && tsc -p recurrence && tsc -p testing && tsc -p plugin-booking-window && tsc -p plugin-webhooks && tsc -p waitlist && tsc -p payload && tsc -p calendar",
     "check": "npm run build && tsc -p contract/tsconfig.json && tsc -p contract/tsconfig.adapters.json && tsc -p contract/tsconfig.payload.json",
     "test": "npm run check && node --test contract/*.test.js",
     "pack:local": "npm run check && node pack-local.js && node contract/archives.js",

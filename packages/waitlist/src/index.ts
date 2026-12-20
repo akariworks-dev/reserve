@@ -1,9 +1,14 @@
+import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import type { Storage } from '@akariworks/reserve/storage'
+import type { EntryEvent, NativeJournal } from './operations.js'
+import type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
+export type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
+export type * from '@akariworks/reserve-contracts/waitlist'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { bindQueue as bindWaitlist } from './operations.js'
 export { createWaitlistHandler } from './http.js'
 
-/** @param {import('pg').Pool} pool */
-export async function installWaitlist(pool) {
+export async function installWaitlist(pool: Pool): Promise<void> {
   await pool.query(`
     CREATE SCHEMA IF NOT EXISTS reserve_waitlist;
     CREATE TABLE IF NOT EXISTS reserve_waitlist.entries (
@@ -36,18 +41,23 @@ export async function installWaitlist(pool) {
       (scope, due_at, event_id) WHERE due_at IS NOT NULL;`)
 }
 
-/** @param {import('./index.js').WaitlistOptions & {pool: import('pg').Pool}} options */
-export function createWaitlist({ pool, scope, ...options }) {
-  return bindWaitlist({ ...options, scope }, work =>
+export function createWaitlist(options: WaitlistOptions & { pool: Pool }): Waitlist {
+  const { pool, ...config } = options
+  const { scope } = config
+  return bindWaitlist(config, work =>
     withPostgresTransaction(pool, ({ client, storage }) => work(journal(client, storage(scope), scope))))
 }
 
 // Start the joined operation before input validation. Even a rejection before
 // the first journal read must roll back earlier writes if the host catches it.
-/** @type {typeof import('./index.js').waitlistOwnerInTransaction} */
-export function waitlistOwnerInTransaction(tx, { scope, owner, ...options }) {
+export function waitlistOwnerInTransaction(
+  tx: Parameters<Parameters<typeof withPostgresTransaction>[1]>[0],
+  options: Omit<WaitlistOptions, 'webhook'> & { owner: string },
+): Pick<OwnerQueue, 'get' | 'accept'> {
+  const { owner, ...config } = options
+  const { scope } = config
   const store = tx.storage(scope)
-  const customer = bindWaitlist({ ...options, scope }, work =>
+  const customer = bindWaitlist(config, work =>
     work(journal(tx.client, store, scope))).forOwner(owner)
   return {
     get: entryId => store.transaction(() => customer.get(entryId)),
@@ -59,21 +69,20 @@ const waitingHead = `FROM reserve_waitlist.entries
   WHERE scope=$1 AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
   ORDER BY priority DESC, joined_at, entry_id LIMIT 1`
 
-/** @typedef {import('./operations.js').NativeJournal} NativeJournal */
-/**
- * @param {import('pg').PoolClient} client
- * @param {import('@akariworks/reserve/storage').Storage} store
- * @param {string} scope
- * @returns {NativeJournal}
- */
-function journal(client, store, scope) {
-  /** @param {string} sql @param {...unknown} args */
-  const rows = async (sql, ...args) => (await client.query(sql, [scope, ...args])).rows
-  /** @param {string} sql @param {...unknown} args */
-  const one = async (sql, ...args) => (await rows(sql, ...args))[0]
-  /** @param {import('./operations.js').EntryEvent} event @param {string} sql @param {...unknown} args */
-  async function write({ eventId, entryId, revision, status, expiresAt }, sql, ...args) {
-    const inserted = await rows(`WITH saved AS (${sql} RETURNING scope, entry_id)
+type Single<K extends 'replay' | 'read' | 'next'> = NonNullable<Awaited<ReturnType<NativeJournal[K]>>>
+type Claimed = Omit<EntryEvent, 'expiresAt'> & {
+  expiresAt: string | null
+  attempts: number
+  current: string
+}
+
+function journal(client: PoolClient, store: Storage, scope: string): NativeJournal {
+  const rows = async <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) =>
+    (await client.query<Row>(sql, [scope, ...args])).rows
+  const one = async <Row extends QueryResultRow>(sql: string, ...args: unknown[]): Promise<Row | undefined> =>
+    (await rows<Row>(sql, ...args))[0]
+  async function write({ eventId, entryId, revision, status, expiresAt }: EntryEvent, sql: string, ...args: unknown[]) {
+    const inserted = await rows<{ event_id: string }>(`WITH saved AS (${sql} RETURNING scope, entry_id)
       INSERT INTO reserve_waitlist.outbox (scope, entry_id, event_id, revision, status, expires_at)
       SELECT scope, entry_id, $3, $4, $5, $6 FROM saved RETURNING event_id`,
     entryId, eventId, revision, status, expiresAt, ...args)
@@ -84,7 +93,7 @@ function journal(client, store, scope) {
     async replay(actor, key) {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [JSON.stringify(['reserve_waitlist.commands', scope, actor, key])])
-      return one(`SELECT intent, receipt FROM reserve_waitlist.commands
+      return one<Single<'replay'>>(`SELECT intent, receipt FROM reserve_waitlist.commands
         WHERE scope=$1 AND actor=$2 AND command_key=$3`, actor, key)
     },
     record(actor, key, intent, receipt) {
@@ -92,7 +101,7 @@ function journal(client, store, scope) {
         VALUES ($1,$2,$3,$4,$5)`, actor, key, intent, JSON.stringify(receipt))
     },
     read(owner, entryId, lock) {
-      return one(`SELECT state, hold FROM reserve_waitlist.entries
+      return one<Single<'read'>>(`SELECT state, hold FROM reserve_waitlist.entries
         WHERE scope=$1 AND owner_id=$2 AND entry_id=$3` + (lock ? ' FOR UPDATE' : ''), owner, entryId)
     },
     insert(event, state, owner, queue, priority, joined, due) {
@@ -106,29 +115,29 @@ function journal(client, store, scope) {
     },
     next(queue, now) {
       // Direct matches wait so competing calls can fill additional places.
-      return one(`SELECT state, owner_id AS owner ${waitingHead} FOR UPDATE`, queue, now)
+      return one<Single<'next'>>(`SELECT state, owner_id AS owner ${waitingHead} FOR UPDATE`, queue, now)
     },
     tryNext(queue, now) {
       // Select exactly one head before skipping locks. If it is locked or has
       // changed state, defer the whole queue instead of bypassing priority.
-      return one(`SELECT state, owner_id AS owner FROM reserve_waitlist.entries
+      return one<Single<'next'>>(`SELECT state, owner_id AS owner FROM reserve_waitlist.entries
         WHERE scope=$1 AND entry_id=(SELECT entry_id ${waitingHead})
           AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
         FOR UPDATE SKIP LOCKED`, queue, now)
     },
     due(now, limit) {
-      return rows(`SELECT state FROM reserve_waitlist.entries WHERE scope=$1 AND due_at <= $2
+      return rows<Awaited<ReturnType<NativeJournal['due']>>[number]>(`SELECT state FROM reserve_waitlist.entries WHERE scope=$1 AND due_at <= $2
         ORDER BY due_at, entry_id LIMIT $3 FOR UPDATE SKIP LOCKED`, now, limit)
     },
     page(after, now, limit) {
-      return rows(`SELECT DISTINCT ON (queue) queue, state FROM reserve_waitlist.entries
+      return rows<Awaited<ReturnType<NativeJournal['page']>>[number]>(`SELECT DISTINCT ON (queue) queue, state FROM reserve_waitlist.entries
         WHERE scope=$1 AND queue>$2 AND state->>'status'='waiting' AND due_at>$3
         ORDER BY queue, priority DESC, joined_at, entry_id LIMIT $4`, after, now, limit)
     },
     async claim(now, until, token) {
       // Lock only the earliest unfinished revision per entry. Return the
       // incremented attempt count from the same statement that grants the lease.
-      const row = await one(`WITH candidate AS (
+      const row = await one<Claimed>(`WITH candidate AS (
         SELECT e.event_id, a.state->>'status' AS current
         FROM reserve_waitlist.outbox e JOIN reserve_waitlist.entries a USING (scope,entry_id)
         WHERE e.scope=$1 AND e.due_at <= $2 AND NOT EXISTS (
@@ -141,12 +150,11 @@ function journal(client, store, scope) {
       RETURNING e.event_id AS "eventId", e.entry_id AS "entryId", e.revision,
         e.status, e.expires_at AS "expiresAt", e.attempts, c.current`, now, until, token)
       if (!row) return
-      const { attempts, current, ...event } = row
-      if (event.expiresAt !== null) event.expiresAt = Number(event.expiresAt)
-      return { event, current, attempts }
+      const { attempts, current, expiresAt, ...event } = row
+      return { event: { ...event, expiresAt: expiresAt === null ? null : Number(expiresAt) }, current, attempts }
     },
     async finish(eventId, token, outcome, due) {
-      return !!await one(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5
+      return !!await one<{ event_id: string }>(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5
         WHERE scope=$1 AND event_id=$2 AND token=$3 RETURNING event_id`, eventId, token, outcome, due)
     },
   }

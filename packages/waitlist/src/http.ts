@@ -1,13 +1,13 @@
+import type { OwnerQueue } from './options.js'
+import type { WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
 import { fields, id, ReservationError } from '@akariworks/reserve-contracts'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 
-/** @param {unknown} body @param {number} status @param {Record<string, string>} [headers] */
-function json(body, status, headers) {
+function json(body: unknown, status: number, headers?: Record<string, string>) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
 }
 
-/** @type {typeof import('./adapter.js').respond} */
-export async function respond(request, route, resolveOwner, joined = false) {
+export const respond: typeof import('./adapter.js').respond = async (request, route, resolveOwner, joined = false) => {
   try {
     if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ReservationError('unsupported_media_type', 415)
@@ -26,8 +26,11 @@ export async function respond(request, route, resolveOwner, joined = false) {
   }
 }
 
-/** @type {typeof import('./index.js').createWaitlistHandler} */
-export function createWaitlistHandler({ basePath = '/api', resolveOwner }) {
+export function createWaitlistHandler(options: {
+  basePath?: string
+  resolveOwner(request: Request, operation: keyof WaitlistApi): OwnerQueue | null | Promise<OwnerQueue | null>
+}): (request: Request) => Promise<Response> {
+  const { basePath = '/api', resolveOwner } = options
   if (typeof resolveOwner !== 'function') throw new TypeError('Expected resolveOwner')
   const root = basePath.replace(/\/+$/, '')
   const routes = new Map(waitlistOperations.map(route => [root + route.path, route]))

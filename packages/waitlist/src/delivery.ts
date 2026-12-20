@@ -1,11 +1,11 @@
+import type { Journal, Waitlist, WaitlistOptions } from './adapter.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat } from '@akariworks/reserve-contracts'
 import { createWebhookSender } from '@akariworks/reserve-webhooks'
 
 // Resolve the marker across engine copies. A hostile thrown object must never
 // prevent finishing the lease or turn a retryable failure into a permanent one.
-/** @param {unknown} error */
-function permanent(error) {
+function permanent(error: unknown) {
   try {
     return error instanceof Error &&
       Reflect.get(error, Symbol.for('@akariworks/reserve/PermanentDeliveryError')) === true
@@ -14,14 +14,12 @@ function permanent(error) {
   }
 }
 
-/**
- * @param {Parameters<typeof import('./adapter.js').bindWaitlist>[1]} transaction
- * @param {string} scope
- * @param {(offset?: number) => number} clock
- * @param {import('./index.js').WaitlistOptions['webhook']} webhook
- * @returns {import('./index.js').Waitlist['drain']}
- */
-export function delivery(transaction, scope, clock, webhook) {
+export function delivery(
+  transaction: <T>(work: (tx: Pick<Journal, 'claim' | 'finish'>) => Promise<T>) => Promise<T>,
+  scope: string,
+  clock: (offset?: number) => number,
+  webhook: WaitlistOptions['webhook'],
+): Waitlist['drain'] {
   const send = webhook && createWebhookSender(webhook)
   return async ({ limit = 25 } = {}) => {
     requireThat(send, 'webhook_not_configured')
@@ -36,8 +34,7 @@ export function delivery(transaction, scope, clock, webhook) {
       })
       if (!job) break
       const { event, current, attempts } = job
-      /** @type {'delivered' | 'skipped' | 'stopped' | 'retry'} */
-      let outcome = 'delivered'
+      let outcome: 'delivered' | 'skipped' | 'stopped' | 'retry' = 'delivered'
       let due = null
       const expiry = event.status === 'offered' ? event.expiresAt : null
       if (event.status === 'offered' && (current !== 'offered' || expiry === null || clock() >= expiry)) {

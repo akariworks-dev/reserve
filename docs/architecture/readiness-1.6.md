@@ -17,7 +17,7 @@ commit the first acceptance despite the documented rollback guarantee.
 
 The [regression test](../../packages/contract/waitlist.test.js) first failed
 because the outer transaction unexpectedly committed. The
-[helper](../../packages/waitlist/index.js) now wraps each complete `get` and
+[helper](../../packages/waitlist/src/index.ts) now wraps each complete `get` and
 `accept` call in the joined storage transaction. No extra SQL transaction or
 savepoint is needed. A zero revision, an empty key and an unexpected owner
 field all abort the earlier acceptance even when caught. Each check verifies

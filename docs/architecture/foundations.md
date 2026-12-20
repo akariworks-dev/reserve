@@ -214,7 +214,7 @@ takeover decision. A worker finishing after takeover cannot overwrite the
 new token. Manual dispatch without a queued job retains its separate retry
 rules.
 
-The native [waitlist journal](../../packages/waitlist/index.js) locks one
+The native [waitlist journal](../../packages/waitlist/src/index.ts) locks one
 eligible event and updates its deadline, token and attempt count in one
 statement. Earlier unfinished revisions still block successors even if a
 worker skips the locked row. The [PostgreSQL test](../../packages/contract/waitlist.test.js)
@@ -454,7 +454,7 @@ calls created offers and no tuple waits were sampled. Offer p95 still varied
 from 95.15 to 22.95 ms. Each race now writes 16 offers. Removing queue
 contention alone does not ensure predictable latency.
 
-The [native poller](../../packages/waitlist/index.js) now selects one eligible
+The [native poller](../../packages/waitlist/src/index.ts) now selects one eligible
 entry before applying SKIP LOCKED to that entry alone. A locked head defers
 the entire queue until a later pass. Lower-priority owners cannot jump ahead.
 A regression test holds the first row from another session while an independent
