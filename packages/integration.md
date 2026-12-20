@@ -31,8 +31,8 @@ npm install @akariworks/reserve-sdk@1.7.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental `@akariworks/reserve-payload` adapter targets Payload
-4.0.0-beta.14 with a matching database adapter. For Payload 3.86 use the shared adapter starting with 1.3.0-rc.6.
+of Payload. The experimental `@akariworks/reserve-payload` adapter supports Payload 3 and 4 beta.
+Use one of the [supported versions](./payload/README.md) with a matching database adapter.
 
 ### Build from source
 
@@ -1136,7 +1136,7 @@ Provide a separate series authorizer and use the SDK entry point `@akariworks/re
 
 Upgrade installed Reserve packages together and refresh your lockfile. Calendar integration is opt-in. Configure snapshot refresh before requiring fresh coverage at checkout. Enable the outbox worker separately for exports. Reserve remains the source of truth for bookings.
 
-The experimental Payload adapter supports Payload 3.86 and 4 beta. Follow the [migration guide](https://akariworks.dev/reserve/legacy/) if you use the archived plugin.
+The experimental Payload adapter supports Payload 3 and 4 beta. Follow the [migration guide](https://akariworks.dev/reserve/legacy/) if you use the archived plugin.
 
 ## Moving to 1.2.0
 

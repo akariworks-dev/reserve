@@ -12,7 +12,7 @@ npm install @akariworks/reserve@1.7.0
 
 Reserve 1.7.0 adds [explicit transaction binding](./packages/integration.md#bind-an-existing-transaction) and improves availability planning and outbox writes. See the [upgrade guide](./packages/integration.md#moving-to-170).
 
-Reserve includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3.86 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
+Reserve includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
 
 The [series API](./docs/recurrence.md) adds recurring bookings and individual exceptions. Use matching local builds to try the clinic demo.
 

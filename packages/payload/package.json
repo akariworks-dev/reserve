@@ -22,9 +22,9 @@
     "@akariworks/reserve-contracts": "1.7.0"
   },
   "peerDependencies": {
-    "payload": "^3.86.0 || ^4.0.0-beta.14",
-    "@payloadcms/db-sqlite": "^3.86.0 || ^4.0.0-beta.14",
-    "@payloadcms/db-postgres": "^3.86.0 || ^4.0.0-beta.14",
+    "payload": "3.97.0 || 4.0.0-beta.15",
+    "@payloadcms/db-sqlite": "3.97.0 || 4.0.0-beta.15",
+    "@payloadcms/db-postgres": "3.97.0 || 4.0.0-beta.15",
     "@akariworks/reserve-recurrence": "1.7.0",
     "@akariworks/reserve-waitlist": "1.7.0"
   },

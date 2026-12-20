@@ -206,3 +206,18 @@ with five database checks skipped. The API snapshot and all fourteen Payload
 archive paths are unchanged.
 A clean build from git archive at 36aa8ed with npm 12.2.3 produced the
 same SHA256SUMS as the workspace build for all eleven local archives.
+
+## Payload support policy after the migration
+
+Keep one adapter and two exact CMS versions. On 2026-12-20 the npm latest
+and beta tags matched across Payload and both SQL drivers at 3.97.0 and
+4.0.0-beta.15. Those versions replace the previous fixtures and peer ranges.
+Older results above remain historical. The archived plugin has a separate
+schema and release history.
+
+This deliberately narrows installation compatibility for the experimental
+adapter. Future patch or beta releases require updating the relevant fixture,
+lockfile and three peer declarations together. Test SQLite and a fresh
+PostgreSQL database for each line before accepting the update. The
+[boundary test](../../packages/contract/boundaries.test.js) checks that the
+declared peers match both fixtures. The published 1.7.0 artifacts are unchanged.

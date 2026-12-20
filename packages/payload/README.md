@@ -1,6 +1,6 @@
 # @akariworks/reserve-payload
 
-Experimental Payload CMS adapter and HTTP handlers for Reserve. This source supports Payload 3.86.0 and 4.0.0-beta.14 with matching SQL adapters. Previously published 1.2.0 and 1.3.0-rc.5 packages target Payload 4.
+Experimental Payload CMS adapter and HTTP handlers for Reserve. Use Payload 3.97.0 or 4.0.0-beta.15. Install `@payloadcms/db-postgres` or `@payloadcms/db-sqlite` at the exact same version as `payload`.
 
 ```ts
 import { reservationPlugin, createPayloadStorage } from '@akariworks/reserve-payload'
