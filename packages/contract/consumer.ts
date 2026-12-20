@@ -1,7 +1,10 @@
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
-import { createReservationEngine, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
+import { capacityConflicts, createReservationEngine, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 const storage = memoryStorage({ resources: [], services: [] })
+capacityConflicts([{ id: 'room', quantity: 1 }], [
+  { resource: 'room', blockedStart: 10, blockedEnd: 20, units: 1, expiresAt: 5 },
+], 5)
 const observe: ReserveObserver = createReserveMetrics({
   createCounter() { return { add(count, labels) { void count; void labels } } },
   createHistogram() { return { record(ms, labels) { void ms; void labels } } },

@@ -24,6 +24,10 @@ test('capacityConflicts reports future peaks only for the requested resources', 
   const check = quantity => capacityConflicts([{ id: 'staff', quantity }], rows, 10)
   assert.deepEqual(check(2), [{ resource: 'staff', quantity: 2, peak: 3 }])
   assert.deepEqual(check(3), [])
+  rows[2].expiresAt = 10
+  assert.deepEqual(check(2), [])
+  rows[2].expiresAt = NaN
+  assert.throws(() => check(2), { code: 'invalid_occupancy', status: 503 })
 })
 
 test('one offer is immediately usable for evaluation, hold and conversion without disclosing the pool', async () => {

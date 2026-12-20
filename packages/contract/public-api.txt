@@ -745,12 +745,6 @@ export type TransitionRule = Readonly<{
     actions?: readonly Transition[];
     allows: TransitionPolicy;
 }>;
-type Busy = {
-    resource: string;
-    blockedStart: number;
-    blockedEnd: number;
-    units: number;
-};
 type Counts = {
     candidates: number;
     evaluations: number;

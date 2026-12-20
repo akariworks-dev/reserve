@@ -1,8 +1,7 @@
-import { capacityProfile, type Occupancy } from './domain/capacity.js'
-import { requireThat } from '@akariworks/reserve-contracts'
+import { activeOccupancy, capacityProfile, type Occupancy } from './domain/capacity.js'
+import type { Busy } from './types.js'
 
 export type CapacityConflict = { resource: string; quantity: number; peak: number }
-type Busy = { resource: string; blockedStart: number; blockedEnd: number; units: number }
 
 // Only future load on affected resources matters. The units of a previously
 // committed claim do not change when the capacity mode of a resource changes.
@@ -14,16 +13,7 @@ export function capacityConflicts(
   const groups = new Map(resources.map(({ id }) => [id, [] as Occupancy[]]))
   for (const row of rows) {
     const entries = groups.get(row.resource)
-    if (!entries || row.blockedEnd <= now) continue
-    requireThat(
-      Number.isSafeInteger(row.units) &&
-        row.units > 0 &&
-        Number.isFinite(new Date(row.blockedStart).getTime()) &&
-        Number.isFinite(new Date(row.blockedEnd).getTime()) &&
-        row.blockedStart < row.blockedEnd,
-      'invalid_occupancy',
-      503,
-    )
+    if (!entries || row.blockedEnd <= now || !activeOccupancy(row, now)) continue
     entries.push(row)
   }
   const conflicts: CapacityConflict[] = []

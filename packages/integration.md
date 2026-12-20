@@ -1528,7 +1528,13 @@ confirmed and cancelled. Drain transient holds separately. Imports do not
 generate notifications, command receipts or outbox events.
 
 The importer checks references, intervals and remaining capacity against
-stored and incoming allocations from now onward. It preserves historical
+stored and incoming allocations from now onward. Custom storage must return
+only requested resources from `busy()`. Use positive integer units and
+half-open millisecond intervals including buffers. An optional `expiresAt`
+releases capacity at that exact millisecond. Invalid active occupancy
+rejects the batch with `invalid_occupancy` (503).
+
+The importer preserves historical
 exceptions and does not replay current schedules, requirements or external
 calendars. Reconcile those against source data separately. Dry runs of
 separate batches cannot detect conflicts between batches until applied.

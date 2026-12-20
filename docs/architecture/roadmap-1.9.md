@@ -243,6 +243,31 @@ transaction, validation must mark the transaction as failed even if the
 host catches the error. Keep the claim lookup after lock acquisition
 because a competing writer can commit while the caller waits.
 
+## Occupancy across adapters and imports
+
+The [shared fixture](../../packages/contract/series-occupancy.ts) compares
+ordinary and series reads with duplicate IDs, an empty resource list,
+touching boundaries, exclusions and expiry. Memory, embedded Payload and
+series proposals now project the same five fields as PostgreSQL and indexed
+Payload. Keep service, step and guest details on the claim. Each package
+constructs the small result locally to avoid adding a runtime export.
+
+On Node 24.22.3, save 500 distinct `historical()` fixtures in one memory
+transaction with revision 1 and null expiry. Read staff0 from 09:00 to
+10:00 UTC on 2032-01-05 with now set to zero. After 20 warmups, time 101
+reads per process. Across two ABBA rounds the median of run medians fell
+from 0.599 to 0.032 ms. JSON for the 500 rows fell from 107,001 to 52,501
+bytes. These numbers measure the memory reader only.
+
+A custom reader could return negative units to the importer or keep an
+expired hold in a catalog capacity check. Share active row validation
+across decisions, imports and catalog checks. Imports now call the same
+`exceedsCapacity` function as checkout. Existing overload in gaps between
+incoming intervals remains irrelevant. A local dry run of 500 overlapping
+historical claims at capacity 500 took 4.68 and 4.61 ms before and after
+(median of 51 samples after ten warmups). This single pair establishes
+no speedup. The API snapshot drops the duplicate private `Busy` declaration.
+
 ## Series occupancy
 
 Both preview paths now call the same synchronous occupancy merge. The
