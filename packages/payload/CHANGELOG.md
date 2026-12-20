@@ -1,5 +1,14 @@
 # @akariworks/reserve-payload
 
+## 1.8.1
+
+### Patch Changes
+
+- @akariworks/reserve-recurrence@1.8.1
+- @akariworks/reserve-waitlist@1.8.1
+- @akariworks/reserve-contracts@1.8.1
+- @akariworks/reserve@1.8.1
+
 ## 1.8.0
 
 ### Minor Changes

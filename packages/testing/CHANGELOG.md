@@ -1,5 +1,13 @@
 # @akariworks/reserve-testing
 
+## 1.8.1
+
+### Patch Changes
+
+- 2ea0678: Roll back native PostgreSQL transactions if a joined storage callback is still running when the host returns. Continue to await every operation inside the host callback. The memory adapter now rejects duplicate command keys and event IDs.
+  - @akariworks/reserve-contracts@1.8.1
+  - @akariworks/reserve@1.8.1
+
 ## 1.8.0
 
 ### Minor Changes

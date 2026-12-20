@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-booking-window",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "type": "module",
   "exports": {
     ".": {
@@ -13,7 +13,7 @@
     "dist"
   ],
   "dependencies": {
-    "@akariworks/reserve": "1.8.0"
+    "@akariworks/reserve": "1.8.1"
   },
   "description": "Minimum notice and booking horizon policies for Reserve.",
   "homepage": "https://akariworks.dev/reserve/",

@@ -7,6 +7,10 @@ import { engineVersion } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Reserve 1.8.1 rolls back unfinished joined PostgreSQL transactions and rejects duplicate command keys and event IDs in memory. See the [upgrade guide](/engine-migrations/#moving-to-181).
+
+## Standalone engine 1.8.0
+
 Reserve 1.8.0 saves one database round trip per successful polled PostgreSQL delivery, strengthens transaction and waitlist checks, and preserves SDK cancellation during error reads. The experimental Payload adapter requires 3.97.0 or 4.0.0-beta.15 with the matching SQL adapter. See the [upgrade guide](/engine-migrations/#moving-to-180).
 
 ## Standalone engine 1.7.0

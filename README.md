@@ -5,12 +5,12 @@ Headless TypeScript booking engine for multi-step visits, shared resources and t
 [Documentation](https://akariworks.dev/reserve/) · [Playground](https://akariworks.dev/reserve/playground/) · [AI & Agents](https://akariworks.dev/ai/#reserve-booking)
 
 ```sh
-npm install @akariworks/reserve@1.8.0
+npm install @akariworks/reserve@1.8.1
 ```
 
 [Quick start](./docs/getting-started.md) · [Guides](./docs/README.md) · [Packages](./packages/README.md) · [HTTP and SDK](./docs/rest-api.md) · [Changelog](./CHANGELOG.md)
 
-Reserve 1.8.0 reduces PostgreSQL round trips for queued deliveries and strengthens transaction checks. The experimental Payload adapter requires Payload 3.97.0 or 4.0.0-beta.15. See the [upgrade guide](./packages/integration.md#moving-to-180).
+Reserve 1.8.1 rolls back unfinished joined PostgreSQL transactions and rejects duplicate journal entries in memory. The experimental Payload adapter requires Payload 3.97.0 or 4.0.0-beta.15. See the [upgrade guide](./packages/integration.md#moving-to-181).
 
 Reserve includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
 
