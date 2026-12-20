@@ -39,4 +39,4 @@ Magazyn w pamięci utrzymuje jedno okno na klienta i kod w pamięci procesu. Po 
 
 [Testy](../../packages/contract/calendar.test.js) obejmują m.in. odpowiedzi w odwrotnej kolejności, rewokację, izolację klientów, częściowe wyniki, ponawianie stron i zmianę dostępności między wyszukiwaniem a blokadą. W pakiecie testowano znormalizowane znaczniki czasu, w tym doby o długości 23 i 25 godzin. Integracje Google i Microsoft pozostają poza zakresem RC1.
 
-W katalogu packages uruchom `npm test`, a następnie `node contract/calendar-benchmark.js`. Pomiar obejmuje zapis i odczyt 100 przedziałów na zasób dla 10, 100 i 1000 zasobów. Pomija sieć, bazę danych i decyzje planera.
+W katalogu packages uruchom `npm test`, a następnie `node contract/calendar-benchmark.ts`. Pomiar obejmuje zapis i odczyt 100 przedziałów na zasób dla 10, 100 i 1000 zasobów. Pomija sieć, bazę danych i decyzje planera.

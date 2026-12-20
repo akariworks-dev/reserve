@@ -1,0 +1,23 @@
+import type { RequestContext, ReserveOptions } from '@akariworks/reserve'
+import type { WebhookOptions } from '@akariworks/reserve-webhooks'
+import type { WaitlistApi, WaitlistEntry, Join, Offer, Closed } from '@akariworks/reserve-contracts/waitlist'
+
+export type OwnerQueue = Omit<WaitlistApi, 'get'> & { get(entryId: string): Promise<WaitlistEntry> }
+export interface Waitlist {
+  forOwner(owner: string, priority?: number): OwnerQueue
+  match(input: Join): Promise<Offer | null>
+  expire(input: { key: string; limit?: number }): Promise<Closed<'expired'>[]>
+  poll(input?: { after?: string; limit?: number }): Promise<{
+    expired: Closed<'expired'>[]
+    offers: Offer[]
+    errors: { queue: string; code: string }[]
+    after: string | null
+  }>
+  drain(input?: { limit?: number }): Promise<Record<'delivered' | 'skipped' | 'retry' | 'stopped' | 'lost', number>>
+}
+export interface WaitlistOptions {
+  scope: string
+  reserve?: Omit<ReserveOptions, 'storage'>
+  webhook?: Omit<WebhookOptions, 'name'>
+  context?: (owner: string) => Omit<RequestContext, 'scope' | 'principal' | 'owner'>
+}

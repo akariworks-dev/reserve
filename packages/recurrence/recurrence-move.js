@@ -1,3 +1,4 @@
+import { previewCatalog } from './catalog.js'
 import { randomUUID } from 'node:crypto'
 // Named-resource prototype. Never hide allocations outside the validated batch.
 import { fields, requireThat } from '@akariworks/reserve-contracts'
@@ -39,8 +40,11 @@ export function moveOperation(ctx, journal, moves, preview) {
     return overlay ? rows.concat(await overlay.busy(ids, from, to, now)) : rows
   }
   if (preview) {
-    const { claim, services, resources, ownerClaims, joined } = store
-    const propose = createMovePreview({ claim, services, resources, ownerClaims, busy, joined }, preview, ctx.observe)
+    const propose = createMovePreview({
+      ...previewCatalog(store), busy, joined: store.joined,
+      claim: id => store.claim(id),
+      ownerClaims: (actor, now) => store.ownerClaims(actor, now),
+    }, preview, ctx.observe)
     return async input => {
       const proposal = await propose(input)
       overlay.add(proposal)

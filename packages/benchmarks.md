@@ -2,6 +2,153 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Observer overhead
+
+From `packages/`, build once and run the [standalone benchmark](./contract/observer-benchmark.ts).
+
+```sh
+npm run build
+node contract/observer-benchmark.ts > observer.csv
+```
+
+Rotate three modes in each round. The first disables observation, the
+second counts synchronous calls and the third also runs `createReserveMetrics`
+against a counting meter. There is no exporter or network traffic. After
+six warmup rounds, time 30 batches of 12 sequential calls per mode. Each
+drain starts with a fresh one-job memory store. Setup and result checks
+are outside the timer. The benchmark checks identical outputs across modes,
+storage reads for queries, observation counts and metric point counts.
+
+The [summary](../docs/architecture/observation-1.7.csv) compares the engine
+at `4523bc3` with the synchronous observer change on Node 24.22.3. Use the
+same benchmark file for both builds. Times below are medians of batch
+means in microseconds per call. The CSV p95 also describes batch means.
+
+| Operation | Off | Sync | Metrics | PROMISE resources with sync or metrics, before / after |
+| --- | ---: | ---: | ---: | ---: |
+| First available slot | 64.85 | 64.24 | 66.68 | 20 / 18 |
+| First two-step plan | 164.61 | 161.77 | 163.28 | 20 / 18 |
+| Drain one job | 48.56 | 48.27 | 48.17 | 73 / 71 |
+
+After timing, a separate batch per mode counts Node async hook PROMISE
+initializations. Its per-call average is repeated across that mode's rows.
+Unobserved calls used 16, 16 and 69 respectively in both builds. Each
+query used three reads. The change removes two promise initializations
+per synchronous observation returning undefined. Timings varied even
+with observation disabled. These runs establish no latency improvement.
+
+## Booking outbox writes
+
+Run the [outbox benchmark](./contract/outbox-benchmark.ts) from the repository
+root with built packages and a disposable PostgreSQL database. Set
+`RESERVE_TEST_PG` to a connection URL for `reserve_contract` on `127.0.0.1`.
+The script installs the schema and leaves fixtures in random scopes.
+Omit the argument for the current adapter alone. To compare adapters
+on the same engine, supply a trusted baseline module.
+
+```sh
+baseline=$(mktemp -d)
+git archive 26d60f1:packages/postgres | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/outbox-benchmark.ts "$baseline/index.js"
+```
+
+One connection rotates through all variants for eight warm-up rounds
+and 60 measured rounds. Each round creates and cancels a booking, then
+replays creation outside the timer. The benchmark checks the receipt,
+event count, due heads and blocked successors. Calls count client queries
+including transaction boundaries. Times include commit.
+
+Local Node 24.22.3 and PostgreSQL 17.12 results in milliseconds, with
+each pair showing baseline / current.
+
+| Consumers | Calls per command | Create p50 | Create p95 | Cancel p50 | Cancel p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 10 / 10 | 2.45 / 2.33 | 4.63 / 4.87 | 2.19 / 2.04 | 4.37 / 4.01 |
+| 1 | 13 / 13 | 3.29 / 3.03 | 6.28 / 5.65 | 2.79 / 2.59 | 5.59 / 4.61 |
+| 4 | 22 / 13 | 4.77 / 3.20 | 7.77 / 5.97 | 4.29 / 2.87 | 9.08 / 5.73 |
+| 16 | 58 / 13 | 10.86 / 3.63 | 21.97 / 6.02 | 10.68 / 3.19 | 30.13 / 6.53 |
+
+A repeat on a fresh instance reproduced the 58 to 13 call reduction
+with 16 consumers. Median creation took 10.90 / 3.61 ms.
+The zero and one consumer paths are unchanged and illustrate timing noise.
+Rows and locks still scale with consumer count. This short run measures
+booking writes only. Worker throughput, waitlist webhooks and tail latency
+under sustained contention require separate measurements.
+
+### Booking outbox WAL and retention
+
+Run `node packages/contract/outbox-benchmark.ts --wal` from the repository root
+on an idle disposable cluster. The optional module argument only changes
+storage calls. Both variants share the schema installed by the current adapter.
+To compare index definitions, run once per fresh database with the same script
+and engine. For the baseline, provision the schema first with the adapter
+from `316a7a7`. The installer preserves an existing index by name.
+
+Each probe reads the cluster-wide WAL insert position outside the command
+timer and query counter. Background writes, checkpoints and page splits
+can affect the deltas. Index size is measured before polling, across all
+scopes including warm-ups. Each run queues 2,856 deliveries, half blocked
+behind revision one. The worker polls in batches of up to 100 and verifies
+revision order and all acknowledgments.
+
+One paired run per server on Node 24.22.3, showing the original index /
+the index restricted to jobs with a deadline. WAL columns are mean bytes
+at 16 consumers. Delivery includes leasing, acknowledgment and promotion.
+
+| PostgreSQL | Due index KiB | WAL/create | WAL/cancel | WAL/delivery |
+| --- | ---: | ---: | ---: | ---: |
+| 16.16 | 688 / 352 | 26,123 / 26,054 | 23,098 / 17,864 | 2,189 / 2,185 |
+| 17.12 | 712 / 352 | 25,944 / 26,741 | 22,987 / 17,462 | 2,157 / 2,156 |
+
+Cancellation adds a blocked successor in this workload. Its WAL fell by
+23–24% with 13 client calls in both cases. Creation and worker WAL showed
+no consistent improvement. The index saving depends on backlog composition.
+The 2,176 acknowledged rows at 16 consumers retained 132,736 bytes of JSONB
+bodies (61 bytes each), excluding keys, row overhead and indexes. See
+[delivery retention](./integration.md#delivery-retention-and-native-index-maintenance).
+
+### Retained data after drain
+
+The same `--wal` run on PostgreSQL 16.16 and 17.12 measured identical
+column sizes. Each scope contained 68 create/cancel pairs. The 136 event
+bodies used 33,184 bytes and the 136 command bodies used 35,904 bytes
+at every consumer count shown. The delivery key includes scope, event ID
+and consumer name. Its size depends on those strings.
+
+| Consumers | Acknowledgments | Delivery key bytes | Delivery body bytes |
+| ---: | ---: | ---: | ---: |
+| 1 | 136 | 12,376 | 8,296 |
+| 4 | 544 | 49,504 | 33,184 |
+| 16 | 2,176 | 198,832 | 132,736 |
+
+These are sums of `pg_column_size` for selected values. They exclude other
+columns, tuple overhead, indexes and unused space. After measuring WAL
+the benchmark replays both commands for one booking, checks journal counts,
+manually dispatches one acknowledged event and verifies an empty poll.
+All checks passed on both versions. The benchmark keeps receipts intact.
+
+## Indexed allocation replacement
+
+Run from the repository root with built packages and a fresh disposable
+`RESERVE_TEST_PG` database named `reserve_contract` on `127.0.0.1`. The
+[benchmark](./contract/allocation-benchmark.js) installs Payload tables
+and leaves test data in random scopes. With no argument it measures the
+current adapter only. Pass an absolute path to a trusted baseline module
+to alternate implementations while keeping the engine and Payload fixed.
+
+```sh
+baseline=$(mktemp -d)
+git archive 07c17c3:packages/payload | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/allocation-benchmark.js "$baseline/storage.js"
+```
+
+Each variant moves one booking between two slots, with 8 warm-ups and
+40 timed moves per allocation count. The timer covers the engine command
+including commit. Each move checks revision, resource IDs, row count and
+start time outside the timer. See the [research results](../docs/architecture/api-core.md#payload-allocation-replacement).
+
 ## Recurring bookings on PostgreSQL
 
 From `packages/`, set `RESERVE_TEST_PG` to an empty, disposable database named
@@ -318,16 +465,177 @@ Each cell shows the counts in 0.17.0, 0.18.0 and 1.2.0-rc.4, in order.
 | Payload, indexed | 7 → 3 → 3 | 0 → 0 → 0 | 7 → 3 → 3 | 2 → 1 → 1 |
 
 These runs used PostgreSQL 17.12 and Node 24.22.3. To reproduce the baseline,
-copy [the benchmark](./contract/catalog-benchmark.js) into a built 0.17.0
-workspace and run `node contract/catalog-benchmark.js` without the assertion
+copy [the benchmark](./contract/catalog-benchmark.ts) into a built 0.17.0
+workspace and run `node contract/catalog-benchmark.ts` without the assertion
 flag. A new plan write needs one lookup to determine the initial lock set
 plus one locking statement in native PostgreSQL or two in Payload. These counts exclude receipt, occupancy, quota and
 event queries. They do not measure end-to-end latency.
 
+## Shared pool planning on PostgreSQL
+
+Use a fresh disposable PostgreSQL database on 127.0.0.1 named
+`reserve_contract`. Set `RESERVE_TEST_PG` to its connection URL. The
+benchmark pushes the Payload schema, installs the native schema and leaves
+test data behind. Run it from `packages/` and discard the database afterwards.
+
+```sh
+npm run benchmark:planning:postgres
+# Optionally compare another built engine on exactly the same rows.
+npm run benchmark:planning:postgres -- /absolute/path/to/engine/dist/index.js
+```
+
+The [TypeScript benchmark](./contract/planning-postgres.ts) shares its
+[fixture](./contract/planning-fixture.ts) with the in-memory benchmark.
+The engine reads 2,000 confirmed ten-minute pool allocations across a
+30-day range. Each of the 100 returned plans has two parallel visits using
+distinct staff and the same three-unit pool. Four warmups precede 40
+measured calls per build per adapter. The build order reverses each round.
+The comparison checks all ordered offers, planner counters and exactly one
+reader call each for services, resources and busy. The reported busy time
+includes adapter work, row transfer and decoding. The total excludes HTTP,
+catalog setup, import and result comparison.
+
+Node 24.22.3 and Payload 4.0.0-beta.14 ran on the same local
+machine. Baseline engine `92b488c` and current engine `53c060e` shared the
+same adapters. All times are milliseconds.
+
+| PostgreSQL / adapter | Baseline p50 | Current p50 | Baseline p95 | Current p95 | Current busy p50 | Current busy p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16.16 native | 42.02 | 6.73 | 44.01 | 8.17 | 2.09 | 3.00 |
+| 16.16 Payload indexed | 97.91 | 35.18 | 103.57 | 40.88 | 29.05 | 32.41 |
+| 16.16 Payload embedded | 106.47 | 41.32 | 108.88 | 46.93 | 35.12 | 38.59 |
+| 17.12 native | 39.30 | 6.00 | 40.14 | 6.61 | 1.93 | 2.02 |
+| 17.12 Payload indexed | 97.71 | 34.75 | 103.54 | 44.09 | 29.21 | 36.24 |
+| 17.12 Payload embedded | 101.10 | 38.28 | 103.77 | 41.60 | 32.39 | 35.41 |
+
+Every call generated 232 candidates, tried 200 combinations, evaluated
+100 complete plans and spent 1,280 work units. All stopped at the limit.
+The dense fixture makes every allocation relevant. For filtering across
+many unrelated resources, use the separate layout benchmark. These are
+sequential samples from one run per PostgreSQL version. Do not extrapolate to concurrent throughput
+or use the small p95 difference to choose between Payload layouts.
+
+### Payload occupancy projections
+
+To compare adapters while keeping the engine fixed, supply a baseline
+Payload package entry with its relative modules and peer dependencies
+available. Use a fresh database as above.
+
+```sh
+npm run benchmark:planning:postgres -- --payload /absolute/path/to/payload/index.js
+```
+
+With the same 2,000-row fixture, Node 24.22.3, Payload 4.0.0-beta.14 and
+PostgreSQL 17.12, each pair alternated between the adapter at `59ccfd0`
+and a narrower Local API select. Times below are milliseconds for the
+same run. The earlier engine comparison used a separate database and run.
+
+| Layout | Busy p50 before / after | Plan p50 before / after | Plan p95 before / after |
+| --- | ---: | ---: | ---: |
+| Indexed | 37.15 / 24.38 | 42.64 / 30.05 | 50.64 / 31.21 |
+| Embedded | 41.94 / 24.70 | 47.58 / 30.50 | 52.36 / 32.96 |
+
+Both readers returned the expected row count and produced the same ordered
+offers and work counters. This comparison covers the default collections.
+Custom read hooks can require the complete documents.
+
+The separate `npm run benchmark:layouts` HTTP test passed all 640 measured
+requests. With eight relevant visits among 192, p50 was 5.72 ms indexed
+and 14.30 ms embedded. With no overlaps it was 5.49 and 5.85 ms respectively.
+These HTTP timings cover only the changed build.
+
+### Payload busy read breakdown
+
+Run `npm run benchmark:planning:postgres -- --profile` against a fresh
+disposable database as above. This mode exercises both Payload layouts
+without a baseline module or native schema. The [probe](./contract/planning-reads.ts)
+reuses the planner's actual busy arguments. It requires a dedicated process,
+an idle pool and the current node-postgres array-mode SELECT. It temporarily
+wraps the Local API, database adapter and pool, restores them before SQL
+replay and verifies all occupancy rows against an uninstrumented read.
+
+Node 24.22.3 and Payload 4.0.0-beta.14, one local run per server (16.16 and
+17.12), 2,000 rows, four warmups and 40 measured calls per layout. Times
+are milliseconds. Each layer excludes its nested call except the pool,
+which includes the complete client query. Subtraction happens per sample.
+The independently reported medians need not sum to the total.
+
+| PG / layout | Busy p50 | Busy p95 | Pool p50 | DB outside pool p50 | Local API outside DB p50 | Reserve outside Local API p50 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 indexed | 25.596 | 28.137 | 3.074 | 10.662 | 11.625 | 0.321 |
+| 16 embedded | 26.277 | 29.291 | 6.027 | 9.187 | 10.629 | 0.336 |
+| 17 indexed | 24.506 | 26.792 | 2.780 | 10.212 | 11.049 | 0.260 |
+| 17 embedded | 24.214 | 26.258 | 4.888 | 8.622 | 10.347 | 0.240 |
+
+The second pass replays the captured SELECT and parameters in a read-only
+transaction. Server times come from separate EXPLAIN ANALYZE runs with
+node timing disabled. PostgreSQL 17 additionally measures execution with
+SERIALIZE TEXT. The text fetch uses identity type parsers. The probe then
+applies the original field parsers in memory and checks every decoded row
+against normal driver output. Field parsing includes array mapping and JSON
+decoding where applicable.
+
+| PG / layout | Plan | Execute | Execute with output | Text fetch | First chunk | Receive span | Parse fields |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 indexed | 0.035 | 0.829 | — | 2.262 | 1.076 | 0.967 | 0.189 |
+| 16 embedded | 0.088 | 0.833 | — | 4.315 | 1.105 | 3.114 | 1.677 |
+| 17 indexed | 0.030 | 0.676 | 1.046 | 2.087 | 0.918 | 0.958 | 0.188 |
+| 17 embedded | 0.043 | 0.886 | 3.194 | 4.205 | 1.049 | 3.113 | 1.615 |
+
+All replay columns are medians. Text fetch includes SQL, transport, protocol
+processing, UTF-8 conversion and row construction. First chunk measures time
+from query submission to the first socket data event. Receive span measures
+the interval from first to last data event. Server output, transfer and client
+processing overlap, so the span cannot isolate network latency. Do not add
+these figures to the pool time.
+
+Both servers returned 163,998 bytes indexed and 674,974 embedded including
+PostgreSQL framing (93,783 and 644,890 bytes of field text). Each run
+produced the same 100 ordered offers and work counters across layouts.
+These dense fixtures do not predict the relative cost of selective queries.
+
+### Indexed allocation expiry
+
+Run the [layout benchmark](./contract/layout-benchmark.ts) from the repository
+root with built packages and a fresh disposable PostgreSQL database as above.
+Omit the baseline path for a single build. The comparison must load both
+adapters against the same Payload installation.
+
+```sh
+baseline=$(mktemp -d)
+git archive 6efb009:packages/payload | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/layout-benchmark.ts --expiry "$baseline/index.js"
+```
+
+Each of 48 resources has three pending visits that expire at 09:00, 10:00
+and 11:00 UTC and one confirmed noon visit. The full-day window stays fixed.
+Reads at 08:00, 10:00 and 11:00 check every active resource and start time.
+The probe counts documents returned by Payload before Reserve maps them.
+It reverses adapter order each round and discards four warmups before
+40 samples per case. These direct reads exclude HTTP and planning.
+
+Indexed results for 48 resources on Node 24.22.3 and Payload 4.0.0-beta.14.
+Each pair shows baseline / current. Times are medians in milliseconds.
+
+| Expired | Documents | PostgreSQL 16.16 | PostgreSQL 17.12 |
+| ---: | ---: | ---: | ---: |
+| 0% | 192 / 192 | 2.962 / 3.049 | 3.003 / 3.005 |
+| 50% | 192 / 96 | 2.851 / 1.921 | 2.830 / 1.869 |
+| 75% | 192 / 48 | 2.809 / 1.334 | 2.832 / 1.319 |
+
+The extra predicate has a small cost when all rows are active. With only
+two resources requested, resource filtering already reduced the input to
+eight rows. At 75% expiry the new query returned two documents and saved
+0.010 ms on PG16 and 0.030 ms on PG17. Embedded still returned all 192
+overlapping claims in every case. The separate default HTTP run on PG17
+verified all 640 measured searches across both layouts and both days.
+
 ## Planning and search in memory
 
 Run `npm run benchmark:planning` from `packages/`. The fixture uses 30 days of identical
-09:00–17:00 shifts, a shared pool and no bookings. Search considers 100 staff.
+09:00–17:00 shifts and a shared pool. The original cases have no bookings.
+The added busy-pool case uses the same allocations as the database benchmark. Search considers 100 staff.
 Planning selects five offers with two sequential one-hour steps and 20 choices per
 step. Each case warms up twice and reports the median of 11 calls.
 
@@ -339,9 +647,45 @@ step. Each case warms up twice and reports the median of 11 calls.
 | Five two-step plans | 253.92 ms | 1.80 ms |
 
 Both runs used the same script and Node 24.22.3 in one cloud workspace. To repeat the
-baseline, copy `contract/planning-benchmark.js` into a built 0.12.0 workspace.
+baseline, use the historical JavaScript benchmark from commit `9ca3b73`
+in a built 0.12.0 workspace.
 This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
 Sparse calendars and restrictive policies may require scanning the entire range.
+
+### Long stays and calendar blocks
+
+After building, run `node contract/calendar-benchmark.ts` from `packages/`.
+The [benchmark](./contract/calendar-benchmark.ts) measures snapshot publication
+and reads separately. It then searches a 30-day window for the first visit
+after 21 days of pool occupancy. A single imported stay, 2,016 touching
+15-minute claims and 2,016 external calendar blocks all release the same pool.
+Each fixture checks one busy read per search, the first plan, exact decisions,
+rejection of a blocked booking and successful checkout of the offer.
+Snapshot capture, import and checkout are outside the search timer.
+
+Local Node 24.22.3 medians in milliseconds over 31 searches after five warmups.
+The baseline is `687417f`. Preloaded runs reuse only the returned busy rows
+for this fixed query. The engine rebuilds the capacity profile on every call.
+
+| Pool input | Baseline search | Numeric search | Baseline busy | Numeric busy |
+| --- | ---: | ---: | ---: | ---: |
+| One stay | 1.265 | 1.270 | 0.004 | 0.005 |
+| Claims in memory | 4.081 | 3.915 | 2.160 | 2.227 |
+| Preloaded claims | 1.583 | 1.414 | <0.001 | <0.001 |
+| Calendar | 1.917 | 1.630 | 0.001 | <0.001 |
+
+The last probe isolates profile construction and a batch of 2,016 one-hour
+lookups (20 warmups, 101 samples). In a separate alternating comparison,
+building from numeric rows took 0.292 ms with the old Date conversion and
+0.154 ms with direct input. Lookups with precomputed endpoints took
+0.421 and 0.261 ms respectively. These probes exclude adapter decoding.
+
+The existing 2,000-row PostgreSQL 17.12 comparison matched all 100 ordered
+plans, counters and reads for both engines on all three adapters. Median
+times changed from 6.07 to 5.87 ms native, 25.84 to 25.60 ms indexed and
+24.62 to 24.26 ms embedded. Native p95 rose from 8.27 to 9.08 ms in this
+short run. The data does not establish a general latency improvement.
+Payload busy reads alone took 19.98 and 18.52 ms respectively.
 
 ### Foundations planning comparison
 
@@ -453,6 +797,41 @@ Embedded keeps a single copy of each allocation and performed well for bookings 
 
 The default `embedded` reader scans overlapping claim documents and filters their allocations. The `indexed` reader stores an extra row per allocation, filters by resource and interval and writes both representations atomically. Use a single layout per scope. The adapter checks the layout on catalog access. The benchmark runs both on fresh scopes with the same logical dataset, 10 warmups and 100 timed requests per case. The HTTP harness includes loopback, JSON, endpoint logic and the database. It excludes Next.js, TLS and application authentication. The pinned legacy scripts use ten sequential single-resource requests for a ten-resource day. The new SDK uses one request. The single-resource case is a closer latency comparison. Booking payloads differ because the old plugin stores guest details and the new host supplies a principal.
 
+## Waitlist entry and event writes
+
+Run the [paired comparison](./contract/waitlist-writes.js) from the repository
+root after building the packages. Set `RESERVE_TEST_PG` to an isolated local
+`reserve_contract` database on `127.0.0.1`. Each command sequence leaves a
+new scope in the database. Omit the argument to measure the current version
+alone. Use a trusted baseline module for paired measurements.
+
+```sh
+baseline=$(mktemp -d)
+git archive 4f8db0b:packages/waitlist | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/waitlist-writes.js "$baseline/index.js"
+```
+
+The driver alternates variant order on one connection for eight warm-ups
+and 80 measured rounds. It times each complete command through commit.
+Catalog setup, receipt replays and checks of all three event revisions,
+statuses and offer deadlines run outside the timer.
+
+Local Node 24.22.3 and PostgreSQL 17.12 results, baseline / current.
+Calls include transaction boundaries. Times are milliseconds.
+
+| Operation | Calls | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| Join | 7 / 6 | 1.04 / 1.01 | 1.64 / 1.37 |
+| Match | 16 / 15 | 3.14 / 3.06 | 4.09 / 4.16 |
+| Accept | 18 / 17 | 3.46 / 3.36 | 4.41 / 4.55 |
+
+Each successful transition saves one client round trip. The p95 results
+were mixed. The combined statement still writes both rows and maintains
+the same indexes. Attribute its SQL time to both operations when comparing
+with historical outbox-only totals. This measurement cannot establish
+a reduction in WAL or server CPU.
+
 ## Waitlist contention on PostgreSQL
 
 From `packages/`, run `npm run build` then `node contract/waitlist-benchmark.js`
@@ -497,22 +876,22 @@ Percentiles use nearest rank. These are local observations, not service targets.
 
 Run from `packages/` after `npm run build` on a disposable local PostgreSQL
 database named `reserve_contract`. Set `RESERVE_TEST_PG` as in the previous
-section. The [driver](./contract/waitlist-soak.js) keeps all fixtures.
+section. The [driver](./contract/waitlist-soak.ts) keeps all fixtures.
 Use a dedicated database and check free space before a long test.
 
 ```sh
 # Compare one process and two processes with the same worker connection budget.
 for n in 1 2; do
-  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js
-  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.ts
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.ts --diagnostic
 done
 
 # Six consecutive windows at maximum closed-loop throughput.
-RESERVE_WINDOWS=6 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+RESERVE_WINDOWS=6 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.ts --diagnostic
 
 # Two hours of repeated bursts targeting one race start per second.
 RESERVE_WINDOWS=24 RESERVE_WINDOW_SECONDS=300 RESERVE_RACE_INTERVAL_MS=1000 \
-  node contract/waitlist-soak.js --diagnostic
+  node contract/waitlist-soak.ts --diagnostic
 ```
 
 The driver splits 16 worker connections evenly across 1, 2 (default), 4, 8
@@ -535,21 +914,74 @@ contains the total and, with `--diagnostic`, the stages of that specific call.
 They include pool checkout, BEGIN, advisory and row-locking statements, other
 SQL and COMMIT or ROLLBACK. Application work accounts for the remaining time.
 Individual stages are sums within one attempt, never sums of percentiles.
+The [lock comparison](../docs/architecture/waitlist-locks-1.7.md) separates
+queue head selection (`queueLock`), owner entry reads (`entryLock`) and
+catalog locking (`catalogLock`). Other locking statements, including expiry
+scans, retain `rowLock`. Earlier traces grouped all four under `rowLock`.
+Only sum these times within the same attempt. They include query execution,
+transport and scheduling. The classifier records no SQL or identifiers.
+With diagnostics, `latency[label].stages[phase]` gives a separate count,
+nearest-rank p50, p95, p99 and maximum in milliseconds. Each distribution
+includes only calls that reached that phase. For example, a rollback does
+not add a zero-duration commit. The `over500ms` count uses a strict threshold
+on the total duration. Old JSONL files lack these fields.
 
 Diagnostics sample active sessions in pg_stat_activity every 25 ms and count
-observed wait events. Worker event loop delay uses a 10 ms resolution. A sample
+observed wait events. The observer joins pending locks in pg_locks.
+`maxLockAgeMs` groups the longest observed elapsed time since waitstart by
+lock type. Both timestamps come from PostgreSQL. Treat the observed age
+as a lower bound for a wait in the window. It cannot be assigned to the
+slowest call, added to statement times or used to count distinct waits. Worker event loop delay uses a 10 ms resolution. A sample
 can miss a short wait or observe the same wait repeatedly. Statement time
 includes scheduling, transport and execution. Keep the aggregate benchmark for
 historical comparisons. These runs differ in process topology and workload.
+
+### Local transaction timing check
+
+Use an isolated database for each version, with WAL timing enabled.
+
+```sh
+node --test contract/waitlist-diagnostics.test.js
+RESERVE_QUEUES=4 RESERVE_WINDOWS=3 RESERVE_WINDOW_SECONDS=5 \
+  node contract/waitlist-soak.ts --wal
+```
+
+On Node 24.22.3 the controlled test held the only worker connection for
+30 ms, blocked an advisory statement until the observer saw a wait of at
+least 25 ms, slept 30 ms inside SQL and deferred another 30 ms to COMMIT
+using a session-local trigger. The PostgreSQL 17 run measured 31.5, 33.0,
+31.4 and 31.4 ms respectively. The trigger validates timing boundaries.
+It does not simulate a storage stall.
+
+Three five-second windows per version used two processes, 16 connections
+and four disjoint queues. The table shows extrema across those windows.
+The join column is a range of per-window commit p95 values.
+
+| PostgreSQL | Operations | Join COMMIT p95 ms | Max COMMIT ms | Slowest total ms | Max observed lock age ms | WAL bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16.16 | 18,624 | 1.64–1.86 | 12.62 | 187.11 | 76.74 | 33,018,346 |
+| 17.12 | 20,288 | 1.68–1.96 | 11.17 | 27.09 | 9.36 | 35,954,005 |
+
+Both slowest calls were empty matches. The 187.11 ms attempt spent
+108.19 ms in row-locking statements and ended in rollback. Neither
+run recorded a checkpoint or a call above 500 ms. These short runs
+cannot explain the [Oracle COMMIT outlier](../docs/architecture/oracle-rc1.md).
+The integrity report returned zero rows for 426 scopes on 16 and 666
+on 17 including warmups and additional diagnostics trials.
+
+On 17, four separate four-second runs with diagnostics off, on, on and
+off reached 1,319, 1,284, 1,378 and 1,480 operations/s. Combined rates
+were 1,400 off and 1,331 on. The spread between runs warrants longer
+paired trials before estimating overhead. Keep diagnostics opt-in.
 
 ### Comparing disjoint queues and competing scans
 
 ```sh
 export RESERVE_WINDOW_SECONDS=10 RESERVE_WINDOWS=1
 for n in 1 4 16 16 4 1; do
-  RESERVE_QUEUES=$n node contract/waitlist-soak.js --diagnostic
+  RESERVE_QUEUES=$n node contract/waitlist-soak.ts --diagnostic
 done
-node contract/waitlist-soak.js --diagnostic --poll
+node contract/waitlist-soak.ts --diagnostic --poll
 ```
 
 With RESERVE_QUEUES set, the driver uses a 16-person catalog without a
@@ -567,16 +999,16 @@ span all transactions within that call. An empty scan may indicate that
 another worker already holds the head lock. Never use an empty scan as a
 global signal that the queue is empty.
 
-### PostgreSQL 16 WAL and checkpoint diagnostics
+### PostgreSQL 16 and 17 WAL and checkpoint diagnostics
 
-Use a dedicated PostgreSQL 16 instance with `track_wal_io_timing=on`.
+Use a dedicated PostgreSQL 16 or 17 instance with `track_wal_io_timing=on`.
 Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag includes
 `--diagnostic` and reads cluster counters without resetting them. Set
 `RESERVE_TEST_PG` to the disposable local database described above.
 
 ```sh
 RESERVE_QUEUES=16 RESERVE_WINDOWS=8 RESERVE_WINDOW_SECONDS=10 \
-  node contract/waitlist-soak.js --wal
+  node contract/waitlist-soak.ts --wal
 ```
 
 For a checkpoint comparison, use separate fresh instances with the same
@@ -584,8 +1016,12 @@ settings except for `checkpoint_timeout`. The local experiment used 30 seconds
 and the 5-minute default. Both had `track_io_timing=on` and pg_stat_statements
 loaded for a separate, cumulative SQL review. The driver requires no extension.
 
-Each window includes the server settings and differences in pg_stat_wal and
-pg_stat_bgwriter counters. WAL bytes include setup writes within the window
+Each window includes server settings and differences in pg_stat_wal and
+checkpoint counters. The [collector](./contract/waitlist-diagnostics.ts)
+reads pg_stat_bgwriter on 16 and pg_stat_checkpointer on 17. The four
+checkpoint counters and written buffer count use the same output names
+across versions. Only 16 reports `buffers_backend` here. A reset during a
+window or a decreasing counter rejects that window. WAL bytes include setup writes within the window
 and other cluster activity. Statistics can lag. Checkpoint write and sync
 times may be reported in a different window from the start of a checkpoint.
 Do not interpret the write time as a pause experienced by each request.
@@ -601,6 +1037,48 @@ suite. Its safety check requires the database name `reserve_contract`,
 and schema synchronization can try to drop views owned by
 `pg_stat_statements` when the extension is installed in `public`.
 
+### Align Linux counters with diagnostic windows
+
+The [TypeScript driver](./contract/waitlist-soak.ts) includes `startedAt`
+(Unix milliseconds) in diagnostic output. It still measures elapsed time
+with the monotonic clock. For an optional offline comparison, sample the
+PostgreSQL container's cgroup v2 counters and one whole block device.
+Use synchronized client and server clocks. Check the PostgreSQL data mount
+with `df` first. The example uses `vda` and assumes its major and minor
+numbers also appear in `io.stat`. Adjust the device and sample count for
+the host. Run from `packages/` with the disposable database described above
+and `db` set to the name of its running container.
+
+```sh
+docker exec "$db" sh -c '
+  for i in $(seq 1 133); do
+    echo SAMPLE $(date +%s)
+    cat /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/io.stat
+    grep " vda " /proc/diskstats
+    sleep 1
+  done' > os.log &
+monitor=$!
+RESERVE_QUEUES=8 RESERVE_PROCESSES=2 RESERVE_WINDOWS=24 RESERVE_WINDOW_SECONDS=5 \
+  node contract/waitlist-soak.ts --wal > windows.jsonl
+wait "$monitor"
+node contract/waitlist-host.ts os.log windows.jsonl > enriched.jsonl
+```
+
+Check the workload exit status and [integrity report](./contract/waitlist-integrity.sql)
+independently. The [offline reader](./contract/waitlist-host.ts) assigns
+second-resolution timestamps to their midpoints and uses the nearest samples
+within one second of each window boundary. Keep windows several seconds long.
+Missing coverage, counter resets and gaps over two seconds reject the trace.
+
+`host.cpuCores` is cgroup CPU time divided by sampled wall time.
+`throttledUs` counts quota throttling and `writeBytes` counts cgroup writes
+to the selected device. The sampler also runs in this cgroup. The disk
+counters include all activity on the device, including other containers.
+Divide total write and flush milliseconds by the corresponding completed
+operations for mean device times. These aggregates cannot identify a
+physical disk stall or explain a single COMMIT. See the [paired local
+run](../docs/architecture/waitlist-io-1.7.md) for results.
+
 ### Two-hour contention and integrity check
 
 Use an empty, isolated PostgreSQL 16 database with the settings above. The
@@ -611,7 +1089,7 @@ target between race starts. The driver never overlaps races to catch up.
 ```sh
 RESERVE_PROCESSES=2 RESERVE_QUEUES=8 RESERVE_WINDOWS=120 \
   RESERVE_WINDOW_SECONDS=60 RESERVE_RACE_INTERVAL_MS=500 \
-  node contract/waitlist-soak.js --wal > soak.jsonl
+  node contract/waitlist-soak.ts --wal > soak.jsonl
 ```
 
 Check the process exit status before inspecting the final database. With
@@ -653,8 +1131,8 @@ same directory. Check disk growth before extending a run.
 
 Prepare a standalone consumer from matching local archives. Include the
 engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
-Use a package.json with type module and copy fixtures.js, waitlist-soak.js,
-waitlist-workers.js, waitlist-diagnostics.js, waitlist-integrity.sql and
+Use a package.json with type module and copy fixtures.js, waitlist-soak.ts,
+waitlist-workers.ts, waitlist-diagnostics.ts, waitlist-integrity.sql and
 waitlist-isolated.sh into contract/. Keep secrets outside this directory.
 Pre-pull the two images on the VM. Start with one minute from the consumer
 directory as a non-root user.

@@ -24,7 +24,7 @@ export type CatalogIssue =
 // Overlay complete patch rows on the scoped catalog without acquiring write locks.
 // Only current offerings and explicit patch references are reachable via the reader.
 export async function checkCatalog(
-  reader: Reader,
+  reader: Pick<Reader, 'services' | 'resources'>,
   offerings: readonly CatalogOffering[],
   maximum: number,
   input: Catalog = { services: [], resources: [] },

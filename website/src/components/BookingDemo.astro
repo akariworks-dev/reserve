@@ -116,10 +116,10 @@ import { Icon } from "@astrojs/starlight/components";
         const peak = capacityProfile(choices
           .filter((slot, i) => i === busy || i === 7 - busy || booked.has(+slot.start)
             || (+slot.start === start && expires > Date.now()))
-          .map(({ start, end }) => ({ blockedStart: start, blockedEnd: end, units: 1 })));
+          .map(({ start, end }) => ({ blockedStart: +start, blockedEnd: +end, units: 1 })));
         return choices.map(({ start, end }) => ({
           start,
-          available: peak(start, end) === 0,
+          available: peak(+start, +end) === 0,
         }));
       };
 

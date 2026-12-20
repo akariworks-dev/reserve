@@ -1,4 +1,6 @@
-import { verifyTransactionLifetime } from './transaction-lifetime.js'
+import { verifyOutboxRecovery } from './outbox-recovery.ts'
+import { raceSharedPool } from './planning-race.ts'
+import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'
@@ -10,6 +12,23 @@ import { Pool } from 'pg'
 import { createReserve, ownerQuota } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
+
+async function waitForQueueLock(pool, pid, pending, operation) {
+  let settled = false
+  pending.then(() => { settled = true }, () => { settled = true })
+  const deadline = performance.now() + 5000
+  do {
+    if (settled) {
+      await pending
+      assert.fail(`${operation} finished without waiting for the queue lock`)
+    }
+    const { rowCount } = await pool.query(
+      "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
+    if (rowCount) return
+    await sleep(10)
+  } while (performance.now() < deadline)
+  assert.fail(`${operation} did not reach the queue lock within 5 seconds`)
+}
 
 const url = process.env.RESERVE_TEST_PG
 test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
@@ -23,8 +42,45 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await installTestPostgres(pool)
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
+  await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
+  await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
+    const scopes = [randomUUID(), randomUUID()]
+    const observed = []
+    const host = createReserve({
+      storage, clock, rules: { pendingMs: 120000 }, observe: e => observed.push(e),
+      outbox: ['mail'], plugins: [{ name: 'notify', consumers: [{ name: 'mail', deliver() {} }] }],
+    })
+    const ctx = scope => ({ scope, principal: 'customer' })
+    const input = { key: 'same-key', plan: visits([stage]) }
+    const receipts = []
+    let retained
+    await withPostgresTransaction(pool, async tx => {
+      const joined = host.inTransaction(tx)
+      assert.deepEqual(Object.keys(joined).sort(), ['forAdmin', 'forRequest'])
+      for (const scope of scopes) {
+        await joined.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+        const api = joined.forRequest(ctx(scope))
+        const receipt = await api.bookings.create(input)
+        assert.equal(receipt.expiresAt, clock() + 120000)
+        assert.equal((await api.bookings.get({ id: receipt.id })).id, receipt.id)
+        assert.equal(await storage(scope).claim(receipt.id), undefined)
+        receipts.push(receipt)
+        retained = api
+      }
+      assert.notEqual(receipts[0].id, receipts[1].id)
+      await assert.rejects(retained.bookings.get({ id: receipts[0].id }), { code: 'not_found' })
+    })
+    assert.deepEqual(observed.filter(e => e.operation === 'bookings.create').map(e => e.joined), [true, true])
+    await assert.rejects(retained.availability.search(query), { code: 'transaction_lost' })
+    await assert.rejects(retained.bookings.create(input), { code: 'transaction_lost' })
+    for (const [i, scope] of scopes.entries()) {
+      assert.deepEqual(await host.forRequest(ctx(scope)).bookings.create(input), receipts[i])
+      assert.equal((await host.inspectOutbox({ scope, consumer: 'mail' })).pending, 1)
+    }
+  })
   await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
     const scope = randomUUID()
     const store = storage(scope)
@@ -143,6 +199,12 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(views.map(view=>view.plan.steps[0].resourceIds[0]), ['staff0','staff0','staff1'])
   })
   await testPostgresFaults(t, pool)
+  await t.test('independent pools recover outbox rollback, takeover and lost commit response', async t => {
+    const scope = randomUUID()
+    const other = new Pool({ connectionString: url, max: 1, lock_timeout: 1000 })
+    t.after(() => other.end())
+    await verifyOutboxRecovery(scope, storage(scope), createPostgresStorage(other, { scope }))
+  })
   const reserve = createReserve({ storage, clock })
   const request = { scope, principal: 'customer' }
   const api = reserve.forRequest(request)
@@ -163,8 +225,9 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       const scope = randomUUID()
       await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
       let rejection
-      await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
-        const bound = createReserve({ storage, clock, outbox: ['crm'] }).forRequest({ ...request, scope })
+      const host = createReserve({ storage, clock, outbox: ['crm'] })
+      await assert.rejects(withPostgresTransaction(pool, async tx => {
+        const bound = host.inTransaction(tx).forRequest({ ...request, scope })
         await bound.holds.create(input)
         await assert.rejects(bound.bookings.create(invalid), error => {
           rejection = error
@@ -180,10 +243,9 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('host rollback includes the receipt, allocation, event and queued deliveries', async () => {
     let bound
     const observed = []
-    await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
-      bound = createReserve({
-        storage, clock, outbox: ['crm'], observe: event => observed.push(event),
-      }).forRequest(request)
+    const host = createReserve({ storage, clock, outbox: ['crm'], observe: event => observed.push(event) })
+    await assert.rejects(withPostgresTransaction(pool, async tx => {
+      bound = host.inTransaction(tx).forRequest(request)
       const held = await bound.holds.create(input)
       assert.equal((await bound.availability.evaluate({ plan: input.plan })).available, false)
       assert.equal(held.status, 'held')
@@ -338,6 +400,88 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       assert.equal(result.rowCount,3)
     }
   })
+  await t.test('competing workers promote blocked jobs once and retain replay receipts after drain', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const targets = ['crm', 'mail']
+    const { bookings } = createReserve({ storage, clock, outbox: targets })
+      .forRequest({ scope, principal: 'customer' })
+    const input = { key: 'create', plan: visits([stage]) }
+    const created = await bookings.create(input)
+    const cancel = { key: 'cancel', id: created.id, revision: created.revision }
+    const cancelled = await bookings.cancel(cancel)
+    const sent = []
+    const worker = () => createReserve({ storage, clock, plugins: [{ name: 'delivery',
+      consumers: targets.map(name => ({
+        name, deliver(event, { deliveryId }) { sent.push({ name, event, deliveryId }) },
+      })),
+    }] })
+    const poll = () => worker().drainOutbox({ scope, limit: 1 })
+    for (let i = 0; i < 4; i++) {
+      const results = await Promise.all([poll(), poll()])
+      for (const result of results) assert.deepEqual(result.failures, [])
+    }
+    assert.equal(new Set(sent.map(row => row.deliveryId)).size, 4)
+    for (const consumer of targets) {
+      assert.deepEqual(sent.filter(row => row.name === consumer).map(row => row.event.revision), [1, 2])
+      assert.equal((await worker().inspectOutbox({ scope, consumer })).pending, 0)
+    }
+    assert.deepEqual(await bookings.create(input), created)
+    assert.deepEqual(await bookings.cancel(cancel), cancelled)
+    for (const { event } of sent.slice()) await worker().dispatch({ scope, event })
+    assert.deepEqual(await poll(), { delivered: 0, skipped: 0, failures: [] })
+    assert.equal(sent.length, 4)
+  })
+  await t.test('bulk append sees an acknowledgment committed during the queue lock wait', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const { bookings } = createReserve({ storage, clock, outbox: ['mail', 'crm'] })
+      .forRequest({ scope, principal: 'customer' })
+    const { id } = await bookings.create({ key: 'book', plan: visits([stage]) })
+    let pending
+    try {
+      await withPostgresTransaction(pool, async host => {
+        await host.storage(scope).transaction(async tx => {
+          await tx.lockKey('outbox', JSON.stringify(['mail', id]))
+          const head = await tx.queueHead('mail', id)
+          await tx.setDelivery(JSON.stringify([scope, head.eventId, 'mail']),
+            { status: 'delivered', deliveredAt: clock() })
+        })
+        const { rows: [{ pid }] } = await host.client.query('SELECT pg_backend_pid() AS pid')
+        pending = bookings.confirm({ id, revision: 1, key: 'confirm' })
+        await waitForQueueLock(pool, pid, pending, 'append')
+      })
+      await pending
+    } finally {
+      await pending?.catch(() => {})
+    }
+    await storage(scope).transaction(async tx => {
+      const mail = await tx.queueHead('mail', id)
+      assert.equal(mail.revision, 2)
+      assert.equal(mail.dueAt, clock())
+      assert.equal((await tx.queueHead('crm', id)).revision, 1)
+      assert.equal((await tx.outboxStats('crm', clock())).blocked, 1)
+    })
+  })
+  await t.test('one inconsistent queue rolls back the entire bulk append and booking change', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const { bookings } = createReserve({ storage, clock, outbox: ['crm', 'mail'] })
+      .forRequest({ scope, principal: 'customer' })
+    const { id } = await bookings.create({ key: 'book', plan: visits([stage]) })
+    await storage(scope).transaction(async tx => {
+      const head = await tx.queueHead('mail', id)
+      await tx.setDelivery(JSON.stringify([scope, head.eventId, 'mail']),
+        { status: 'queued', job: { ...head, dueAt: null } })
+    })
+    await assert.rejects(bookings.confirm({ id, revision: 1, key: 'confirm' }),
+      { code: 'inconsistent_outbox', status: 503 })
+    await storage(scope).transaction(async tx => assert.equal((await tx.claim(id)).revision, 1))
+    for (const table of ['commands', 'events', 'deliveries']) {
+      const { rowCount } = await pool.query('SELECT 1 FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
+      assert.equal(rowCount, table === 'deliveries' ? 2 : 1)
+    }
+  })
   await t.test('an acknowledgment waits for a concurrent append before promoting the next revision', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
@@ -362,13 +506,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
         await writer(host.storage).bookings.confirm({id,revision:1,key:'confirm'})
         const {rows:[{pid}]} = await host.client.query('SELECT pg_backend_pid() AS pid')
         finish.resolve()
-        for (let i=0; i<100; i++) {
-          const {rowCount} = await pool.query(
-            "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
-          if (rowCount) return
-          await sleep(10)
-        }
-        assert.fail('acknowledgment missed the pending append')
+        await waitForQueueLock(pool, pid, pending, 'acknowledgment')
       })
     } finally {
       finish.resolve()

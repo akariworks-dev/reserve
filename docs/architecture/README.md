@@ -1,12 +1,16 @@
 # Reserve architecture
 
+- [Reserve 1.7 roadmap and planner audit](./planner-1.7.md) records the release baseline, capacity measurements and follow-up checks.
 - [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
 - [Public API review](./public-api.md) inventories all entry points, shared exports and compatibility candidates.
+- [Host API and Core experiments](./api-core.md) evaluates a narrower server API and four optional libraries.
+- [Integrated 2.0 trial](../../packages/experiments/api-v2/README.md) compares private archives, host migration and adapter compatibility.
 
 Use the [integration guide](../../packages/integration.md) for current setup instructions. The first rehearsal and early readiness review document earlier builds.
 
 ## Reserve 1.6
 
+- [Oracle Cloud RC1 soak](./oracle-rc1.md) covers eight hours of waitlist contention, worker memory and WAL activity.
 - [1.6.0 pre-publication review](./final-review-1.6.md) records the stable build, upgrade and rollback checks.
 - [RC1 after Foundations](./rc-1.6-foundations.md) covers the new archive builds, compatibility, rollback and release decision.
 - [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.

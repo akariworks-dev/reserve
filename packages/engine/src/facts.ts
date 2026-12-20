@@ -59,7 +59,7 @@ export function calendarFacts(providers: readonly CalendarSnapshot[]): CalendarS
 }
 
 export async function current(
-  reader: Reader,
+  reader: Pick<Reader, 'claim'>,
   command: { claimId?: string; revision?: number },
   options: Options,
 ) {

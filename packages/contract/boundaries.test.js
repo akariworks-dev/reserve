@@ -8,12 +8,12 @@ import { root, manifest, workspaces, program, workspaceOf, publicApi } from './p
 const allowed = {
   engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
-  calendar: ['@akariworks/reserve', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
+  calendar: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series', '@akariworks/reserve-contracts/waitlist'],
-  waitlist: ['@akariworks/reserve', '@akariworks/reserve-contracts/waitlist',
+  waitlist: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
     '@akariworks/reserve-postgres', '@akariworks/reserve-webhooks', 'node:crypto', 'node:util', 'pg'],
   recurrence: [
-    '@akariworks/reserve', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
+    '@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
     '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres',
     'node:crypto', 'pg',
   ],
@@ -56,6 +56,20 @@ test('standalone imports respect package boundaries, declared dependencies and p
       } else assert.equal(pkg.dependencies[target.name], target.version)
       assert.ok(target.exports[['.', ...rest].join('/')], 'private import ' + dep)
     }
+  }
+})
+
+test('workflow adapter declarations resolve without PostgreSQL or ambient Node types', () => {
+  const adapters = ['recurrence', 'waitlist'].map(dir => resolve(root, dir, 'adapter.d.ts'))
+  const consumer = ts.createProgram(adapters, {
+    module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, types: [], strict: true, noEmit: true,
+  })
+  const diagnostics = ts.getPreEmitDiagnostics(consumer)
+  assert.deepEqual(diagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), [])
+  for (const file of consumer.getSourceFiles()) {
+    assert.notEqual(workspaceOf(file), 'postgres')
+    assert.doesNotMatch(file.fileName.replaceAll('\\', '/'),
+      /\/node_modules\/(?:@types\/(?:pg|node)|pg|@akariworks\/reserve-postgres)\//)
   }
 })
 

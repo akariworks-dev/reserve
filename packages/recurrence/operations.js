@@ -36,7 +36,7 @@ export async function createSeries(options, input) {
     // Replays use the stored instants even if time zone data changed.
     const slots = previewSeries(rule)
     const common = assignment.sameAssignee
-      ? await chooseCommonAssignee(store, ctx.options(), intent, slots)
+      ? await chooseCommonAssignee(store, ctx.options(), intent, slots, true)
       : undefined
     if (common) requireThat(common.available, common.reason, 409)
     const { bookings } = api(store)

@@ -2,10 +2,10 @@
 
 Shared request, receipt and operation types for Reserve. Use these types in browser and server code to keep the reservation protocol consistent.
 
-Stable 1.6.0 is available as [@akariworks/reserve-contracts](https://www.npmjs.com/package/@akariworks/reserve-contracts) on npm.
+Stable 1.7.0 is available as [@akariworks/reserve-contracts](https://www.npmjs.com/package/@akariworks/reserve-contracts) on npm.
 
 ```sh
-npm install @akariworks/reserve-contracts@1.6.0
+npm install @akariworks/reserve-contracts@1.7.0
 ```
 
 ```ts

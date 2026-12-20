@@ -1,3 +1,4 @@
+/** @returns {import('@akariworks/reserve').Catalog} */
 export function catalog(count = 2) {
   const resources = Array.from({ length: count }, (_, n) => ({
     id: 'staff' + n, quantity: 1, capacityMode: 'per-reservation',

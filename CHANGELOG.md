@@ -1,5 +1,14 @@
 # Reserve changelog
 
+## 1.7.0
+
+- Bind a request or catalog administration to an active host transaction with [`reserve.inTransaction(tx)`](./packages/integration.md#bind-an-existing-transaction).
+- Reuse occupancy data across planning steps and catalog reads across series previews. Reduce promise allocations for synchronous observers.
+- Batch PostgreSQL outbox writes for multiple consumers. Fresh installations use a smaller due index for blocked backlogs.
+- Reduce Payload allocation reads and writes while preserving hooks. Save waitlist changes and their events in one PostgreSQL statement.
+
+[Upgrade the packages together](./packages/integration.md#moving-to-170). Existing databases require no migration. The 26 HTTP operations are unchanged.
+
 ## 1.6.0
 
 - Set a server-side [confirmation deadline](./packages/integration.md#limit-the-time-to-confirm-a-booking) with `pendingMs`. An expired pending booking releases capacity and owner quota. A move cannot extend an active deadline while the rule is enabled.

@@ -1,4 +1,5 @@
-import { verifyTransactionLifetime } from './transaction-lifetime.js'
+import { verifyOutboxRecovery } from './outbox-recovery.ts'
+import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
@@ -27,13 +28,166 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('indexed reads filter expiry at the boundary without hiding rows from hooks', async t => {
+    const scope = randomUUID()
+    const store = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    const seed = catalog()
+    for (const resource of seed.resources) resource.quantity = 2
+    await store.seed(seed)
+    const pending = { ...historical('pending'), status: 'pending' }
+    const permanent = historical('permanent')
+    await importClaims(store, {
+      claims: [pending, permanent], pendingUntil: 'start', clock, dryRun: false,
+    })
+    const at = Date.parse(stage.startTime)
+    const find = t.mock.method(payload, 'find')
+    const read = (now, exclude) => store.busy(['staff0'], at, at + 7200000, now, exclude)
+    const docs = async () => (await find.mock.calls.at(-1).result).docs.length
+    assert.equal((await read(at - 1)).length, 2)
+    assert.equal(await docs(), 2)
+    const active = await read(at)
+    assert.equal(active.length, 1)
+    assert.equal(active[0].expiresAt, null)
+    assert.equal(await docs(), 1)
+    assert.deepEqual(await read(at + 1, permanent.id), [])
+    assert.deepEqual(await read(at - 1, new Set([pending.id])), active)
+
+    const { hooks } = payload.collections['reserve-allocations'].config
+    const original = hooks.afterRead
+    t.after(() => { hooks.afterRead = original })
+    let calls = 0
+    hooks.afterRead = [({ doc }) => {
+      assert.equal(doc.scope, scope)
+      assert.equal(doc.resourceRef, 'staff0')
+      calls++
+      return doc
+    }]
+    assert.deepEqual(await read(at), active)
+    assert.equal(calls, 2)
+    assert.equal(await docs(), 2)
+  })
+  await t.test('a failure during indexed allocation replacement rolls back the claim and every allocation', async t => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
+    const before = await storage.claim(booked.id)
+    const input = { id: booked.id, revision: booked.revision, key: 'move', startTime: '2032-01-05T11:00:00.000Z' }
+    const create = payload.create.bind(payload)
+    let inserts = 0
+    const fault = t.mock.method(payload, 'create', async args => {
+      if (args.collection === 'reserve-allocations' && ++inserts === 2) throw Error('allocation failure')
+      return create(args)
+    })
+    await assert.rejects(api.bookings.reschedule(input), /allocation failure/)
+    fault.mock.restore()
+    assert.deepEqual(await storage.claim(booked.id), before)
+    const start = Date.parse(stage.startTime)
+    const busy = () => storage.busy(['staff0', 'pool'], start, start + 1, clock())
+    assert.equal((await busy()).length, 2)
+    await api.bookings.reschedule(input)
+    assert.equal((await busy()).length, 0)
+    const moved = Date.parse(input.startTime)
+    assert.equal((await storage.busy(['staff0', 'pool'], moved, moved + 1, clock())).length, 2)
+  })
+  await t.test('indexed deletes check the exact count and isolate identical claim references by scope', async () => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
+    const start = Date.parse(stage.startTime)
+    const collection = 'reserve-allocations'
+    const extra = scope => payload.create({ collection, overrideAccess: true, data: {
+      scope, claimRef: booked.id, resourceRef: 'staff0', low: start, high: start + 60000, units: 1,
+    } })
+    const other = await extra(randomUUID())
+    const duplicate = await extra(scope)
+    const input = { id: booked.id, revision: booked.revision, key: 'cancel' }
+    await assert.rejects(api.bookings.cancel(input), { code: 'inconsistent_allocations', status: 503 })
+    assert.equal((await storage.claim(booked.id)).revision, booked.revision)
+    assert.equal((await storage.busy(['staff0', 'pool'], start, start + 1, clock())).length, 3)
+    await payload.delete({ collection, id: duplicate.id, overrideAccess: true })
+    await api.bookings.cancel(input)
+    assert.equal((await payload.findByID({ collection, id: other.id, overrideAccess: true })).scope, other.scope)
+  })
+  await t.test('custom allocation delete hooks can reject the second delete and roll back both rows', async t => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const booked = await api.bookings.create({ key: 'book', plan: visits([stage]) })
+    const hooks = payload.collections['reserve-allocations'].config.hooks
+    const original = hooks.beforeDelete
+    t.after(() => { hooks.beforeDelete = original })
+    let calls = 0
+    hooks.beforeDelete = [() => { if (++calls === 2) throw Error('hook failure') }]
+    const input = { id: booked.id, revision: booked.revision, key: 'cancel' }
+    await assert.rejects(api.bookings.cancel(input), /hook failure/)
+    const start = Date.parse(stage.startTime)
+    assert.equal((await storage.busy(['staff0', 'pool'], start, start + 1, clock())).length, 2)
+    await api.bookings.cancel(input)
+    assert.equal(calls, 4)
+  })
   for (const [scope, layout] of [[alpha, 'indexed'], [beta, 'embedded']]) {
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
-    await t.test(layout + ' transactional series and SDK', () => testSeries(payload, layout))
+    await t.test(layout + ' transactional series and SDK', t => testSeries(payload, layout, t))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' occupancy reads preserve full documents for collection and field hooks', async t => {
+      const scope = randomUUID()
+      const store = createPayloadStorage(payload, { scope, layout })
+      await store.seed(catalog())
+      const api = createReservationEngine({ storage: store, actor: 'owner', clock })
+      const { id } = await api.bookings.create({ key: 'one', plan: visits([stage]) })
+      const start = Date.parse(stage.startTime)
+      const read = exclude => store.busy(['staff0'], start, start + 1, clock(), exclude)
+      const find = t.mock.method(payload, 'find')
+      const expected = await read()
+      const selection = () => find.mock.calls.at(-1).arguments[0].select
+      assert.deepEqual(selection(), layout === 'embedded' ? { body: true } : {
+        claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
+      })
+      assert.equal(expected.length, 1)
+      assert.deepEqual(await read(id), [])
+
+      const indexed = layout === 'indexed'
+      const { config } = payload.collections[indexed ? 'reserve-allocations' : 'reserve-claims']
+      const original = config.hooks.afterRead
+      const field = config.flattenedFields.find(f => f.name === 'scope')
+      const hooks = field.hooks
+      t.after(() => {
+        config.hooks.afterRead = original
+        field.hooks = hooks
+      })
+      let calls = 0
+      config.hooks.afterRead = [({ doc }) => {
+        assert.equal(doc.scope, scope)
+        assert.equal(indexed ? doc.claimRef : doc.ref, id)
+        calls++
+        return doc
+      }]
+      assert.deepEqual(await read(), expected)
+      assert.equal(selection(), undefined)
+      assert.equal(calls, 1)
+      config.hooks.afterRead = original
+      field.hooks = { ...hooks, afterRead: [({ value }) => {
+        assert.equal(value, scope)
+        calls++
+        return value
+      }] }
+      assert.deepEqual(await read(), expected)
+      assert.equal(selection(), undefined)
+      assert.equal(calls, 2)
+    })
+    await t.test(layout + ' outbox rollback, takeover and lost commit response', async () => {
+      const scope = randomUUID()
+      const open = () => createPayloadStorage(payload, { scope, layout, serialize: !pg })
+      await verifyOutboxRecovery(scope, open(), open())
+    })
     await t.test(layout + ' transaction lifetime', () =>
       verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
@@ -111,10 +265,17 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       await assert.rejects(bind().services(['visit']), { code: 'transaction_lost' })
       assert.ok(await initTransaction(req))
       const joined = bind()
+      const host = createReserve({ storage: () => storage, clock })
+      const checkout = host.inTransaction({
+        storage(requested) {
+          assert.equal(requested, scope)
+          return joined
+        },
+      }).forRequest({ scope, principal: '1' })
       const request = { plan: visits([stage]), key: 'checkout' }
       let receipt
       try {
-        receipt = await createReservationEngine({ storage: joined, clock, actor: '1' }).bookings.create(request)
+        receipt = await checkout.bookings.create(request)
         assert.ok(await joined.claim(receipt.id))
         assert.equal((await joined.busy(['staff0'], clock(), Date.parse(stage.startTime) + 1, clock())).length, 1)
         // Simulate a later failure in the host checkout.
@@ -129,6 +290,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       }
       assert.ok(await initTransaction(req))
       await assert.rejects(joined.services(['visit']), { code: 'transaction_lost' })
+      await assert.rejects(checkout.bookings.create(request), { code: 'transaction_lost' })
       const bound = bind()
       const engine = createReservationEngine({
         storage: bound, clock, actor: '1', pendingUntil: 'start', allowDurationOverride: true,

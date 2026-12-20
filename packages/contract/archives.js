@@ -111,6 +111,11 @@ try {
     const api = reserve.forRequest({ principal: 'guest', scope: 'test' })
     assert.equal(typeof api.availability.findPlans, 'function')
     assert.equal(typeof reserve.dispatch, 'function')
+    const joined = reserve.inTransaction({ storage: () => store })
+    assert.deepEqual(Object.keys(joined).sort(), ['forAdmin', 'forRequest'])
+    assert.throws(() => joined.forRequest({ principal: 'guest', scope: 'test' }), {
+      code: 'joined_storage_required',
+    })
     assert.equal((await reserve.inspectOutbox({scope:'test',consumer:'webhooks'})).pending, 0)
     assert.deepEqual(await reserve.drainOutbox({scope: 'test'}), {delivered:0,skipped:0,failures:[]})
     await verifyStorage(store)

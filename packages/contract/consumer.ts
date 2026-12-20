@@ -92,6 +92,23 @@ await verifyStorage(postgres)
 const bind = createReserveFactory({ rules: { slotStepMinutes: 15 } })
 // @ts-expect-error a preselected store cannot resolve the host's scope
 bind(postgres)
+// A legacy implementation need not provide the new constructor capability.
+const legacy: import('@akariworks/reserve').Reserve = bind(() => postgres)
+const compatible: typeof legacy = reserve
+// @ts-expect-error a preselected store cannot resolve the host's scope
+reserve.inTransaction(postgres)
+await withPostgresTransaction(pool, async tx => {
+  const joined = reserve.inTransaction(tx)
+  const bound: typeof session = joined.forRequest({ scope: 'contract', principal: 'customer' })
+  const receipt: Receipt = await bound.bookings.create({ key: 'checkout', plan })
+  // @ts-expect-error delivery requires independent storage
+  joined.drainOutbox
+  // @ts-expect-error a joined request cannot switch to another transaction
+  joined.inTransaction(tx)
+  // @ts-expect-error catalog access still requires a grant
+  joined.forAdmin({ scope: 'contract' })
+  return receipt
+})
 await withPostgresTransaction(pool, async ({ storage }) => {
   const api = bind(storage).forRequest({ scope: 'contract', principal: 'customer' })
   await api.bookings.create({ plan, key: 'checkout' })

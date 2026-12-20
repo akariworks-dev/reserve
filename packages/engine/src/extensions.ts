@@ -38,6 +38,7 @@ export type BookingContext = Readonly<{
   timeZone: string
 }>
 export type BookingPolicy = Readonly<{
+  /** Unique policy code matching `^[a-z][a-z0-9_]{0,63}$`, for example `group_size`. */
   code: string
   /** Pure group qualification. Checked before planning and again on full plans. */
   allowsSelection?: (
@@ -72,6 +73,7 @@ export type TransitionContext = Readonly<{
 }>
 export type TransitionPolicy = (context: TransitionContext) => boolean
 export type TransitionRule = Readonly<{
+  /** Unique policy code matching `^[a-z][a-z0-9_]{0,63}$`, for example `group_size`. */
   code: string
   actions?: readonly Transition[]
   allows: TransitionPolicy

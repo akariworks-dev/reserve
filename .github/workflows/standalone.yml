@@ -46,7 +46,8 @@ jobs:
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
           RESERVE_PG_CONTAINER: ${{ job.services.postgres.id }}
-      - run: node --test contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js
+      # Keep schema installation out of other suites’ lock probes. Each suite still races independent sessions.
+      - run: node --test --test-concurrency=1 contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
       - run: npm run benchmark

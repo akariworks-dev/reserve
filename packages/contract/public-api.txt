@@ -146,7 +146,9 @@ export declare function createMovePreview(reader: Reader & {
     joined?: boolean;
 }, options: Options, observe?: ReserveObserver): (input: MoveInput) => Promise<ProposedState>;
 export declare function createReservationEngine(input: EngineOptions): Engine;
-export declare function createReserve(config: ReserveOptions): Reserve;
+export declare function createReserve(config: ReserveOptions): Reserve & {
+    inTransaction(tx: Pick<ReserveOptions, 'storage'>): Requests;
+};
 export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions["storage"]) => Reserve;
 export declare function createReserveMetrics(meter: Meter): ReserveObserver;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
@@ -382,6 +384,13 @@ export interface Storage extends Reader {
 }
 export interface Transaction extends Reader {
     lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>;
+    appendDeliveries?(claimId: string, queues: readonly {
+        consumer: string;
+        lockKey: string;
+    }[], build: (consumer: string, head?: DeliveryJob) => {
+        key: string;
+        body: DeliveryState;
+    }): Promise<void>;
     queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>;
     dueDeliveries(consumers: string[], now: number, limit: number): Promise<DeliveryJob[]>;
     deadLetters(consumer: string, limit: number): Promise<DeadLetter[]>;
@@ -796,6 +805,7 @@ type Rejection = {
     reason: Reason;
     policy?: string;
 };
+type Requests = Pick<Reserve, 'forRequest' | 'forAdmin'>;
 type SearchWork = Counts & {
     kind: 'search';
     stop: 'complete' | 'limit' | 'output_limit' | 'error';
@@ -1434,7 +1444,7 @@ export declare function createSeriesHandler(options: {
     basePath?: string;
     resolveContext(request: Request, operation: keyof SeriesApi): SeriesContext | null | Promise<SeriesContext | null>;
 }): (request: Request) => Promise<Response>;
-export declare function executeSeries<K extends keyof SeriesApi>(context: Omit<SeriesContext, 'pool'> & {
+export declare function executeSeries<K extends keyof SeriesApi>(context: JournalContext & {
     transaction<T>(readOnly: boolean, work: (journal: SeriesJournal) => Promise<T>): Promise<T>;
 }, operation: K, input: Parameters<SeriesApi[K]>[0]): ReturnType<SeriesApi[K]>;
 export declare function installSeries(pool: Pool): Promise<void>;
@@ -1454,9 +1464,14 @@ export interface SeriesJournal {
     resources(ids: string[]): Promise<string[]>;
     busy(ids: string[], from: number, to: number, now: number, pending: Set<string>): Promise<Busy[]>;
 }
-export type SeriesContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & {
+export type JournalContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & {
     scope: string;
+};
+export type SeriesContext = JournalContext & {
     pool: Pool;
+};
+export type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
+    actor: string;
 };
 type Call<K extends keyof SeriesApi, Context = SeriesContext> = (context: Context, input: Parameters<SeriesApi[K]>[0]) => ReturnType<SeriesApi[K]>;
 type Edit = Awaited<ReturnType<SeriesApi['changeOccurrence' | 'cancel' | 'reschedule']>>;
@@ -1464,9 +1479,6 @@ type Replay<T> = {
     matches: boolean;
     receipt: T;
 } | undefined;
-type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
-    actor: string;
-};
 
 @akariworks/reserve-recurrence/adapter
 JS executeSeries:function
@@ -1616,7 +1628,7 @@ type Event = Pick<WaitlistEntry, 'entryId' | 'revision' | 'status'> & {
 };
 type Row = {
     state: WaitlistEntry;
-    hold?: import('@akariworks/reserve').Receipt | null;
+    hold?: Receipt | null;
 };
 
 @akariworks/reserve-waitlist/adapter

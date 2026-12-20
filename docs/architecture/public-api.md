@@ -92,9 +92,9 @@ validation or standalone definition inspection.
 - Review the six planning imports together. A smaller interface is useful
   only if it preserves candidate ordering, lock acquisition, buffered
   occupancy and calendar coverage without copying engine rules.
-- Keep the root contract aliases for 1.x. Waitlist imports validation
-  helpers from the engine root. Prefer the existing contracts dependency
-  for new transport code. Removing aliases alone saves no implementation.
+- Keep the root contract aliases for 1.x. Waitlist now imports validation
+  helpers from its existing contracts dependency on the research branch.
+  See the [package review](./api-core.md#package-decisions). Removing aliases alone saves no implementation.
 - Review `Edit` and `Replay` in the recurrence adapter declaration before
   changing its type surface. Both appear in the snapshot through the
   ambient declaration file. Explicit exports can clarify which helpers

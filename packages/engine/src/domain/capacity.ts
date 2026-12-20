@@ -1,22 +1,23 @@
 import type { CapacityMode } from './model.js'
 
-/** An occupied interval with buffers included. */
-export type Occupancy = { blockedEnd: Date; blockedStart: Date; units: number }
+/** Half-open epoch millisecond interval including buffers. */
+export type Occupancy = { blockedEnd: number; blockedStart: number; units: number }
 
 export function unitsFor(mode: CapacityMode, guests: number): number {
   return mode === 'per-guest' ? guests : 1
 }
 
 /**
- * Compile once per snapshot. Summing deltas at a timestamp releases departures
+ * Summing deltas at a timestamp releases departures
  * before counting arrivals, with no transient peak at a touching boundary.
  */
-export function capacityProfile(occupancies: readonly Occupancy[]) {
+function capacityLevels(occupancies: readonly Occupancy[]) {
   const changes = new Map<number, number>()
   for (const { blockedEnd, blockedStart, units } of occupancies) {
-    const start = blockedStart.getTime()
-    const end = blockedEnd.getTime()
-    if (!(start < end)) {
+    // Preserve Date time clipping for rows supplied by custom storage.
+    const start = Math.trunc(blockedStart)
+    const end = Math.trunc(blockedEnd)
+    if (!(start < end) || start < -8_640_000_000_000_000 || end > 8_640_000_000_000_000) {
       continue
     }
     changes.set(start, (changes.get(start) ?? 0) + units)
@@ -28,7 +29,12 @@ export function capacityProfile(occupancies: readonly Occupancy[]) {
     current += changes.get(time)!
     return current
   })
-  return (start: Date, end: Date): number => {
+  return { times, levels }
+}
+
+export function capacityProfile(occupancies: readonly Occupancy[]) {
+  const { times, levels } = capacityLevels(occupancies)
+  return (start: number, end: number): number => {
     if (!(start < end)) {
       return 0
     }
@@ -36,16 +42,36 @@ export function capacityProfile(occupancies: readonly Occupancy[]) {
     let hi = times.length
     while (lo < hi) {
       const mid = Math.floor((lo + hi) / 2)
-      if (times[mid] <= start.getTime()) {
+      if (times[mid] <= start) {
         lo = mid + 1
       } else {
         hi = mid
       }
     }
     let peak = levels[lo - 1] ?? 0
-    for (let i = lo; i < times.length && times[i] < end.getTime(); i++) {
+    for (let i = lo; i < times.length && times[i] < end; i++) {
       peak = Math.max(peak, levels[i])
     }
     return peak
   }
+}
+
+// Between consecutive demand changes the proposed load is constant. Query
+// the existing profile only there, so unrelated overloads in gaps are ignored.
+export function exceedsCapacity(
+  entries: readonly Occupancy[],
+  quantity: number,
+  occupied?: ReturnType<typeof capacityProfile>,
+) {
+  if (entries.length === 1) {
+    const { blockedStart, blockedEnd, units } = entries[0]
+    return units + (occupied?.(blockedStart, blockedEnd) ?? 0) > quantity
+  }
+  const { times, levels } = capacityLevels(entries)
+  for (let i = 0; i + 1 < times.length; i++) {
+    if (!levels[i]) continue
+    const used = occupied?.(times[i], times[i + 1]) ?? 0
+    if (levels[i] + used > quantity) return true
+  }
+  return false
 }

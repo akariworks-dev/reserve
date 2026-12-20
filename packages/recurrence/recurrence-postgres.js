@@ -22,7 +22,7 @@ export async function installSeries(pool) {
 function postgres({ pool, scope, actor }) {
   return (readOnly, work) => withPostgresTransaction(pool, async ({ client, storage }) => {
     if (readOnly) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-    const batch = postgresBatch(client, scope, storage(scope), readOnly)
+    const batch = postgresBatch(client, scope, storage(scope))
     const { store } = batch
     return work({
       store,

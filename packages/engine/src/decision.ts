@@ -7,7 +7,7 @@ import {
 } from '@akariworks/reserve-contracts'
 import type { Occupancy } from './domain/capacity.js'
 import { slotStep } from './domain/time.js'
-import { capacityProfile, unitsFor } from './domain/capacity.js'
+import { capacityProfile, exceedsCapacity, unitsFor } from './domain/capacity.js'
 import { deniedBy } from './policies.js'
 import { resolveResourceDay } from './domain/schedule.js'
 import { getDayKeyInTimezone } from './utilities/timezoneUtils.js'
@@ -39,11 +39,7 @@ export function decision(
       continue
     const entries = grouped.get(row.resource) ?? []
     grouped.set(row.resource, entries)
-    entries.push({
-      ...row,
-      blockedStart: new Date(row.blockedStart),
-      blockedEnd: new Date(row.blockedEnd),
-    })
+    entries.push(row)
   }
   const profiles = new Map<string, ReturnType<typeof capacityProfile>>()
   const days = new Map<string, Map<string, ReturnType<typeof resolveResourceDay>>>()
@@ -158,8 +154,8 @@ export function decision(
     return ({ start, end }: { start: Date; end: Date }) => {
       if (past(start.getTime())) return false
       if (occupied.length) {
-        const from = before ? new Date(start.getTime() - before) : start
-        const to = after ? new Date(end.getTime() + after) : end
+        const from = start.getTime() - before
+        const to = end.getTime() + after
         for (const { peak, spare } of occupied) {
           if (peak(from, to) > spare) return false
         }
@@ -225,8 +221,8 @@ export function decision(
       }
       const list = demands.get(line.resource) ?? []
       list.push({
-        blockedStart: new Date(line.blockedStart),
-        blockedEnd: new Date(line.blockedEnd),
+        blockedStart: line.blockedStart,
+        blockedEnd: line.blockedEnd,
         units: unitsFor(resource.capacityMode, line.guestCount),
       })
       demands.set(line.resource, list)
@@ -243,16 +239,7 @@ export function decision(
     }
     for (const [key, entries] of demands) {
       const quantity = resources.get(key)!.quantity
-      if (entries.length === 1) {
-        const [entry] = entries
-        const used = profiles.get(key)?.(entry.blockedStart, entry.blockedEnd) ?? 0
-        if (used + entry.units > quantity) {
-          return 'slot_taken'
-        }
-      } else {
-        const peak = capacityProfile([...(grouped.get(key) ?? []), ...entries])
-        if (entries.some((e) => peak(e.blockedStart, e.blockedEnd) > quantity)) return 'slot_taken'
-      }
+      if (exceedsCapacity(entries, quantity, profiles.get(key))) return 'slot_taken'
     }
     return null
   }

@@ -1,11 +1,10 @@
+import type { Settings, JournalContext } from './context.js'
 import type { Pool } from 'pg'
-import type { Reader, ReserveOptions, RequestContext } from '@akariworks/reserve'
+import type { Reader } from '@akariworks/reserve/storage'
 import type { SeriesApi, SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
 export type * from '@akariworks/reserve-contracts/series'
 
-type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'rules'> &
-  Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & { actor: string }
-export type SeriesContext = Settings & Pick<ReserveOptions, 'outbox' | 'transitionPolicies'> & { scope: string; pool: Pool }
+export type SeriesContext = JournalContext & { pool: Pool }
 type Call<K extends keyof SeriesApi, Context = SeriesContext> =
   (context: Context, input: Parameters<SeriesApi[K]>[0]) => ReturnType<SeriesApi[K]>
 export declare function installSeries(pool: Pool): Promise<void>

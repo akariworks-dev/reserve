@@ -264,3 +264,26 @@ test('wide offers warn per version including mandatory pools and still sell narr
   const [offer] = await api.availability.findPlans({ range, steps: narrowed, limit: 1 })
   assert.equal((await api.bookings.create({ key: 'sale', plan: offer.plan })).status, 'pending')
 })
+
+test('explicit transaction binding checks grants before resolving each joined store', () => {
+  const reserve = createReserve({ storage: () => assert.fail('independent storage') })
+  const context = { scope: 'alpha', principal: 'customer' }
+  const scopes = []
+  const tx = {
+    storage(scope) {
+      assert.equal(this, tx)
+      scopes.push(scope)
+      return { joined: scope === 'alpha' }
+    },
+  }
+  assert.throws(() => reserve.inTransaction({}), { code: 'invalid_storage_factory' })
+  const joined = reserve.inTransaction(tx)
+  assert.throws(() => joined.forAdmin({ scope: 'alpha' }), { code: 'forbidden' })
+  assert.throws(() => joined.forRequest({ ...context, owner: 'other' }), { code: 'forbidden' })
+  assert.deepEqual(scopes, [])
+  assert.equal(typeof joined.forRequest(context).bookings.create, 'function')
+  const error = { code: 'joined_storage_required', status: 503 }
+  assert.throws(() => joined.forRequest({ ...context, scope: 'beta' }), error)
+  assert.throws(() => joined.forAdmin({ scope: 'beta', grants: { manageCatalog: true } }), error)
+  assert.deepEqual(scopes, ['alpha', 'beta', 'beta'])
+})

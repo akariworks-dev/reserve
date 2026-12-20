@@ -1,4 +1,4 @@
-import type { QueueWriter } from './capabilities.js'
+import type { DeliveryWriter, QueueAppender, QueueWriter } from './capabilities.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {
   DeliveryJob,
@@ -8,6 +8,7 @@ import type {
   OutboxHealth,
   ReservationEvent,
   Storage,
+  Transaction,
 } from './types.js'
 
 export function outboxTargets(names?: readonly string[]) {
@@ -24,29 +25,43 @@ export function deliveryKey(scope: string, eventId: string, consumer: string) {
 
 // Writers and acknowledgments share this lock. Without it, a concurrent append
 // could see a predecessor just as the worker checks for its successor.
+function queueKey(consumer: string, claimId: string) {
+  return JSON.stringify([consumer, claimId])
+}
+
 function lockQueue(tx: QueueWriter, consumer: string, claimId: string) {
-  return tx.lockKey('outbox', JSON.stringify([consumer, claimId]))
+  return tx.lockKey('outbox', queueKey(consumer, claimId))
 }
 
 export async function scheduleDeliveries(
-  tx: QueueWriter,
+  tx: QueueAppender,
   { scope, targets }: NonNullable<Options['outbox']>,
   event: ReservationEvent,
 ) {
   const { id: claimId, eventId, revision, occurredAt } = event
-  // Targets are sorted at startup so that all writers lock them in the same order.
-  for (const consumer of targets) {
-    await lockQueue(tx, consumer, claimId)
-    const head = await tx.queueHead(consumer, claimId)
+  function build(consumer: string, head?: DeliveryJob) {
     requireThat(
       !head || ((head.dead || head.dueAt !== null) && head.revision < revision),
       'inconsistent_outbox',
       503,
     )
-    await tx.setDelivery(deliveryKey(scope, eventId, consumer), {
-      status: 'queued',
-      job: { claimId, eventId, revision, consumer, dueAt: head ? null : occurredAt },
-    })
+    return {
+      key: deliveryKey(scope, eventId, consumer),
+      body: {
+        status: 'queued' as const,
+        job: { claimId, eventId, revision, consumer, dueAt: head ? null : occurredAt },
+      },
+    }
+  }
+  // Targets are sorted at startup so that all writers lock them in the same order.
+  if (targets.length > 1 && tx.appendDeliveries) {
+    const queues = targets.map(consumer => ({ consumer, lockKey: queueKey(consumer, claimId) }))
+    return tx.appendDeliveries(claimId, queues, build)
+  }
+  for (const consumer of targets) {
+    await lockQueue(tx, consumer, claimId)
+    const { key, body } = build(consumer, await tx.queueHead(consumer, claimId))
+    await tx.setDelivery(key, body)
   }
 }
 
@@ -82,7 +97,7 @@ async function inspectOutbox(
   clock: () => number,
 ): Promise<OutboxHealth> {
   id(consumer)
-  return independentStorage(store).transaction(async (tx) => {
+  return independentStorage(store).transaction(async (tx: Pick<Transaction, 'outboxStats'>) => {
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     const { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt } =
@@ -110,12 +125,14 @@ export function outboxManagement(
     async listDeadLetters({ scope, consumer, limit = 25 }) {
       requireThat(Number.isSafeInteger(limit) && limit > 0 && limit <= 100, 'invalid_limit')
       const store = independentStorage(storage(id(scope)))
-      return store.transaction((tx) => tx.deadLetters(id(consumer), limit))
+      return store.transaction((tx: Pick<Transaction, 'deadLetters'>) =>
+        tx.deadLetters(id(consumer), limit),
+      )
     },
     async resumeDelivery({ scope, consumer, eventId, token }) {
       const key = deliveryKey(id(scope), id(eventId), id(consumer))
       id(token)
-      await independentStorage(storage(scope)).transaction(async (tx) => {
+      await independentStorage(storage(scope)).transaction(async (tx: DeliveryWriter) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(

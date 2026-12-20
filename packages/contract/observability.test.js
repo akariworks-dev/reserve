@@ -151,6 +151,26 @@ test('an exporter cannot change the clock, a committed result, or the original s
   assert.doesNotMatch(JSON.stringify(failed.events), /private-/)
 })
 
+test('observer thenables cannot delay delivery or change an acknowledgment', async () => {
+  const sink = Promise.withResolvers()
+  let observed = 0
+  const { api, reserve } = setup({
+    observe(event) {
+      if (event.kind === 'operation') return undefined
+      observed++
+      return { then: (resolve, reject) => sink.promise.then(resolve, reject) }
+    },
+    outbox: ['mail'],
+    plugins: [{ name: 'probe', consumers: [{ name: 'mail', deliver() {} }] }],
+  })
+  await api.bookings.create(booking)
+  assert.equal((await reserve.drainOutbox({ scope })).delivered, 1)
+  assert.equal(observed, 1)
+  sink.reject(Error('late exporter failure'))
+  assert.equal((await reserve.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+  assert.equal((await reserve.drainOutbox({ scope })).delivered, 0)
+})
+
 test('OpenTelemetry instruments use bounded labels and count conflicts separately from failed deliveries', async () => {
   const points = []
   const capture = (name) => (value, labels) => points.push({ name, value, labels })

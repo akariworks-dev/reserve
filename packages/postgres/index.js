@@ -20,9 +20,10 @@ export async function installPostgres(pool) {
     CREATE INDEX IF NOT EXISTS deliveries_head ON reserve_core.deliveries (
       scope, (body->'job'->>'consumer'), (body->'job'->>'claimId'), ((body->'job'->>'revision')::bigint)
     ) WHERE body ? 'job';
+    -- Blocked and dead jobs stay in deliveries_head until promoted or resumed.
     CREATE INDEX IF NOT EXISTS deliveries_due ON reserve_core.deliveries (
       scope, ((body->'job'->>'dueAt')::bigint), key
-    ) WHERE body ? 'job';
+    ) WHERE body ? 'job' AND (body->'job'->>'dueAt')::bigint IS NOT NULL;
     CREATE TABLE IF NOT EXISTS reserve_core.allocations (
       scope text NOT NULL, claim text NOT NULL, resource text NOT NULL, low bigint NOT NULL,
       high bigint NOT NULL, units bigint NOT NULL, expires bigint,
@@ -77,7 +78,7 @@ function reader(query) {
 }
 
 function writer(query) {
-  return {
+  const tx = {
     ...reader(query),
     async lockKey(kind, key) {
       await query(`SELECT pg_advisory_xact_lock(hashtextextended(
@@ -220,6 +221,29 @@ function writer(query) {
         event.eventId, event.id, event.revision, event)
     },
   }
+  // Only the original writer opts in. A spread wrapper may override setDelivery
+  // (notably the series journal) and must retain the per-row path.
+  return Object.defineProperty(tx, 'appendDeliveries', {
+    async value(claimId, queues, build) {
+      // Preserve the engine's lock order and the exact single-consumer lock namespace.
+      await query(`SELECT pg_advisory_xact_lock(hashtextextended(
+        json_build_array('reserve_core.keys', $1::text, 'outbox'::text, q.key)::text, 0))
+        FROM unnest($2::text[]) WITH ORDINALITY AS q(key, n) ORDER BY q.n`,
+      queues.map(q => q.lockKey))
+      // READ COMMITTED must see acknowledgments that committed while we waited.
+      const { rows } = await query(`SELECT q.consumer, (
+          SELECT body->'job' FROM reserve_core.deliveries
+          WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=q.consumer
+            AND body->'job'->>'claimId'=$2
+          ORDER BY (body->'job'->>'revision')::bigint LIMIT 1
+        ) AS head FROM unnest($3::text[]) WITH ORDINALITY AS q(consumer, n) ORDER BY q.n`,
+      claimId, queues.map(q => q.consumer))
+      const entries = rows.map(({ consumer, head }) => build(consumer, head ?? undefined))
+      await query(`INSERT INTO reserve_core.deliveries (scope, key, body)
+        SELECT $1, key, body FROM jsonb_to_recordset($2::jsonb) AS d(key text, body jsonb)
+        ON CONFLICT (scope, key) DO UPDATE SET body=EXCLUDED.body`, JSON.stringify(entries))
+    },
+  })
 }
 
 function scoped(db, scope, active) {

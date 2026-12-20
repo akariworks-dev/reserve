@@ -1,3 +1,4 @@
+import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
@@ -172,4 +173,9 @@ test('a target disabled for one revision has no gap to fill when re-enabled', as
   const w = worker((event) => sent.push(event.revision))
   for (let i = 0; i < 2; i++) await w.drainOutbox({ scope })
   assert.deepEqual(sent, [1, 3])
+})
+
+test('memory outbox recovers across rollback, takeover and lost commit response', async () => {
+  const store = memoryStorage({ resources: [], services: [] })
+  await verifyOutboxRecovery(scope, store, store)
 })

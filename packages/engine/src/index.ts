@@ -61,18 +61,43 @@ export { effectiveStatus } from './domain/claimStatus.js'
 export * from '@akariworks/reserve-contracts'
 export { createReservationEngine } from './factory.js'
 
-export function createReserve(config: ReserveOptions): Reserve {
+type Requests = Pick<Reserve, 'forRequest' | 'forAdmin'>
+
+export function createReserve(config: ReserveOptions): Reserve & {
+  /** Bind the host's active transaction. Only valid inside its callback. */
+  inTransaction(tx: Pick<ReserveOptions, 'storage'>): Requests
+} {
   const { storage, ...options } = config
-  return createReserveFactory(options)(storage)
+  const { bind, requests } = compileHost(options)
+  return {
+    ...bind(storage),
+    inTransaction(tx) {
+      requireThat(typeof tx?.storage === 'function', 'invalid_storage_factory')
+      return requests(scope => {
+        const store = tx.storage(scope)
+        requireThat(store?.joined === true, 'joined_storage_required', 503)
+        return store
+      })
+    },
+  }
 }
 
 export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
+  return compileHost(config).bind
+}
+
+function compileHost(config: Omit<ReserveOptions, 'storage'>) {
   const { request, clock, observe, bindDelivery, catalog, settings } = compile(config)
-  return (storage: ReserveOptions['storage']): Reserve => {
+  function bind(storage: ReserveOptions['storage']): Reserve {
     requireThat(typeof storage === 'function', 'invalid_storage_factory')
     return {
       ...outboxManagement(storage, clock),
       ...bindDelivery?.(storage),
+      ...requests(storage),
+    }
+  }
+  function requests(storage: ReserveOptions['storage']): Requests {
+    return {
       forRequest(context) {
         const { scope, principal, owner = principal, grants = {}, externalBusy } = context
         requireThat(externalBusy === undefined, 'use_calendar_snapshots')
@@ -93,4 +118,5 @@ export function createReserveFactory(config: Omit<ReserveOptions, 'storage'>) {
       },
     }
   }
+  return { bind, requests }
 }

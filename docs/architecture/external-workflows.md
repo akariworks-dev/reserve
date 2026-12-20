@@ -16,9 +16,9 @@ the prerequisite. Reserve checks whether the booking can still change when the c
   It cannot query a provider asynchronously or override the cancellation window.
 - [Command execution](../../packages/engine/src/execution.ts) checks for an earlier
   result before evaluating the command again. It saves the booking, receipt and event
-  in one transaction. The [waitlist adapter](../../packages/waitlist/adapter.js)
+  in one transaction. The [waitlist command](../../packages/waitlist/operations.js)
   stores its own receipt. Retry the public `accept` call with the same key, owner,
-  entry ID and revision. The adapter generates the internal conversion key.
+  entry ID and revision. The command generates the internal conversion key.
 
 ## Who can confirm
 

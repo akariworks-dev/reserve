@@ -3,7 +3,7 @@
 **Experimental.** Import busy time and export confirmed steps with [Google Calendar](https://akariworks.dev/reserve/google/) and [Outlook](https://akariworks.dev/reserve/outlook/). Verify both operations on a test account before production use. Provider tests use simulated responses.
 
 ```sh
-npm install @akariworks/reserve@1.6.0 @akariworks/reserve-calendar@1.6.0
+npm install @akariworks/reserve@1.7.0 @akariworks/reserve-calendar@1.7.0
 ```
 
 ## Refresh outside checkout

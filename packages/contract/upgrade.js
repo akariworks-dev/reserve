@@ -1,4 +1,5 @@
 // Run with a trusted, unpacked previous release and a disposable local PostgreSQL database.
+import { seedDeadline } from './upgrade-deadline.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -149,6 +150,10 @@ async function snapshot() {
 }
 try {
   await before.installPostgres(pool)
+  const prior = { createReserve: oldEngine.createReserve, createPostgresStorage: before.createPostgresStorage }
+  const current = { createReserve, createPostgresStorage }
+  const deadlines = /^1\.[56]\./.test(version)
+  const verifyConversion = /^1\.6\./.test(version) && await seedDeadline(pool, prior, true)
   const old = bind(oldEngine.createReserve, before.createPostgresStorage)
   await old.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog(4))
   const api = old.forRequest(request)
@@ -175,6 +180,7 @@ try {
   assert.equal(original.deliveries.length, receipts.length)
 
   await installPostgres(pool)
+  if (verifyConversion) await verifyConversion(current)
   const upgraded = bind(createReserve, createPostgresStorage)
   const next = upgraded.forRequest(request)
   for (const { group, method, input, result } of receipts) {
@@ -182,7 +188,7 @@ try {
   }
   await comparePlans(api, next, active.id)
   assert.deepEqual(await snapshot(), original)
-  if (/^1\.5\./.test(version)) {
+  if (deadlines) {
     const timed = createReserve({
       clock, rules: { pendingMs: 1000 },
       storage: (scope) => createPostgresStorage(pool, { scope }),
@@ -207,34 +213,11 @@ try {
   assert.deepEqual(new Set(delivered.map(([id]) => id)), new Set(events.map((row) => row.event_id)))
   assert.equal(new Set(delivered.map(([, key]) => key)).size, events.length)
   assert.equal((await old.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
-  if (/^1\.5\./.test(version)) {
-    // Use a separate scope so the deadline test cannot affect outbox counts.
-    const scope = randomUUID()
-    let now = clock()
-    const timed = createReserve({
-      clock: () => now,
-      rules: { pendingMs: 1000 },
-      storage: (scope) => createPostgresStorage(pool, { scope }),
-    })
-    await timed.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
-    const customer = { ...request, scope }
-    const input = { plan, key: 'timed' }
-    const pending = await timed.forRequest(customer).bookings.create(input)
-    assert.equal(pending.expiresAt, now + 1000)
-    const previous = oldEngine.createReserve({
-      clock: () => now,
-      storage: (scope) => before.createPostgresStorage(pool, { scope }),
-    }).forRequest(customer)
-    now = pending.expiresAt - 1
-    assert.equal((await previous.availability.evaluate({ plan })).available, false)
-    now++
-    assert.deepEqual(await previous.bookings.create(input), pending)
-    assert.equal((await previous.bookings.get({ id: pending.id })).status, 'expired')
-    await assert.rejects(previous.bookings.confirm({
-      id: pending.id, revision: pending.revision, key: 'late',
-    }), { code: 'pending_expired' })
-    assert.equal((await previous.availability.evaluate({ plan })).available, true)
+  if (deadlines) {
+    const verifyCreation = await seedDeadline(pool, current, false)
+    await verifyCreation(prior)
     console.log(version, 'existing booking unchanged, timed booking replay and expiry verified on rollback')
+    if (verifyConversion) console.log(version, 'timed conversion replay and expiry verified on upgrade')
   }
   console.log(
     version,

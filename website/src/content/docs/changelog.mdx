@@ -7,6 +7,10 @@ import { engineVersion } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Reserve 1.7.0 adds [transaction binding](/integration/#bind-an-existing-transaction) for requests and catalog administration. Planning reuses occupancy data across steps. PostgreSQL batches outbox writes and Payload reads fewer allocation fields where hooks permit. See the [upgrade guide](/engine-migrations/#moving-to-170).
+
+## Standalone engine 1.6.0
+
 Reserve 1.6.0 adds an optional [confirmation deadline](/engine-bookings/#limit-the-time-to-confirm-a-booking) and [waitlist acceptance inside a host transaction](/waitlist/#accept-an-offer-in-the-host-transaction) on PostgreSQL. Series move previews use read-only storage. The existing HTTP routes and database schema stay unchanged. [Update all writers](/engine-migrations/#moving-to-160) before enabling the deadline.
 
 ## Standalone engine 1.5.0

@@ -56,7 +56,7 @@ export function parseCommand(action: Action, input: CommandInput, options: Optio
 }
 
 export async function getBooking(
-  reader: Reader,
+  reader: Pick<Reader, 'claim'>,
   options: Options,
   input: { id: string },
 ): Promise<BookingView> {

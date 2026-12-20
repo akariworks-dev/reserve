@@ -37,8 +37,8 @@ const { kind } = Astro.props;
   import { unitsFor, capacityProfile } from "../../../packages/engine/src/domain/capacity";
   import { withinWindow } from "../../../packages/plugin-booking-window/window";
 
-  const at = (minutes: number) => new Date(Date.UTC(2027,9,31,0,minutes));
-  const time = (minutes: number) => at(minutes).toISOString().slice(11,16);
+  const at = (minutes: number) => Date.UTC(2027,9,31,0,minutes);
+  const time = (minutes: number) => new Date(at(minutes)).toISOString().slice(11,16);
   const occupied = (start:number,end:number) => capacityProfile([
     {blockedStart: at(start), blockedEnd: at(end), units:1}
   ]);
@@ -119,7 +119,7 @@ const { kind } = Astro.props;
           const slot = row("Appointment starts · UTC");
           let count=0;
           for(const t of [570,600,660,720]){
-            const allowed = withinWindow(+at(t), +at(540), notice);
+            const allowed = withinWindow(at(t), at(540), notice);
             if(allowed) count++;
             slot(time(t),allowed?"selected":"busy");
           }
@@ -127,7 +127,7 @@ const { kind } = Astro.props;
           break;
         }
         case "zones": {
-          const instant=at(15+index*60);
+          const instant=new Date(at(15+index*60));
           for(const [city,timeZone] of [["Warsaw","Europe/Warsaw"],["London","Europe/London"],["Tokyo","Asia/Tokyo"]]){
             const display = new Intl.DateTimeFormat("en-GB",{timeZone,hour:"2-digit",minute:"2-digit",timeZoneName:"shortOffset"});
             row(city)(display.format(instant),"selected");

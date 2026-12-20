@@ -3,7 +3,7 @@
 Install the stable engine and its disposable memory store with Node 24.22.3 or later in the 24.x line.
 
 ```sh
-npm install @akariworks/reserve@1.6.0 @akariworks/reserve-testing@1.6.0
+npm install @akariworks/reserve@1.7.0 @akariworks/reserve-testing@1.7.0
 ```
 
 Save this as `visit.mjs` and run `node visit.mjs`. The time is fixed so the example can be replayed. Each run starts with an empty store.

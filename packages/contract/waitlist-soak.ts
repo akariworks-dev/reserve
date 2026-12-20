@@ -5,10 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
-import { installWaitlist } from '@akariworks/reserve-waitlist'
+import { installWaitlist, type Waiting, type Offer, type Accepted } from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
-import { postgresWindow } from './waitlist-diagnostics.js'
-import { workers } from './waitlist-workers.js'
+import { postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
+import { workers, type Command } from './waitlist-workers.ts'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
 assert(['postgres:', 'postgresql:'].includes(url.protocol) && url.hostname === '127.0.0.1' &&
@@ -36,38 +36,42 @@ const choices = Array.from({ length: queues }, (_, i) =>
 const seed = split ? catalog(clients) : catalog()
 if (split) seed.services[0].requiredResources = []
 
-async function race(group, samples) {
+type Samples = Map<string, Parameters<typeof summarize>[0]>
+type Results = { join: Waiting; match: Offer | null; accept: Accepted | null; replay: Accepted }
+
+async function race(group: ReturnType<typeof workers>, samples: Samples) {
   const scope = randomUUID()
   await createAdmin(createPostgresStorage(pool, { scope })).catalog.apply(seed)
-  async function run(operation, args) {
-    const attempts = await group.race({ scope, clients, width, operation, pollQueues, ...args })
+  async function run<C extends Command>(command: C): Promise<Results[C['operation']][]> {
+    const { operation } = command
+    const attempts = await group.race({ scope, clients, width, pollQueues, ...command })
     assert.equal(attempts.length, clients)
     for (const { outcome, total, stages } of attempts) {
       const label = operation + '.' + outcome
-      if (diagnostic) assert(stages.checkout >= 0 && stages.begin >= 0 &&
-        (stages.commit >= 0 || stages.rollback >= 0))
+      if (diagnostic) assert((stages.checkout ?? -1) >= 0 && (stages.begin ?? -1) >= 0 &&
+        ((stages.commit ?? -1) >= 0 || (stages.rollback ?? -1) >= 0))
       if (!samples.has(label)) samples.set(label, [])
-      samples.get(label).push({ total, ...stages })
+      samples.get(label)!.push({ total, ...stages })
     }
-    return attempts.map(sample => sample.value)
+    return attempts.map(sample => sample.value as Results[C['operation']])
   }
-  const entries = await run('join', { choices })
-  const matched = await run('match', { choices })
+  const entries = await run({ operation: 'join', choices })
+  const matched = await run({ operation: 'match', choices })
   const offers = choices.map((_, i) => {
-    const groupOffers = matched.slice(i * width, (i + 1) * width).filter(Boolean)
+    const groupOffers = matched.slice(i * width, (i + 1) * width).filter(offer => offer !== null)
     assert.equal(groupOffers.length, 1)
     assert.equal(groupOffers[0].entryId, entries[(i + 1) * width - 1].entryId)
     return groupOffers[0]
   })
-  const results = await run('accept', { offers })
+  const results = await run({ operation: 'accept', offers })
   const winners = choices.map((_, i) => {
     const accepted = results.slice(i * width, (i + 1) * width)
     assert.equal(accepted.filter(Boolean).length, 1)
     const winner = i * width + accepted.findIndex(Boolean)
-    assert.equal(results[winner].booking.expiresAt, clock() + 120000)
+    assert.equal(results[winner]!.booking.expiresAt, clock() + 120000)
     return winner
   })
-  const replays = await run('replay', { offers, winners })
+  const replays = await run({ operation: 'replay', offers, winners })
   replays.forEach((value, i) => assert.deepEqual(value, results[winners[Math.floor(i / width)]]))
   const { rows: [row] } = await pool.query(`
     SELECT (SELECT count(*)::int FROM reserve_core.claims WHERE scope=$1) AS claims,
@@ -81,30 +85,28 @@ try {
   await installPostgres(pool)
   await installWaitlist(pool)
   await race(group, new Map())
-  await group.race({ operation: 'stats' })
+  await group.stats()
   for (let window = 1; window <= windows; window++) {
     const finish = wal && await postgresWindow(pool)
+    const startedAt = Date.now()
     const start = performance.now()
-    const samples = new Map()
+    const samples: Samples = new Map()
     const waits = {}
     // One observer connection outside the worker budget. No query text or parameters.
-    let pending
-    const poll = diagnostic && setInterval(() => {
-      if (pending) return
-      pending = pool.query(`SELECT wait_event_type, wait_event FROM pg_stat_activity
-        WHERE application_name = $1 AND state = 'active'`, ['reserve-soak-' + process.pid])
-        .then(({ rows }) => {
-          for (const row of rows) {
-            const key = row.wait_event_type ? row.wait_event_type + '.' + row.wait_event : 'active'
-            waits[key] = (waits[key] ?? 0) + 1
-          }
-        }).finally(() => { pending = undefined })
-    }, 25)
+    const maxLockAgeMs = {}
+    let pending: Promise<void> | undefined, pollError: unknown
+    const poll = diagnostic ? setInterval(() => {
+      if (pending || pollError) return
+      pending = sampleWaits(pool, 'reserve-soak-' + process.pid, waits, maxLockAgeMs)
+        .catch(error => { pollError = error })
+        .finally(() => { pending = undefined })
+    }, 25) : undefined
     let races = 0
     try {
       do {
         const begin = performance.now()
         await race(group, samples)
+        if (pollError) throw pollError
         races++
         const delay = Math.min(begin + intervalMs, start + seconds * 1000) - performance.now()
         if (delay > 0) await sleep(delay)
@@ -113,25 +115,20 @@ try {
       clearInterval(poll)
       await pending
     }
+    if (pollError) throw pollError
     const elapsedMs = performance.now() - start
-    const postgres = finish ? await finish() : undefined
-    if (wal) {
+    const postgres = finish ? { ...await finish(), tableBytes: {} } : undefined
+    if (postgres) {
       const { rows } = await pool.query(`
         SELECT schemaname || '.' || relname AS name, pg_total_relation_size(relid) AS bytes
         FROM pg_stat_user_tables WHERE schemaname IN ('reserve_core', 'reserve_waitlist')`)
       postgres.tableBytes = Object.fromEntries(rows.map(row => [row.name, Number(row.bytes)]))
     }
-    const stats = await group.race({ operation: 'stats' })
-    const latency = {}
-    for (const [label, rows] of samples) {
-      rows.sort((a, b) => a.total - b.total)
-      const at = p => rows[Math.ceil(p * rows.length) - 1]
-      // The stage values belong to the same attempt as the p95 total.
-      latency[label] = { n: rows.length, p50: at(.5).total, p95: at(.95), p99: at(.99).total,
-        ...(diagnostic && { atP99: at(.99), slowest: rows.at(-1) }) }
-    }
+    const stats = await group.stats()
+    const latency = Object.fromEntries([...samples].map(([label, rows]) =>
+      [label, summarize(rows, diagnostic)]))
     console.log(JSON.stringify({ window, processes: count, diagnostic, queues, split, pollQueues, ...(intervalMs && { intervalMs }), races, stats, waits,
-      elapsedMs, postgres, latency }))
+      ...(diagnostic && { startedAt, maxLockAgeMs }), elapsedMs, postgres, latency }))
   }
 } finally {
   await group.close()

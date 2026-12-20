@@ -1,4 +1,4 @@
-import type { Storage } from '@akariworks/reserve'
+import type { Storage } from '@akariworks/reserve/storage'
 import { PermanentDeliveryError, type ReservePlugin } from '@akariworks/reserve/extensions'
 import type { Binding } from './index.js'
 import { bearer, readJSON, valid } from './http.js'

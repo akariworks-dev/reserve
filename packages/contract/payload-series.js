@@ -18,7 +18,7 @@ export function configureSeries(layout, team = false) {
       resources: { anyOf: ['staff0', 'staff1'] } }] }] : undefined, })({})
 }
 
-export async function testSeries(payload, layout) {
+export async function testSeries(payload, layout, t) {
   assert.equal(reservationPlugin({ authorize })({}).endpoints.length, 13)
   const { endpoints } = configureSeries(layout)
   assert.equal(endpoints.length, 21)
@@ -53,7 +53,21 @@ export async function testSeries(payload, layout) {
   await assert.rejects(sdk.create({ ...command, principal: 'other' }), { code: 'unknown_field' })
   await assert.rejects(createSeriesClient(transport(null)).preview(input), { status: 403 })
   await assert.rejects(sdk.preview({ ...input, rule: { ...rule, count: 101 } }), { code: 'invalid_rule' })
-  assert.equal((await sdk.preview(input)).available, true)
+  // Both previews must reuse the catalog within their own read transaction.
+  async function previewWithCatalog(run) {
+    const find = t.mock.method(payload, 'find')
+    try {
+      const result = await run()
+      for (const kind of ['services', 'resources']) {
+        const name = collectionPrefix + '-' + kind
+        assert.equal(find.mock.calls.filter(call => call.arguments[0].collection === name).length, 1, name)
+      }
+      return result
+    } finally {
+      find.mock.restore()
+    }
+  }
+  assert.equal((await previewWithCatalog(() => sdk.preview(input))).available, true)
   const gap = { rule: { ...rule, first: '2032-03-26', time: '02:30',
     timeZone: 'Europe/Warsaw', exclude: ['2032-03-27'] }, plan: input.plan }
   for (const call of [() => sdk.preview(gap), () => sdk.create({ ...gap, key: 'gap' })]) {
@@ -103,7 +117,7 @@ export async function testSeries(payload, layout) {
   assert.deepEqual(await sdk.changeOccurrence(change), changed)
   await assert.rejects(sdk.changeOccurrence({ ...change, key: 'stale' }), { code: 'stale_revision' })
   const snapshot = await counts()
-  const move = await sdk.previewMove({ seriesId, shift: { days: 1, time: '09:00' } })
+  const move = await previewWithCatalog(() => sdk.previewMove({ seriesId, shift: { days: 1, time: '09:00' } }))
   assert.equal(move.available, true)
   assert.deepEqual(move.skipped, [{ index: 0, reason: 'exception' }])
   assert.deepEqual(await counts(), snapshot)

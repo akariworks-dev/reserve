@@ -1,4 +1,4 @@
-import { fields, id, ReservationError } from '@akariworks/reserve'
+import { fields, id, ReservationError } from '@akariworks/reserve-contracts'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 
 /** @param {unknown} body @param {number} status @param {Record<string, string>} [headers] */

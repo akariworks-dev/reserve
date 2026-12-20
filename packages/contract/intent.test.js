@@ -219,3 +219,52 @@ test('policies see the same resource order for implicit and explicit pools on al
   await api.holds.convert({ ...ref(held), key: 'convert', plan: { steps: [{ ...team, resourceIds: team.resourceIds.slice(0, 2) }] } })
   await api.bookings.create({ key: 'later', plan: { steps: [{ ...team, startTime: at('10:00') }] } })
 })
+
+test('buffered pool demand matches a minute-by-minute count and locked checkout', async () => {
+  const seed = catalog(3)
+  Object.assign(seed.resources.at(-1), { capacityMode: 'per-guest', quantity: 4 })
+  Object.assign(seed.services[0], { bufferTimeBefore: 5, bufferTimeAfter: 10 })
+  seed.services[1].requiredResources = ['pool']
+  const session = async () => {
+    const api = setup(seed)
+    await api.bookings.create({ key: 'existing', plan: { steps: [
+      { ...step, serviceId: 'other', resourceIds: ['staff2'], startTime: at('10:00'), guestCount: 2 },
+    ] } })
+    return api
+  }
+  const time = minute => new Date(Date.parse(at('09:00')) + minute * 60000).toISOString()
+  const api = await session()
+  for (const gap of [0, 15, 30]) {
+    const offers = await api.availability.findPlans({
+      range: query.range, limit: 100,
+      steps: [
+        { id: step.id, serviceId: 'visit', resources: { allOf: step.resourceIds }, guestCount: 2 },
+        { id: second.id, serviceId: 'visit', resources: { allOf: second.resourceIds },
+          minGapMinutes: gap, maxGapMinutes: gap },
+      ],
+    })
+    const expected = []
+    for (let a = 0; a + 120 + gap <= 480; a += 15) {
+      const b = a + 60 + gap
+      let peak = 0
+      for (let t = a - 5; t < b + 70; t++) {
+        const used = (t >= 60 && t < 120 ? 2 : 0) + (t < a + 70 ? 2 : 0) + (t >= b - 5 ? 1 : 0)
+        peak = Math.max(peak, used)
+      }
+      const plan = { steps: [
+        { ...step, startTime: time(a), guestCount: 2 }, { ...second, startTime: time(b) },
+      ] }
+      const decision = await api.availability.evaluate({ plan })
+      const checkout = (await session()).bookings.create({ key: 'new', plan })
+      if (peak <= 4) {
+        expected.push(time(a))
+        assert.deepEqual(decision, { available: true })
+        await checkout
+      } else {
+        assert.deepEqual(decision, { available: false, reason: 'slot_taken' })
+        await assert.rejects(checkout, { code: 'slot_taken' })
+      }
+    }
+    assert.deepEqual(offers.map(row => row.startTime), expected)
+  }
+})

@@ -1,4 +1,5 @@
-import type { Catalog, EngineOptions, RequestContext, ReserveOptions, Rules, Schedule, Storage } from '@akariworks/reserve'
+import type { Catalog, Schedule, Storage } from '@akariworks/reserve/storage'
+import type { EngineOptions, RequestContext, ReserveOptions, Rules } from '@akariworks/reserve'
 import type { Admin } from '@akariworks/reserve/admin'
 import type { Operation } from '@akariworks/reserve-contracts'
 import type { CollectionConfig, Config, Payload, PayloadRequest } from 'payload'

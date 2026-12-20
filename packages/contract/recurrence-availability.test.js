@@ -274,3 +274,20 @@ test('a second elapsed start stops the preview with its original index instead o
   assert.equal(passes, 2)
   assert.equal(ctx.storage.inspect().claims.size, 0)
 })
+
+test('one preview reuses catalog reads while each occurrence checks live occupancy', async () => {
+  const reads = {}
+  const storage = memoryStorage({ ...catalog(), onRead(name) { reads[name] = (reads[name] ?? 0) + 1 } })
+  const ctx = { storage, actor: 'owner', clock }
+  const input = { rule: { ...rule, count: 100 }, plan }
+  const result = await previewAvailability(ctx, input)
+  assert.equal(result.occurrences.length, 100)
+  assert.equal(result.available, true)
+  assert.deepEqual(reads, { services: 1, resources: 1, busy: 100 })
+
+  // A second call must observe the changed catalog even with the same reader.
+  await storage.transaction(tx => tx.updateCatalog('resources', { ...catalog().resources[0], active: false }))
+  const fresh = await previewAvailability(ctx, { rule, plan })
+  assert.deepEqual(reasons(fresh), Array(3).fill('resource_unavailable'))
+  assert.deepEqual(reads, { services: 2, resources: 2, busy: 103 })
+})
