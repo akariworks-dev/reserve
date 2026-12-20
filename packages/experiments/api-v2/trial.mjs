@@ -165,6 +165,7 @@ function trial(tmp) {
   const checks = join(cwd, 'contract')
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
+  copy(join(root, 'contract/transaction-lifetime.ts'), join(checks, 'transaction-lifetime.ts'))
   mkdirSync(host, { recursive: true })
   for (const file of ['consumer.ts', 'first-booking.ts', 'host.test.js', 'integrations.ts',
     'integrations.test.js', 'tsconfig.json']) {
@@ -175,7 +176,7 @@ function trial(tmp) {
   for (const file of ['fixtures', 'operation-scenario', 'postgres-setup', 'recurrence-postgres.test',
     'recurrence-availability.test', 'recurrence-preview.test', 'recurrence-http.test', 'waitlist.test',
     'payload.test', 'payload', 'payload-series', 'payload-waitlist', 'command-lock', 'intent-payload',
-    'transaction-lifetime', 'loopback']) {
+    'loopback']) {
     let source = migrate(read(join(root, 'contract', file + '.js')))
       .replaceAll("'../payload/request.js'", "'../node_modules/@akariworks/reserve-payload/request.js'")
     if (file === 'recurrence-availability.test' || file === 'recurrence-preview.test')

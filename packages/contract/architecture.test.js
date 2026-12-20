@@ -1,4 +1,4 @@
-import { verifyTransactionLifetime } from './transaction-lifetime.js'
+import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
 import test from 'node:test'

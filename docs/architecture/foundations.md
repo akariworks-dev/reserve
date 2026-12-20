@@ -114,7 +114,7 @@ the engine. Changing the public method set would affect external adapters.
 | Payload SQLite | Local request or host request | The adapter queues independent transactions per database instance. Host requests retain their own transaction responsibilities. |
 | Memory | Serialized callback | Publish the draft only on success. Disable retained methods on both completion paths. |
 
-The [lifetime test](../../packages/contract/transaction-lifetime.js) retains
+The [lifetime test](../../packages/contract/transaction-lifetime.ts) retains
 a receipt writer and reader, then calls them after commit and rollback.
 It checks for `transaction_lost` (503) and verifies in a fresh transaction
 that the late receipt is absent. Before the fix a detached Payload writer

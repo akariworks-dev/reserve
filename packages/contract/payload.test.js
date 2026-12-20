@@ -1,4 +1,4 @@
-import { verifyTransactionLifetime } from './transaction-lifetime.js'
+import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'

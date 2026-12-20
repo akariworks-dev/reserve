@@ -1,5 +1,5 @@
 import { raceSharedPool } from './planning-race.ts'
-import { verifyTransactionLifetime } from './transaction-lifetime.js'
+import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'

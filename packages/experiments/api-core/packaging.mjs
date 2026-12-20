@@ -68,7 +68,7 @@ try {
   `)
   run([join(root, 'node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--target', 'ES2022',
     '--module', 'NodeNext', 'consumer.ts'])
-  for (const file of ['fixtures.js', 'transaction-lifetime.js']) await write(file, await read('contract/' + file))
+  for (const file of ['fixtures.js', 'transaction-lifetime.ts']) await write(file, await read('contract/' + file))
   const files = ['architecture', 'engine', 'definitions', 'planner', 'recurrence-preview', 'recurrence-availability']
     .map(name => name + '.test.js')
   for (const file of files) {
