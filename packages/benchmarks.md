@@ -821,22 +821,22 @@ Percentiles use nearest rank. These are local observations, not service targets.
 
 Run from `packages/` after `npm run build` on a disposable local PostgreSQL
 database named `reserve_contract`. Set `RESERVE_TEST_PG` as in the previous
-section. The [driver](./contract/waitlist-soak.js) keeps all fixtures.
+section. The [driver](./contract/waitlist-soak.ts) keeps all fixtures.
 Use a dedicated database and check free space before a long test.
 
 ```sh
 # Compare one process and two processes with the same worker connection budget.
 for n in 1 2; do
-  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js
-  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.ts
+  RESERVE_PROCESSES=$n RESERVE_WINDOWS=1 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.ts --diagnostic
 done
 
 # Six consecutive windows at maximum closed-loop throughput.
-RESERVE_WINDOWS=6 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.js --diagnostic
+RESERVE_WINDOWS=6 RESERVE_WINDOW_SECONDS=20 node contract/waitlist-soak.ts --diagnostic
 
 # Two hours of repeated bursts targeting one race start per second.
 RESERVE_WINDOWS=24 RESERVE_WINDOW_SECONDS=300 RESERVE_RACE_INTERVAL_MS=1000 \
-  node contract/waitlist-soak.js --diagnostic
+  node contract/waitlist-soak.ts --diagnostic
 ```
 
 The driver splits 16 worker connections evenly across 1, 2 (default), 4, 8
@@ -882,7 +882,7 @@ Use an isolated database for each version, with WAL timing enabled.
 ```sh
 node --test contract/waitlist-diagnostics.test.js
 RESERVE_QUEUES=4 RESERVE_WINDOWS=3 RESERVE_WINDOW_SECONDS=5 \
-  node contract/waitlist-soak.js --wal
+  node contract/waitlist-soak.ts --wal
 ```
 
 On Node 24.22.3 the controlled test held the only worker connection for
@@ -918,9 +918,9 @@ paired trials before estimating overhead. Keep diagnostics opt-in.
 ```sh
 export RESERVE_WINDOW_SECONDS=10 RESERVE_WINDOWS=1
 for n in 1 4 16 16 4 1; do
-  RESERVE_QUEUES=$n node contract/waitlist-soak.js --diagnostic
+  RESERVE_QUEUES=$n node contract/waitlist-soak.ts --diagnostic
 done
-node contract/waitlist-soak.js --diagnostic --poll
+node contract/waitlist-soak.ts --diagnostic --poll
 ```
 
 With RESERVE_QUEUES set, the driver uses a 16-person catalog without a
@@ -947,7 +947,7 @@ Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag include
 
 ```sh
 RESERVE_QUEUES=16 RESERVE_WINDOWS=8 RESERVE_WINDOW_SECONDS=10 \
-  node contract/waitlist-soak.js --wal
+  node contract/waitlist-soak.ts --wal
 ```
 
 For a checkpoint comparison, use separate fresh instances with the same
@@ -976,6 +976,48 @@ suite. Its safety check requires the database name `reserve_contract`,
 and schema synchronization can try to drop views owned by
 `pg_stat_statements` when the extension is installed in `public`.
 
+### Align Linux counters with diagnostic windows
+
+The [TypeScript driver](./contract/waitlist-soak.ts) includes `startedAt`
+(Unix milliseconds) in diagnostic output. It still measures elapsed time
+with the monotonic clock. For an optional offline comparison, sample the
+PostgreSQL container's cgroup v2 counters and one whole block device.
+Use synchronized client and server clocks. Check the PostgreSQL data mount
+with `df` first. The example uses `vda` and assumes its major and minor
+numbers also appear in `io.stat`. Adjust the device and sample count for
+the host. Run from `packages/` with the disposable database described above
+and `db` set to the name of its running container.
+
+```sh
+docker exec "$db" sh -c '
+  for i in $(seq 1 133); do
+    echo SAMPLE $(date +%s)
+    cat /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/io.stat
+    grep " vda " /proc/diskstats
+    sleep 1
+  done' > os.log &
+monitor=$!
+RESERVE_QUEUES=8 RESERVE_PROCESSES=2 RESERVE_WINDOWS=24 RESERVE_WINDOW_SECONDS=5 \
+  node contract/waitlist-soak.ts --wal > windows.jsonl
+wait "$monitor"
+node contract/waitlist-host.ts os.log windows.jsonl > enriched.jsonl
+```
+
+Check the workload exit status and [integrity report](./contract/waitlist-integrity.sql)
+independently. The [offline reader](./contract/waitlist-host.ts) assigns
+second-resolution timestamps to their midpoints and uses the nearest samples
+within one second of each window boundary. Keep windows several seconds long.
+Missing coverage, counter resets and gaps over two seconds reject the trace.
+
+`host.cpuCores` is cgroup CPU time divided by sampled wall time.
+`throttledUs` counts quota throttling and `writeBytes` counts cgroup writes
+to the selected device. The sampler also runs in this cgroup. The disk
+counters include all activity on the device, including other containers.
+Divide total write and flush milliseconds by the corresponding completed
+operations for mean device times. These aggregates cannot identify a
+physical disk stall or explain a single COMMIT. See the [paired local
+run](../docs/architecture/waitlist-io-1.7.md) for results.
+
 ### Two-hour contention and integrity check
 
 Use an empty, isolated PostgreSQL 16 database with the settings above. The
@@ -986,7 +1028,7 @@ target between race starts. The driver never overlaps races to catch up.
 ```sh
 RESERVE_PROCESSES=2 RESERVE_QUEUES=8 RESERVE_WINDOWS=120 \
   RESERVE_WINDOW_SECONDS=60 RESERVE_RACE_INTERVAL_MS=500 \
-  node contract/waitlist-soak.js --wal > soak.jsonl
+  node contract/waitlist-soak.ts --wal > soak.jsonl
 ```
 
 Check the process exit status before inspecting the final database. With
@@ -1028,7 +1070,7 @@ same directory. Check disk growth before extending a run.
 
 Prepare a standalone consumer from matching local archives. Include the
 engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
-Use a package.json with type module and copy fixtures.js, waitlist-soak.js,
+Use a package.json with type module and copy fixtures.js, waitlist-soak.ts,
 waitlist-workers.js, waitlist-diagnostics.ts, waitlist-integrity.sql and
 waitlist-isolated.sh into contract/. Keep secrets outside this directory.
 Pre-pull the two images on the VM. Start with one minute from the consumer

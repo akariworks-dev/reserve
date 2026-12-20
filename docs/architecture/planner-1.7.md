@@ -263,11 +263,18 @@ state and delivery recovery. Both variants used the same engine build.
 The reason to keep the method is the checked transaction boundary. Existing
 factory integrations have little reason to migrate for code size alone.
 
+### Checkpoint and host measurements
+
+The [paired PostgreSQL 17 runs](./waitlist-io-1.7.md) found 32% more WAL
+per race with a 30-second checkpoint timeout. Row-lock SQL dominated the
+slowest operation in every window. No operation exceeded 500 ms.
+
 ### Remaining release gates
 
-1. Correlate slow windows with CPU throttling, disk latency, WAL and
-   checkpoints on a longer run. Preserve receipt replay and undelivered
-   events in retention experiments.
+1. Repeat the paced Oracle workload on constrained storage. Correlate
+   slow commits with host counters, WAL and checkpoint logs.
+   Preserve receipt replay and undelivered events in retention
+   experiments.
 2. Reuse existing query counters and outbox observations. Measure the cost
    of additional instrumentation and limit label cardinality. Test rollback,
    lease takeover and duplicate delivery with multiple workers.
