@@ -7,7 +7,7 @@ import {
 } from '@akariworks/reserve-contracts'
 import type { Occupancy } from './domain/capacity.js'
 import { slotStep } from './domain/time.js'
-import { capacityProfile, unitsFor } from './domain/capacity.js'
+import { capacityProfile, exceedsCapacity, unitsFor } from './domain/capacity.js'
 import { deniedBy } from './policies.js'
 import { resolveResourceDay } from './domain/schedule.js'
 import { getDayKeyInTimezone } from './utilities/timezoneUtils.js'
@@ -243,16 +243,7 @@ export function decision(
     }
     for (const [key, entries] of demands) {
       const quantity = resources.get(key)!.quantity
-      if (entries.length === 1) {
-        const [entry] = entries
-        const used = profiles.get(key)?.(entry.blockedStart, entry.blockedEnd) ?? 0
-        if (used + entry.units > quantity) {
-          return 'slot_taken'
-        }
-      } else {
-        const peak = capacityProfile([...(grouped.get(key) ?? []), ...entries])
-        if (entries.some((e) => peak(e.blockedStart, e.blockedEnd) > quantity)) return 'slot_taken'
-      }
+      if (exceedsCapacity(entries, quantity, profiles.get(key))) return 'slot_taken'
     }
     return null
   }
