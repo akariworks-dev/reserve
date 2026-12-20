@@ -7,7 +7,7 @@ import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { installWaitlist } from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
-import { postgresWindow } from './waitlist-diagnostics.js'
+import { postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
 import { workers } from './waitlist-workers.js'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
@@ -88,23 +88,20 @@ try {
     const samples = new Map()
     const waits = {}
     // One observer connection outside the worker budget. No query text or parameters.
-    let pending
+    const maxLockAgeMs = {}
+    let pending, pollError
     const poll = diagnostic && setInterval(() => {
-      if (pending) return
-      pending = pool.query(`SELECT wait_event_type, wait_event FROM pg_stat_activity
-        WHERE application_name = $1 AND state = 'active'`, ['reserve-soak-' + process.pid])
-        .then(({ rows }) => {
-          for (const row of rows) {
-            const key = row.wait_event_type ? row.wait_event_type + '.' + row.wait_event : 'active'
-            waits[key] = (waits[key] ?? 0) + 1
-          }
-        }).finally(() => { pending = undefined })
+      if (pending || pollError) return
+      pending = sampleWaits(pool, 'reserve-soak-' + process.pid, waits, maxLockAgeMs)
+        .catch(error => { pollError = error })
+        .finally(() => { pending = undefined })
     }, 25)
     let races = 0
     try {
       do {
         const begin = performance.now()
         await race(group, samples)
+        if (pollError) throw pollError
         races++
         const delay = Math.min(begin + intervalMs, start + seconds * 1000) - performance.now()
         if (delay > 0) await sleep(delay)
@@ -113,6 +110,7 @@ try {
       clearInterval(poll)
       await pending
     }
+    if (pollError) throw pollError
     const elapsedMs = performance.now() - start
     const postgres = finish ? await finish() : undefined
     if (wal) {
@@ -122,16 +120,10 @@ try {
       postgres.tableBytes = Object.fromEntries(rows.map(row => [row.name, Number(row.bytes)]))
     }
     const stats = await group.race({ operation: 'stats' })
-    const latency = {}
-    for (const [label, rows] of samples) {
-      rows.sort((a, b) => a.total - b.total)
-      const at = p => rows[Math.ceil(p * rows.length) - 1]
-      // The stage values belong to the same attempt as the p95 total.
-      latency[label] = { n: rows.length, p50: at(.5).total, p95: at(.95), p99: at(.99).total,
-        ...(diagnostic && { atP99: at(.99), slowest: rows.at(-1) }) }
-    }
+    const latency = Object.fromEntries([...samples].map(([label, rows]) =>
+      [label, summarize(rows, diagnostic)]))
     console.log(JSON.stringify({ window, processes: count, diagnostic, queues, split, pollQueues, ...(intervalMs && { intervalMs }), races, stats, waits,
-      elapsedMs, postgres, latency }))
+      ...(diagnostic && { maxLockAgeMs }), elapsedMs, postgres, latency }))
   }
 } finally {
   await group.close()

@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { createWaitlist, waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
 import { clock } from './fixtures.js'
-import { measureAttempt } from './waitlist-diagnostics.js'
+import { measureAttempt } from './waitlist-diagnostics.ts'
 
 export function workers(count, diagnostic) {
   const children = Array.from({ length: count }, () =>
