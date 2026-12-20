@@ -356,9 +356,20 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
   }
 }
 
+// Capture the host before JSON parsing and authorization can replace its session.
+export function routeStorage(req: PayloadRequest) {
+  const { payload, transactionID } = req
+  const joined = transactionID != null
+  return {
+    joined,
+    storage: (options: Options & { scope: string }) =>
+      createPayloadStorage(payload, { ...options, req: joined ? req : undefined }, transactionID),
+  }
+}
+
 export function createPayloadStorage(payload: Payload, {
   scope, layout = 'embedded', serialize = false, req: host, collectionPrefix,
-}: Options & { scope: string; req?: PayloadRequest }) {
+}: Options & { scope: string; req?: PayloadRequest }, originalID?: TransactionID) {
   const names = collectionNames(collectionPrefix)
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
@@ -369,7 +380,7 @@ export function createPayloadStorage(payload: Payload, {
     // Every method on this object returns a promise. The guard preserves
     // each signature, but Object.entries erases the key-to-method mapping.
     return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)])) as unknown as Writer
-  })
+  }, originalID)
   const { services, resources, busy, claim, ownerClaims } = reader
   const admin = createAdmin({ ...reader, transaction })
   return {

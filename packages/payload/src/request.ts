@@ -67,8 +67,8 @@ export function transactions<T extends Transaction>(
   host: PayloadRequest | undefined,
   serialize: boolean,
   bind: (req: PayloadRequest | undefined, expected: TransactionID) => T,
+  expected = host?.transactionID,
 ) {
-  const expected = host?.transactionID
   const reader = bind(host, expected)
 
   async function attempt<R>(work: (tx: T) => Promise<R>, snapshot: boolean) {

@@ -7,7 +7,7 @@ import { operations, ReservationError } from '@akariworks/reserve-contracts'
 import { createReserveFactory } from '@akariworks/reserve'
 import { reservationCollections } from './collections.js'
 import { readJson } from './request.js'
-import { createPayloadStorage as createStorage } from './storage.js'
+import { createPayloadStorage as createStorage, routeStorage } from './storage.js'
 
 export { CatalogCapacityError } from '@akariworks/reserve/admin'
 export type { Operation } from '@akariworks/reserve-contracts'
@@ -45,14 +45,14 @@ export function reservationPlugin(options: Options & Rules & Pick<ReserveOptions
           const respond = (body: unknown, status: number) => Response.json(body, {
             status, headers: { 'cache-control': 'no-store' },
           })
-          const joined = req.transactionID != null
+          const { joined, storage } = routeStorage(req)
           try {
             const input = await readJson(req).catch(() => null)
             validate(input)
             const context = await authorize(req, operation, input)
             if (!context) throw new ReservationError('forbidden', 403)
-            const reserve = bind(scope => createPayloadStorage(req.payload, {
-              scope, serialize, layout, collectionPrefix, req: joined ? req : undefined,
+            const reserve = bind(scope => storage({
+              scope, serialize, layout, collectionPrefix,
             }))
             const engine = reserve.forRequest(context)
             // Both the operation path and its field validator come from the contract registry.

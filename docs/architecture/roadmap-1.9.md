@@ -53,6 +53,22 @@ Payload hosts continue to own rollback of their own transactions. The test
 also holds the only connection in a pool, checks the acquisition timeout
 never enters the callback, then releases it and retries successfully.
 
+### Payload transaction ownership
+
+The [Payload tests](../../packages/contract/payload.test.js) exercise two
+different owners. For a Reserve-owned transaction, a hook clearing the
+request ID used to leave the original session open. Replacing the ID could
+redirect rollback to another transaction. Keep the original request for
+normal Payload cleanup. If its identity changes, pass only the original
+Payload instance and transaction ID to rollback. PostgreSQL tests keep a
+second live session open and verify it survives.
+
+For host-owned transactions, capture the Payload instance and ID before
+reading JSON or awaiting authorization. Booking, series and waitlist routes
+share this binding. An ID promise may resolve to the same session. A switch
+to another session fails with `transaction_lost` on storage access and the
+host retains responsibility for cleanup.
+
 ### Ambiguous commit over TCP
 
 The [PostgreSQL fault suite](../../packages/contract/postgres-faults.ts)
