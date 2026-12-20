@@ -681,3 +681,28 @@ benchmark refused a nonempty database and all three counts stayed unchanged.
 The default and WAL modes retained their command call counts. The WAL mode
 also matched the original retained column sizes and delivery counts.
 The change touches benchmark code (+68/-9) and documentation only.
+
+## PostgreSQL 18 and 19 compatibility after 9d403b5
+
+Fresh PostgreSQL 18.7 and 19.0 Alpine instances each passed 152 checks
+across native storage, Payload 4, recurrence, waitlist and diagnostics
+on Node 24.22.3. Separate databases passed 41 Payload 3 checks per version.
+Both same-major logical restore rehearsals passed, including receipt replay,
+ordered delivery and clinic HTTP checks. These are local compatibility
+results. They do not certify a major upgrade of an existing host database.
+
+The benchmark previously rejected version 18 and later. PostgreSQL 18
+[moved WAL I/O timing](https://www.postgresql.org/docs/18/release-18.html)
+to pg_stat_io. The updated collector retains the same JSON output and
+uses a separate reset check for I/O. Two three-second windows on each
+of 16.16, 17.12, 18.7 and 19.0 with two workers, four queues and sixteen
+connections matched 20,520 commits with no missing samples. All eight
+windows reported nonzero WAL writes, syncs and timings. Integrity checks
+passed for 517 scopes including warmups.
+
+Keep the storage SQL portable to 16. No schema or runtime changes are
+needed to test 19. Existing databases require an independent
+[upgrade plan](https://www.postgresql.org/docs/19/release-19.html)
+including host extensions and restore validation. For the official Docker
+image, [check the changed data volume path](https://hub.docker.com/_/postgres)
+when crossing version 18.

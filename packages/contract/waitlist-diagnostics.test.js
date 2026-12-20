@@ -40,7 +40,7 @@ test('WAL samples accept pg numeric strings and reject resets or unsupported set
     const read = await postgresWindow(pool(settings, start, { ...end, ...change }))
     await assert.rejects(read(), /reset|counter delta/)
   }
-  for (const change of [{ version: '180000' }, { timing: 'off' }]) {
+  for (const change of [{ version: '200000' }, { timing: 'off' }]) {
     await assert.rejects(postgresWindow(pool({ ...settings, ...change })), /PostgreSQL 16/)
   }
 })
@@ -71,6 +71,23 @@ test('PostgreSQL 17 checkpoint counters and large WAL values retain small change
     return { rows: [responses.shift()] }
   } })
   assert.deepEqual((await finish()).delta, { wal_bytes: 1, checkpoints_req: 2 })
+})
+
+test('PostgreSQL 18 and 19 use WAL I/O counters and reject independent I/O resets', async () => {
+  for (const version of ['180007', '190000']) {
+    const start = { wal_write: '12', wal_sync: '8', wal_write_time: 2, wal_sync_time: 1, io_reset: 'first' }
+    const end = { ...start, wal_write: '17', wal_sync: '10', wal_write_time: 3, wal_sync_time: 1.5 }
+    async function window(last) {
+      const rows = [{ version, timing: 'on' }, start, last]
+      return postgresWindow({ query: async sql => {
+        if (rows.length < 3) assert.match(sql, /FROM pg_stat_io WHERE object = 'wal'/)
+        return { rows: [rows.shift()] }
+      } })
+    }
+    const finish = await window(end)
+    assert.deepEqual((await finish()).delta, { wal_write: 5, wal_sync: 2, wal_write_time: 1, wal_sync_time: .5 })
+    await assert.rejects(await window({ ...end, io_reset: 'changed' }), /reset/)
+  }
 })
 
 test('commit timing excludes reused or missing sessions without treating rollback as a commit', async () => {

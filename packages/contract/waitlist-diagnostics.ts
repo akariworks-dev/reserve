@@ -137,8 +137,8 @@ export async function postgresWindow(pool: Pool) {
       current_setting('synchronous_commit') AS synchronous_commit,
       current_setting('fsync') AS fsync`)
   const major = Math.floor(Number(settings.version) / 10000)
-  if (![16, 17].includes(major) || settings.timing !== 'on')
-    throw Error('Use PostgreSQL 16 or 17 with track_wal_io_timing enabled for --wal')
+  if (![16, 17, 18, 19].includes(major) || settings.timing !== 'on')
+    throw Error('Use PostgreSQL 16 through 19 with track_wal_io_timing enabled for --wal')
   const checkpoints = major === 16
     ? `checkpoints_timed, checkpoints_req, checkpoint_write_time, checkpoint_sync_time,
        buffers_checkpoint, buffers_backend, b.stats_reset::text AS writer_reset
@@ -147,10 +147,18 @@ export async function postgresWindow(pool: Pool) {
        write_time AS checkpoint_write_time, sync_time AS checkpoint_sync_time,
        buffers_written AS buffers_checkpoint, c.stats_reset::text AS writer_reset
        FROM pg_stat_wal w CROSS JOIN pg_stat_checkpointer c`
+  // Since 18 the I/O counters span multiple backend types and contexts.
+  const io = major >= 18 ? `CROSS JOIN (
+    SELECT sum(writes) AS wal_write, sum(fsyncs) AS wal_sync,
+      sum(write_time) AS wal_write_time, sum(fsync_time) AS wal_sync_time,
+      max(stats_reset)::text AS io_reset
+    FROM pg_stat_io WHERE object = 'wal'
+  ) io` : ''
   async function snapshot() {
     const { rows: [row] } = await pool.query(`
       SELECT wal_records, wal_fpi, wal_bytes, wal_buffers_full, wal_write, wal_sync,
-        wal_write_time, wal_sync_time, w.stats_reset::text AS wal_reset, ${checkpoints}`)
+        wal_write_time, wal_sync_time, w.stats_reset::text AS wal_reset,
+        ${io ? 'io_reset,' : ''} ${checkpoints} ${io}`)
     return row
   }
   const start = await snapshot()

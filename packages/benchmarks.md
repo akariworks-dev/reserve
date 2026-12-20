@@ -1073,9 +1073,9 @@ span all transactions within that call. An empty scan may indicate that
 another worker already holds the head lock. Never use an empty scan as a
 global signal that the queue is empty.
 
-### PostgreSQL 16 and 17 WAL and checkpoint diagnostics
+### PostgreSQL WAL and checkpoint diagnostics
 
-Use a dedicated PostgreSQL 16 or 17 instance with `track_wal_io_timing=on`.
+Use a dedicated PostgreSQL 16 through 19 instance with `track_wal_io_timing=on`.
 Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag includes
 `--diagnostic` and reads cluster counters without resetting them. Set
 `RESERVE_TEST_PG` to the disposable local database described above.
@@ -1092,7 +1092,10 @@ loaded for a separate, cumulative SQL review. The driver requires no extension.
 
 Each window includes server settings and differences in pg_stat_wal and
 checkpoint counters. The [collector](./contract/waitlist-diagnostics.ts)
-reads pg_stat_bgwriter on 16 and pg_stat_checkpointer on 17. The four
+reads pg_stat_bgwriter on 16 and pg_stat_checkpointer from 17 onward.
+On 18 and 19 it sums writes, fsyncs and their times across all WAL rows
+in pg_stat_io and checks the I/O reset timestamp separately. On 16 and
+17 these counters come from pg_stat_wal. The four
 checkpoint counters and written buffer count use the same output names
 across versions. Only 16 reports `buffers_backend` here. A reset during a
 window or a decreasing counter rejects that window. WAL bytes include setup writes within the window
@@ -1194,7 +1197,7 @@ run. Window percentiles cannot be averaged to recover a run-wide percentile.
 
 ### Comparing client and server COMMIT times
 
-For direct matches on a dedicated local PostgreSQL 16 or 17 instance,
+For direct matches on a dedicated local PostgreSQL 16 through 19 instance,
 add `--commit-timing`. Use the same setup and final integrity check as
 above. This example requires WAL timing. Repeat with two processes and a
 fresh database.
