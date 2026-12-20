@@ -18,18 +18,25 @@ assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
 
 const sizes = [1, 10, 100]
-const baseline = process.env.RESERVE_SERIES_BASELINE
-const variants = [{ name: 'current', handler: createSeriesHandler }]
+const previousProbe = process.env.RESERVE_SERIES_PROBE_BASELINE
+const baseline = previousProbe || process.env.RESERVE_SERIES_BASELINE
+const locks = process.argv.includes('--locks')
+if (previousProbe) assert(locks && !process.env.RESERVE_SERIES_BASELINE,
+  'Compare probes with --locks and without a handler baseline')
+const variants = [{ name: 'current', handler: createSeriesHandler, openProbe: lockProbe }]
 if (baseline) {
   const prior = await import(pathToFileURL(baseline).href)
-  assert.equal(typeof prior.createSeriesHandler, 'function')
-  variants.unshift({ name: 'baseline', handler: prior.createSeriesHandler })
+  const handler = previousProbe ? createSeriesHandler : prior.createSeriesHandler
+  assert.equal(typeof handler, 'function')
+  if (previousProbe) assert.equal(typeof prior.lockProbe, 'function')
+  variants.unshift({ name: 'baseline', handler, openProbe: previousProbe ? prior.lockProbe : lockProbe })
 }
 const warmups = 2
 const rounds = 21
 // The client is dedicated to one sequential workload. Count driver calls,
 // including transaction control, without logging any statements or parameters.
-const probe = process.argv.includes('--locks') ? await lockProbe(connectionString) : undefined
+const probes = new Map()
+let probe
 let queries = 0
 class CountingClient extends Client {
   query(...args) {
@@ -127,6 +134,11 @@ async function run(count, record, { handler, samples }) {
 }
 
 try {
+  if (locks) {
+    for (const { openProbe } of variants) {
+      if (!probes.has(openProbe)) probes.set(openProbe, await openProbe(connectionString))
+    }
+  }
   await installPostgres(pool)
   await installSeries(pool)
   const { rows } = await pool.query('SHOW server_version')
@@ -137,7 +149,10 @@ try {
     // Rotate the order to balance position and database growth across sizes.
     for (let i = 0; i < sizes.length; i++) {
       const size = sizes[(round + warmups + i) % sizes.length]
-      for (const variant of order) await run(size, round >= 0, variant)
+      for (const variant of order) {
+        probe = probes.get(variant.openProbe)
+        await run(size, round >= 0, variant)
+      }
     }
     if (round >= 0) console.error(`Completed round ${round + 1}/${rounds}`)
   }
@@ -146,7 +161,7 @@ try {
   console.log(baseline ? 'variant,' + header : header)
   for (const variant of variants) report(variant)
 } finally {
-  await probe?.close()
+  await Promise.all([...probes.values()].map(p => p.close()))
   await pool.end()
 }
 

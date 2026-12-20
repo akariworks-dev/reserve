@@ -175,6 +175,24 @@ rounds. The CSV adds a leading `variant` column with `baseline` and `current`.
 Dependencies resolve relative to each handler. Use the same dependency tree
 to isolate changes to recurrence.
 
+To compare lock observation overhead, use `RESERVE_SERIES_PROBE_BASELINE`
+with `--locks` and leave `RESERVE_SERIES_BASELINE` unset. Supply a trusted
+module exporting `lockProbe`. Each probe opens its own waiter. Both use
+the current handler and the same writer. To reproduce the comparison
+against the previous JavaScript probe, run from `packages` with the
+disposable database configured.
+
+```sh
+(
+  set -e
+  tmp=$(mktemp -d ./contract/lock-probe.XXXXXXXX)
+  trap 'rm -f "$tmp/before.js"; rmdir "$tmp"' EXIT
+  git show a0f8010:packages/contract/series-lock.js > "$tmp/before.js"
+  RESERVE_SERIES_PROBE_BASELINE="$tmp/before.js" \
+    node contract/series-benchmark.js --locks > paired-probes.csv
+)
+```
+
 These local 1.4 development results used Node 26.14.0 on macOS arm64 with
 PostgreSQL 16.16 in Docker on loopback. Each pass rotates the three sizes
 over two warm-up rounds and 21 measured rounds. Each size starts each round

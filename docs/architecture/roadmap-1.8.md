@@ -559,3 +559,40 @@ The clean checkout passed 314 tests with five database skips. The PostgreSQL
 passed 79 extension tests and 41 Payload 3 tests. Payload 3 also passed 31
 SQLite tests. The public API snapshot matched and all eleven archive
 checksums agreed between the clean checkout and the working tree.
+
+## Lock observation after a0f8010
+
+The shared PostgreSQL observer now covers the separate planning process
+and the series benchmark. The worker has one connection identified by a
+unique application name. Other callers supply a backend ID. The observer
+checks both sides of the wait and returns the server's wait start time.
+It checks the five-second budget between queries. Only the measurement
+path polls without sleeping, since the observer holds the row under test.
+
+Two deterministic tests reproduced races in the original observer. A
+failed waiter could be reported as a timeout on the last poll. A waiter
+that finished during a query could also pass on a stale observation.
+The observer now checks completion again before trusting query results.
+Two additional tests cover a wait beyond 100 polls and a missing lock.
+The original intermittent failures and long COMMIT stalls remain
+unattributed. No production lock settings or package sources changed.
+
+PostgreSQL 16.16 passed 105 native and extension checks plus 41 Payload 3
+checks. PostgreSQL 17.12 passed 151 checks including Payload 4. Each
+server passed three more runs of all 26 native tests.
+The default suite passed 318 tests with five database skips. Short runs
+also checked the four existing benchmark modes on PostgreSQL 16.16.
+
+The [probe comparison](series-probes-1.8.csv) used Node 24.22.3 and
+PostgreSQL 17.12 in Docker. In separate runs all nine medians rose.
+Alternating probes on the same writer for 21 measured rounds per case
+gave six lower medians, two higher and one unchanged. For 100 visits,
+median create wait was 247.00 vs 246.59 ms, reschedule 321.73 vs 318.43 ms
+and cancel 233.04 vs 243.57 ms. The across-the-board increase did not
+repeat. These waits include synchronization and writer work. They cannot
+isolate the cost of the observer query or COMMIT.
+
+Relative to a0f8010, test code changed by +94/-45 lines, benchmark code
+by +42/-30 and TypeScript configuration by +1. The published code is
+unchanged. See the [benchmark instructions](../../packages/benchmarks.md)
+for the paired procedure.
