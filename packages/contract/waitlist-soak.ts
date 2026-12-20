@@ -7,7 +7,7 @@ import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { installWaitlist, type Waiting, type Offer, type Accepted } from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
-import { postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
+import { type CommitSummary, commitTimes, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
 import { workers, type Command } from './waitlist-workers.ts'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
@@ -19,7 +19,8 @@ const seconds = Number(process.env.RESERVE_WINDOW_SECONDS ?? 30)
 const intervalMs = Number(process.env.RESERVE_RACE_INTERVAL_MS ?? 0)
 assert(Number.isSafeInteger(intervalMs) && intervalMs >= 0 && intervalMs <= 60000)
 const wal = process.argv.includes('--wal')
-const diagnostic = wal || process.argv.includes('--diagnostic')
+const traceCommits = process.argv.includes('--commit-timing')
+const diagnostic = traceCommits || wal || process.argv.includes('--diagnostic')
 assert([1, 2, 4, 8, 16].includes(count))
 for (const n of [windows, seconds]) assert(Number.isSafeInteger(n) && n > 0)
 const pool = new Pool({ connectionString: url.href, max: 1 })
@@ -29,6 +30,8 @@ const queues = Number(process.env.RESERVE_QUEUES ?? 1)
 const pollQueues = process.argv.includes('--poll')
 assert([1, 2, 4, 8, 16].includes(queues))
 assert(!pollQueues || queues === 1, 'Poll scans all queues, use one queue for competing scans')
+assert(!traceCommits || !pollQueues, 'Commit timing requires direct matching')
+const application = 'reserve-soak-' + process.pid
 const width = clients / queues
 const choices = Array.from({ length: queues }, (_, i) =>
   ({ plan: visits([{ ...stage, resource: 'staff' + i }]) }))
@@ -39,13 +42,14 @@ if (split) seed.services[0].requiredResources = []
 type Samples = Map<string, Parameters<typeof summarize>[0]>
 type Results = { join: Waiting; match: Offer | null; accept: Accepted | null; replay: Accepted }
 
-async function race(group: ReturnType<typeof workers>, samples: Samples) {
+async function race(group: ReturnType<typeof workers>, samples: Samples, commits?: CommitSummary) {
   const scope = randomUUID()
   await createAdmin(createPostgresStorage(pool, { scope })).catalog.apply(seed)
   async function run<C extends Command>(command: C): Promise<Results[C['operation']][]> {
     const { operation } = command
     const attempts = await group.race({ scope, clients, width, pollQueues, ...command })
     assert.equal(attempts.length, clients)
+    if (commits) await commitTimes(pool, application, operation, attempts, commits)
     for (const { outcome, total, stages } of attempts) {
       const label = operation + '.' + outcome
       if (diagnostic) assert((stages.checkout ?? -1) >= 0 && (stages.begin ?? -1) >= 0 &&
@@ -80,7 +84,7 @@ async function race(group: ReturnType<typeof workers>, samples: Samples) {
   assert.deepEqual(row, { claims: queues, events: clients + 2 * queues, accepted: queues })
 }
 
-const group = workers(count, diagnostic)
+const group = workers(count, diagnostic, traceCommits)
 try {
   await installPostgres(pool)
   await installWaitlist(pool)
@@ -91,13 +95,14 @@ try {
     const startedAt = Date.now()
     const start = performance.now()
     const samples: Samples = new Map()
+    const commits = traceCommits ? { n: 0, missing: 0 } : undefined
     const waits = {}
     // One observer connection outside the worker budget. No query text or parameters.
     const maxLockAgeMs = {}
     let pending: Promise<void> | undefined, pollError: unknown
     const poll = diagnostic ? setInterval(() => {
       if (pending || pollError) return
-      pending = sampleWaits(pool, 'reserve-soak-' + process.pid, waits, maxLockAgeMs)
+      pending = sampleWaits(pool, application, waits, maxLockAgeMs)
         .catch(error => { pollError = error })
         .finally(() => { pending = undefined })
     }, 25) : undefined
@@ -105,7 +110,7 @@ try {
     try {
       do {
         const begin = performance.now()
-        await race(group, samples)
+        await race(group, samples, commits)
         if (pollError) throw pollError
         races++
         const delay = Math.min(begin + intervalMs, start + seconds * 1000) - performance.now()
@@ -128,7 +133,7 @@ try {
     const latency = Object.fromEntries([...samples].map(([label, rows]) =>
       [label, summarize(rows, diagnostic)]))
     console.log(JSON.stringify({ window, processes: count, diagnostic, queues, split, pollQueues, ...(intervalMs && { intervalMs }), races, stats, waits,
-      ...(diagnostic && { startedAt, maxLockAgeMs }), elapsedMs, postgres, latency }))
+      ...(diagnostic && { startedAt, maxLockAgeMs }), elapsedMs, postgres, commits, latency }))
   }
 } finally {
   await group.close()

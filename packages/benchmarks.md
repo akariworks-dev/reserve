@@ -1156,6 +1156,41 @@ stage detail as `p95`. With `--wal`, `postgres.tableBytes` includes indexes
 and TOAST at the end of each window. Retained scopes grow throughout the
 run. Window percentiles cannot be averaged to recover a run-wide percentile.
 
+### Comparing client and server COMMIT times
+
+For direct matches on a dedicated local PostgreSQL 16 or 17 instance,
+add `--commit-timing`. Use the same setup and final integrity check as
+above. This example requires WAL timing. Repeat with two processes and a
+fresh database.
+
+```sh
+RESERVE_PROCESSES=1 RESERVE_QUEUES=4 RESERVE_WINDOWS=3 \
+  RESERVE_WINDOW_SECONDS=10 RESERVE_RACE_INTERVAL_MS=2000 \
+  node contract/waitlist-soak.ts --wal --commit-timing > commits.jsonl
+```
+
+The driver waits for all workers to finish each operation, then reads
+`pg_stat_activity` before dispatching more work. This adds four observer
+queries per race outside the timed attempts. Keep it disabled for
+throughput comparisons. It requires direct pg connections, activity
+tracking and one checkout per attempt. It cannot be combined with `--poll`.
+
+Each window reports matched commits in `commits.n` and unmatched commits
+in `commits.missing`. Rollbacks are excluded. The observer skips reused
+backends and sessions whose last visible statement is no longer an idle
+COMMIT. Backend IDs stay internal. Each of `maxClient`, `maxServer` and
+`maxOutside` describes a single matched commit, with a client start time
+in Unix milliseconds and three durations in milliseconds.
+
+- `clientMs` spans the driver's query call through promise settlement.
+- `serverMs` uses the server's own `state_change - query_start`. It includes
+  deferred work and waits. It does not isolate a disk flush.
+- `outsideMs` is the signed difference for that call. It can include network
+  and scheduling delays, protocol overhead and clock measurement error.
+
+The two durations use separate clocks. Do not subtract independent
+percentiles or assign cluster-wide WAL counters to an individual call.
+
 ### Isolated Linux worker with 1 GiB RAM
 
 The [small worker script](./contract/waitlist-isolated.sh) runs one Node
