@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import payloadAdapter from "../../packages/payload/package.json" with { type: "json" };
 import { engineVersion, version } from "../src/data/release";
 
 test("the demo releases, confirms, remembers and resets slots locally", async ({ page }) => {
@@ -213,7 +214,15 @@ test("stable install and release notes match the engine", async ({page}) => {
   await expect(page.locator("main #install-from-npm")).toBeVisible();
   await expect(page.locator("main")).toContainText("@akariworks/reserve@" + version);
   await page.goto("/payload/");
-  await expect(page.locator("main")).toContainText("Payload 3 support starts with 1.3.0-rc.6");
+  const compatibility = page.locator("main table tbody tr");
+  const peers = payloadAdapter.peerDependencies.payload.split(" || ");
+  await expect(compatibility).toHaveCount(peers.length);
+  for (const peer of peers) {
+    const row = compatibility.filter({ hasText: "payload@" + peer });
+    await expect(row.getByRole("cell")).toHaveText([
+      "payload@" + peer, "@payloadcms/db-postgres@" + peer, "@payloadcms/db-sqlite@" + peer,
+    ]);
+  }
   await expect(page.locator("nav.sidebar")).not.toContainText("Payload 3 plugin");
   await page.goto("/changelog/");
   await expect(page.locator("main")).toContainText("Standalone engine " + engineVersion);
