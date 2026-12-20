@@ -1,48 +1,36 @@
-/** @import { Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, Storage } from '@akariworks/reserve' */
-/** @import { SeriesCreated } from '@akariworks/reserve-contracts/series' */
+import type { PoolClient } from 'pg'
+import type {
+  Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, Storage,
+} from '@akariworks/reserve/storage'
+import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 
 import { subset } from './catalog.js'
 
 // Writers may reuse only rows locked by this transaction.
-/**
- * @param {import('pg').PoolClient} client
- * @param {string} scope
- * @param {Storage} base
- */
-export function postgresBatch(client, scope, base) {
-  /** @type {Set<string>} */
-  const locked = new Set()
-  /** @type {Map<string, Resource>} */
-  const resources = new Map()
-  /** @type {Map<string, Service>} */
-  const services = new Map()
-  /** @type {{principal: string, key: string, body: CommandRecord}[]} */
-  const commands = []
-  /** @type {ReservationEvent[]} */
-  const events = []
-  /** @type {{key: string, body: DeliveryState}[]} */
-  const deliveries = []
-  /** @type {SeriesCreated | undefined} */
-  let series
-  /** @type {Map<string, Claim> | undefined} */
-  let claims
+export function postgresBatch(client: PoolClient, scope: string, base: Storage) {
+  const locked = new Set<string>()
+  const resources = new Map<string, Resource>()
+  const services = new Map<string, Service>()
+  const commands: { principal: string; key: string; body: CommandRecord }[] = []
+  const events: ReservationEvent[] = []
+  const deliveries: { key: string; body: DeliveryState }[] = []
+  let series: SeriesCreated | undefined
+  let claims: Map<string, Claim> | undefined
 
   // Only the series view and the initial lock plan use this snapshot. Fetch
   // lazily so single exceptions and receipt replays need no series-wide read.
-  /** @param {string} id */
-  async function claim(id) {
+  async function claim(id: string) {
     if (!series) return base.claim(id)
     if (!claims) {
       const ids = series.occurrences.map(slot => slot.receipt.id)
-      const { rows } = await client.query(
+      const { rows } = await client.query<{ ref: string; body: Claim }>(
         'SELECT ref, body FROM reserve_core.claims WHERE scope=$1 AND ref=ANY($2::text[])', [scope, ids])
       claims = new Map(rows.map(row => [row.ref, row.body]))
     }
     return claims.get(id)
   }
 
-  /** @type {Storage['transaction']} */
-  const transaction = work => {
+  const transaction: Storage['transaction'] = work => {
     return base.transaction(tx => {
       let afterLock = false
       return work({
@@ -77,8 +65,7 @@ export function postgresBatch(client, scope, base) {
 
   return {
     store: { ...base, claim, transaction },
-    /** @param {SeriesCreated} receipt */
-    setSeries(receipt) { series = receipt },
+    setSeries(receipt: SeriesCreated) { series = receipt },
     async flush() {
       if (!commands.length) return
       await client.query(`

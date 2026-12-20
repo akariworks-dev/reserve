@@ -4,7 +4,6 @@
   "include": [
     "./postgres-setup.js",
     "../recurrence/proposals.js",
-    "../recurrence/postgres-batch.js",
     "../waitlist/delivery.js",
     "../waitlist/index.js"
   ]
