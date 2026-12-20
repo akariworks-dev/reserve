@@ -130,6 +130,12 @@ export interface Transaction extends Reader {
   outboxStats(consumer: string, now: number): Promise<OutboxStats>
   event(eventId: string): Promise<ReservationEvent | undefined>
   delivery(key: string): Promise<DeliveryState | undefined>
+  /** Optional poll read after the delivery lock. Return the same scoped rows
+   * as delivery(key) and event(eventId) from a fresh snapshot. */
+  deliveryWithEvent?(key: string, eventId: string): Promise<{
+    state: DeliveryState | undefined
+    event: ReservationEvent | undefined
+  }>
   setDelivery(key: string, state: DeliveryState): Promise<void>
   /** Serialize even before a receipt exists. A serial transaction queue may use a no-op. */
   lockCommand(principal: string, key: string): Promise<void>

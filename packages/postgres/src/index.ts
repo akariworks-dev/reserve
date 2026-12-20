@@ -259,7 +259,18 @@ function writer(query: Query): Transaction {
       SELECT $1, key, body FROM jsonb_to_recordset($2::jsonb) AS d(key text, body jsonb)
       ON CONFLICT (scope, key) DO UPDATE SET body=EXCLUDED.body`, JSON.stringify(entries))
   }
-  return Object.defineProperty(tx, 'appendDeliveries', { value: appendDeliveries })
+  // Keep the lock in a separate statement. The poll may have waited for a
+  // competing worker to acknowledge or defer this job.
+  const deliveryWithEvent: NonNullable<Transaction['deliveryWithEvent']> = async (key, eventId) => {
+    const { rows: [row] } = await query<{ state: DeliveryState | null; event: ReservationEvent | null }>(`
+      SELECT (SELECT body FROM reserve_core.deliveries WHERE scope=$1 AND key=$2) AS state,
+             (SELECT body FROM reserve_core.events WHERE scope=$1 AND event_id=$3) AS event`, key, eventId)
+    return { state: row.state ?? undefined, event: row.event ?? undefined }
+  }
+  return Object.defineProperties(tx, {
+    appendDeliveries: { value: appendDeliveries },
+    deliveryWithEvent: { value: deliveryWithEvent },
+  })
 }
 
 function scoped(db: Pool | PoolClient, scope: string, active?: () => boolean) {

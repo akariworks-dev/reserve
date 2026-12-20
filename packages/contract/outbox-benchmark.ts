@@ -166,7 +166,11 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   const elapsedMs = performance.now() - start
   const queries = calls - initialCalls
   const bytes = Number(await position() - before)
-  if (backlog) console.log('backlog', JSON.stringify({ delivered, batches, queries, elapsedMs, walBytes: bytes }))
+  if (backlog) {
+    // At most 12 calls per lease + acknowledgment, one extra per promotion,
+    // and three calls per poll (including the final empty poll).
+    assert(queries <= delivered * 12 + delivered / 2 + (batches + 1) * 3, 'extra outbox round trips')
+  }
   assert.equal(delivered, 2 * (rounds + warmups) * targets.length)
   assert.equal(revisions.size, delivered / 2)
   assert([...revisions.values()].every(revision => revision === 2))
@@ -193,6 +197,7 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   await worker.dispatch!({ scope, event: event.body })
   assert.deepEqual(await worker.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
   console.log('drain', JSON.stringify({ name, consumers: targets.length, delivered, ...journal,
+    batches, queries, elapsedMs, walBytes: bytes,
     walBytesPerDelivery: +(bytes / delivered).toFixed(1), retainedBodyBytes: row.body_bytes }))
 }
 

@@ -107,7 +107,8 @@ function createDeliveryWorker(
     const token = globalThis.crypto.randomUUID()
     const event = await store.transaction(async (tx: LeaseWriter) => {
       await tx.lockKey('delivery', key)
-      const state = await tx.delivery(key)
+      const pair = polling && tx.deliveryWithEvent ? await tx.deliveryWithEvent(key, eventId) : undefined
+      const state = pair ? pair.state : await tx.delivery(key)
       if (state?.status === 'delivered') return
       if (polling && state?.status === 'dead') return
       requireThat(state?.status !== 'dead', 'delivery_stopped', 409)
@@ -119,7 +120,7 @@ function createDeliveryWorker(
         if (job.dueAt === null || job.dueAt > time()) return
       }
       requireThat(job?.dueAt !== null, 'prior_delivery_pending', 409)
-      const row = await tx.event(eventId)
+      const row = pair ? pair.event : await tx.event(eventId)
       requireThat(row && row.eventId === eventId, 'event_not_found', 404)
       if (job)
         requireThat(

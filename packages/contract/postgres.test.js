@@ -402,6 +402,41 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   t.after(() => workerPool.end())
   const workerStorage = scope => createPostgresStorage(workerPool, { scope })
   const { rows: [{ pid: waiter }] } = await workerPool.query('SELECT pg_backend_pid() AS pid')
+  await t.test('poll reads delivery and event after a competing acknowledgment releases the lock', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const writer = createReserve({ storage, clock, outbox: ['mail'] })
+    const { id } = await writer.forRequest({ scope, principal: 'customer' }).bookings.create({
+      key: 'book', plan: visits([stage]),
+    })
+    const worker = createReserve({ storage: workerStorage, clock, plugins: [{
+      name: 'probe', consumers: [{ name: 'mail', deliver: () => assert.fail('duplicate delivery') }],
+    }] })
+    let pending
+    try {
+      await withPostgresTransaction(pool, async host => {
+        await host.storage(scope).transaction(async tx => {
+          const { eventId } = await tx.queueHead('mail', id)
+          const key = JSON.stringify([scope, eventId, 'mail'])
+          await tx.lockKey('delivery', key)
+          assert.deepEqual(await tx.deliveryWithEvent(key, eventId), {
+            state: await tx.delivery(key), event: await tx.event(eventId),
+          })
+          assert.equal({ ...tx }.deliveryWithEvent, undefined)
+          await host.storage(randomUUID()).transaction(async other => {
+            assert.deepEqual(await other.deliveryWithEvent(key, eventId), { state: undefined, event: undefined })
+          })
+          await tx.lockKey('outbox', JSON.stringify(['mail', id]))
+          await tx.setDelivery(key, { status: 'delivered', deliveredAt: clock() })
+        })
+        pending = worker.drainOutbox({ scope })
+        await waitForLock(host.client, pending, { waiter, operation: 'poll lease', advisory: true })
+      })
+      assert.deepEqual(await pending, { delivered: 0, skipped: 1, failures: [] })
+    } finally {
+      await pending?.catch(() => {})
+    }
+  })
   await t.test('bulk append sees an acknowledgment committed during the queue lock wait', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

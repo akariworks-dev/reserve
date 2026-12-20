@@ -885,6 +885,19 @@ Call `build` once per consumer with its earliest unfinished job or
 any error. Wrappers that intercept individual writes should omit the
 bulk method unless they also intercept the entire batch.
 
+### Optional combined delivery read
+
+When polling, the engine can use `Transaction.deliveryWithEvent(key, eventId)`
+after the delivery lock. Return the scoped delivery state and event in one
+fresh snapshot, with `undefined` for each missing row. Never combine this
+read with the statement that waits for the advisory lock. A competing
+worker may commit an acknowledgment during the wait.
+
+The native PostgreSQL adapter supplies this method. Existing adapters use
+`delivery` and `event` separately. Wrappers that intercept either read
+should omit the optimization or provide the equivalent combined behavior.
+Manual dispatch and acknowledgment still use the original methods.
+
 ## Recover stopped deliveries
 
 Queued jobs default to eight failed sends per cycle. The first retry waits 750–1000 ms.

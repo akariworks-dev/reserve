@@ -397,6 +397,10 @@ export interface Transaction extends Reader {
     outboxStats(consumer: string, now: number): Promise<OutboxStats>;
     event(eventId: string): Promise<ReservationEvent | undefined>;
     delivery(key: string): Promise<DeliveryState | undefined>;
+    deliveryWithEvent?(key: string, eventId: string): Promise<{
+        state: DeliveryState | undefined;
+        event: ReservationEvent | undefined;
+    }>;
     setDelivery(key: string, state: DeliveryState): Promise<void>;
     lockCommand(principal: string, key: string): Promise<void>;
     command(principal: string, key: string): Promise<CommandRecord | undefined>;
