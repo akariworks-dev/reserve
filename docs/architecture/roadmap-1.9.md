@@ -204,3 +204,29 @@ and [2.0 trial](../../packages/experiments/api-v2/README.md) private to
 development. Revisit grouping worker methods or removing root aliases only
 if host trials show a measurable benefit worth migrating existing clients.
 No new business modules, dependency or infrastructure are needed here.
+
+## Series follow-up after the 1.8.1 source tag
+
+Both preview paths now call the same synchronous occupancy merge. The
+[overlay contract](../../packages/contract/recurrence-overlay.test.js)
+found that repeating a resource ID duplicated its proposed allocations,
+unlike memory storage. The engine normally passes unique resource keys.
+This is an internal consistency fix. The merge copies the reader's array
+on the first match, leaving cached rows untouched. Each candidate retains
+its own overlay. Commit still reads SQL after successful saves.
+
+The move transaction delegated bulk append but silently omitted the
+optional combined delivery read introduced in 1.8.0. Rescheduling does
+not poll deliveries today. Require an explicit entry for every Transaction
+key at compile time, including optional methods. Keep an unsupported method
+undefined and bind supported methods to the original session. Avoid a
+generic proxy, which complicates delegation for frozen sessions.
+
+Local Node 24 memory preview, 100 daily visits from 2032-01-05 at 09:00
+UTC, default fixture catalog and one visit step. Compare the 1.8.1 source
+and shared merge in alternating order, four warmup pairs then 32 pairs
+of ten previews. Check identical results before timing. Baseline against
+itself gave 3.67 and 3.68 ms per preview at p50. Two comparisons gave
+6.75 vs 6.72 and 3.82 vs 3.77 ms at p50, and 12.57 vs 15.00 and 4.01
+vs 4.01 ms at p95. No reliable speedup. Retain the change for consistent
+occupancy semantics. These timings exclude database access.

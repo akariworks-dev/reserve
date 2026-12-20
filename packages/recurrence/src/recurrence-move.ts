@@ -1,6 +1,6 @@
 import type { MoveInput, BookingPlan, Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesShift } from '@akariworks/reserve-contracts/series'
-import type { Reader } from '@akariworks/reserve/storage'
+import type { Reader, Transaction } from '@akariworks/reserve/storage'
 import type { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import type { SeriesJournal } from './adapter.js'
 import { previewCatalog } from './catalog.js'
@@ -84,6 +84,7 @@ export function moveOperation(...[ctx, journal, moves, preview]: [...MoveArgs, P
       record: (...args) => tx.record(...args),
       enqueue: event => tx.enqueue(event),
       appendDeliveries: tx.appendDeliveries?.bind(tx),
+      deliveryWithEvent: tx.deliveryWithEvent?.bind(tx),
       queueHead: (...args) => tx.queueHead(...args),
       setDelivery: (...args) => tx.setDelivery(...args),
       dueDeliveries: (...args) => tx.dueDeliveries(...args),
@@ -98,7 +99,7 @@ export function moveOperation(...[ctx, journal, moves, preview]: [...MoveArgs, P
         await tx.save(claim)
         pending.delete(claim.id)
       },
-    })),
+    } satisfies Transaction & Record<keyof Transaction, unknown>)),
   })
   return (input: MoveInput) => bookings.reschedule({ ...input, key: randomUUID() })
 }

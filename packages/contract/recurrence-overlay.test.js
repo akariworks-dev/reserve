@@ -82,6 +82,29 @@ test('series moves preserve the transaction receiver and inherited methods', asy
   assert.equal((await bookings.get({ id })).plan.steps[0].startTime, new Date(input.startTime).toISOString())
 })
 
+test('series move delegates optional delivery reads only when available on the session', async () => {
+  for (const supported of [false, true]) {
+    const store = memoryStorage(catalog())
+    const session = Object.freeze({
+      ...(supported && {
+        async deliveryWithEvent(key, eventId) {
+          assert.equal(this, session)
+          assert.deepEqual([key, eventId], ['delivery', 'event'])
+          return { state: undefined, event: undefined }
+        },
+      }),
+    })
+    const journal = { store: { ...store, transaction: run => run(session) } }
+    const ctx = {
+      api: storage => ({ bookings: { reschedule: () => storage.transaction(async tx => {
+        if (!supported) return assert.equal(tx.deliveryWithEvent, undefined)
+        assert.deepEqual(await tx.deliveryWithEvent('delivery', 'event'), { state: undefined, event: undefined })
+      }) } }),
+    }
+    await moveOperation(ctx, journal, [{ id: 'one' }])({ id: 'one' })
+  }
+})
+
 test('series rules and moves share time and fold validation with distinct errors', () => {
   const rule = { first: '2032-01-05', timeZone: 'UTC', frequency: 'daily', count: 1 }
   for (const time of ['00:00', '23:59']) {
