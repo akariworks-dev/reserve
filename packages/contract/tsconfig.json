@@ -16,6 +16,7 @@
     "transaction-lifetime.ts",
     "postgres-lock.ts",
     "postgres-boundary.ts",
+    "postgres-faults.ts",
     "postgres-interruption.ts",
     "series-lock.ts",
     "extension-lock.ts",

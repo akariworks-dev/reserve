@@ -116,9 +116,15 @@ A store must report `joined: true` or binding fails with
 session and reject late access. The marker alone cannot verify either.
 Keep both the binding and the returned API inside the callback, propagate
 errors and await every operation. Use an idempotent order write for retries.
-The native PostgreSQL helper rolls back with `transaction_lost` if a joined
+Starting with the planned 1.8.1 patch, the native PostgreSQL helper rolls back with `transaction_lost` if a joined
 storage transaction is still running when the host callback returns. It cannot
 track detached host queries or work that has not entered storage yet.
+
+If the connection drops during `COMMIT`, PostgreSQL may have saved the
+entire checkout even though the helper rejected. Retry the whole checkout
+in a fresh transaction with the same scope, principal, command key and
+input. Use the same order identifier for host writes. Reserve deduplicates
+its own command only. Keep external effects in an outbox.
 
 Only `forRequest` and `forAdmin` are available on the transaction binding.
 The usual grants still apply. Queued deliveries are saved with the booking.

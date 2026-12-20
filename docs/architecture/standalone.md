@@ -60,7 +60,7 @@ W opcjonalnym [panelu pacjenta przez HTTPS](../../packages/README.md#patient-por
 
 ### Odzyskiwanie po awarii
 
-Natywny adapter PostgreSQL usuwa z puli uszkodzone połączenie. Jeśli wycofanie transakcji również się nie powiedzie, aplikacja otrzyma pierwotny błąd. [Testy z niezależnymi sesjami](../../packages/contract/postgres-faults.js) sprawdzają zerwanie połączenia, utratę odpowiedzi po zatwierdzeniu, zakleszczenie i przerwanie zapisu potwierdzenia dostawy. Aplikacja odpowiada za [bezpieczne ponawianie operacji](../../packages/integration.md#moving-to-0190). [Test obciążeniowy](../../packages/benchmarks.md#sustained-http-writes) mierzy opóźnienia i sprawdza stan bazy po anulowaniu rezerwacji.
+Natywny adapter PostgreSQL usuwa z puli uszkodzone połączenie. Jeśli wycofanie transakcji również się nie powiedzie, aplikacja otrzyma pierwotny błąd. [Testy z niezależnymi sesjami](../../packages/contract/postgres-faults.ts) sprawdzają zerwanie połączenia, utratę odpowiedzi po zatwierdzeniu, zakleszczenie i przerwanie zapisu potwierdzenia dostawy. Aplikacja odpowiada za [bezpieczne ponawianie operacji](../../packages/integration.md#moving-to-0190). [Test obciążeniowy](../../packages/benchmarks.md#sustained-http-writes) mierzy opóźnienia i sprawdza stan bazy po anulowaniu rezerwacji.
 
 ### Walidacja przed uruchomieniem
 

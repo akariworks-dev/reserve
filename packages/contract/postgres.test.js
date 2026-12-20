@@ -4,7 +4,7 @@ import { raceSharedPool } from './planning-race.ts'
 import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
-import { testPostgresFaults } from './postgres-faults.js'
+import { testPostgresFaults } from './postgres-faults.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -183,7 +183,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     const views = await Promise.all([first,second,middle].map(({id}) => api.bookings.get({id})))
     assert.deepEqual(views.map(view=>view.plan.steps[0].resourceIds[0]), ['staff0','staff0','staff1'])
   })
-  await testPostgresFaults(t, pool)
+  await testPostgresFaults(t, pool, url)
   await verifyPostgresBoundary(t, url)
   await t.test('independent pools recover outbox rollback, takeover and lost commit response', async t => {
     const scope = randomUUID()

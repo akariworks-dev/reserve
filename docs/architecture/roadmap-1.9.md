@@ -60,6 +60,23 @@ Payload hosts continue to own rollback of their own transactions. The test
 also holds the only connection in a pool, checks the acquisition timeout
 never enters the callback, then releases it and retries successfully.
 
+### Ambiguous commit over TCP
+
+The [PostgreSQL fault suite](../../packages/contract/postgres-faults.ts)
+now uses a local TCP relay in place of a simulated driver error. It arms
+after the last awaited booking write. Dropping the next client bytes keeps
+COMMIT from reaching the database. Dropping the next server bytes hides its
+response from the driver. Both cases reject and evict the connection.
+
+On PostgreSQL 16 and 19 an independent pool found zero rows in each of
+claims, allocations, commands, events and deliveries in the first case,
+and one per table in the second. The stored receipt matched the original
+in the second case. Retrying twice with the same input left one row per
+table in both cases. Changing the resource with that key failed with
+`key_reused`. The host must deduplicate its own writes on retry.
+This verifies a local connection loss with a live primary. It does not
+test failover to a replica.
+
 ### Journal identity
 
 On 1.8 the memory adapter overwrote an existing command and accepted two
@@ -149,12 +166,12 @@ exit and a normal database restart. It does not simulate power loss.
 ## Verification and change size
 
 The default suite passed 324 tests with five database-only skips. Each
-native database suite passed 116 tests. Each Payload PostgreSQL run passed
+native database suite passed 117 tests. Each Payload PostgreSQL run passed
 43 tests (3.97.0 on 16 and 4.0.0-beta.15 on 19). The clean build packed
 11 archives. The generated public API snapshot matched byte for byte.
 Changesets projects 1.8.1 for the fixed set without changing versions.
 
-Relative to d895360, workspace code changed by +16/-5 lines, contract tests
+Before the TCP follow-up, relative to d895360, workspace code changed by +16/-5 lines, contract tests
 and compatibility tooling by +191/-4, and examples by +167/-56 excluding
 Markdown. Benchmark code did not change. The CSV records 100 measurement
 rows and a header. Count documentation separately with
@@ -174,7 +191,6 @@ are fixtures with a fixed identity and no production authentication.
 | Priority | Next decision | Evidence required | Risk |
 | --- | --- | --- | --- |
 | P0 | Review the rollback fix for a 1.8 patch | Rerun both database jobs and compare the public snapshot and packed files | Low for hosts awaiting operations |
-| P0 | Exercise ambiguous commit under a real network interruption | Compare persisted keys and all dependent rows before retrying. Existing tests suppress a successful COMMIT response | Medium |
 | P1 | Review storage capabilities at the series boundary | Preserve multi-visit exclusion, delegated receivers, lock order and buffered occupancy across adapters | High |
 | P1 | Check planner simplification against the 1.8 oracle | Require identical candidate order, assignment, expiry and calendar coverage | High |
 | P1 | Repeat outbox measurements under sustained load | Alternate run order, report SQL, lock wait, COMMIT, WAL, heap, index growth and retention independently | Medium |
