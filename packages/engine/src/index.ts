@@ -50,7 +50,7 @@ export type {
 export type { Service, Allocation } from './plan.js'
 export type { CapacityConflict } from './impact.js'
 export type { Claim } from './lifecycle.js'
-export type { Schedule } from './utilities/scheduleUtils.js'
+export type { Schedule } from './domain/schedule.js'
 
 export { createEventDispatcher } from './events.js'
 export type { CatalogIssue } from './catalogCheck.js'

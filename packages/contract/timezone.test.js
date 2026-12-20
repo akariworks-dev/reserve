@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReservationEngine } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { resolveScheduleForDate } from '../engine/dist/utilities/scheduleUtils.js'
+import { resolveResourceDay } from '../engine/dist/domain/schedule.js'
 import { combineDayKeyAndTime } from '../engine/dist/utilities/timezoneUtils.js'
 import { catalog, visits } from './fixtures.js'
 
@@ -16,17 +16,26 @@ const schedules = [
 
 for (const schedule of schedules) {
   test(schedule.scheduleType + ' uses both ends of the repeated hour in Warsaw', () => {
-    const [window] = resolveScheduleForDate(schedule, date, zone)
+    const [window] = resolveResourceDay([schedule], date, zone).windows
     assert.equal(window.start.toISOString(), '2027-10-31T00:15:00.000Z')
     assert.equal(window.end.toISOString(), '2027-10-31T01:45:00.000Z')
     assert.equal((window.end - window.start) / 60000, 90)
   })
 }
 
+test('one active exception closes all shifts through its last UTC date', () => {
+  const exception = { date: '2027-10-30T00:00:00Z', endDate: '2027-10-31T23:00:00Z' }
+  const closed = { ...schedules[1], id: 'closed', exceptions: [exception] }
+  const day = (date, schedule) => resolveResourceDay([...schedules, schedule], date, zone)
+  assert.deepEqual(day(date, closed), { constrained: true, scheduleId: 'closed', exception, windows: [] })
+  assert.equal(day(date, { ...closed, active: false }).windows.length, 1)
+  assert.equal(day('2027-11-01', closed).exception, undefined)
+})
+
 test('turning clocks back never opens an empty or reversed shift', () => {
   for (const endTime of ['02:10', '02:15']) {
     const schedule = { scheduleType: 'manual', manualSlots: [{ date, startTime: '02:15', endTime }] }
-    assert.deepEqual(resolveScheduleForDate(schedule, date, zone), [])
+    assert.deepEqual(resolveResourceDay([schedule], date, zone).windows, [])
   }
 })
 
@@ -44,9 +53,9 @@ test('wall clock resolution handles western zones and half-hour transitions', ()
 
 test('spring shift still spans one real hour and gap times keep the original resolution', () => {
   const day = '2027-03-28'
-  const [window] = resolveScheduleForDate({
+  const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '01:30', endTime: '03:30' }],
-  }, day, zone)
+  }], day, zone).windows
   assert.equal((window.end - window.start) / 60000, 60)
   for (const occurrence of ['earlier', 'later']) {
     assert.equal(combineDayKeyAndTime(day, '02:15', zone, occurrence).toISOString(), '2027-03-28T01:15:00.000Z')
@@ -111,9 +120,9 @@ test('search and planning include the last hour before a skipped midnight', asyn
 
 test('a skipped midnight never opens a shift on the preceding local date', () => {
   const day = '2025-09-07'
-  const [window] = resolveScheduleForDate({
+  const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '00:15', endTime: '02:00' }],
-  }, day, 'America/Santiago')
+  }], day, 'America/Santiago').windows
   assert.equal(window.start.toISOString(), '2025-09-07T04:15:00.000Z')
 })
 
@@ -122,7 +131,7 @@ test('a calendar date skipped entirely produces no shifts or duplicate starts', 
   const zone = 'Pacific/Apia'
   assert.equal(combineDayKeyAndTime(day, '00:00', zone).getTime(),
     combineDayKeyAndTime('2011-12-31', '00:00', zone).getTime())
-  assert.deepEqual(resolveScheduleForDate({
+  assert.deepEqual(resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '09:00', endTime: '17:00' }],
-  }, day, zone), [])
+  }], day, zone).windows, [])
 })

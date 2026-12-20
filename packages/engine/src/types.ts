@@ -12,7 +12,7 @@ import type { ReserveObserver } from './observability.js'
 import type { Service } from './plan.js'
 import type { Engine, Receipt } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
-import type { Schedule } from './utilities/scheduleUtils.js'
+import type { Schedule } from './domain/schedule.js'
 import type { BookingDefinition, CompiledDefinition, Offering } from './definitions.js'
 import type { Admin } from './admin.js'
 export interface Resource {

@@ -3,7 +3,7 @@ import { checkCatalog, type CatalogIssue, type CatalogOffering } from './catalog
 import { requireFlexibleDuration } from './rules.js'
 import type { CapacityConflict } from './impact.js'
 import type { Storage, Catalog, Transaction } from './types.js'
-import type { Schedule } from './utilities/scheduleUtils.js'
+import type { Schedule } from './domain/schedule.js'
 import { isDeepStrictEqual } from 'node:util'
 import { ReservationError, id, requireThat } from '@akariworks/reserve-contracts'
 import { capacityConflicts } from './impact.js'

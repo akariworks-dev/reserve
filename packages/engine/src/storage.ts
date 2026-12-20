@@ -16,4 +16,4 @@ export type {
 } from './types.js'
 export type { Service } from './plan.js'
 export type { Claim } from './lifecycle.js'
-export type { Schedule } from './utilities/scheduleUtils.js'
+export type { Schedule } from './domain/schedule.js'
