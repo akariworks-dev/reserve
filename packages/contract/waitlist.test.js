@@ -498,6 +498,83 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal(new Set(sent.map(event => event.eventId)).size, 3)
   })
 
+  await t.test('a rolled-back acknowledgment retries the same event before its successor', async t => {
+    const { scope, a, reserve, set } = await setup()
+    const first = await a.join({ key: 'join', plan })
+    await a.leave(change(first))
+    const failing = new Pool({ connectionString: url, max: 1 })
+    t.after(() => failing.end())
+    failing.on('connect', client => {
+      const query = client.query.bind(client)
+      client.query = async (sql, ...args) => {
+        const result = await query(sql, ...args)
+        if (typeof sql === 'string' && sql.includes('UPDATE reserve_waitlist.outbox SET token=NULL'))
+          throw Error('ack interrupted')
+        return result
+      }
+    })
+    const sent = []
+    const worker = pool => createWaitlist({ pool, scope, reserve,
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
+        fetch: async (_, init) => {
+          const { event } = JSON.parse(init.body)
+          sent.push([event.eventId, event.revision])
+          return new Response(null, { status: 204 })
+        } } })
+    await assert.rejects(worker(failing).drain(), /ack interrupted/)
+    const other = worker(pool)
+    set(clock() + 89999)
+    assert.equal((await other.drain()).delivered, 0)
+    assert.equal(sent.length, 1)
+    set(clock() + 90000)
+    assert.equal((await other.drain()).delivered, 2)
+    const { rows } = await pool.query(`SELECT event_id, revision, attempts, outcome FROM reserve_waitlist.outbox
+      WHERE scope=$1 ORDER BY revision`, [scope])
+    assert.deepEqual(rows.map(r => [r.attempts, r.outcome]), [[2, 'delivered'], [1, 'delivered']])
+    assert.deepEqual(sent, [[rows[0].event_id, 1], [rows[0].event_id, 1], [rows[1].event_id, 2]])
+  })
+
+  await t.test('a stale acknowledgment cannot release a live replacement lease or its successor', async t => {
+    const { scope, a, reserve, set } = await setup()
+    const first = await a.join({ key: 'join', plan })
+    await a.leave(change(first))
+    const independent = new Pool({ connectionString: url, max: 1, lock_timeout: 1000 })
+    t.after(() => independent.end())
+    const start = async pool => {
+      const ready = Promise.withResolvers()
+      const response = Promise.withResolvers()
+      t.after(() => response.resolve(new Response(null, { status: 503 })))
+      const worker = createWaitlist({ pool, scope, reserve,
+        webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
+          fetch: async (_, init) => {
+            ready.resolve(JSON.parse(init.body).event)
+            return response.promise
+          } } })
+      const done = worker.drain({ limit: 1 })
+      const event = await Promise.race([ready.promise, done.then(() => assert.fail('Expected a webhook'))])
+      return { event, done, finish: status => response.resolve(new Response(null, { status })) }
+    }
+    const late = await start(pool)
+    set(clock() + 90000)
+    const replacement = await start(independent)
+    assert.deepEqual(replacement.event, late.event)
+    late.finish(204)
+    assert.equal((await late.done).lost, 1)
+    const sent = []
+    const observer = createWaitlist({ pool, scope, reserve,
+      webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
+        fetch: async (_, init) => {
+          sent.push(JSON.parse(init.body).event.revision)
+          return new Response(null, { status: 204 })
+        } } })
+    await observer.drain()
+    assert.deepEqual(sent, [])
+    replacement.finish(410)
+    assert.equal((await replacement.done).stopped, 1)
+    assert.equal((await observer.drain()).delivered, 1)
+    assert.deepEqual(sent, [2])
+  })
+
   await t.test('permanent webhook failures stop, and a late worker cannot acknowledge a new lease', async () => {
     const { scope } = await setup()
     let time = clock()
