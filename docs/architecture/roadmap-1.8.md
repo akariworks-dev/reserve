@@ -386,3 +386,48 @@ Verification passed with 308 default tests and five database skips,
 30 Payload 3 SQLite tests, 40 Payload 3 and 78 extension tests on
 PostgreSQL 16.16, and 149 tests on PostgreSQL 17 including Payload 4.
 All eleven npm archives matched a clean build and passed consumer tests.
+
+## Series planning after 257020e
+
+Strict TypeScript now covers rule expansion, common assignment, availability,
+proposed occupancy and moves. Rules and shifts share the time and fold checks
+while keeping their respective error formats. Preview readers forward claim
+lookups to storage and keep proposed occupancy and quota counts local to
+each candidate. The owner and time window caches live for one team search.
+The engine rechecks expiry at decision time.
+
+The [move regression](../../packages/contract/recurrence-overlay.test.js)
+reproduced a missing lockCommand on a frozen class session. Object spread
+copied only enumerable own properties and lost the inherited method.
+[Move execution](../../packages/recurrence/src/recurrence-move.ts) now calls
+the original receiver, including for methods that use private fields.
+Only the occupancy query and the pending set after a successful save
+need special handling.
+
+The current series API accepts a full Storage even for a single reschedule.
+Consequently this wrapper forwards unrelated catalog and outbox methods.
+For a future API review, evaluate accepting the engine's existing
+BookingWriter capability at the command boundary. Keep the 1.x API intact.
+The native batch wrapper still depends on the built-in PostgreSQL adapter's
+plain objects. Recheck that assumption before changing its representation.
+
+Relative to 257020e, implementation changed by +187/-122 lines, tests by
++40/-1, configuration by +6/-2 and documentation links by +5/-5.
+Benchmark sources are unchanged. The eleven workspaces retain 13 JS files
+and ten manual declarations. Four JS files remain in recurrence.
+
+The [paired benchmark](series-planner-1.8.csv) compared 257020e with
+53269a4 on Node 24.22.3 and PostgreSQL 17.12 in Docker on macOS arm64.
+All 27 cases had identical median driver call counts. For 100 visits,
+reschedule p50 was 261.28 vs 261.83 ms and preview p50 was 34.24 vs
+33.39 ms. Cancellation p95 rose from 223.21 to 273.08 ms. Repeat the
+comparison before drawing conclusions from the 20th of 21 samples.
+An in-memory preview of 100 daily visits with two candidates and a
+single least-loaded assignee took 4.59 vs 4.49 ms at p50 across 41
+samples after five warm-ups.
+
+The clean checkout passed 310 default tests with five database skips.
+Payload 3 passed 30 SQLite tests and 40 PostgreSQL 16.16 tests. The
+native extensions passed 78 tests on 16.16. PostgreSQL 17 passed 149
+tests including Payload 4. The API snapshot was unchanged and all eleven
+archives matched the clean build checksums and passed consumer tests.
