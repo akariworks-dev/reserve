@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
-import { createReserve } from '@akariworks/reserve'
+import { createReserve, type Storage, type Receipt } from '@akariworks/reserve'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
@@ -12,30 +12,32 @@ if (!pg) throw Error('A fresh disposable RESERVE_TEST_PG database is required')
 const payload = await start()
 const pool = new Pool({ connectionString: pg })
 
-function counter(pool) {
+function counter(pool: Pool) {
   const clients = new WeakSet()
   let calls = 0
   pool.on('acquire', (client) => {
     if (clients.has(client)) return
     clients.add(client)
-    const query = client.query
-    client.query = function (statement, ...args) {
-      const sql = typeof statement === 'string' ? statement : statement.text
-      if (/reserve_core\.catalog|reserve_(resources|services)\b/i.test(sql)) calls++
-      return query.call(this, statement, ...args)
-    }
+    client.query = new Proxy(client.query, {
+      apply(query, receiver, args) {
+        const [statement] = args
+        const sql = typeof statement === 'string' ? statement : statement.text
+        if (/reserve_core\.catalog|reserve_(resources|services)\b/i.test(sql)) calls++
+        return Reflect.apply(query, receiver, args)
+      },
+    })
   })
   return () => calls
 }
 
-async function measure(adapter, storage, count) {
+async function measure(adapter: string, storage: (scope: string) => Storage, count: () => number) {
   const scope = randomUUID()
   const reserve = createReserve({ storage, clock })
   await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
   const { bookings } = reserve.forRequest({ scope, principal: 'customer' })
   const input = { key: 'create', plan: visits([stage]) }
-  const metrics = {}
-  async function run(name, work) {
+  const metrics = { create: 0, replay: 0, move: 0, cancel: 0 }
+  async function run(name: keyof typeof metrics, work: () => Promise<Receipt>) {
     const before = count()
     const result = await work()
     metrics[name] = count() - before
@@ -73,7 +75,7 @@ try {
   await installPostgres(pool)
   await measure('native', (scope) => createPostgresStorage(pool, { scope }), counter(pool))
   const count = counter(payload.db.pool)
-  for (const layout of ['embedded', 'indexed']) {
+  for (const layout of ['embedded', 'indexed'] as const) {
     await measure(layout, (scope) => createPayloadStorage(payload, { scope, layout }), count)
   }
 } finally {
