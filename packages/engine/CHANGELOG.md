@@ -1,5 +1,15 @@
 # @akariworks/reserve
 
+## 1.7.0
+
+### Minor Changes
+
+- Bind a request or catalog administration to an active host transaction with `reserve.inTransaction(tx)`. Reuse occupancy data across planning steps and reduce allocation work for synchronous observers. Existing factories and HTTP operations remain supported.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.7.0
+
 ## 1.6.0
 
 ### Minor Changes

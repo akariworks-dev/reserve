@@ -2,11 +2,11 @@
 
 Use this guide with the [standalone engine](./README.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-160) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-170) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.6.0`.
+The stable engine and its ten companion packages share version `1.7.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.6.0 @akariworks/reserve-postgres@1.6.0 pg@8
+npm install @akariworks/reserve@1.7.0 @akariworks/reserve-postgres@1.7.0 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.6.0
+npm install @akariworks/reserve-sdk@1.7.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ of Payload. The experimental `@akariworks/reserve-payload` adapter targets Paylo
 
 ### Build from source
 
-For the 1.6.0 source, use the [reserve-v1.6.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.6.0).
+For the 1.7.0 source, use the [reserve-v1.7.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.7.0).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.6.0.tgz ./vendor/akariworks-reserve-1.6.0.tgz ./vendor/akariworks-reserve-postgres-1.6.0.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.7.0.tgz ./vendor/akariworks-reserve-1.7.0.tgz ./vendor/akariworks-reserve-postgres-1.7.0.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.6.0.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.6.0 @akariworks/reserve-calendar@1.6.0 @akariworks/reserve-postgres@1.6.0
+npm install pg@8 @akariworks/reserve@1.7.0 @akariworks/reserve-calendar@1.7.0 @akariworks/reserve-postgres@1.7.0
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -73,7 +73,7 @@ never change a booking. Keep the same consumer name and binding across retries.
 | --- | --- |
 | Call the HTTP API from a browser | `createReserveClient` from `@akariworks/reserve-sdk`. Import runtime validators and `ReservationError` from `@akariworks/reserve-contracts`. HTTP errors use the SDK's `ReserveApiError`. |
 | Configure the server once | `createReserve({ storage, ...options })` from `@akariworks/reserve`. Pass a function that opens storage for an authorized scope. |
-| Join a host transaction | Use the [1.6 factory](./README.md#native-postgresql) or [explicit binding in the 1.7 source build](#bind-an-existing-transaction-in-the-17-source-build). |
+| Join a host transaction | Use the [1.6 factory](./README.md#native-postgresql) or [explicit transaction binding](./integration.md#bind-an-existing-transaction). |
 | Use a single store with an explicit actor | `createReservationEngine({ storage, actor })` accepts a storage instance. Use the higher-level factories for offerings, plugins and the outbox. |
 | Edit the catalog | Call `reserve.forAdmin` after checking the grant for this scope. Use `@akariworks/reserve/admin` for `CatalogCapacityError`. |
 | Write a plugin or adapter | Use `@akariworks/reserve/extensions` for plugins and `@akariworks/reserve/storage` for adapter types. |
@@ -86,10 +86,10 @@ helper. A retained transaction method can fail with `transaction_lost` (503)
 after commit or rollback. Open a new transaction for later work. When
 joining a Payload request, propagate errors to the host so it can roll back.
 
-## Bind an existing transaction in the 1.7 source build
+## Bind an existing transaction
 
 The [1.6 factory example](./README.md#native-postgresql) still works.
-In the 1.7 source build a host that already uses `createReserve` can reuse
+A host that already uses `createReserve` can reuse
 its compiled configuration for a checkout.
 
 ```ts
@@ -831,7 +831,7 @@ transactions. For SQLite run a single serialized writer in the same process as t
   Use one dispatch strategy for each subscription. Manual dispatch targets all installed
   consumers, including those outside the writer's queue configuration.
 
-### Delivery retention and native index maintenance
+## Delivery retention and native index maintenance
 
 Keep events for all unfinished jobs, including blocked, leased, deferred and
 dead-letter jobs that can be resumed. Keep delivery acknowledgments while
@@ -1070,6 +1070,24 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.7.0
+
+Upgrade the Reserve packages you use together, including workers. The
+26 HTTP operations and stored receipt formats remain compatible with
+1.6.0. Existing databases require no migration.
+
+- Use [explicit transaction binding](./integration.md#bind-an-existing-transaction) when
+  checkout and host writes share a transaction. Keep workers outside it.
+  Existing `createReserveFactory` callers can keep their current bindings.
+- PostgreSQL installations can keep the existing due index. Review
+  [index maintenance](./integration.md#delivery-retention-and-native-index-maintenance)
+  before replacing it on a busy installation. Retain acknowledgments,
+  unfinished jobs and their events across upgrades and rollback.
+- Custom adapters can continue using individual delivery writes. The
+  optional `appendDeliveries` method batches multiple consumers.
+- When upgrading from 1.5.x, follow the [confirmation deadline rollout](#moving-to-160)
+  before enabling `pendingMs`.
 
 ## Moving to 1.6.0
 

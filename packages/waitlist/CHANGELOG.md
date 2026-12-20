@@ -1,5 +1,17 @@
 # @akariworks/reserve-waitlist
 
+## 1.7.0
+
+### Patch Changes
+
+- Batch PostgreSQL outbox writes, reuse catalog reads during series previews and preserve queue priority under contention. Reduce Payload allocation reads and writes while respecting collection hooks. Existing databases remain compatible.
+- Updated dependencies
+- Updated dependencies
+  - @akariworks/reserve-postgres@1.7.0
+  - @akariworks/reserve@1.7.0
+  - @akariworks/reserve-webhooks@1.7.0
+  - @akariworks/reserve-contracts@1.7.0
+
 ## 1.6.0
 
 ### Minor Changes

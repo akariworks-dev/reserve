@@ -275,7 +275,7 @@ schema, backfill or database-specific JSON expression.
 
 ### Host transactions in 1.x
 
-The [source build](../../packages/integration.md#bind-an-existing-transaction-in-the-17-source-build)
+The [source build](../../packages/integration.md#bind-an-existing-transaction)
 adds explicit binding only to the result of `createReserve`. Independent and
 joined requests share one compiled registry, scope validation and grant checks.
 Joined bindings expose only request and admin entry points. They cannot poll
