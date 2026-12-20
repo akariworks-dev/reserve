@@ -11,6 +11,7 @@
   },
   "include": [
     "consumer.ts",
+    "../examples/clinic/series-memory.ts",
     "transaction-lifetime.ts",
     "postgres-lock.ts",
     "series-lock.ts",
