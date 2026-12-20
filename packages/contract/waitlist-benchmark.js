@@ -1,10 +1,11 @@
 // Run on a disposable local PostgreSQL instance. Each round uses an isolated scope.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
 import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
+import * as current from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
@@ -12,7 +13,10 @@ assert(['postgres:', 'postgresql:'].includes(url.protocol) && url.hostname === '
   url.pathname === '/reserve_contract' && !url.search, 'Use an isolated local reserve_contract database')
 const pool = new Pool({ connectionString: url.href, max: 16 })
 const joined = process.argv.includes('--joined')
-const bindOwner = joined ? (await import('@akariworks/reserve-waitlist')).waitlistOwnerInTransaction : null
+const baseline = process.env.RESERVE_WAITLIST_BASELINE
+const variants = baseline
+  ? [['baseline,', await import(pathToFileURL(baseline).href)], ['current,', current]]
+  : [['', current]]
 const rounds = Number(process.env.RESERVE_WAITLIST_ROUNDS ?? 21)
 assert(Number.isSafeInteger(rounds) && rounds > 0)
 const cases = {
@@ -32,13 +36,13 @@ async function measure(round, label, work) {
   return result
 }
 
-async function race(round, kind, choice, count) {
+async function race(round, kind, choice, count, [prefix, adapter]) {
   const scope = randomUUID()
   const storage = createPostgresStorage(pool, { scope })
   await createAdmin(storage).catalog.apply(catalog())
   const reserve = joined ? { clock, rules: { pendingMs: 120000 } } : { clock }
-  const queue = createWaitlist({ pool, scope, reserve })
-  const label = kind + ',' + count + ','
+  const queue = adapter.createWaitlist({ pool, scope, reserve })
+  const label = prefix + kind + ',' + count + ','
   const owners = Array.from({ length: count }, (_, i) => queue.forOwner('customer-' + i, i))
   const entries = await concurrent(count, i =>
     measure(round, label + 'join', () => owners[i].join({ ...choice, key: 'join' })))
@@ -51,7 +55,7 @@ async function race(round, kind, choice, count) {
     const input = { key, entryId: offer.entryId, revision: offer.revision }
     if (!joined) return owners.at(-1).accept(input)
     return withPostgresTransaction(pool, tx =>
-      bindOwner(tx, { scope, reserve, owner: 'customer-' + (count - 1) }).accept(input))
+      adapter.waitlistOwnerInTransaction(tx, { scope, reserve, owner: 'customer-' + (count - 1) }).accept(input))
   }
   const results = await concurrent(count, i =>
     measure(round, label + 'accept', async () => {
@@ -77,13 +81,16 @@ async function race(round, kind, choice, count) {
 }
 try {
   await installPostgres(pool)
-  await installWaitlist(pool)
+  await current.installWaitlist(pool)
   for (let round = -2; round < rounds; round++) {
+    const order = round % 2 ? variants.toReversed() : variants
     for (const [kind, choice] of Object.entries(cases)) {
-      for (const count of [1, 8, 16]) await race(round, kind, choice, count)
+      for (const count of [1, 8, 16]) {
+        for (const variant of order) await race(round, kind, choice, count, variant)
+      }
     }
   }
-  console.log('preference,clients,operation,samples,p50_ms,p95_ms')
+  console.log((baseline ? 'variant,' : '') + 'preference,clients,operation,samples,p50_ms,p95_ms')
   for (const [label, values] of times) {
     values.sort((a,b) => a - b)
     const percentile = p => values[Math.ceil(values.length * p) - 1].toFixed(2)

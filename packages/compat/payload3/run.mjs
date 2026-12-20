@@ -16,12 +16,14 @@ await mkdir('dist/contract', { recursive: true })
 await mkdir('dist/payload', { recursive: true })
 await cp('../../payload/request.js', 'dist/payload/request.js')
 for (const file of ['payload.test.js','payload-series.js','payload-waitlist.js','payload.js','payload-consumer.ts','tsconfig.json','tsconfig.payload.json',
-  'fixtures.js','transaction-lifetime.ts','outbox-recovery.ts','intent-payload.js','loopback.js','command-lock.js']) {
+  'fixtures.js','transaction-lifetime.ts','outbox-recovery.ts','intent-payload.js','loopback.js','command-lock.js','postgres-lock.ts']) {
   await cp('../../contract/' + file, 'dist/contract/' + file)
 }
 const { version } = JSON.parse(await readFile('node_modules/payload/package.json'))
 if (!version.startsWith('3.')) throw Error('Expected Payload 3')
 const options = { stdio: 'inherit', env: { ...process.env, PAYLOAD_MAJOR: '3' } }
+// Compile the adapter itself against v3 as well as checking the consumer.
+execFileSync('tsc', ['-p', 'node_modules/@akariworks/reserve-payload', '--noEmit'], options)
 execFileSync('tsc', ['-p', 'dist/contract/tsconfig.payload.json'], options)
 // Payload 3 keeps its PostgreSQL reconnect listener alive after destroy().
 execFileSync(process.execPath, ['--test', '--test-force-exit', 'dist/contract/payload.test.js'], options)

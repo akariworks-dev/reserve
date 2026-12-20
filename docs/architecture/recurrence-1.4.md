@@ -1,7 +1,7 @@
 # Projekt rezerwacji cyklicznych w Reserve 1.4
 
-[Generator](../../packages/recurrence/recurrence-preview.js) wyznacza daty i chwile UTC.
-[Podgląd dostępności](../../packages/recurrence/recurrence-availability.js) sprawdza je
+[Generator](../../packages/recurrence/src/recurrence-preview.ts) wyznacza daty i chwile UTC.
+[Podgląd dostępności](../../packages/recurrence/src/recurrence-availability.ts) sprawdza je
 w planerze bez zapisywania rezerwacji. Od wersji 1.4.0 obsługę serii udostępnia pakiet `@akariworks/reserve-recurrence`.
 Z katalogu packages po instalacji zależności wykonaj `npm run build`, a następnie
 `node --test contract/recurrence*.test.js`.
@@ -115,7 +115,7 @@ console.log(preview.available, preview.assignee)
 
 ## Zapis serii w PostgreSQL
 
-[Implementacja robocza](../../packages/recurrence/recurrence-postgres.js) wykorzystuje
+[Implementacja robocza](../../packages/recurrence/src/recurrence-postgres.ts) wykorzystuje
 `withPostgresTransaction`. Każde wystąpienie trafia do silnika jako zwykła
 rezerwacja. Wszystkie korzystają z jednej transakcji. Przy automatycznym
 przydziale blokady obejmują cały zespół kandydatów. Kolejne wizyty widzą
@@ -254,7 +254,7 @@ if (preview.available) {
   daty źródłowe i identyfikatory wizyt pozostają bez zmian. Najnowszy
   zbiorowy zapis dla danego indeksu stanowi punkt odniesienia do wykrywania
   indywidualnych wyjątków. Kolejna operacja może więc objąć te same wizyty.
-- [Podgląd](../../packages/recurrence/recurrence-move.js) czyta jedną migawkę
+- [Podgląd](../../packages/recurrence/src/recurrence-move.ts) czyta jedną migawkę
   PostgreSQL i zapisuje próbne zmiany w pamięci. Przy ocenie pojemności
   pomija stare przydziały przenoszonych wizyt i uwzględnia już zaakceptowane
   nowe przydziały. Pozwala to zająć termin zwalniany w tej samej operacji.
@@ -378,7 +378,7 @@ obejmują 1, 10 i 100 wizyt na natywnym PostgreSQL. Przy 100 wizytach liczba
 wywołań sterownika spadła ze 106 do 7 dla odczytu, z 1105 do 608 dla utworzenia,
 z 1407 do 711 dla przeniesienia i z 1207 do 610 dla anulowania.
 
-[Adapter PostgreSQL](../../packages/recurrence/postgres-batch.js) pobiera wizyty
+[Adapter PostgreSQL](../../packages/recurrence/src/postgres-batch.ts) pobiera wizyty
 jednym zapytaniem na potrzeby widoku i wstępnego wyboru blokad. Silnik sprawdza
 właściciela i ofertę dla każdej wizyty. Po uzyskaniu blokady ponownie odczytuje
 zmienianą wizytę z bazy i sprawdza jej rewizję. Transakcja zapisu może użyć

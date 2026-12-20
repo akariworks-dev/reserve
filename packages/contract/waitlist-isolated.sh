@@ -3,6 +3,8 @@
 set -euo pipefail
 minutes=${1:-1}
 [[ $minutes =~ ^[1-9][0-9]{0,3}$ ]] && (( minutes <= 1440 )) || { echo "Expected 1 to 1440 minutes" >&2; exit 2; }
+pg_version=${RESERVE_PG_VERSION-19}
+[[ $pg_version =~ ^(16|17|18|19)([.][0-9]+)?$ ]] || { echo "Expected PostgreSQL 16 through 19 with an optional minor version" >&2; exit 2; }
 cd "$(dirname "$0")/.."
 [[ -d node_modules && -f contract/waitlist-integrity.sql ]]
 mkdir -p results
@@ -16,7 +18,7 @@ root=$("${engine[@]}" info --format '{{.DockerRootDir}}')
 available=$(df -Pk "$root" | awk 'END {print $4}')
 (( available >= 10485760 )) || { echo "Need at least 10 GiB free" >&2; exit 1; }
 node_image=node:24-bookworm-slim
-pg_image=postgres:16.16-alpine
+pg_image="postgres:$pg_version-alpine"
 "${engine[@]}" image inspect --format '{{.Id}}' "$node_image" "$pg_image" > "$run/images"
 db=
 client=

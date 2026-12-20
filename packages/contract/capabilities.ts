@@ -14,6 +14,7 @@ function checkTransaction(tx: Transaction) {
 
   void queue.appendDeliveries
   void lease.event
+  void lease.deliveryWithEvent
   void delivery.queueHead
   // @ts-expect-error a lease cannot inspect or promote successors
   lease.queueHead
@@ -21,6 +22,8 @@ function checkTransaction(tx: Transaction) {
   delivery.appendDeliveries
   // @ts-expect-error delivery completion does not load the event again
   delivery.event
+  // @ts-expect-error a combined event read also belongs only to lease acquisition
+  delivery.deliveryWithEvent
   // @ts-expect-error a booking cannot edit the catalog
   booking.updateCatalog
   // @ts-expect-error catalog changes cannot write claims

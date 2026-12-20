@@ -128,6 +128,42 @@ the benchmark replays both commands for one booking, checks journal counts,
 manually dispatches one acknowledged event and verifies an empty poll.
 All checks passed on both versions. The benchmark keeps receipts intact.
 
+### Blocked backlog and physical storage
+
+Run from `packages` with built workspaces and a fresh disposable local
+`reserve_contract` database for each PostgreSQL version. Keep other writers
+off the instance. The driver requires empty deliveries, events and commands.
+It does not accept a baseline module in this mode.
+
+```sh
+node contract/outbox-benchmark.ts --backlog
+```
+
+Each of two cycles uses a new scope and 16 no-op consumers. The driver
+creates and cancels 320 bookings, including eight warmups. It checks for
+5,120 due jobs and 5,120 blocked successors before polling in batches of
+up to 100. The drain timer and query count include transaction control,
+lease acquisition, acknowledgment, promotion and the final empty poll.
+The batch count excludes that poll. Drain WAL uses cluster-wide insert
+positions. The later replay checks and retention transaction are outside
+the drain measurement.
+
+The driver verifies revision order per booking and consumer, then replays
+commands and dispatches a previously acknowledged event. Only after these
+checks does it delete the synthetic scope's acknowledgments and events in
+one transaction. It retains command receipts and replays a create/cancel
+pair again before running ordinary `VACUUM (ANALYZE)` on the two tables.
+This assumes a closed test scope with no future dispatch. See the
+[host retention rules](./integration.md#delivery-retention-and-native-index-maintenance)
+before setting a policy for live data.
+
+Each snapshot records live row counts and relation sizes in bytes.
+`pg_table_size` includes auxiliary storage such as TOAST. `pg_indexes_size`
+covers the indexes on each table. These values include allocated space
+that PostgreSQL may reuse. Compare the second cycle with the first at
+the same phase. Table-wide sizes cannot be attributed to an individual
+scope when other data exists.
+
 ## Indexed allocation replacement
 
 Run from the repository root with built packages and a fresh disposable
@@ -159,6 +195,38 @@ commands in order against the same database. Progress goes to stderr.
 ```sh
 npm run --silent benchmark:series > series.csv
 node contract/series-benchmark.js --locks > series-locks.csv
+```
+
+For a paired comparison, point `RESERVE_SERIES_BASELINE` at a trusted,
+built recurrence entry point with compatible schemas and installed dependencies.
+
+```sh
+RESERVE_SERIES_BASELINE=../../baseline/packages/recurrence/index.js \
+  npm run --silent benchmark:series > paired.csv
+```
+
+The two handlers share one process, pool, SDK and current schema installer.
+Each handler gets a fresh scope per size. The first handler alternates between
+rounds. The CSV adds a leading `variant` column with `baseline` and `current`.
+Dependencies resolve relative to each handler. Use the same dependency tree
+to isolate changes to recurrence.
+
+To compare lock observation overhead, use `RESERVE_SERIES_PROBE_BASELINE`
+with `--locks` and leave `RESERVE_SERIES_BASELINE` unset. Supply a trusted
+module exporting `lockProbe`. Each probe opens its own waiter. Both use
+the current handler and the same writer. To reproduce the comparison
+against the previous JavaScript probe, run from `packages` with the
+disposable database configured.
+
+```sh
+(
+  set -e
+  tmp=$(mktemp -d ./contract/lock-probe.XXXXXXXX)
+  trap 'rm -f "$tmp/before.js"; rmdir "$tmp"' EXIT
+  git show a0f8010:packages/contract/series-lock.js > "$tmp/before.js"
+  RESERVE_SERIES_PROBE_BASELINE="$tmp/before.js" \
+    node contract/series-benchmark.js --locks > paired-probes.csv
+)
 ```
 
 These local 1.4 development results used Node 26.14.0 on macOS arm64 with
@@ -196,7 +264,7 @@ final times and states, remaining allocations, events and outbox jobs.
 
 ### Waiting for a shared resource
 
-In a separate pass the [probe](./contract/series-lock.js) requests the same
+In a separate pass the [probe](./contract/series-lock.ts) requests the same
 staff row from a second session immediately after the writer's first catalog
 lock. The writer checks that it is blocking this session before continuing.
 Cells show **p50 / p95 wait in ms**, from PostgreSQL's `pg_locks.waitstart`
@@ -851,6 +919,12 @@ URL already set, run the following command for 3,600 measured races.
 RESERVE_WAITLIST_ROUNDS=600 node contract/waitlist-benchmark.js --joined
 ```
 
+For a paired run, set `RESERVE_WAITLIST_BASELINE` to the path of a trusted,
+built waitlist entry point. Both adapters share the pool and current schema.
+Each round alternates the order for every preference and client count.
+The CSV gains a leading `variant` column. Both adapters must support
+host transactions when using `--joined`.
+
 Each round submits one entry per client for a single place, then races the
 same number of matching workers. All clients attempt to accept the winning
 offer with different keys. Finally each client repeats the successful command.
@@ -999,9 +1073,9 @@ span all transactions within that call. An empty scan may indicate that
 another worker already holds the head lock. Never use an empty scan as a
 global signal that the queue is empty.
 
-### PostgreSQL 16 and 17 WAL and checkpoint diagnostics
+### PostgreSQL WAL and checkpoint diagnostics
 
-Use a dedicated PostgreSQL 16 or 17 instance with `track_wal_io_timing=on`.
+Use a dedicated PostgreSQL 16 through 19 instance with `track_wal_io_timing=on`.
 Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag includes
 `--diagnostic` and reads cluster counters without resetting them. Set
 `RESERVE_TEST_PG` to the disposable local database described above.
@@ -1018,7 +1092,10 @@ loaded for a separate, cumulative SQL review. The driver requires no extension.
 
 Each window includes server settings and differences in pg_stat_wal and
 checkpoint counters. The [collector](./contract/waitlist-diagnostics.ts)
-reads pg_stat_bgwriter on 16 and pg_stat_checkpointer on 17. The four
+reads pg_stat_bgwriter on 16 and pg_stat_checkpointer from 17 onward.
+On 18 and 19 it sums writes, fsyncs and their times across all WAL rows
+in pg_stat_io and checks the I/O reset timestamp separately. On 16 and
+17 these counters come from pg_stat_wal. The four
 checkpoint counters and written buffer count use the same output names
 across versions. Only 16 reports `buffers_backend` here. A reset during a
 window or a decreasing counter rejects that window. WAL bytes include setup writes within the window
@@ -1118,6 +1195,41 @@ stage detail as `p95`. With `--wal`, `postgres.tableBytes` includes indexes
 and TOAST at the end of each window. Retained scopes grow throughout the
 run. Window percentiles cannot be averaged to recover a run-wide percentile.
 
+### Comparing client and server COMMIT times
+
+For direct matches on a dedicated local PostgreSQL 16 through 19 instance,
+add `--commit-timing`. Use the same setup and final integrity check as
+above. This example requires WAL timing. Repeat with two processes and a
+fresh database.
+
+```sh
+RESERVE_PROCESSES=1 RESERVE_QUEUES=4 RESERVE_WINDOWS=3 \
+  RESERVE_WINDOW_SECONDS=10 RESERVE_RACE_INTERVAL_MS=2000 \
+  node contract/waitlist-soak.ts --wal --commit-timing > commits.jsonl
+```
+
+The driver waits for all workers to finish each operation, then reads
+`pg_stat_activity` before dispatching more work. This adds four observer
+queries per race outside the timed attempts. Keep it disabled for
+throughput comparisons. It requires direct pg connections, activity
+tracking and one checkout per attempt. It cannot be combined with `--poll`.
+
+Each window reports matched commits in `commits.n` and unmatched commits
+in `commits.missing`. Rollbacks are excluded. The observer skips reused
+backends and sessions whose last visible statement is no longer an idle
+COMMIT. Backend IDs stay internal. Each of `maxClient`, `maxServer` and
+`maxOutside` describes a single matched commit, with a client start time
+in Unix milliseconds and three durations in milliseconds.
+
+- `clientMs` spans the driver's query call through promise settlement.
+- `serverMs` uses the server's own `state_change - query_start`. It includes
+  deferred work and waits. It does not isolate a disk flush.
+- `outsideMs` is the signed difference for that call. It can include network
+  and scheduling delays, protocol overhead and clock measurement error.
+
+The two durations use separate clocks. Do not subtract independent
+percentiles or assign cluster-wide WAL counters to an individual call.
+
 ### Isolated Linux worker with 1 GiB RAM
 
 The [small worker script](./contract/waitlist-isolated.sh) runs one Node
@@ -1138,12 +1250,17 @@ Pre-pull the two images on the VM. Start with one minute from the consumer
 directory as a non-root user.
 
 ```sh
-sudo docker pull postgres:16.16-alpine
+sudo docker pull postgres:19-alpine
 sudo docker pull node:24-bookworm-slim
 sudo systemd-run --unit=reserve-soak --collect --uid="$(id -un)" \
   --working-directory="$PWD" /bin/bash contract/waitlist-isolated.sh 1
 sudo journalctl -u reserve-soak --no-pager -n 20
 ```
+
+The default image is `postgres:19-alpine`. For a comparison, pre-pull the
+matching image and add `--setenv=RESERVE_PG_VERSION=16.16` to the
+`systemd-run` options to reproduce the original 16.16 profile. The script
+accepts major versions 16 through 19 with an optional minor version.
 
 The transient service continues after SSH disconnects. Replace 1 with the
 desired duration after a successful smoke test. To stop it early, run

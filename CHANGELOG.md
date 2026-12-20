@@ -1,5 +1,14 @@
 # Reserve changelog
 
+## 1.8.0
+
+- Save one PostgreSQL round trip per successful polled delivery by reading the job and event together after the delivery lock.
+- Preserve the original transaction for Payload journals and series edits. Check waitlist holds before conversion or release.
+- Preserve the original abort reason when the SDK is interrupted while reading an HTTP error response.
+- Generate runtime package declarations from TypeScript and accept a checked-out PostgreSQL client for schema installation.
+
+[Upgrade the packages together](./packages/integration.md#moving-to-180). The experimental Payload adapter now requires 3.97.0 or 4.0.0-beta.15 with the matching database adapter. The schema and 26 HTTP operations are unchanged.
+
 ## 1.7.0
 
 - Bind a request or catalog administration to an active host transaction with [`reserve.inTransaction(tx)`](./packages/integration.md#bind-an-existing-transaction).

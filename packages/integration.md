@@ -2,11 +2,11 @@
 
 Use this guide with the [standalone engine](./README.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-170) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-180) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.7.0`.
+The stable engine and its ten companion packages share version `1.8.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,28 +21,28 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.7.0 @akariworks/reserve-postgres@1.7.0 pg@8
+npm install @akariworks/reserve@1.8.0 @akariworks/reserve-postgres@1.8.0 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.7.0
+npm install @akariworks/reserve-sdk@1.8.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental `@akariworks/reserve-payload` adapter targets Payload
-4.0.0-beta.14 with a matching database adapter. For Payload 3.86 use the shared adapter starting with 1.3.0-rc.6.
+of Payload. The experimental `@akariworks/reserve-payload` adapter supports Payload 3 and 4 beta.
+Use one of the [supported versions](./payload/README.md) with a matching database adapter.
 
 ### Build from source
 
-For the 1.7.0 source, use the [reserve-v1.7.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.7.0).
+For the 1.8.0 source, use the [reserve-v1.8.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.8.0).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.7.0.tgz ./vendor/akariworks-reserve-1.7.0.tgz ./vendor/akariworks-reserve-postgres-1.7.0.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.0.tgz ./vendor/akariworks-reserve-1.8.0.tgz ./vendor/akariworks-reserve-postgres-1.8.0.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.7.0.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.7.0 @akariworks/reserve-calendar@1.7.0 @akariworks/reserve-postgres@1.7.0
+npm install pg@8 @akariworks/reserve@1.8.0 @akariworks/reserve-calendar@1.8.0 @akariworks/reserve-postgres@1.8.0
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -349,7 +349,10 @@ one operation observation. The SDK sends one request per call.
 For an unsuccessful HTTP response the SDK throws `ReserveApiError`. Its
 `status` is the HTTP status. Its `code` is the server's string `error` field
 or `request_failed` if that field is missing, has a different type, or the
-body is not JSON. Network and abort errors propagate from `fetch`.
+body is not JSON. Network and abort errors propagate from `fetch`. If an
+abort interrupts the read of an HTTP error body, the SDK propagates the
+signal's reason. Cancelling the request does not guarantee that the server
+rolled back the command.
 
 | Operation | Execution |
 | --- | --- |
@@ -882,6 +885,19 @@ Call `build` once per consumer with its earliest unfinished job or
 any error. Wrappers that intercept individual writes should omit the
 bulk method unless they also intercept the entire batch.
 
+## Optional combined delivery read
+
+When polling, the engine can use `Transaction.deliveryWithEvent(key, eventId)`
+after the delivery lock. Return the scoped delivery state and event in one
+fresh snapshot, with `undefined` for each missing row. Never combine this
+read with the statement that waits for the advisory lock. A competing
+worker may commit an acknowledgment during the wait.
+
+The native PostgreSQL adapter supplies this method. Existing adapters use
+`delivery` and `event` separately. Wrappers that intercept either read
+should omit the optimization or provide the equivalent combined behavior.
+Manual dispatch and acknowledgment still use the original methods.
+
 ## Recover stopped deliveries
 
 Queued jobs default to eight failed sends per cycle. The first retry waits 750–1000 ms.
@@ -1071,6 +1087,23 @@ promotion updates the deadline. Watch sustained retries and blocked revisions al
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
 
+## Moving to 1.8.0
+
+Upgrade the Reserve packages you use together, including workers. Existing
+1.7 databases need no schema migration. All 26 HTTP operations are unchanged.
+
+- The experimental [Payload adapter](../docs/payload.md) requires exactly
+  Payload 3.97.0 or 4.0.0-beta.15. Install the SQL adapter at the same
+  version as the CMS. Check these peers before changing your lockfile.
+- Native PostgreSQL polling reads the job and event together after the
+  delivery lock. Custom adapters can keep separate reads. See the
+  [optional storage method](./integration.md#optional-combined-delivery-read).
+- The SDK preserves cancellation during an HTTP error body read. Handle
+  aborts separately from HTTP errors. Retry writes with the original key
+  and intent if their outcome is unknown.
+- The waitlist checks the stored hold before conversion or release. Check
+  inconsistent records before retrying instead of creating another hold.
+
 ## Moving to 1.7.0
 
 Upgrade the Reserve packages you use together, including workers. The
@@ -1136,7 +1169,7 @@ Provide a separate series authorizer and use the SDK entry point `@akariworks/re
 
 Upgrade installed Reserve packages together and refresh your lockfile. Calendar integration is opt-in. Configure snapshot refresh before requiring fresh coverage at checkout. Enable the outbox worker separately for exports. Reserve remains the source of truth for bookings.
 
-The experimental Payload adapter supports Payload 3.86 and 4 beta. Follow the [migration guide](https://akariworks.dev/reserve/legacy/) if you use the archived plugin.
+The experimental Payload adapter supports Payload 3 and 4 beta. Follow the [migration guide](https://akariworks.dev/reserve/legacy/) if you use the archived plugin.
 
 ## Moving to 1.2.0
 

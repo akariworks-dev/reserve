@@ -1,0 +1,200 @@
+import type { Reserve } from '@akariworks/reserve'
+import type { Receipt } from '@akariworks/reserve-contracts'
+import type { Closed, EntryChange, Join, Offer, Waiting, WaitlistEntry } from '@akariworks/reserve-contracts/waitlist'
+import type { Journal } from './adapter.js'
+import type { OwnerQueue, Waitlist, WaitlistOptions } from './options.js'
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { createReserveFactory } from '@akariworks/reserve'
+import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
+import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
+import { delivery } from './delivery.js'
+
+export type EntryEvent = Parameters<Journal['enqueue']>[0]
+export type NativeJournal = Omit<Journal, 'insert' | 'save' | 'enqueue'> & {
+  tryNext: Journal['next']
+  insert(event: EntryEvent, ...args: Parameters<Journal['insert']>): Promise<void>
+  save(event: EntryEvent, ...args: Parameters<Journal['save']>): Promise<void>
+}
+
+type Transaction = Journal | NativeJournal
+type Engine = (owner: string) => { api: ReturnType<Reserve['forRequest']>; timezone: string }
+type Held = Receipt & { status: 'held'; expiresAt: number }
+
+function checkHold(hold: Receipt | null | undefined, offer?: Offer): asserts hold is Held {
+  if (hold?.status !== 'held' || !Number.isSafeInteger(hold.expiresAt) || (offer && hold.expiresAt !== offer.expiresAt))
+    throw new Error('Inconsistent waitlist offer')
+}
+
+function eventFor(state: WaitlistEntry): EntryEvent {
+  const { entryId, revision, status } = state
+  return { eventId: randomUUID(), entryId, revision, status, expiresAt: state.status === 'offered' ? state.expiresAt : null }
+}
+
+export function bindQueue(
+  { scope, reserve = {}, context = () => ({}), webhook }: WaitlistOptions,
+  transaction: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>,
+): Waitlist {
+  id(scope)
+  const bind = createReserveFactory(reserve)
+  const readClock = reserve.clock ?? Date.now
+  function clock(offset = 0) {
+    const now = readClock()
+    requireThat(Number.isSafeInteger(now) && Number.isSafeInteger(now + offset), 'invalid_clock')
+    return now + offset
+  }
+  function command<T>(actor: string, key: string, intent: object,
+    work: (tx: Transaction, engine: Engine) => Promise<T>): Promise<T> {
+    id(key)
+    return transaction(async tx => {
+      const prior = await tx.replay(actor, key)
+      if (prior) {
+        requireThat(isDeepStrictEqual(prior.intent, intent), 'key_reused', 409)
+        // The journal stores heterogeneous results. The exact action and intent select T.
+        return prior.receipt as T
+      }
+      function engine(owner: string) {
+        const request = context(owner)
+        requireThat(request && typeof request === 'object' && !('then' in request && request.then), 'invalid_context')
+        const api = bind(() => tx.store).forRequest({ ...request, scope, owner, principal: owner })
+        return { api, timezone: request.timezone ?? 'UTC' }
+      }
+      const result = await work(tx, engine)
+      if (result !== null) await tx.record(actor, key, intent, result)
+      return result
+    })
+  }
+
+  async function save<T extends Exclude<WaitlistEntry, Waiting>>(tx: Transaction, state: T,
+    ...args: T extends Offer ? [Held] : []): Promise<T> {
+    const event = eventFor(state)
+    const hold = args[0] ?? null
+    if ('enqueue' in tx) {
+      await tx.save(state, hold)
+      await tx.enqueue(event)
+    } else await tx.save(event, state, hold)
+    return state
+  }
+
+  function forOwner(owner: string, priority = 0): OwnerQueue {
+    id(owner)
+    requireThat(Number.isInteger(priority) && Math.abs(priority) <= 2147483647)
+    async function read(tx: Transaction, entryId: string, lock: boolean) {
+      const row = await tx.read(owner, id(entryId), lock)
+      requireThat(row, 'not_found', 404)
+      return row
+    }
+    function transition(action: 'accept'): OwnerQueue['accept']
+    function transition(action: 'decline'): OwnerQueue['decline']
+    function transition(action: 'leave'): OwnerQueue['leave']
+    function transition(action: 'accept' | 'decline' | 'leave') {
+      return async (input: EntryChange) => {
+        fields(input, ['entryId', 'revision', 'key'])
+        const { entryId, revision, key } = input
+        id(entryId)
+        requireThat(Number.isSafeInteger(revision) && revision > 0)
+        return command(owner, key, { action, entryId, revision }, async (tx, engine) => {
+          const { state, hold } = await read(tx, entryId, true)
+          requireThat(state.revision === revision, 'stale_revision', 409)
+          const next = { entryId, ...choiceOf(state), revision: revision + 1 }
+          if (state.status === 'waiting' && action === 'leave')
+            return save(tx, { ...next, status: 'withdrawn' })
+          requireThat(state.status === 'offered', 'invalid_transition', 409)
+          checkHold(hold, state)
+          requireThat(clock() < hold.expiresAt, 'offer_expired', 409)
+          const request = { id: hold.id, revision: hold.revision, key: randomUUID() }
+          const { api } = engine(owner)
+          if (action === 'accept') {
+            const booking = await api.holds.convert(request)
+            return save(tx, { entryId, plan: state.plan, revision: revision + 1, status: 'accepted', booking })
+          }
+          await api.holds.release(request)
+          return save(tx, { ...next, status: action === 'leave' ? 'withdrawn' : 'declined' })
+        })
+      }
+    }
+    return {
+      async join(input) {
+        const choice = preference(input)
+        return command(owner, input.key, { action: 'join', ...choice }, async tx => {
+          const joined = clock()
+          const due = deadline(choice)
+          requireThat(due > joined, 'visit_started', 409)
+          const state: Waiting = { entryId: randomUUID(), ...choice, revision: 1, status: 'waiting' }
+          const event = eventFor(state)
+          const queue = queueId(choice)
+          if ('enqueue' in tx) {
+            await tx.insert(state, owner, queue, priority, joined, due)
+            await tx.enqueue(event)
+          } else await tx.insert(event, state, owner, queue, priority, joined, due)
+          return state
+        })
+      },
+      get: entryId => transaction(async tx => (await read(tx, entryId, false)).state),
+      accept: transition('accept'),
+      decline: transition('decline'),
+      leave: transition('leave'),
+    }
+  }
+
+  async function matchEntry(input: Join, polling: boolean): Promise<Offer | null> {
+    const choice = preference(input)
+    try {
+      return await command('', input.key, { action: 'match', ...choice }, async (tx, engine) => {
+        const queue = queueId(choice)
+        const row = polling && 'tryNext' in tx && typeof tx.tryNext === 'function'
+          ? await tx.tryNext(queue, clock())
+          : await tx.next(queue, clock())
+        if (!row) return null
+        const { api, timezone } = engine(row.owner)
+        const plan = await selectPlan(row.state, api, timezone, clock())
+        if (!plan) return null
+        const hold = await api.holds.create({ plan, key: randomUUID() })
+        checkHold(hold)
+        return save(tx, { entryId: row.state.entryId, plan, status: 'offered',
+          revision: row.state.revision + 1, expiresAt: hold.expiresAt }, hold)
+      })
+    } catch (error) {
+      // A failed engine command aborts the joined transaction. Retry only after rollback.
+      if (error instanceof ReservationError && error.code === 'slot_taken') return null
+      throw error
+    }
+  }
+
+  async function expire(input: Parameters<Waitlist['expire']>[0]) {
+    fields(input, ['key', 'limit'])
+    const limit = input.limit ?? 50
+    requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
+    return command('', input.key, { action: 'expire', limit }, tx => expireDue(tx, limit))
+  }
+
+  async function expireDue(tx: Transaction, limit: number) {
+    const expired: Closed<'expired'>[] = []
+    for (const { state } of await tx.due(clock(), limit)) {
+      expired.push(await save(tx, { entryId: state.entryId, ...choiceOf(state),
+        revision: state.revision + 1, status: 'expired' }))
+    }
+    return expired
+  }
+
+  async function poll({ after = '', limit = 25 } = {}) {
+    requireThat(typeof after === 'string' && (after === '' || /^[a-f0-9]{64}$/.test(after)))
+    requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
+    const expired = await transaction(tx => expireDue(tx, limit))
+    const rows = await transaction(tx => tx.page(after, clock(), limit))
+    const offers = []
+    const errors = []
+    for (const { queue, state } of rows) {
+      try {
+        const offer = await matchEntry({ key: randomUUID(), ...choiceOf(state) }, true)
+        if (offer) offers.push(offer)
+      } catch (error) {
+        if (!(error instanceof ReservationError)) throw error
+        errors.push({ queue, code: error.code })
+      }
+    }
+    return { expired, offers, errors, after: rows.length === limit ? rows[limit - 1].queue : null }
+  }
+
+  return { forOwner, match: input => matchEntry(input, false), expire, poll, drain: delivery(transaction, scope, clock, webhook) }
+}

@@ -1,0 +1,159 @@
+import type {
+  Catalog, Claim, CommandRecord, DeliveryJob, DeliveryState, Reader,
+  ReservationEvent, Storage, Transaction,
+} from '@akariworks/reserve/storage'
+import { ReservationError } from '@akariworks/reserve-contracts'
+
+// A serialized, copy-on-write store. Instances are isolated per scope.
+export function memoryStorage(seed: Catalog & {
+  beforeEnqueue?: (event: ReservationEvent) => void | Promise<void>
+  onRead?: (name: string) => void
+}): Storage & {
+  inspect(): { claims: Map<string, Claim>; commands: Map<string, CommandRecord>; events: ReservationEvent[]; deliveries: Map<string, DeliveryState> }
+} {
+  const { resources, services, beforeEnqueue, onRead } = seed
+  const copy = structuredClone
+  let state = {
+    claims: new Map<string, Claim>(),
+    commands: new Map<string, CommandRecord>(),
+    events: Array<ReservationEvent>(),
+    deliveries: new Map<string, DeliveryState>(),
+  }
+  let catalog = { services, resources }
+  let tail: Promise<unknown> = Promise.resolve()
+  const select = <T extends { id: string }>(rows: T[], ids: string[]) => new Map(copy(rows.filter(row => ids.includes(row.id))).map(r => [r.id, r]))
+  function reader(get: () => typeof state, data: () => Catalog): Reader {
+    return {
+      ownerClaims: async actor => copy([...get().claims.values()].filter(c => c.actor === actor)),
+      claim: async key => copy(get().claims.get(key)),
+      services: async ids => { onRead?.('services'); return select(data().services, ids) },
+      resources: async ids => { onRead?.('resources'); return select(data().resources, ids) },
+      async busy(ids, from, to, now, exclude?: string | Set<string>) {
+        onRead?.('busy')
+        const result = []
+        for (const claim of get().claims.values()) {
+          if ((exclude instanceof Set ? exclude.has(claim.id) : claim.id === exclude) || ['released', 'cancelled'].includes(claim.status) ||
+            (claim.expiresAt !== null && claim.expiresAt <= now)) continue
+          for (const line of claim.lines) {
+            if (ids.includes(line.resource) && line.blockedStart < to && line.blockedEnd > from) {
+              result.push({ ...copy(line), expiresAt: claim.expiresAt })
+            }
+          }
+        }
+        return result
+      },
+    }
+  }
+  return {
+    ...reader(() => state, () => catalog),
+    inspect: () => copy(state),
+    transaction(work) {
+      const job = tail.then(async () => {
+        const draft = copy(state)
+        let changes: Catalog | undefined
+        function edit<K extends keyof Catalog>(kind: K): Catalog[K][number][] {
+          return (changes ??= copy(catalog))[kind]
+        }
+        const jobs = () => [...draft.deliveries.values()].flatMap(row => 'job' in row && row.job ? [row.job] : [])
+        let active = true
+        function checkActive() {
+          if (!active) throw new ReservationError('transaction_lost', 503)
+        }
+        const tx = {
+          ...reader(() => draft, () => changes ?? catalog),
+          // The transaction queue already serializes all keys and catalog edits.
+          lock: async () => {},
+          lockCommand: async () => {},
+          lockKey: async () => {},
+          queueHead: async (consumer, claimId) => copy(jobs()
+            .filter(job => job.consumer === consumer && job.claimId === claimId)
+            .sort((a,b) => a.revision - b.revision)[0]),
+          dueDeliveries: async (names, now, limit) => copy(jobs()
+            .filter((job): job is DeliveryJob & { dueAt: number } => names.includes(job.consumer) && job.dueAt !== null && job.dueAt <= now)
+            .sort((a,b) => a.dueAt - b.dueAt)
+            .slice(0,limit)),
+          deadLetters: async (consumer,limit) => copy([...draft.deliveries.values()]
+            .flatMap(row => row.status === 'dead' && row.job.consumer === consumer ? [row.job.dead] : [])
+            .sort((a, b) => a.stoppedAt - b.stoppedAt)
+            .slice(0, limit)),
+          async outboxStats(consumer, now) {
+            let dead=0, firstFailedAt=null
+            let pending = 0, blocked = 0, due = 0, leased = 0, retrying = 0, earliestDueAt = null
+            for (const row of draft.deliveries.values()) {
+              if (!('job' in row) || row.job?.consumer !== consumer) continue
+              const { job, status } = row
+              pending++
+              if (job.firstFailedAt != null && (firstFailedAt===null || job.firstFailedAt<firstFailedAt)) firstFailedAt=job.firstFailedAt
+              if(status==='dead'){ dead++; continue }
+              if (status === 'retry') retrying++
+              if (job.dueAt === null) {
+                blocked++
+                continue
+              }
+              if (job.dueAt <= now) due++
+              else if (status === 'leased') leased++
+              if (earliestDueAt === null || job.dueAt < earliestDueAt) earliestDueAt = job.dueAt
+            }
+            return { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt }
+          },
+          event: async id => copy(draft.events.find(e => e.eventId === id)),
+          delivery: async key => copy(draft.deliveries.get(key)),
+          setDelivery: async (key, state) => { draft.deliveries.set(key, copy(state)) },
+          command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
+          async save(claim) {
+            const previous = draft.claims.get(claim.id)
+            if (claim.revision !== (previous?.revision ?? 0) + 1)
+              throw new ReservationError('stale_revision', 409)
+            draft.claims.set(claim.id, copy(claim))
+          },
+          record: async (actor, key, row) => { draft.commands.set(JSON.stringify([actor, key]), copy(row)) },
+          async enqueue(event) {
+            await beforeEnqueue?.(event)
+            checkActive()
+            draft.events.push(copy(event))
+          },
+          async insertCatalog(kind, row) {
+            const rows = edit(kind)
+            if (rows.some(r => r.id === row.id)) throw new ReservationError('catalog_changed', 409)
+            rows.push(copy(row))
+          },
+          updateCatalog: async (kind, row) => {
+            const rows = edit(kind)
+            const index = rows.findIndex(r => r.id === row.id)
+            if (index < 0) throw new ReservationError('catalog_changed', 409)
+            rows[index] = copy(row)
+          },
+          replaceSchedules: async (resourceId, schedules, revision) => {
+            const row = edit('resources').find(r => r.id === resourceId)
+            if (!row || (row.scheduleRevision ?? 0) !== revision) throw new ReservationError('stale_schedule', 409)
+            row.schedules = copy(schedules)
+            row.scheduleRevision = revision + 1
+            return row.scheduleRevision
+          },
+        } satisfies Transaction
+        // Guard the methods themselves so destructuring cannot bypass expiry.
+        function checked(method: (...args: never[]) => unknown) {
+          return async (...args: never[]) => {
+            checkActive()
+            return method(...args)
+          }
+        }
+        for (const [name, method] of Object.entries(tx)) {
+          Object.defineProperty(tx, name, { value: checked(method) })
+        }
+        try {
+          const result = await work(tx)
+          state = draft
+          if (changes) catalog = changes
+          return result
+        } finally {
+          active = false
+        }
+      })
+      tail = job.catch(() => {})
+      return job
+    },
+  }
+}
+
+export { verifyStorage } from './storage.js'

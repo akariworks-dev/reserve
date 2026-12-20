@@ -1,5 +1,5 @@
-// Wrap only the benchmark checkout. SQL text, arguments and identifiers never
-// leave this function. Statement durations include transport and scheduling.
+// Wrap only the benchmark checkout. No SQL, parameters or backend IDs
+// are included in the benchmark output. Statement durations include transport and scheduling.
 
 import type { Pool } from 'pg'
 
@@ -23,12 +23,21 @@ function phase(sql: string): Phase {
   return 'otherSql'
 }
 
-function measuredPool(pool: Pool, sample: Stages) {
+type Trace = { backend?: number; startedAt?: number }
+
+function measuredPool(pool: Pool, sample: Stages, trace?: Trace) {
   return {
     query: pool.query.bind(pool),
     async connect() {
       const start = performance.now()
       const client = await pool.connect()
+      if (trace) {
+        if (sample.checkout !== undefined || !('processID' in client) || typeof client.processID !== 'number') {
+          client.release()
+          throw Error('Commit tracing requires one identifiable checkout per attempt')
+        }
+        trace.backend = client.processID
+      }
       sample.checkout = (sample.checkout ?? 0) + performance.now() - start
       return {
         on: client.on.bind(client),
@@ -36,6 +45,10 @@ function measuredPool(pool: Pool, sample: Stages) {
         release: client.release.bind(client),
         async query(sql: string, values?: unknown[]) {
           const key = phase(sql)
+          if (trace && key === 'commit') {
+            if (trace.startedAt !== undefined) throw Error('Commit tracing requires a single transaction')
+            trace.startedAt = Date.now()
+          }
           const before = performance.now()
           try {
             return await client.query(sql, values)
@@ -55,14 +68,16 @@ export async function measureAttempt<T>(
   work: (pool: DiagnosticPool) => Promise<T>,
   pool: Pool,
   diagnostic: boolean,
+  traceCommits = false,
 ) {
+  const trace: Trace | undefined = traceCommits ? {} : undefined
   const stages: Stages = {}
   const start = performance.now()
-  const value = await work(diagnostic ? measuredPool(pool, stages) : pool)
+  const value = await work(diagnostic || trace ? measuredPool(pool, stages, trace) : pool)
   const total = performance.now() - start
   const outcome = operation === 'accept' ? (value ? 'accepted' : 'stale_revision')
     : operation === 'match' ? (value ? 'offer' : 'empty') : 'success'
-  return { value, outcome, total, stages }
+  return { value, outcome, total, stages, trace }
 }
 
 // Per-phase percentiles describe calls that executed that phase. They do
@@ -122,8 +137,8 @@ export async function postgresWindow(pool: Pool) {
       current_setting('synchronous_commit') AS synchronous_commit,
       current_setting('fsync') AS fsync`)
   const major = Math.floor(Number(settings.version) / 10000)
-  if (![16, 17].includes(major) || settings.timing !== 'on')
-    throw Error('Use PostgreSQL 16 or 17 with track_wal_io_timing enabled for --wal')
+  if (![16, 17, 18, 19].includes(major) || settings.timing !== 'on')
+    throw Error('Use PostgreSQL 16 through 19 with track_wal_io_timing enabled for --wal')
   const checkpoints = major === 16
     ? `checkpoints_timed, checkpoints_req, checkpoint_write_time, checkpoint_sync_time,
        buffers_checkpoint, buffers_backend, b.stats_reset::text AS writer_reset
@@ -132,10 +147,18 @@ export async function postgresWindow(pool: Pool) {
        write_time AS checkpoint_write_time, sync_time AS checkpoint_sync_time,
        buffers_written AS buffers_checkpoint, c.stats_reset::text AS writer_reset
        FROM pg_stat_wal w CROSS JOIN pg_stat_checkpointer c`
+  // Since 18 the I/O counters span multiple backend types and contexts.
+  const io = major >= 18 ? `CROSS JOIN (
+    SELECT sum(writes) AS wal_write, sum(fsyncs) AS wal_sync,
+      sum(write_time) AS wal_write_time, sum(fsync_time) AS wal_sync_time,
+      max(stats_reset)::text AS io_reset
+    FROM pg_stat_io WHERE object = 'wal'
+  ) io` : ''
   async function snapshot() {
     const { rows: [row] } = await pool.query(`
       SELECT wal_records, wal_fpi, wal_bytes, wal_buffers_full, wal_write, wal_sync,
-        wal_write_time, wal_sync_time, w.stats_reset::text AS wal_reset, ${checkpoints}`)
+        wal_write_time, wal_sync_time, w.stats_reset::text AS wal_reset,
+        ${io ? 'io_reset,' : ''} ${checkpoints} ${io}`)
     return row
   }
   const start = await snapshot()
@@ -156,5 +179,56 @@ export async function postgresWindow(pool: Pool) {
       delta[key] = value
     }
     return { settings, delta }
+  }
+}
+
+type CommitSample = {
+  operation: string
+  outcome: string
+  startedAt: number
+  clientMs: number
+  serverMs: number
+  outsideMs: number
+}
+
+export type CommitSummary = {
+  n: number
+  missing: number
+  maxClient?: CommitSample
+  maxServer?: CommitSample
+  maxOutside?: CommitSample
+}
+
+// Read the last statement only at a barrier between batches. A backend used
+// twice in one batch cannot identify both operations, so discard both matches.
+export async function commitTimes(
+  observer: Pool, application: string, operation: string,
+  attempts: { stages: Stages; trace?: Trace; outcome: string }[],
+  summary: CommitSummary,
+) {
+  const counts = new Map<number, number>()
+  for (const { trace } of attempts) {
+    if (!trace?.backend) throw Error('Missing backend for commit tracing')
+    counts.set(trace.backend, (counts.get(trace.backend) ?? 0) + 1)
+  }
+  const { rows } = await observer.query<{ pid: number; ms: number }>(`
+    SELECT pid, extract(epoch FROM state_change - query_start)::float8 * 1000 AS ms
+    FROM pg_stat_activity
+    WHERE application_name = $1 AND state = 'idle' AND query = 'COMMIT'
+      AND state_change >= query_start`, [application])
+  const server = new Map(rows.map(row => [row.pid, row.ms]))
+  for (const { stages, trace, outcome } of attempts) {
+    const clientMs = stages.commit
+    if (clientMs === undefined) continue
+    const serverMs = trace?.backend && server.get(trace.backend)
+    if (!trace?.backend || counts.get(trace.backend) !== 1 || serverMs === undefined || trace.startedAt === undefined) {
+      summary.missing++
+      continue
+    }
+    const sample = { operation, outcome, startedAt: trace.startedAt, clientMs, serverMs, outsideMs: clientMs - serverMs }
+    summary.n++
+    if (!summary.maxClient || clientMs > summary.maxClient.clientMs) summary.maxClient = sample
+    if (!summary.maxServer || serverMs > summary.maxServer.serverMs) summary.maxServer = sample
+    if (!summary.maxOutside || sample.outsideMs > summary.maxOutside.outsideMs) summary.maxOutside = sample
   }
 }

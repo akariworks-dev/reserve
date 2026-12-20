@@ -278,3 +278,34 @@ test('SDK errors keep the HTTP status and a string code even for nonstandard res
     })
   }
 })
+
+test('SDK preserves cancellation while reading an HTTP error body', async () => {
+  const controller = new AbortController()
+  const reason = new Error('navigation cancelled')
+  const client = createReserveClient({
+    fetch: async (_, { signal }) => {
+      assert.equal(signal, controller.signal)
+      return new Response(new ReadableStream({
+        pull(stream) {
+          controller.abort(reason)
+          stream.error(signal.reason)
+        },
+      }, { highWaterMark: 0 }), { status: 409 })
+    },
+  })
+  await assert.rejects(client.bookings.create(input, controller.signal), error => error === reason)
+})
+
+test('SDK errors only expose integer occurrence indices', async () => {
+  for (const occurrence of [0, 3, 0.5, '2', null]) {
+    const client = createReserveClient({
+      fetch: async () => Response.json({ error: 'slot_taken', occurrence }, { status: 409 }),
+    })
+    await assert.rejects(client.bookings.create(input), error => {
+      assert.ok(error instanceof ReserveApiError)
+      assert.equal(Object.hasOwn(error, 'occurrence'), Number.isInteger(occurrence))
+      if (Number.isInteger(occurrence)) assert.equal(error.occurrence, occurrence)
+      return true
+    })
+  }
+})

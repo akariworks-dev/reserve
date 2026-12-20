@@ -291,3 +291,28 @@ test('one preview reuses catalog reads while each occurrence checks live occupan
   assert.deepEqual(reasons(fresh), Array(3).fill('resource_unavailable'))
   assert.deepEqual(reads, { services: 2, resources: 2, busy: 103 })
 })
+
+test('series preview, creation and replay keep the journal transaction receiver', async () => {
+  class Host {
+    #saved
+    scope = 'series'
+    get actor() { return 'owner' }
+    clock = clock
+    storage = memoryStorage(catalog())
+    async transaction(readOnly, work) {
+      if (readOnly) return work({ store: this.storage })
+      return this.storage.transaction(tx => work({
+        store: { ...tx, joined: true, transaction: run => run(tx) },
+        creation: async () => this.#saved,
+        saveCreation: async (_, intent, receipt) => { this.#saved = { matches: true, receipt } },
+      }))
+    }
+  }
+  const host = new Host()
+  const command = { rule, plan, key: 'create' }
+  const preview = await executeSeries(host, 'preview', { rule, plan })
+  assert.equal(preview.available, true)
+  const created = await executeSeries(host, 'create', command)
+  assert.deepEqual(await executeSeries(host, 'create', command), created)
+  assert.equal(host.storage.inspect().claims.size, rule.count)
+})

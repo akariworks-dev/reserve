@@ -23,9 +23,10 @@
     "demo:clinic:postgres": "npm run build && node examples/clinic/postgres.js",
     "benchmark:clinic": "npm run build && node contract/clinic-soak.js",
     "prebuild": "node -e \"for (const name of require('./package.json').workspaces) require('node:fs').rmSync(name+'/dist',{recursive:true,force:true})\"",
-    "build": "tsc -p contracts && tsc -p engine/tsconfig.json && tsc -p plugin-booking-window && tsc -p plugin-webhooks && tsc -p calendar",
+    "build": "tsc -p contracts && tsc -p sdk && tsc -p engine/tsconfig.json && tsc -p postgres && tsc -p recurrence && tsc -p testing && tsc -p plugin-booking-window && tsc -p plugin-webhooks && tsc -p waitlist && tsc -p payload && tsc -p calendar",
     "check": "npm run build && tsc -p contract/tsconfig.json && tsc -p contract/tsconfig.adapters.json && tsc -p contract/tsconfig.payload.json",
     "test": "npm run check && node --test contract/*.test.js",
+    "test:postgres": "node -e \"require('node:assert')(process.env.RESERVE_TEST_PG, 'Set RESERVE_TEST_PG to a disposable local reserve_contract database')\" && node --test --test-concurrency=1 contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js contract/waitlist-diagnostics.test.js",
     "pack:local": "npm run check && node pack-local.js && node contract/archives.js",
     "benchmark:planning": "npm run build && node contract/planning-benchmark.ts",
     "benchmark:planning:postgres": "npm run build && node contract/planning-postgres.ts",
@@ -47,11 +48,11 @@
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
-    "@payloadcms/db-postgres": "4.0.0-beta.14",
-    "@payloadcms/db-sqlite": "4.0.0-beta.14",
+    "@payloadcms/db-postgres": "4.0.0-beta.15",
+    "@payloadcms/db-sqlite": "4.0.0-beta.15",
     "@types/node": "^22.19.0",
     "graphql": "^16.8.1",
-    "payload": "4.0.0-beta.14",
+    "payload": "4.0.0-beta.15",
     "pg": "8.20.0",
     "typescript": "5.9.3"
   }

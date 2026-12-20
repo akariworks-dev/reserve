@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Pool } from 'pg'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import assert from 'node:assert/strict'
-import { measureAttempt, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
+import { commitTimes, measureAttempt, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
 
 test('checkout diagnostics classify writes, locks and commit without retaining SQL or parameters', async () => {
   const client = {
@@ -40,7 +40,7 @@ test('WAL samples accept pg numeric strings and reject resets or unsupported set
     const read = await postgresWindow(pool(settings, start, { ...end, ...change }))
     await assert.rejects(read(), /reset|counter delta/)
   }
-  for (const change of [{ version: '180000' }, { timing: 'off' }]) {
+  for (const change of [{ version: '200000' }, { timing: 'off' }]) {
     await assert.rejects(postgresWindow(pool({ ...settings, ...change })), /PostgreSQL 16/)
   }
 })
@@ -71,6 +71,44 @@ test('PostgreSQL 17 checkpoint counters and large WAL values retain small change
     return { rows: [responses.shift()] }
   } })
   assert.deepEqual((await finish()).delta, { wal_bytes: 1, checkpoints_req: 2 })
+})
+
+test('PostgreSQL 18 and 19 use WAL I/O counters and reject independent I/O resets', async () => {
+  for (const version of ['180007', '190000']) {
+    const start = { wal_write: '12', wal_sync: '8', wal_write_time: 2, wal_sync_time: 1, io_reset: 'first' }
+    const end = { ...start, wal_write: '17', wal_sync: '10', wal_write_time: 3, wal_sync_time: 1.5 }
+    async function window(last) {
+      const rows = [{ version, timing: 'on' }, start, last]
+      return postgresWindow({ query: async sql => {
+        if (rows.length < 3) assert.match(sql, /FROM pg_stat_io WHERE object = 'wal'/)
+        return { rows: [rows.shift()] }
+      } })
+    }
+    const finish = await window(end)
+    assert.deepEqual((await finish()).delta, { wal_write: 5, wal_sync: 2, wal_write_time: 1, wal_sync_time: .5 })
+    await assert.rejects(await window({ ...end, io_reset: 'changed' }), /reset/)
+  }
+})
+
+test('commit timing excludes reused or missing sessions without treating rollback as a commit', async () => {
+  const observer = { query: async () => ({ rows: [{ pid: 1, ms: 4 }, { pid: 2, ms: 10 }, { pid: 3, ms: 1 }] }) }
+  const attempt = (backend, commit) => ({
+    outcome: 'success', trace: { backend, startedAt: 123 }, stages: { commit },
+  })
+  const summary = { n: 0, missing: 0 }
+  await commitTimes(observer, 'app', 'join', [
+    attempt(1, 23), attempt(1, 22), attempt(2, 12), attempt(3, 11), attempt(4, 33), attempt(5, undefined),
+  ], summary)
+  assert.equal(summary.n, 2)
+  assert.equal(summary.missing, 3)
+  assert.deepEqual(summary.maxClient, {
+    operation: 'join', outcome: 'success', startedAt: 123, clientMs: 12, serverMs: 10, outsideMs: 2,
+  })
+  assert.equal(summary.maxServer.serverMs, 10)
+  assert.equal(summary.maxOutside.outsideMs, 10)
+  await commitTimes(observer, 'app', 'join', [attempt(4, 33)], summary)
+  assert.equal(summary.missing, 4)
+  assert.equal(summary.maxClient.clientMs, 12)
 })
 
 const connectionString = process.env.RESERVE_TEST_PG
@@ -104,7 +142,7 @@ test('a queued checkout, a blocked statement, SQL and deferred work at commit ar
           await tx.client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [application])
           await tx.client.query('SELECT pg_sleep(0.03)')
           await tx.client.query('INSERT INTO probe VALUES (1)')
-        }), worker, true)
+        }), worker, true, true)
         attempt.catch(() => {}) // Await the result after releasing the blocker.
         await sleep(30)
       } finally {
@@ -116,7 +154,18 @@ test('a queued checkout, a blocked statement, SQL and deferred work at commit ar
         await sleep(5)
       }
     })
-    const { stages, total } = await attempt
+    const result = await attempt
+    const { stages, total } = result
+    const observed = { n: 0, missing: 0 }
+    await commitTimes(observer, application, 'join', [result], observed)
+    assert.equal(observed.missing, 0)
+    assert.equal(observed.n, 1)
+    assert(observed.maxClient.serverMs >= 20, 'deferred work must be visible on the server')
+    assert.equal(observed.maxClient.clientMs, stages.commit)
+    await worker.query('SELECT 1')
+    const replaced = { n: 0, missing: 0 }
+    await commitTimes(observer, application, 'join', [result], replaced)
+    assert.deepEqual(replaced, { n: 0, missing: 1 })
     assert(ages.advisory >= 25)
     assert(waits['Lock.advisory'] >= 1)
     for (const phase of ['checkout', 'advisory', 'otherSql', 'commit']) assert(stages[phase] >= 20, phase)

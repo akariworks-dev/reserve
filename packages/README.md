@@ -1,11 +1,11 @@
 # Standalone reservation engine
 
-The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the experimental Payload 4 adapter or an in-memory test store. The shared adapter also supports Payload 3.86.0. See the [Payload guide](https://akariworks.dev/reserve/payload/).
+The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the shared experimental adapter for Payload 3 and 4 beta, or an in-memory test store. See the [Payload guide](https://akariworks.dev/reserve/payload/).
 
 Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
 
 ```sh
-npm install @akariworks/reserve@1.7.0
+npm install @akariworks/reserve@1.8.0
 ```
 
 See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
@@ -17,21 +17,21 @@ Reserve supports [waitlists](./waitlist/README.md) for individual visits, includ
 
 ## Package boundaries
 
-The 1.7.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-170) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.8.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-180) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
 | [`@akariworks/reserve-contracts`](https://www.npmjs.com/package/@akariworks/reserve-contracts) | Browser-safe protocol, plan validation and operation registry |
 | [`@akariworks/reserve`](https://www.npmjs.com/package/@akariworks/reserve) | Decisions, transactions, lifecycle and administrative operations |
 | [`@akariworks/reserve-sdk`](https://www.npmjs.com/package/@akariworks/reserve-sdk) | Fetch client using only contracts |
-| [`@akariworks/reserve-payload`](https://www.npmjs.com/package/@akariworks/reserve-payload) | Experimental Payload 4 storage and HTTP |
+| [`@akariworks/reserve-payload`](https://www.npmjs.com/package/@akariworks/reserve-payload) | Experimental Payload 3 and 4 beta storage and HTTP |
 | [`@akariworks/reserve-postgres`](https://www.npmjs.com/package/@akariworks/reserve-postgres) | Direct PostgreSQL storage and transaction integration |
 | [`@akariworks/reserve-testing`](https://www.npmjs.com/package/@akariworks/reserve-testing) | Memory adapter and shared storage contract |
 | [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 | [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
-| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.7.0 |
-| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.7.0 |
+| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.8.0 |
+| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.8.0 |
 
 ## Running the workspace
 
@@ -43,7 +43,40 @@ npm test
 npm run benchmark
 ```
 
-The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eleven local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite. For the PostgreSQL contract, provide a fresh local database named `reserve_contract` on 127.0.0.1 and set `RESERVE_TEST_PG` for `node --test contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js`. Schema push is enabled on these fixtures. Never point them at an existing application.
+The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eleven local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite.
+
+### PostgreSQL development and CI
+
+Use PostgreSQL 19 for new local fixtures. The tested compatibility range
+is 16 through 19. Use the latest maintenance release of the chosen major.
+CI exercises native storage, recurrence, waitlist and diagnostics on 16
+and 19. The 16 job also runs Payload 3 and the 19 job runs Payload 4 beta
+and the restore rehearsal. Each job has a fresh database. Keep Payload 3
+and 4 schema pushes on separate disposable databases.
+
+After building, run this example from `packages` in Bash. It binds a random
+port on loopback and removes its own container on exit. Never point the
+contracts at an application database.
+
+```bash
+(
+  set -e
+  db=$(docker run --rm -d -e POSTGRES_PASSWORD=local -e POSTGRES_DB=reserve_contract \
+    -p 127.0.0.1::5432 postgres:19-alpine)
+  trap 'docker stop "$db" >/dev/null' EXIT
+  for i in {1..60}; do
+    docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres && break
+    sleep 1
+  done
+  docker exec "$db" pg_isready -h 127.0.0.1 -U postgres
+  export RESERVE_TEST_PG="postgres://postgres:local@$(docker port "$db" 5432/tcp)/reserve_contract"
+  npm run test:postgres -- contract/payload.test.js
+)
+```
+
+Run `npm run test:postgres` alone to omit Payload. The runner serializes
+test files so schema installation does not interfere with lock observation.
+Individual tests still race independent workers.
 
 ## Review a public API change
 
@@ -95,7 +128,7 @@ is set, use a separate empty local test database for Payload schema push.
 
 ## Rehearse a PostgreSQL restore
 
-Use a fresh disposable local PostgreSQL 17 cluster. Provide a role that can
+Use a fresh disposable local PostgreSQL cluster (tested on 16 through 19). Provide a role that can
 create databases, matching `pg_dump` and `pg_restore` binaries, and OpenSSL on `PATH`.
 Build once, then run [the restore test](./contract/restore.js) from `packages/`.
 
@@ -108,8 +141,16 @@ With Docker, set `RESERVE_PG_CONTAINER` to the PostgreSQL container ID to run
 the client tools inside it. If the published port differs from the internal
 port, set `RESERVE_PG_CONTAINER_PORT` to the internal port (usually `5432`).
 
+To rehearse a major upgrade, set `RESERVE_RESTORE_PG` to a second local
+`reserve_contract` URL with its own published port. Give the target role
+permission to create databases. With Docker, set `RESERVE_RESTORE_CONTAINER`
+to the target container ID (internal port 5432). The source container
+runs pg_dump and the target runs pg_restore. Without container IDs the
+tools come from PATH. Use a disposable source because the test writes
+fixtures there. The generated restore database is dropped after verification.
+
 The test takes one logical snapshot of `reserve_core`, `reserve_series`, `reserve_waitlist` and
-`clinic`, then restores it into a temporary database on the same cluster. The
+`clinic`, then restores it into a temporary database on the selected target (by default the same cluster). The
 [series rehearsal](./contract/series-recovery.js) compares all six core tables
 and both series tables, replays creation and four edits, verifies occupied and
 released slots, then appends another revision. It checks that acknowledged
@@ -396,9 +437,9 @@ For a custom adapter implement the interfaces from `@akariworks/reserve/storage`
 
 ## Payload 4 integration
 
-**Experimental.** The adapter uses the request session in Payload 4.0.0-beta.14.
+**Experimental.** The adapter uses the Payload request session. See the [supported versions](./payload/README.md).
 Test CMS upgrades with the matching SQL adapter before moving live traffic.
-Only the Payload consumer fixture skips third-party declaration checks.
+The Payload adapter and consumer fixture skip third-party declaration checks.
 
 ```ts
 import { reservationPlugin, createPayloadStorage } from '@akariworks/reserve-payload'
@@ -424,7 +465,7 @@ The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `
 
 ### Checkout in a host transaction
 
-This example targets Payload 4.0.0-beta.14. For Payload 3.86 use createLocalReq({}, payload) instead. A server checkout can share
+This example targets Payload 4 beta. For Payload 3, import and use `createLocalReq({}, payload)` instead. A server checkout can share
 one active SQL transaction with CRM updates, consent records and the outbox.
 
 ```js

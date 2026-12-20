@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:17
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: local
           POSTGRES_DB: reserve_contract
@@ -46,8 +46,8 @@ jobs:
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
           RESERVE_PG_CONTAINER: ${{ job.services.postgres.id }}
-      # Keep schema installation out of other suites’ lock probes. Each suite still races independent sessions.
-      - run: node --test --test-concurrency=1 contract/payload.test.js contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js
+      - name: Test native contracts and Payload 4 on PostgreSQL 19
+        run: npm run test:postgres -- contract/payload.test.js
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
       - run: npm run benchmark
@@ -82,7 +82,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:17
+        image: postgres:16-alpine
         env:
           POSTGRES_PASSWORD: local
           POSTGRES_DB: reserve_contract
@@ -106,7 +106,10 @@ jobs:
       - run: npm run build
       - run: npm ci --prefix compat/payload3 --ignore-scripts
       - run: npm test --prefix compat/payload3
-      - run: npm test --prefix compat/payload3
+      - name: Test native contracts and Payload 3 on PostgreSQL 16
+        run: |
+          npm run test:postgres
+          npm test --prefix compat/payload3
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
 

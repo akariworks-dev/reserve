@@ -1,3 +1,4 @@
+import { behindLegacyLock } from './extension-lock.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
@@ -45,6 +46,20 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     }
     return { ctx, counts, single }
   }
+
+  await t.test('creation replay waits for a 1.7 series writer', async () => {
+    const { ctx, counts } = await setup()
+    const command = { ...input, key: 'series "a", 01' }
+    const receipt = await createSeries(ctx, command)
+    const before = await counts()
+    const replay = await behindLegacyLock(pool, url, client => client.query(`
+      SELECT pg_advisory_xact_lock(hashtextextended(
+        json_build_array('reserve_core.keys', $1::text, $2::text, $3::text)::text, 0))`,
+      [ctx.scope, 'series', JSON.stringify([ctx.actor, command.key])]),
+    worker => createSeries({ ...ctx, pool: worker }, command))
+    assert.deepEqual(replay, receipt)
+    assert.deepEqual(await counts(), before)
+  })
 
   await t.test('single occurrence moves recheck pending expiry after the booking write', async () => {
     const { ctx, counts } = await setup()
@@ -466,6 +481,27 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       { code: 'stale_revision' })
     assert.deepEqual(await counts(), before)
     assert.deepEqual((await previewCancellation(ctx, { seriesId })).command, command)
+  })
+
+  await t.test('batch moves compare ordered revisions and normalized destinations before writing', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const { command } = await previewSeriesMove(ctx, { seriesId, shift: { time: '11:00' } })
+    const request = { ...command, key: 'move' }
+    const before = await counts()
+    const [first, ...rest] = command.targets
+    for (const targets of [
+      command.targets.toReversed(),
+      [{ ...first, revision: first.revision + 1 }, ...rest],
+      [{ ...first, startTime: '2032-01-05T11:01Z' }, ...rest],
+    ]) {
+      await assert.rejects(rescheduleSeries(ctx, { ...request, targets }), { code: 'stale_revision' })
+      assert.deepEqual(await counts(), before)
+    }
+    const targets = [{ ...first, startTime: '2032-01-05T12:00+01:00' }, ...rest]
+    const result = await rescheduleSeries(ctx, { ...request, targets })
+    assert.equal(result.occurrences[0].startTime, first.startTime)
+    assert.deepEqual(await rescheduleSeries(ctx, request), result)
   })
 
   await t.test('shift into vacated visits, replay once, move back and cancel without creating exceptions', async () => {

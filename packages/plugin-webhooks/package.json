@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-webhooks",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "exports": {
     ".": {
@@ -13,7 +13,7 @@
     "dist"
   ],
   "dependencies": {
-    "@akariworks/reserve": "1.7.0"
+    "@akariworks/reserve": "1.8.0"
   },
   "description": "Signed webhook delivery for committed Reserve booking events.",
   "homepage": "https://akariworks.dev/reserve/",

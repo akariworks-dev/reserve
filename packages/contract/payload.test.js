@@ -28,6 +28,32 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('retained journal methods cannot start a new transaction after commit or rollback', async () => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg })
+    for (const rollback of [false, true]) {
+      let series, waitlist
+      const result = storage.seriesTransaction('customer', false, async journal => {
+        series = journal
+        waitlist = await journal.store.waitlist()
+        if (rollback) throw Error('abort')
+      })
+      if (rollback) await assert.rejects(result, /abort/)
+      else await result
+      const lost = { code: 'transaction_lost', status: 503 }
+      await assert.rejects(series.load('missing', false), lost)
+      await assert.rejects(series.load('missing', true), lost)
+      await assert.rejects(series.busy(['staff0'], 0, 100, 0, new Set()), lost)
+      await assert.rejects(series.saveCreation('late', {}, { seriesId: 'late', revision: 1, occurrences: [] }), lost)
+      await assert.rejects(waitlist.one('missing'), lost)
+      await assert.rejects(waitlist.insert({ identity: randomUUID(), kind: 'command', body: {} }), lost)
+    }
+    for (const name of ['series', 'waitlist']) {
+      const result = await payload.count({ collection: collectionPrefix + '-' + name,
+        overrideAccess: true, where: { scope: { equals: scope } } })
+      assert.equal(result.totalDocs, 0)
+    }
+  })
   await t.test('indexed reads filter expiry at the boundary without hiding rows from hooks', async t => {
     const scope = randomUUID()
     const store = createPayloadStorage(payload, { scope, layout: 'indexed' })
@@ -505,4 +531,24 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   assert.equal(view.revision, moved.revision)
   assert.deepEqual(view.plan.steps[0].resourceIds, ['staff1'])
   await assert.rejects(client({ id: 2 }).bookings.get({ id: visit.id }), { status: 404 })
+})
+
+test('Payload routes reject missing or failing JSON readers before storage access', async () => {
+  const handlers = [
+    [reservationPlugin({ authorize: () => null })({}).endpoints[0], 'invalid_input'],
+    [configureSeries('indexed').endpoints.find(route => route.path.endsWith('/series/create')), 'invalid_json'],
+    [configureWaitlist('indexed').endpoints.find(route => route.path.endsWith('/waitlist/join')), 'invalid_json'],
+  ]
+  for (const [{ handler }, code] of handlers) {
+    for (const json of [undefined, () => { throw new SyntaxError() }, async () => { throw new SyntaxError() }]) {
+      const req = {
+        json, headers: new Headers({ 'content-type': 'application/json' }),
+        user: { scope: 'clinic', principal: 'customer' }, payload: { logger: { error() {} } },
+      }
+      const response = await handler(req)
+      assert.equal(response.status, 400)
+      assert.deepEqual(await response.json(), { error: code })
+      await assert.rejects(handler({ ...req, transactionID: 1 }), { code, status: 400 })
+    }
+  }
 })

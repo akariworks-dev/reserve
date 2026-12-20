@@ -87,7 +87,7 @@ Administrator może wywołać [`catalog.check(patch)`](../../packages/integratio
 
 [Samodzielny silnik](../../packages/engine) działa jako biblioteka osadzona w aplikacji. Jego odpowiedzialność kończy się na **rozstrzygnięciu i atomowym zapisaniu prawa do zajęcia zasobów w czasie**. Aplikacja odpowiada za to, komu sprzedaje usługę, ile pobiera pieniędzy i jak komunikuje się z klientem.
 
-Planowanie, dostępność, cykl życia i katalog mają osobne moduły i wspólną granicę transakcji. Dzięki temu aplikacja może zapisać zamówienie, zgodę i rezerwację w jednej transakcji. Umożliwiają to [adapter Payload](../../packages/payload/storage.js) i [natywny adapter PostgreSQL](../../packages/postgres/index.js). Osobna usługa sieciowa wymagałaby protokołu obsługi częściowych niepowodzeń. Warto do niej wrócić, gdy kilka niezależnych aplikacji będzie sprzedawać tę samą pulę miejsc i żadna nie będzie właścicielem wspólnej bazy.
+Planowanie, dostępność, cykl życia i katalog mają osobne moduły i wspólną granicę transakcji. Dzięki temu aplikacja może zapisać zamówienie, zgodę i rezerwację w jednej transakcji. Umożliwiają to [adapter Payload](../../packages/payload/src/storage.ts) i [natywny adapter PostgreSQL](../../packages/postgres/index.js). Osobna usługa sieciowa wymagałaby protokołu obsługi częściowych niepowodzeń. Warto do niej wrócić, gdy kilka niezależnych aplikacji będzie sprzedawać tę samą pulę miejsc i żadna nie będzie właścicielem wspólnej bazy.
 
 ## Przykład, który wyznacza granicę API
 

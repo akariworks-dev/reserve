@@ -167,11 +167,11 @@ requests because hosts can resolve different policies and definitions per actor.
 
 ## Recurrence and delivery
 
-The [series preview](../../packages/recurrence/recurrence-move.js) now uses
+The [series preview](../../packages/recurrence/src/recurrence-move.ts) now uses
 the same read-only evaluation as a single reschedule preview. The version-matched
 `series-support` entry point exposes `createMovePreview` so the adapter can
 stage successful allocations with their buffers, units and expiry in a local
-[proposal index](../../packages/recurrence/proposals.js). The HTTP and SDK
+[proposal index](../../packages/recurrence/src/proposals.ts). The HTTP and SDK
 responses omit these allocations. Observers now see `bookings.previewReschedule`
 for proposed moves and `bookings.reschedule` for actual commands.
 
@@ -214,7 +214,7 @@ takeover decision. A worker finishing after takeover cannot overwrite the
 new token. Manual dispatch without a queued job retains its separate retry
 rules.
 
-The native [waitlist journal](../../packages/waitlist/index.js) locks one
+The native [waitlist journal](../../packages/waitlist/src/index.ts) locks one
 eligible event and updates its deadline, token and attempt count in one
 statement. Earlier unfinished revisions still block successors even if a
 worker skips the locked row. The [PostgreSQL test](../../packages/contract/waitlist.test.js)
@@ -454,7 +454,7 @@ calls created offers and no tuple waits were sampled. Offer p95 still varied
 from 95.15 to 22.95 ms. Each race now writes 16 offers. Removing queue
 contention alone does not ensure predictable latency.
 
-The [native poller](../../packages/waitlist/index.js) now selects one eligible
+The [native poller](../../packages/waitlist/src/index.ts) now selects one eligible
 entry before applying SKIP LOCKED to that entry alone. A locked head defers
 the entire queue until a later pass. Lower-priority owners cannot jump ahead.
 A regression test holds the first row from another session while an independent
@@ -504,7 +504,7 @@ real network remains outside this local verification.
 Two sequential local runs used fresh instances, two processes, 16 clients
 and 16 separate queues. Each run measured eight ten-second windows with
 synchronous commits and fsync enabled. See the [window results](./waitlist-wal.csv)
-and [reproduction instructions](../../packages/benchmarks.md#postgresql-16-and-17-wal-and-checkpoint-diagnostics).
+and [reproduction instructions](../../packages/benchmarks.md#postgresql-wal-and-checkpoint-diagnostics).
 
 | Checkpoint timeout | Races | Operations | Timed checkpoints | WAL bytes per race | Match p95 range (ms) | Accept p95 range (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

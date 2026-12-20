@@ -22,9 +22,9 @@ type Race = Command & {
 type Task = Race | { operation: 'stats' }
 type Attempt = Awaited<ReturnType<typeof measureAttempt<Waiting | Offer | Accepted | null>>> & { index: number }
 
-export function workers(count: number, diagnostic: boolean) {
+export function workers(count: number, diagnostic: boolean, traceCommits = false) {
   const children = Array.from({ length: count }, () =>
-    fork(new URL(import.meta.url), [String(16 / count), String(diagnostic)]))
+    fork(new URL(import.meta.url), [String(16 / count), String(diagnostic), String(traceCommits)]))
   async function dispatch(task: Task) {
     return Promise.all(children.map(async (child, worker) => {
       const { promise, resolve, reject } = Promise.withResolvers<unknown>()
@@ -65,6 +65,7 @@ export function workers(count: number, diagnostic: boolean) {
 if (import.meta.main && process.send) {
   const send = process.send.bind(process)
   const diagnostic = process.argv[3] === 'true'
+  const traceCommits = process.argv[4] === 'true'
   const delay = monitorEventLoopDelay({ resolution: 10 })
   delay.enable()
   const raw = new Pool({ connectionString: process.env.RESERVE_TEST_PG, max: Number(process.argv[2]),
@@ -108,7 +109,7 @@ if (import.meta.main && process.send) {
           throw error
         }
       }
-      tasks.push(measureAttempt(operation, work, raw, diagnostic).then(sample => ({ index, ...sample })))
+      tasks.push(measureAttempt(operation, work, raw, diagnostic, traceCommits).then(sample => ({ index, ...sample })))
     }
     send(await Promise.all(tasks))
   })

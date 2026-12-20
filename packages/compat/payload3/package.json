@@ -1,10 +1,10 @@
 {
   "dependencies": {
-    "@payloadcms/db-postgres": "3.86.0",
-    "@payloadcms/db-sqlite": "3.86.0",
+    "@payloadcms/db-postgres": "3.97.0",
+    "@payloadcms/db-sqlite": "3.97.0",
     "@types/node": "22.20.8",
     "graphql": "16.15.0",
-    "payload": "3.86.0",
+    "payload": "3.97.0",
     "typescript": "5.9.3"
   },
   "name": "reserve-payload3-contract",

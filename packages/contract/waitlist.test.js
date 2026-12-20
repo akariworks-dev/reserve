@@ -1,3 +1,4 @@
+import { behindLegacyLock } from './extension-lock.ts'
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -82,6 +83,28 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       a: queue.forOwner('a'), b: queue.forOwner('b') }
   }
 
+  await t.test('join replay waits for a 1.7 waitlist writer', async () => {
+    const { scope, reserve, a, events } = await setup()
+    const command = { key: 'join "a", 01', plan }
+    const receipt = await a.join(command)
+    const replay = await behindLegacyLock(pool, url, client => client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [JSON.stringify(['reserve_waitlist.commands', scope, 'a', command.key])]),
+    worker => createWaitlist({ pool: worker, scope, reserve }).forOwner('a').join(command))
+    assert.deepEqual(replay, receipt)
+    assert.deepEqual(await events(), ['waiting'])
+  })
+
+  await t.test('a stored plan without an optional guest count produces a normalized offer', async () => {
+    const { scope, a, match } = await setup()
+    const { entryId } = await a.join({ key: 'join', plan })
+    await pool.query(`UPDATE reserve_waitlist.entries SET state = state #- '{plan,steps,0,guestCount}'
+      WHERE scope=$1 AND entry_id=$2`, [scope, entryId])
+    const offer = await match('offer')
+    assert.equal(offer.plan.steps[0].guestCount, 1)
+    assert.deepEqual(await a.get(entryId), offer)
+  })
+
   await t.test('joined offer acceptance rolls back with host writes and replays after commit', async () => {
     const { scope, reserve, a, match, events, set } = await setup()
     await a.join({ key: 'join', plan })
@@ -103,6 +126,22 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     set(offer.expiresAt)
     assert.deepEqual(await a.accept(request), result)
     assert.deepEqual(await events(), ['waiting', 'offered', 'accepted'])
+  })
+
+  await t.test('inconsistent offer receipts abort acceptance and roll back host writes', async () => {
+    const { scope, reserve, a, match, events } = await setup()
+    await a.join({ key: 'join', plan })
+    const offer = await match('offer')
+    for (const patch of [null, { status: 'released' }, { expiresAt: offer.expiresAt + 1 }]) {
+      await assert.rejects(withPostgresTransaction(pool, async tx => {
+        await tx.client.query(`UPDATE reserve_waitlist.entries SET hold = hold || $3::jsonb
+          WHERE scope=$1 AND entry_id=$2`, [scope, offer.entryId, patch])
+        const owner = waitlistOwnerInTransaction(tx, { scope, owner: 'a', reserve })
+        await assert.rejects(owner.accept(change(offer)), { message: 'Inconsistent waitlist offer' })
+      }), { message: 'Inconsistent waitlist offer' })
+      assert.deepEqual(await events(), ['waiting', 'offered'])
+    }
+    assert.equal((await a.accept(change(offer))).status, 'accepted')
   })
 
   await t.test('caught offer failure still aborts the host transaction', async () => {

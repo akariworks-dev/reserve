@@ -8,6 +8,7 @@ import { root, manifest, workspaces, program, workspaceOf, publicApi } from './p
 const allowed = {
   engine: ['@akariworks/reserve-contracts', 'node:util'],
   contracts: [],
+  postgres: ['@akariworks/reserve/storage', 'pg'],
   calendar: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series', '@akariworks/reserve-contracts/waitlist'],
   waitlist: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
@@ -20,6 +21,19 @@ const allowed = {
   'plugin-booking-window': ['@akariworks/reserve/extensions'],
   'plugin-webhooks': ['@akariworks/reserve/extensions', 'node:crypto'],
 }
+
+test('the Payload adapter accepts exactly the two CMS versions exercised by the SQL fixtures', () => {
+  const v3 = manifest('compat/payload3').dependencies
+  const v4 = manifest('.').devDependencies
+  const peers = manifest('payload').peerDependencies
+  assert.match(v3.payload, /^3\.\d+\.\d+$/)
+  assert.match(v4.payload, /^4\.\d+\.\d+(-beta\.\d+)?$/)
+  for (const name of ['payload', '@payloadcms/db-postgres', '@payloadcms/db-sqlite']) {
+    assert.equal(v3[name], v3.payload)
+    assert.equal(v4[name], v4.payload)
+    assert.equal(peers[name], `${v3.payload} || ${v4.payload}`)
+  }
+})
 
 test('standalone imports respect package boundaries, declared dependencies and public exports', () => {
   for (const name of workspaces) {
