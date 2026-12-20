@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { proposals } from '../recurrence/proposals.js'
 import { createReservationEngine } from '@akariworks/reserve'
-import { moveOperation } from '../recurrence/recurrence-move.js'
+import { moveOperation, normalizeShift } from '../recurrence/recurrence-move.js'
 import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
@@ -97,4 +97,11 @@ test('series move delegates optional delivery reads only when available on the s
     const ctx = { api: scoped => ({ bookings: { reschedule: () => scoped.transaction(check) } }) }
     await moveOperation(ctx, { store }, [])({})
   }
+})
+
+test('series moves validate local time and fold before planning', () => {
+  for (const time of ['00:00', '23:59'])
+    assert.deepEqual(normalizeShift({ time }), { days: 0, time, fold: 'earlier' })
+  for (const [field, value] of [['time', '24:00'], ['time', '9:00'], ['fold', 'both']])
+    assert.throws(() => normalizeShift({ time: '09:00', [field]: value }), { code: 'invalid_' + field })
 })
