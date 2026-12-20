@@ -19,6 +19,7 @@
     "waitlist-diagnostics.ts",
     "waitlist-host.ts",
     "waitlist-soak.ts",
+    "waitlist-workers.ts",
     "capabilities.ts",
     "calendar-example.ts",
     "series-consumer.ts",

@@ -15,13 +15,17 @@ test('checkout diagnostics classify writes, locks and commit without retaining S
   const { stages } = await measureAttempt('match', async measured => {
     const tx = await measured.connect()
     for (const sql of ['BEGIN', 'SELECT pg_advisory_xact_lock(1)', 'SELECT 1 FOR SHARE',
+      'SELECT state FROM reserve_waitlist.entries WHERE owner_id=$2 FOR UPDATE',
+      'SELECT state FROM reserve_waitlist.entries WHERE queue=$2 FOR UPDATE SKIP LOCKED',
+      'SELECT ref FROM reserve_core.catalog FOR SHARE',
       'WITH saved AS (INSERT INTO example VALUES ($1)) SELECT 1', 'SELECT 1', 'COMMIT']) {
       await tx.query(sql, ['private-value'])
     }
     tx.release()
     return null
   }, pool, true)
-  assert.deepEqual(Object.keys(stages), ['checkout', 'begin', 'advisory', 'rowLock', 'writeSql', 'otherSql', 'commit'])
+  assert.deepEqual(Object.keys(stages), ['checkout', 'begin', 'advisory', 'rowLock',
+    'entryLock', 'queueLock', 'catalogLock', 'writeSql', 'otherSql', 'commit'])
   assert(Object.values(stages).every(n => Number.isFinite(n) && n >= 0))
 })
 

@@ -859,6 +859,12 @@ contains the total and, with `--diagnostic`, the stages of that specific call.
 They include pool checkout, BEGIN, advisory and row-locking statements, other
 SQL and COMMIT or ROLLBACK. Application work accounts for the remaining time.
 Individual stages are sums within one attempt, never sums of percentiles.
+The [lock comparison](../docs/architecture/waitlist-locks-1.7.md) separates
+queue head selection (`queueLock`), owner entry reads (`entryLock`) and
+catalog locking (`catalogLock`). Other locking statements, including expiry
+scans, retain `rowLock`. Earlier traces grouped all four under `rowLock`.
+Only sum these times within the same attempt. They include query execution,
+transport and scheduling. The classifier records no SQL or identifiers.
 With diagnostics, `latency[label].stages[phase]` gives a separate count,
 nearest-rank p50, p95, p99 and maximum in milliseconds. Each distribution
 includes only calls that reached that phase. For example, a rollback does
@@ -1071,7 +1077,7 @@ same directory. Check disk growth before extending a run.
 Prepare a standalone consumer from matching local archives. Include the
 engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
 Use a package.json with type module and copy fixtures.js, waitlist-soak.ts,
-waitlist-workers.js, waitlist-diagnostics.ts, waitlist-integrity.sql and
+waitlist-workers.ts, waitlist-diagnostics.ts, waitlist-integrity.sql and
 waitlist-isolated.sh into contract/. Keep secrets outside this directory.
 Pre-pull the two images on the VM. Start with one minute from the consumer
 directory as a non-root user.

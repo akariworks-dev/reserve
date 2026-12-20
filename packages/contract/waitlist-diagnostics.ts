@@ -3,7 +3,7 @@
 
 import type { Pool } from 'pg'
 
-type Phase = 'checkout' | 'begin' | 'commit' | 'rollback' | 'advisory' | 'rowLock' | 'writeSql' | 'otherSql'
+type Phase = 'checkout' | 'begin' | 'commit' | 'rollback' | 'advisory' | 'queueLock' | 'entryLock' | 'catalogLock' | 'rowLock' | 'writeSql' | 'otherSql'
 type Stages = Partial<Record<Phase, number>>
 
 function phase(sql: string): Phase {
@@ -11,7 +11,14 @@ function phase(sql: string): Phase {
   if (sql === 'COMMIT') return 'commit'
   if (sql === 'ROLLBACK') return 'rollback'
   if (/pg_advisory_xact_lock/i.test(sql)) return 'advisory'
-  if (/FOR (UPDATE|SHARE)/i.test(sql)) return 'rowLock'
+  if (/FOR (UPDATE|SHARE)/i.test(sql)) {
+    if (sql.includes('reserve_core.catalog')) return 'catalogLock'
+    if (sql.includes('reserve_waitlist.entries')) {
+      if (sql.includes('owner_id=$2')) return 'entryLock'
+      if (sql.includes('queue=$2')) return 'queueLock'
+    }
+    return 'rowLock'
+  }
   if (/^\s*(INSERT|UPDATE|DELETE|WITH saved AS)\b/i.test(sql)) return 'writeSql'
   return 'otherSql'
 }
@@ -41,9 +48,11 @@ function measuredPool(pool: Pool, sample: Stages) {
   }
 }
 
+export type DiagnosticPool = Pool | ReturnType<typeof measuredPool>
+
 export async function measureAttempt<T>(
   operation: string,
-  work: (pool: Pool | ReturnType<typeof measuredPool>) => Promise<T>,
+  work: (pool: DiagnosticPool) => Promise<T>,
   pool: Pool,
   diagnostic: boolean,
 ) {

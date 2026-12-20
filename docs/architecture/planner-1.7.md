@@ -269,6 +269,11 @@ The [paired PostgreSQL 17 runs](./waitlist-io-1.7.md) found 32% more WAL
 per race with a 30-second checkpoint timeout. Row-lock SQL dominated the
 slowest operation in every window. No operation exceeded 500 ms.
 
+The [waitlist lock breakdown](./waitlist-locks-1.7.md) isolates queue head
+contention in direct matches and entry contention in stale acceptances.
+Independent PostgreSQL pools verified duplicate delivery after acknowledgment
+rollback and fencing while a replacement lease is active.
+
 ### Remaining release gates
 
 1. Repeat the paced Oracle workload on constrained storage. Correlate
@@ -276,8 +281,8 @@ slowest operation in every window. No operation exceeded 500 ms.
    Preserve receipt replay and undelivered events in retention
    experiments.
 2. Reuse existing query counters and outbox observations. Measure the cost
-   of additional instrumentation and limit label cardinality. Test rollback,
-   lease takeover and duplicate delivery with multiple workers.
+   of additional instrumentation and limit label cardinality. Extend the
+   multi-worker fault checks to the core outbox adapters.
 3. Refresh Reserve Booking agent instructions against the selected API.
    Repeat Payload 3, upgrade and rollback, browser and archive checks
    following the [release procedure](../../packages/RELEASING.md).
