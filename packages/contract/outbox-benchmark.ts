@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createReserve, type Engine, type EventConsumer, type Receipt } from '@akariworks/reserve'
-import { installPostgres, createPostgresStorage } from '@akariworks/reserve-postgres'
+import { installPostgres, createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const connectionString = process.env.RESERVE_TEST_PG
@@ -13,8 +13,10 @@ assert(['postgres:', 'postgresql:'].includes(target.protocol))
 assert.equal(target.hostname, '127.0.0.1')
 assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
-const wal = process.argv.includes('--wal')
-const baseline = process.argv.slice(2).find(arg => arg !== '--wal')
+const backlog = process.argv.includes('--backlog')
+const wal = backlog || process.argv.includes('--wal')
+const baseline = process.argv.slice(2).find(arg => arg !== '--wal' && arg !== '--backlog')
+assert(!backlog || !baseline, 'Backlog measurements require one adapter on a fresh database')
 const variants: [string, typeof createPostgresStorage][] = [['current', createPostgresStorage]]
 if (baseline) variants.unshift(['baseline', (await import(baseline)).createPostgresStorage])
 let calls = 0
@@ -45,13 +47,26 @@ type Job = {
   replay?: () => Promise<void>
   times: Record<'create' | 'cancel', Sample[]>
 }
-const jobs: Job[] = []
-const rounds = 60
+const rounds = backlog ? 312 : 60
 const warmups = 8
+const commandsPerScope = 2 * (rounds + warmups)
+const fanout = 16
+const deliveriesPerScope = commandsPerScope * fanout
 try {
   await installPostgres(pool)
   console.log(process.version, (await pool.query('SHOW server_version')).rows[0].server_version)
-  for (const count of [0, 1, 4, 16]) {
+  if (backlog) await snapshot('empty', 0, 0, 0)
+  await workload(1)
+  if (backlog) await workload(2)
+} finally {
+  await pool.end()
+}
+
+async function workload(cycle: number) {
+  const jobs: Job[] = []
+  const retained = commandsPerScope * cycle
+  if (backlog) console.log('cycle', cycle)
+  for (const count of backlog ? [fanout] : [0, 1, 4, fanout]) {
     const targets = Array.from({ length: count }, (_, i) => 'target-' + i)
     for (const [name, storage] of variants) {
       const scope = randomUUID()
@@ -104,7 +119,7 @@ try {
       const samples = times[action]
       samples.sort((a,b) => a.ms-b.ms)
       assert.equal(new Set(samples.map(s => s.calls)).size, 1)
-      if (name === 'current' && count > 1) {
+      if (!backlog && name === 'current' && count > 1) {
         const single = jobs.find(job => job.name === name && job.targets.length === 1)!
         assert.ok(samples[0].calls <= single.times[action][0].calls, 'extra bulk round trips')
       }
@@ -116,10 +131,10 @@ try {
   if (wal) {
     const { rows } = await pool.query("SELECT pg_relation_size('reserve_core.deliveries_due') AS bytes")
     console.log('due_index_bytes', rows[0].bytes)
+    if (backlog) await snapshot('queued', deliveriesPerScope, commandsPerScope, retained)
     for (const job of jobs) if (job.targets.length) await drain(job)
+    if (backlog) await retireFixture(jobs[0], retained)
   }
-} finally {
-  await pool.end()
 }
 
 async function drain({ scope, name, targets, storage, replay }: Job) {
@@ -136,15 +151,22 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
     storage: scope => storage(pool, { scope }), clock, plugins: [{ name: 'probe', consumers }],
   })
   const before = await position()
+  const start = performance.now()
+  const initialCalls = calls
   let delivered = 0
+  let batches = 0
   for (;;) {
     const result = await worker.drainOutbox!({ scope, limit: 100 })
     assert.deepEqual(result.failures, [])
     assert.equal(result.skipped, 0)
     if (!result.delivered) break
+    batches++
     delivered += result.delivered
   }
+  const elapsedMs = performance.now() - start
+  const queries = calls - initialCalls
   const bytes = Number(await position() - before)
+  if (backlog) console.log('backlog', JSON.stringify({ delivered, batches, queries, elapsedMs, walBytes: bytes }))
   assert.equal(delivered, 2 * (rounds + warmups) * targets.length)
   assert.equal(revisions.size, delivered / 2)
   assert([...revisions.values()].every(revision => revision === 2))
@@ -172,4 +194,41 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   assert.deepEqual(await worker.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
   console.log('drain', JSON.stringify({ name, consumers: targets.length, delivered, ...journal,
     walBytesPerDelivery: +(bytes / delivered).toFixed(1), retainedBodyBytes: row.body_bytes }))
+}
+
+// Only one synthetic scope has an active outbox at a time. Relation sizes include
+// reusable space. Count live rows separately from allocated bytes.
+async function snapshot(phase: string, deliveries: number, eventRows: number, commands: number) {
+  const { rows: [counts] } = await pool.query(`
+    SELECT (SELECT count(*)::int FROM reserve_core.deliveries) AS deliveries,
+      (SELECT count(*)::int FROM reserve_core.events) AS events,
+      (SELECT count(*)::int FROM reserve_core.commands) AS commands`)
+  assert.deepEqual(counts, { deliveries, events: eventRows, commands }, 'Unexpected outbox fixture size')
+  const { rows } = await pool.query<{ name: string; table_bytes: number; index_bytes: number }>(`
+    SELECT relname AS name, pg_table_size(relid)::float8 AS table_bytes,
+      pg_indexes_size(relid)::float8 AS index_bytes
+    FROM pg_stat_user_tables WHERE schemaname = 'reserve_core'
+      AND relname IN ('commands','deliveries','events') ORDER BY relname`)
+  assert.equal(rows.length, 3)
+  console.log('snapshot', JSON.stringify({ phase, counts, rows }))
+}
+
+// Only this benchmark's closed scope can be retired. No more writers, manual
+// dispatchers or external consumers exist after drain. Keep command receipts.
+async function retireFixture({ scope, replay }: Job, retained: number) {
+  assert(replay)
+  await snapshot('drained', deliveriesPerScope, commandsPerScope, retained)
+  const before = await position()
+  await withPostgresTransaction(pool, async ({ client }) => {
+    const removed = await client.query(`DELETE FROM reserve_core.deliveries
+      WHERE scope=$1 AND body->>'status'='delivered' AND NOT body ? 'job'`, [scope])
+    assert.equal(removed.rowCount, deliveriesPerScope)
+    const retired = await client.query('DELETE FROM reserve_core.events WHERE scope=$1', [scope])
+    assert.equal(retired.rowCount, commandsPerScope)
+  })
+  console.log('retire_wal_bytes', Number(await position() - before))
+  await replay()
+  await snapshot('retired', 0, 0, retained)
+  await pool.query('VACUUM (ANALYZE) reserve_core.deliveries, reserve_core.events')
+  await snapshot('vacuumed', 0, 0, retained)
 }

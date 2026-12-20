@@ -128,6 +128,42 @@ the benchmark replays both commands for one booking, checks journal counts,
 manually dispatches one acknowledged event and verifies an empty poll.
 All checks passed on both versions. The benchmark keeps receipts intact.
 
+### Blocked backlog and physical storage
+
+Run from `packages` with built workspaces and a fresh disposable local
+`reserve_contract` database for each PostgreSQL version. Keep other writers
+off the instance. The driver requires empty deliveries, events and commands.
+It does not accept a baseline module in this mode.
+
+```sh
+node contract/outbox-benchmark.ts --backlog
+```
+
+Each of two cycles uses a new scope and 16 no-op consumers. The driver
+creates and cancels 320 bookings, including eight warmups. It checks for
+5,120 due jobs and 5,120 blocked successors before polling in batches of
+up to 100. The drain timer and query count include transaction control,
+lease acquisition, acknowledgment, promotion and the final empty poll.
+The batch count excludes that poll. Drain WAL uses cluster-wide insert
+positions. The later replay checks and retention transaction are outside
+the drain measurement.
+
+The driver verifies revision order per booking and consumer, then replays
+commands and dispatches a previously acknowledged event. Only after these
+checks does it delete the synthetic scope's acknowledgments and events in
+one transaction. It retains command receipts and replays a create/cancel
+pair again before running ordinary `VACUUM (ANALYZE)` on the two tables.
+This assumes a closed test scope with no future dispatch. See the
+[host retention rules](./integration.md#delivery-retention-and-native-index-maintenance)
+before setting a policy for live data.
+
+Each snapshot records live row counts and relation sizes in bytes.
+`pg_table_size` includes auxiliary storage such as TOAST. `pg_indexes_size`
+covers the indexes on each table. These values include allocated space
+that PostgreSQL may reuse. Compare the second cycle with the first at
+the same phase. Table-wide sizes cannot be attributed to an individual
+scope when other data exists.
+
 ## Indexed allocation replacement
 
 Run from the repository root with built packages and a fresh disposable
