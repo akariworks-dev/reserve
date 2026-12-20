@@ -1,0 +1,135 @@
+# Reserve 1.7 roadmap and availability audit
+
+## Baseline and scope
+
+The stable source is `reserve-v1.6.0` at `432936d`. Merge `92b488c` preserves
+the 15 research commits through `b7666e3`. Its diff against the release
+splits as follows. Counts include declarations with their packages and
+the public API snapshot with contract tests.
+
+| Area | Files | Added | Removed |
+| --- | ---: | ---: | ---: |
+| Runtime and package types | 38 | 529 | 417 |
+| Contract checks and fixtures | 11 | 267 | 21 |
+| Benchmarks and measurement scripts | 5 | 341 | 4 |
+| Documentation and result files | 9 | 1170 | 6 |
+| Private experiments | 17 | 1254 | 0 |
+
+Review the PostgreSQL writes, Payload deletion hooks, series catalog reuse,
+waitlist boundaries and transaction types independently of the private
+[API trials](./api-core.md). Keep all 11 public workspaces. Neither API 2.0
+nor payments is a release input. The planner change below adds no public
+export, schema change, new dependency or storage method.
+
+## How decisions are made
+
+| Path | Preparation and safeguards |
+| --- | --- |
+| search | Resolve one service, alternatives and required pools. Intersect constrained shifts and advance from the common grid anchor. Only fixed same-day slots without a move policy can reuse a template. Other cases use the full decision. |
+| check and evaluate | Both call exact. A check builds one visit. Preparation validates distinct services, resolves duration, expands mandatory pools once per step and computes the buffered envelope. Assessment tests the complete plan. |
+| findPlans | Resolve the graph, deduplicate catalog keys and reject statically ineligible groups. Build chronological candidate indexes lazily. Check partial capacity before descending. Apply full policies only to complete plans. Preserve equal-time alternatives until a plan succeeds. |
+| Booking and holds | Discover the lock set, lock, reload the claim and use locked catalog rows or read again. Verify the proposed footprint and reassess current occupancy before writing. An offer has no lock or capacity guarantee. |
+| Automatic assignment | Resolve the trusted graph under lock. Read internal load for the local day plus the plan envelope once. Rank by load or eligible shift gaps. Recheck each substitution against the complete plan, including mandatory pools and calendars. |
+
+An ordinary successful availability query needs one call each to services,
+resources and busy. These are reader calls, not a guarantee of one SQL
+statement each or a repeatable-read transaction. Moves add a claim read.
+An owner limit adds an owner lookup. Expiry is checked again after I/O.
+Keep reads local to the operation. Reusing an earlier query at checkout
+would miss competing writes. Payload embedded storage filters claim lines
+after fetching overlapping claims. Indexed storage filters by resource
+before materialization. Measure rows as well as calls.
+
+The resource-day cache merges touching shifts, respects exceptions and
+skips capacity-only constraints. A plan still needs a schedule anchor.
+Buffers affect capacity and calendar coverage. They may extend beyond a
+shift. Local day boundaries and elapsed durations differ across DST.
+The fixed template avoids rebuilding identical allocations for every
+grid point. Keep the existing parity matrix across 3,240 exact decisions,
+including Warsaw clock changes, before simplifying that path.
+
+The engine consumes policy functions and calendar snapshots. Recurrence
+imports version-matched series support and keeps its catalog cache within
+a preview. Waitlist and delivery adapters have no role in the capacity
+calculation. Core at `964dce6` has no interval capacity index. Timeline
+tracks undo history, Batch groups synchronous notifications and Single
+Flight would require proving shared scope, freshness and transaction
+identity. None removes the repeated work below.
+
+## Shared capacity
+
+Previously each joint check sorted all existing occupancy together with
+the proposed entries for each repeated resource. A long range could
+repeat that sort for every branch even with one storage read.
+
+Compile the busy profile once per resource. Use the same change-point
+calculation on proposed demand alone. Between adjacent boundaries demand
+is constant, so adding it to the existing peak on that half-open interval
+gives the exact combined peak there. Skip zero-demand gaps. At touching
+boundaries apply the net change. The single-entry path keeps one lookup.
+A lookup still scans changes inside its interval after binary search.
+Long dense windows remain worth measuring.
+
+The differential test compares 2,025 three-entry proposals at two capacity
+thresholds with the previous combined profile. A separate public test
+compares 72 buffered two-step plans with minute counts, ordered offers,
+exact evaluation and fresh locked bookings. It covers overlapping,
+touching and separated buffers on a per-guest pool.
+
+## Local measurements
+
+Run `npm run benchmark:planning` from `packages`. Use the same benchmark
+file on the merged baseline and the changed build. Values are medians
+in milliseconds across five paired Node 24.22.3 processes per build.
+Each process discards two warmups and takes the median of eleven calls.
+The final two cases request 100 parallel two-step plans over 30 days.
+The busy reader returns either zero or 2,000 prebuilt ten-minute intervals
+spaced 15 minutes apart. These timings exclude database access.
+
+| Case | 92b488c | Profile reuse |
+| --- | ---: | ---: |
+| first | 0.91 | 0.89 |
+| late-first | 0.53 | 0.53 |
+| summary | 8.75 | 8.73 |
+| two-step | 1.15 | 1.17 |
+| sparse-branch | 6.63 | 6.34 |
+| fragmented | 4.98 | 4.95 |
+| empty-pool | 1.90 | 1.78 |
+| busy-pool | 37.38 | 2.70 |
+
+Order matters. Running pool cases first across ten pairs, reversing build
+order halfway, gave 37.655 vs 2.995 ms for busy-pool but 6.62 vs 7.07 ms
+for sparse-branch. The original harness alone gave 6.57 vs 6.54 ms for
+sparse-branch. Keep the historical cases first. Only the dense shared
+pool showed a large consistent gain. Avoid inferring SQL or checkout
+latency from these results.
+
+## Verification and release gates
+
+The merged baseline passed 390 tests on PostgreSQL 16.16. The changed
+build passed 392 on 16.16 and 392 on 17.12 with zero skips, including
+Payload 4. Each PostgreSQL version used its own disposable database.
+All 37 consumer tests passed against the 11 local archives on Node
+24.22.3 with npm 11.19.1 and Node 26.14.0 with npm 12.2.3. Packing
+ran in a temporary copy to preserve stable archives.
+
+Relative to the merge this pass changes runtime by +29/-13 lines,
+tests by +74 and the planning benchmark by +24. Documentation is tracked
+separately in this report and the architecture index.
+
+1. Repeat the dense workload against PostgreSQL and both Payload layouts.
+   Track rows, calls, planner work and p95 separately. Include long stays,
+   calendar blocks and conflicting writes from two independent processes.
+2. Trace pool acquisition, lock waits, SQL and COMMIT separately. Correlate
+   slow windows with WAL and checkpoints before changing durability or
+   retention. Preserve receipt replay and undelivered events.
+3. Reuse existing query counters and outbox observations. Measure the cost
+   of additional instrumentation and limit label cardinality. Test rollback,
+   lease takeover and duplicate delivery with multiple workers.
+4. Trial `reserve.inTransaction(tx).forRequest(context)` additively. Require
+   equivalent scope isolation, rollback, transaction lifetime and consumer
+   types before adopting it. Keep existing aliases.
+5. Refresh Reserve Booking agent instructions against the selected API.
+   Repeat Payload 3, upgrade and rollback, browser and archive checks
+   following the [release procedure](../../packages/RELEASING.md).
+   Publication requires a separate decision.
