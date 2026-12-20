@@ -885,7 +885,7 @@ Call `build` once per consumer with its earliest unfinished job or
 any error. Wrappers that intercept individual writes should omit the
 bulk method unless they also intercept the entire batch.
 
-### Optional combined delivery read
+## Optional combined delivery read
 
 When polling, the engine can use `Transaction.deliveryWithEvent(key, eventId)`
 after the delivery lock. Return the scoped delivery state and event in one
@@ -1097,7 +1097,7 @@ Upgrade the Reserve packages you use together, including workers. Existing
   version as the CMS. Check these peers before changing your lockfile.
 - Native PostgreSQL polling reads the job and event together after the
   delivery lock. Custom adapters can keep separate reads. See the
-  [optional storage method](#optional-combined-delivery-read).
+  [optional storage method](./integration.md#optional-combined-delivery-read).
 - The SDK preserves cancellation during an HTTP error body read. Handle
   aborts separately from HTTP errors. Retry writes with the original key
   and intent if their outcome is unknown.
