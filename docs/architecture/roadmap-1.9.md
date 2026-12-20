@@ -230,3 +230,61 @@ itself gave 3.67 and 3.68 ms per preview at p50. Two comparisons gave
 6.75 vs 6.72 and 3.82 vs 3.77 ms at p50, and 12.57 vs 15.00 and 4.01
 vs 4.01 ms at p95. No reliable speedup. Retain the change for consistent
 occupancy semantics. These timings exclude database access.
+
+## PostgreSQL occupancy at the series boundary
+
+At 1.8.1 the PostgreSQL series journal duplicated the allocation query,
+expiry comparison and row conversion. It correctly excluded multiple
+visits. Passing that same set directly to the single-ID PostgreSQL reader
+instead returned all three rows in the new fixture. This experiment used
+an unsupported argument on 1.8.1. It does not show a booking error there.
+
+Use the scoped native reader inside the same host transaction for both
+cases. Keep the existing scalar predicate for an absent or single ID.
+For a set, pass a fresh text array to the existing series predicate.
+A successful save removes that visit from the pending set before the next
+read. The next query must see the visit at its new location. Do not cache
+the converted array. The scoped query also checks transaction lifetime.
+
+The [declaration change](../../packages/contract/public-api.txt) adds
+a Set overload to the result of `withPostgresTransaction`'s storage
+factory. Keep the ordinary signature last for TypeScript Parameters.
+No new exports, schema, locks or dependency. The generic Reader and
+Storage interfaces retain the optional string argument. Tests that
+construct a mock of the exact native callback context must support the
+new overload. The series adapter already depends on the matching native
+package. Use the fixed set together. Core at 964dce6 has no scoped
+PostgreSQL allocation reader.
+
+The [shared fixture](../../packages/contract/series-occupancy.ts) covers
+a shrinking exclusion set, repeated resources, the exact end of a buffer
+and hold expiry. Run the default suite and the database jobs to cover
+memory, PostgreSQL, embedded Payload and indexed Payload.
+
+Local diagnostic on Node 24.22.3 and PostgreSQL 19, one pooled client.
+Use the default fixture catalog, clock and stage, a fresh scope and ten
+daily visits starting 2032-01-05 at 09:00 UTC. In separate loops read
+staff0 from the fixture clock through February 1 UTC and preview moving
+the entire series forward one day at the same time. Require ten occupied
+rows and a successful preview. Count calls to Client.query including
+transaction control. Discard five warmups and measure 51 calls to each
+operation with performance.now. Report sorted positions 26 and 49 in ms.
+
+| Operation | Before p50 / p95 | Shared p50 / p95 | SQL calls before / after |
+| --- | ---: | ---: | ---: |
+| Ordinary read | 0.368 / 0.452 | 0.342 / 0.463 | 1 / 1 |
+| Move preview | 7.107 / 8.204 | 6.508 / 8.642 | 19 / 19 |
+
+One sequential pair cannot establish a latency improvement. Keep the
+change for a single occupancy implementation. Use the existing
+[paired benchmark](../../packages/benchmarks.md) for broader comparisons.
+
+The default run passed 328 tests with five database-only skips. Each
+native database run passed 118 tests. Payload passed 45 tests on each
+pair (3.97.0 with PostgreSQL 16, 4.0.0-beta.15 with 19). A further native
+run on both versions verified that retaining the scoped occupancy method
+after commit rejects with `transaction_lost`. A clean rehearsal using
+`npm run version:packages` aligned all 11 packages at 1.9.0 and passed
+archive checks. Raw Changesets status predicts 2.0.0 because of optional
+Payload peers. Use the repository version script in a disposable copy
+to preview the actual release.
