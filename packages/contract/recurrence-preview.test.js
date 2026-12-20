@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { normalizeShift } from '../recurrence/recurrence-move.js'
 import { previewSeries } from '@akariworks/reserve-recurrence'
 
 const rule = {
@@ -38,11 +39,24 @@ test('daily intervals cross leap day and reject skipped civil dates', () => {
   assert.throws(() => previewSeries({ ...daily, timeZone: 'Pacific/Apia', first: '2011-12-28' }), /2011-12-30/)
 })
 
+test('series rules and moves share time and fold validation with distinct errors', () => {
+  const rule = { first: '2032-01-05', timeZone: 'UTC', frequency: 'daily', count: 1 }
+  for (const time of ['00:00', '23:59']) {
+    assert.equal(previewSeries({ ...rule, time })[0].startTime, rule.first + 'T' + time + ':00.000Z')
+    assert.deepEqual(normalizeShift({ time }), { days: 0, time, fold: 'earlier' })
+  }
+  for (const [field, value] of [['time', '24:00'], ['time', '9:00'], ['fold', 'both']]) {
+    const shift = { time: '09:00', [field]: value }
+    assert.throws(() => previewSeries({ ...rule, ...shift }), { name: 'RangeError', message: field })
+    assert.throws(() => normalizeShift(shift), { code: 'invalid_' + field })
+  }
+})
+
 test('invalid, unbounded and ambiguous rules fail before returning any result', () => {
   for (const patch of [
-    { first: '2027-02-29' }, { first: '9999-12-31' }, { time: '24:00' }, { timeZone: 'Mars' },
+    { first: '2027-02-29' }, { first: '9999-12-31' }, { timeZone: 'Mars' },
     { frequency: 'monthly' }, { interval: 0 }, { interval: 0.5 }, { count: 0 }, { count: 101 },
-    { count: 54 }, { fold: 'both' }, { exclude: [rule.first, rule.first] },
+    { count: 54 }, { exclude: [rule.first, rule.first] },
     { exclude: ['2027-03-22'] }, { count: 1, exclude: [rule.first] },
   ]) assert.throws(() => previewSeries({ ...rule, ...patch }), RangeError)
 })
