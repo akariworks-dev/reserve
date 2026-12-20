@@ -221,3 +221,64 @@ lockfile and three peer declarations together. Test SQLite and a fresh
 PostgreSQL database for each line before accepting the update. The
 [boundary test](../../packages/contract/boundaries.test.js) checks that the
 declared peers match both fixtures. The published 1.7.0 artifacts are unchanged.
+
+## Shared transaction guarantees and memory storage
+
+The [storage contract](../../packages/testing/src/storage.ts) now attempts
+to cancel a live claim while skipping a revision. The original memory
+adapter accepted this write. Require stale_revision (409) and compare
+both the stored claim and occupied intervals after rejection. A direct
+save in memory must start at revision one and advance by one. Duplicate
+catalog inserts and updates to missing IDs also fail. An enqueue suspended
+by a hook rechecks the transaction lifetime before appending an event.
+Hosts must still await all operations inside the transaction.
+
+The [lifetime fixture](../../packages/contract/transaction-lifetime.ts)
+checks visibility inside the transaction, persistence after commit, absence
+after rollback and stale methods during a subsequent transaction. These
+checks cover independently owned transactions. When a host owns a Payload
+transaction, it remains responsible for rolling back a failed checkout.
+
+TypeScript now generates both declarations in reserve-testing. The extra
+storage.d.ts file resolves the re-export of verifyStorage. No new import
+path was added. The single change to the API snapshot widens installPostgres
+to accept PoolClient alongside Pool. The existing schema installer issues
+one query and leaves transaction ownership with the caller. The shared
+PostgreSQL test setup now compiles against this signature.
+
+Keep extension locks private to Payload. Waitlist journal acquisition
+takes the same scoped advisory lock. Series receives its own lock callback
+and a guarded occupancy reader that accepts a set of excluded claim IDs.
+Neither operation requires adding extension namespaces or multiple exclusions
+to every engine adapter. The native recurrence implementation still calls
+lockKey with the series namespace from JS. Preserve its existing lock key
+encoding in a future typed migration so concurrent versions serialize.
+The distinction between Reserve and the result of createReserve remains
+a 1.x compatibility decision as described in the [host guide](../../packages/integration.md#bind-an-existing-transaction).
+
+Relative to a66692b, PostgreSQL and Payload implementation changed by
++34/-30 lines, testing implementation by +121/-53 plus nine manual
+declaration lines removed, and contract fixtures, snapshot and contract
+configuration by +49/-7. Benchmark sources are unchanged. The eleven
+workspaces retain 27 JS files and 13 manual declarations.
+
+One local run of node contract/planning-benchmark.ts on Node 24.22.3
+before and after the memory change gave median milliseconds as follows.
+These single runs check the workload and cannot establish a speed change.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| First | 0.91 | 0.95 |
+| Late first | 0.53 | 0.56 |
+| Summary | 9.13 | 9.25 |
+| Two steps | 1.11 | 1.25 |
+| Sparse branch | 6.57 | 6.55 |
+| Fragmented | 5.13 | 5.21 |
+| Empty pool | 1.79 | 1.74 |
+| Busy pool | 2.54 | 2.51 |
+
+Verification passed with 308 tests and five database skips in the default
+suite, 30 Payload 3 SQLite tests, 40 Payload 3 and 26 native tests on
+PostgreSQL 16.16, and 145 tests on PostgreSQL 17 including Payload 4,
+recurrence, waitlists and diagnostics. The npm 12.2.3 archive consumers
+and the checksums of all eleven local archives passed.
