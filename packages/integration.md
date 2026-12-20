@@ -1099,7 +1099,7 @@ the booking path. Aggregation cost grows with the pending queue.
 ## Moving to 1.8.1
 
 Upgrade all Reserve packages together. No schema or HTTP changes are required.
-Await every joined command inside the [host transaction](#bind-an-existing-transaction).
+Await every joined command inside the [host transaction](./integration.md#bind-an-existing-transaction).
 The native PostgreSQL helper now rolls back if a joined storage callback is
 still running on return. The memory adapter rejects duplicate command keys
 and event IDs. Store mutable application state separately from command receipts.
