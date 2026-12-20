@@ -95,7 +95,7 @@ is set, use a separate empty local test database for Payload schema push.
 
 ## Rehearse a PostgreSQL restore
 
-Use a fresh disposable local PostgreSQL 17 cluster. Provide a role that can
+Use a fresh disposable local PostgreSQL cluster (tested on 16 through 19). Provide a role that can
 create databases, matching `pg_dump` and `pg_restore` binaries, and OpenSSL on `PATH`.
 Build once, then run [the restore test](./contract/restore.js) from `packages/`.
 
@@ -108,8 +108,16 @@ With Docker, set `RESERVE_PG_CONTAINER` to the PostgreSQL container ID to run
 the client tools inside it. If the published port differs from the internal
 port, set `RESERVE_PG_CONTAINER_PORT` to the internal port (usually `5432`).
 
+To rehearse a major upgrade, set `RESERVE_RESTORE_PG` to a second local
+`reserve_contract` URL with its own published port. Give the target role
+permission to create databases. With Docker, set `RESERVE_RESTORE_CONTAINER`
+to the target container ID (internal port 5432). The source container
+runs pg_dump and the target runs pg_restore. Without container IDs the
+tools come from PATH. Use a disposable source because the test writes
+fixtures there. The generated restore database is dropped after verification.
+
 The test takes one logical snapshot of `reserve_core`, `reserve_series`, `reserve_waitlist` and
-`clinic`, then restores it into a temporary database on the same cluster. The
+`clinic`, then restores it into a temporary database on the selected target (by default the same cluster). The
 [series rehearsal](./contract/series-recovery.js) compares all six core tables
 and both series tables, replays creation and four edits, verifies occupied and
 released slots, then appends another revision. It checks that acknowledged

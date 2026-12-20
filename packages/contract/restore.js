@@ -12,22 +12,23 @@ import { checkClinicSeries } from './clinic-series.js'
 import { postgresClinic } from '../examples/clinic/postgres.js'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
-const url = new URL(process.env.RESERVE_TEST_PG || 'about:blank')
-assert.ok(
-  ['postgres:', 'postgresql:'].includes(url.protocol) &&
-    url.hostname === '127.0.0.1' &&
-    url.pathname === '/reserve_contract' &&
-    !url.search,
-  'Set RESERVE_TEST_PG to a disposable local reserve_contract database',
-)
-const settings = {
-  host: url.hostname,
-  port: Number(url.port || 5432),
-  user: decodeURIComponent(url.username),
-  password: decodeURIComponent(url.password),
+function localSettings(value) {
+  const url = new URL(value || 'about:blank')
+  assert.ok(
+    ['postgres:', 'postgresql:'].includes(url.protocol) &&
+      url.hostname === '127.0.0.1' && url.pathname === '/reserve_contract' && !url.search && url.username,
+    'Use a disposable local reserve_contract database with a PostgreSQL user',
+  )
+  return {
+    host: url.hostname, port: Number(url.port || 5432),
+    user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
+  }
 }
-assert.ok(settings.user, 'Include the PostgreSQL user in RESERVE_TEST_PG')
+
+const settings = localSettings(process.env.RESERVE_TEST_PG)
+const target = process.env.RESERVE_RESTORE_PG ? localSettings(process.env.RESERVE_RESTORE_PG) : settings
 const source = new Pool({ ...settings, database: 'reserve_contract' })
+const admin = target === settings ? source : new Pool({ ...target, database: 'reserve_contract' })
 const database = 'reserve_restore_' + randomUUID().replaceAll('-', '')
 const scope = randomUUID()
 const request = { scope, principal: 'customer' }
@@ -55,20 +56,22 @@ function bind(pool) {
 
 // In Actions use the PostgreSQL service's matching client tools.
 function run(tool, args, input) {
-  const container = process.env.RESERVE_PG_CONTAINER
-  const port = (container && process.env.RESERVE_PG_CONTAINER_PORT) || settings.port
+  const separate = tool === 'pg_restore' && target !== settings
+  const connection = separate ? target : settings
+  const container = separate ? process.env.RESERVE_RESTORE_CONTAINER : process.env.RESERVE_PG_CONTAINER
+  const port = container && separate ? 5432 : (container && process.env.RESERVE_PG_CONTAINER_PORT) || connection.port
   const flags = [
     '-h',
-    settings.host,
+    connection.host,
     '-p',
     String(port),
     '-U',
-    settings.user,
+    connection.user,
     '-w',
     ...args,
   ]
   const options = {
-    env: { PATH: process.env.PATH, PGPASSWORD: settings.password },
+    env: { PATH: process.env.PATH, PGPASSWORD: connection.password },
     input,
     maxBuffer: 32 * 1024 * 1024,
   }
@@ -111,8 +114,8 @@ async function rehearse() {
     '--schema=clinic',
     'reserve_contract',
   ])
-  await source.query('CREATE DATABASE ' + database)
-  const destination = new Pool({ ...settings, database })
+  await admin.query('CREATE DATABASE ' + database)
+  const destination = new Pool({ ...target, database })
   try {
     run('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '-d', database], backup)
     assert.deepEqual(await snapshot(destination), original)
@@ -147,11 +150,12 @@ async function rehearse() {
   } finally {
     await destination.end()
     // Drop only the database created above with this run's generated name.
-    await source.query('DROP DATABASE ' + database)
+    await admin.query('DROP DATABASE ' + database)
   }
 }
 try {
   await rehearse()
 } finally {
+  if (admin !== source) await admin.end()
   await source.end()
 }

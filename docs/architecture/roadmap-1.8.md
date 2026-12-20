@@ -706,3 +706,12 @@ needed to test 19. Existing databases require an independent
 including host extensions and restore validation. For the official Docker
 image, [check the changed data volume path](https://hub.docker.com/_/postgres)
 when crossing version 18.
+
+The [logical restore rehearsal](../../packages/README.md#rehearse-a-postgresql-restore)
+also passed from 16.16, 17.12 and 18.7 to a separate 19.0 cluster, and from
+19.0 to itself. Each source used its own pg_dump and the target used
+pg_restore 19. The test compared all six native tables, protected occupied
+capacity, replayed commands and verified clinic HTTP, ordered delivery,
+series and waitlist recovery. Each cross-version run left zero temporary
+restore databases. The fixtures exclude host-specific Payload schemas,
+external extensions and production roles. This test does not run pg_upgrade.
