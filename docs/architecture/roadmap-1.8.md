@@ -640,3 +640,44 @@ covered 1,027 scopes including warmups and the control, with no discrepancies.
 
 Compared with c3e6d3b, benchmark code changed by +87/-15 lines and tests
 by +35/-3. No public API or dependencies changed.
+
+## Blocked delivery backlog and retention after 4022d02
+
+The [backlog benchmark](../../packages/benchmarks.md#blocked-backlog-and-physical-storage)
+now follows the same database through two complete cycles. Each starts
+with a new scope, 5,120 due deliveries and 5,120 blocked successors.
+The [measurements](outbox-backlog-1.8.csv) include table and index bytes
+after enqueue, drain, retirement and ordinary vacuum. Drain metrics appear
+on drained rows and deletion WAL on retired rows. The commands table
+retains 640 additional receipts per cycle.
+
+These are isolated Node 24.22.3 runs on macOS arm64 with a single local
+Docker database, one worker connection, 16 no-op consumers and a poll
+limit of 100. No handler performed external I/O. Each delivery uses one
+transaction for the lease and another for acknowledgment. The first
+revision also promotes its successor. At this mix, 10,240 deliveries
+account for 138,240 driver calls before polling. Each poll adds three
+calls including transaction control. The final empty poll counts too.
+
+| PostgreSQL | Cycle | Drain seconds | Driver calls | Drain WAL bytes | Delivery indexes after vacuum (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16.16 | 1 | 24.525 | 138,552 | 21,483,824 | 8,240 |
+| 16.16 | 2 | 28.923 | 138,552 | 22,067,272 | 12,816 |
+| 17.12 | 1 | 20.785 | 138,552 | 21,415,472 | 8,328 |
+| 17.12 | 2 | 24.584 | 138,552 | 22,274,936 | 14,072 |
+
+Deleting rows left allocated sizes unchanged in all four cycles.
+Vacuum reduced the empty deliveries table to 24 KiB each time. Its
+indexes retained their pre-vacuum size and grew again in cycle two.
+Record index bytes separately from live jobs and heap bytes. Two cycles
+do not establish sustained growth, the amount of reusable space or a
+causal link between index size and the longer second drain. These results
+do not justify automatic reindexing or a default expiry policy.
+
+On PostgreSQL 16.16 a temporary BEFORE DELETE trigger suppressed event
+deletion. The row-count assertion aborted retirement and rollback preserved
+all 10,240 acknowledgments, 640 events and 640 commands. On 17.12 the
+benchmark refused a nonempty database and all three counts stayed unchanged.
+The default and WAL modes retained their command call counts. The WAL mode
+also matched the original retained column sizes and delivery counts.
+The change touches benchmark code (+68/-9) and documentation only.
