@@ -705,12 +705,59 @@ contains the total and, with `--diagnostic`, the stages of that specific call.
 They include pool checkout, BEGIN, advisory and row-locking statements, other
 SQL and COMMIT or ROLLBACK. Application work accounts for the remaining time.
 Individual stages are sums within one attempt, never sums of percentiles.
+With diagnostics, `latency[label].stages[phase]` gives a separate count,
+nearest-rank p50, p95, p99 and maximum in milliseconds. Each distribution
+includes only calls that reached that phase. For example, a rollback does
+not add a zero-duration commit. The `over500ms` count uses a strict threshold
+on the total duration. Old JSONL files lack these fields.
 
 Diagnostics sample active sessions in pg_stat_activity every 25 ms and count
-observed wait events. Worker event loop delay uses a 10 ms resolution. A sample
+observed wait events. The observer joins pending locks in pg_locks.
+`maxLockAgeMs` groups the longest observed elapsed time since waitstart by
+lock type. Both timestamps come from PostgreSQL. Treat the observed age
+as a lower bound for a wait in the window. It cannot be assigned to the
+slowest call, added to statement times or used to count distinct waits. Worker event loop delay uses a 10 ms resolution. A sample
 can miss a short wait or observe the same wait repeatedly. Statement time
 includes scheduling, transport and execution. Keep the aggregate benchmark for
 historical comparisons. These runs differ in process topology and workload.
+
+### Local transaction timing check
+
+Use an isolated database for each version, with WAL timing enabled.
+
+```sh
+node --test contract/waitlist-diagnostics.test.js
+RESERVE_QUEUES=4 RESERVE_WINDOWS=3 RESERVE_WINDOW_SECONDS=5 \
+  node contract/waitlist-soak.js --wal
+```
+
+On Node 24.22.3 the controlled test held the only worker connection for
+30 ms, blocked an advisory statement until the observer saw a wait of at
+least 25 ms, slept 30 ms inside SQL and deferred another 30 ms to COMMIT
+using a session-local trigger. The PostgreSQL 17 run measured 31.5, 33.0,
+31.4 and 31.4 ms respectively. The trigger validates timing boundaries.
+It does not simulate a storage stall.
+
+Three five-second windows per version used two processes, 16 connections
+and four disjoint queues. The table shows extrema across those windows.
+The join column is a range of per-window commit p95 values.
+
+| PostgreSQL | Operations | Join COMMIT p95 ms | Max COMMIT ms | Slowest total ms | Max observed lock age ms | WAL bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16.16 | 18,624 | 1.64–1.86 | 12.62 | 187.11 | 76.74 | 33,018,346 |
+| 17.12 | 20,288 | 1.68–1.96 | 11.17 | 27.09 | 9.36 | 35,954,005 |
+
+Both slowest calls were empty matches. The 187.11 ms attempt spent
+108.19 ms in row-locking statements and ended in rollback. Neither
+run recorded a checkpoint or a call above 500 ms. These short runs
+cannot explain the [Oracle COMMIT outlier](../docs/architecture/oracle-rc1.md).
+The integrity report returned zero rows for 426 scopes on 16 and 666
+on 17 including warmups and additional diagnostics trials.
+
+On 17, four separate four-second runs with diagnostics off, on, on and
+off reached 1,319, 1,284, 1,378 and 1,480 operations/s. Combined rates
+were 1,400 off and 1,331 on. The spread between runs warrants longer
+paired trials before estimating overhead. Keep diagnostics opt-in.
 
 ### Comparing disjoint queues and competing scans
 
@@ -737,9 +784,9 @@ span all transactions within that call. An empty scan may indicate that
 another worker already holds the head lock. Never use an empty scan as a
 global signal that the queue is empty.
 
-### PostgreSQL 16 WAL and checkpoint diagnostics
+### PostgreSQL 16 and 17 WAL and checkpoint diagnostics
 
-Use a dedicated PostgreSQL 16 instance with `track_wal_io_timing=on`.
+Use a dedicated PostgreSQL 16 or 17 instance with `track_wal_io_timing=on`.
 Keep `fsync` and `synchronous_commit` enabled. The optional `--wal` flag includes
 `--diagnostic` and reads cluster counters without resetting them. Set
 `RESERVE_TEST_PG` to the disposable local database described above.
@@ -754,8 +801,12 @@ settings except for `checkpoint_timeout`. The local experiment used 30 seconds
 and the 5-minute default. Both had `track_io_timing=on` and pg_stat_statements
 loaded for a separate, cumulative SQL review. The driver requires no extension.
 
-Each window includes the server settings and differences in pg_stat_wal and
-pg_stat_bgwriter counters. WAL bytes include setup writes within the window
+Each window includes server settings and differences in pg_stat_wal and
+checkpoint counters. The [collector](./contract/waitlist-diagnostics.ts)
+reads pg_stat_bgwriter on 16 and pg_stat_checkpointer on 17. The four
+checkpoint counters and written buffer count use the same output names
+across versions. Only 16 reports `buffers_backend` here. A reset during a
+window or a decreasing counter rejects that window. WAL bytes include setup writes within the window
 and other cluster activity. Statistics can lag. Checkpoint write and sync
 times may be reported in a different window from the start of a checkpoint.
 Do not interpret the write time as a pause experienced by each request.
@@ -824,7 +875,7 @@ same directory. Check disk growth before extending a run.
 Prepare a standalone consumer from matching local archives. Include the
 engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
 Use a package.json with type module and copy fixtures.js, waitlist-soak.js,
-waitlist-workers.js, waitlist-diagnostics.js, waitlist-integrity.sql and
+waitlist-workers.js, waitlist-diagnostics.ts, waitlist-integrity.sql and
 waitlist-isolated.sh into contract/. Keep secrets outside this directory.
 Pre-pull the two images on the VM. Start with one minute from the consumer
 directory as a non-root user.

@@ -169,13 +169,28 @@ start times, five window lengths and three exclusion modes. With one,
 seven and 21 days blocked on the shared pool, both adapters returned
 the same 100 ordered offers per layout starting at the end of each block.
 
+### Transaction timing
+
+Keep detailed timings in the benchmark while measuring observer overhead.
+The [two-process probe](../../packages/benchmarks.md#local-transaction-timing-check)
+records client-side phases separately from server-side pending lock ages.
+A lock statement can spend time executing, waiting for transport and
+waiting for the Node event loop. A sampled wait is only a lower bound
+and cannot be linked to an individual request from the aggregate report.
+
+The full suites passed 399 tests on each of PostgreSQL 16.16 and 17.12.
+Separate checks requested one checkpoint per instance after the workload
+and observed a delta of one on each. No durability setting changed.
+The short run found no evidence that would justify changing checkpoint
+frequency, transaction isolation or the public observer contract.
+
 ### Remaining release gates
 
 1. Extend the measurements to long stays and external calendar blocks.
    Separate time spent decoding claims from time spent on capacity lookups.
-2. Trace pool acquisition, lock waits, SQL and COMMIT separately. Correlate
-   slow windows with WAL and checkpoints before changing durability or
-   retention. Preserve receipt replay and undelivered events.
+2. Correlate slow windows with CPU throttling, disk latency, WAL and
+   checkpoints on a longer run. Preserve receipt replay and undelivered
+   events in retention experiments.
 3. Reuse existing query counters and outbox observations. Measure the cost
    of additional instrumentation and limit label cardinality. Test rollback,
    lease takeover and duplicate delivery with multiple workers.

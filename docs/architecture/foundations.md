@@ -504,7 +504,7 @@ real network remains outside this local verification.
 Two sequential local runs used fresh instances, two processes, 16 clients
 and 16 separate queues. Each run measured eight ten-second windows with
 synchronous commits and fsync enabled. See the [window results](./waitlist-wal.csv)
-and [reproduction instructions](../../packages/benchmarks.md#postgresql-16-wal-and-checkpoint-diagnostics).
+and [reproduction instructions](../../packages/benchmarks.md#postgresql-16-and-17-wal-and-checkpoint-diagnostics).
 
 | Checkpoint timeout | Races | Operations | Timed checkpoints | WAL bytes per race | Match p95 range (ms) | Accept p95 range (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
