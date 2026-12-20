@@ -17,8 +17,10 @@ assert.equal(target.hostname, '127.0.0.1')
 assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
 
+const profile = process.argv[2] === '--profile'
+if (profile) assert.equal(process.argv.length, 3, 'Run profiling without a baseline module')
 const comparePayload = process.argv[2] === '--payload'
-const path = process.argv[comparePayload ? 3 : 2]
+const path = profile ? undefined : process.argv[comparePayload ? 3 : 2]
 if (comparePayload) assert(path, 'Pass the baseline Payload adapter entry after --payload')
 let previousEngine = createReserve
 let previousAdapter = createPayloadStorage
@@ -56,6 +58,7 @@ async function measure(layout: string, scope: string, store: Storage, previous =
     assert.equal(result.inserted, 500)
   }
 
+  let busyArgs: Parameters<Storage['busy']> | undefined
   const builds = [{ name: 'current', create: createReserve, reader: store }]
   if (path) builds.unshift({ name: 'baseline', create: previousEngine, reader: previous })
   const jobs = builds.map(({ name, create, reader }) => {
@@ -68,6 +71,7 @@ async function measure(layout: string, scope: string, store: Storage, previous =
       resources(ids) { reads.push('resources'); return reader.resources(ids) },
       async busy(...args) {
         reads.push('busy')
+        if (profile) busyArgs = args
         const begin = performance.now()
         const entries = await reader.busy(...args)
         busyMs = performance.now() - begin
@@ -114,12 +118,13 @@ async function measure(layout: string, scope: string, store: Storage, previous =
       busyP50ms: quantile(busy, .5), busyP95ms: quantile(busy, .95),
     }))
   }
+  return busyArgs
 }
 
 const payload = await start()
 const pool = new Pool({ connectionString: pg })
 try {
-  if (!comparePayload) {
+  if (!comparePayload && !profile) {
     await installPostgres(pool)
     const scope = randomUUID()
     await measure('native', scope, createPostgresStorage(pool, { scope }))
@@ -128,7 +133,12 @@ try {
     const scope = randomUUID()
     const store = createPayloadStorage(payload, { scope, layout })
     const previous = comparePayload ? previousAdapter(payload, { scope, layout }) : store
-    await measure(layout, scope, store, previous)
+    const args = await measure(layout, scope, store, previous)
+    if (profile) {
+      const { profileReads } = await import('./planning-reads.ts')
+      assert(args)
+      await profileReads(payload, () => store.busy(...args), layout, rows.length)
+    }
   }
 } finally {
   await pool.end()
