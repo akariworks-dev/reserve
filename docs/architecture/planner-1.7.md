@@ -211,7 +211,7 @@ before reporting success.
 | Confirm | The original sender finishes during the replacement lease | The stale worker gets `delivery_lease_lost`. Only the replacement can release the cancellation. |
 | Cancel | The acknowledgment commits and its response is lost | The caller sees a failure. The queue stays empty after another lease interval. |
 
-Five sends used three distinct delivery IDs. Consumers must deduplicate
+For the mail consumer, five sends used three distinct delivery IDs. Consumers must deduplicate
 effects by delivery ID. A failed drain report alone cannot establish
 whether an acknowledgment committed. The test checks pending, blocked,
 leased and due counts from a second worker between transitions.
@@ -309,15 +309,34 @@ contention in direct matches and entry contention in stale acceptances.
 Independent PostgreSQL pools verified duplicate delivery after acknowledgment
 rollback and fencing while a replacement lease is active.
 
+### Observation cost and retention
+
+Keep the existing operation, query and delivery metrics and their bounded
+labels. The [observer benchmark](../../packages/benchmarks.md#observer-overhead)
+found two fewer promise initializations for a synchronous observer returning
+undefined. Async rejection handling remains active for returned promises
+and thenables. Neither planner read counts nor public results changed.
+Exporter cost depends on the host.
+
+Keep retention under host control. The extended recovery contract stops
+an independent audit consumer on revision one. Once mail has drained,
+audit has zero due, one dead and two blocked jobs. Resuming the stopped
+head delivers all three revisions in order with the original delivery ID
+on retry. A policy based on one consumer's backlog or due count would
+risk losing those events. Manual dispatch also depends on acknowledgment
+markers. The [retained column measurements](../../packages/benchmarks.md#retained-data-after-drain)
+show why estimates should include keys as well as delivery bodies.
+No cleanup task, schema change or automatic expiry was introduced.
+
+The extended suite passed 413/413 on both PostgreSQL 16.16 and 17.12
+with Payload 4. Payload 3 passed 39/39 on PostgreSQL 17.12. Both Payload
+majors passed 29/29 on SQLite.
+
 ### Remaining release gates
 
 1. Repeat the paced Oracle workload on constrained storage. Correlate
    slow commits with host counters, WAL and checkpoint logs.
-   Preserve receipt replay and undelivered events in retention
-   experiments.
-2. Reuse existing query counters and outbox observations. Measure the cost
-   of additional instrumentation and limit label cardinality.
-3. Refresh Reserve Booking agent instructions against the selected API.
+2. Refresh Reserve Booking agent instructions against the selected API.
    Repeat Payload 3, upgrade and rollback, browser and archive checks
    following the [release procedure](../../packages/RELEASING.md).
    Publication requires a separate decision.

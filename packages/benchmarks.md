@@ -2,6 +2,41 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Observer overhead
+
+From `packages/`, build once and run the [standalone benchmark](./contract/observer-benchmark.ts).
+
+```sh
+npm run build
+node contract/observer-benchmark.ts > observer.csv
+```
+
+Rotate three modes in each round. The first disables observation, the
+second counts synchronous calls and the third also runs `createReserveMetrics`
+against a counting meter. There is no exporter or network traffic. After
+six warmup rounds, time 30 batches of 12 sequential calls per mode. Each
+drain starts with a fresh one-job memory store. Setup and result checks
+are outside the timer. The benchmark checks identical outputs across modes,
+storage reads for queries, observation counts and metric point counts.
+
+The [summary](../docs/architecture/observation-1.7.csv) compares the engine
+at `4523bc3` with the synchronous observer change on Node 24.22.3. Use the
+same benchmark file for both builds. Times below are medians of batch
+means in microseconds per call. The CSV p95 also describes batch means.
+
+| Operation | Off | Sync | Metrics | PROMISE resources with sync or metrics, before / after |
+| --- | ---: | ---: | ---: | ---: |
+| First available slot | 64.85 | 64.24 | 66.68 | 20 / 18 |
+| First two-step plan | 164.61 | 161.77 | 163.28 | 20 / 18 |
+| Drain one job | 48.56 | 48.27 | 48.17 | 73 / 71 |
+
+After timing, a separate batch per mode counts Node async hook PROMISE
+initializations. Its per-call average is repeated across that mode's rows.
+Unobserved calls used 16, 16 and 69 respectively in both builds. Each
+query used three reads. The change removes two promise initializations
+per synchronous observation returning undefined. Timings varied even
+with observation disabled. These runs establish no latency improvement.
+
 ## Booking outbox writes
 
 Run the [outbox benchmark](./contract/outbox-benchmark.ts) from the repository
@@ -72,6 +107,26 @@ no consistent improvement. The index saving depends on backlog composition.
 The 2,176 acknowledged rows at 16 consumers retained 132,736 bytes of JSONB
 bodies (61 bytes each), excluding keys, row overhead and indexes. See
 [delivery retention](./integration.md#delivery-retention-and-native-index-maintenance).
+
+### Retained data after drain
+
+The same `--wal` run on PostgreSQL 16.16 and 17.12 measured identical
+column sizes. Each scope contained 68 create/cancel pairs. The 136 event
+bodies used 33,184 bytes and the 136 command bodies used 35,904 bytes
+at every consumer count shown. The delivery key includes scope, event ID
+and consumer name. Its size depends on those strings.
+
+| Consumers | Acknowledgments | Delivery key bytes | Delivery body bytes |
+| ---: | ---: | ---: | ---: |
+| 1 | 136 | 12,376 | 8,296 |
+| 4 | 544 | 49,504 | 33,184 |
+| 16 | 2,176 | 198,832 | 132,736 |
+
+These are sums of `pg_column_size` for selected values. They exclude other
+columns, tuple overhead, indexes and unused space. After measuring WAL
+the benchmark replays both commands for one booking, checks journal counts,
+manually dispatches one acknowledged event and verifies an empty poll.
+All checks passed on both versions. The benchmark keeps receipts intact.
 
 ## Indexed allocation replacement
 

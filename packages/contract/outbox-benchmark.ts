@@ -42,6 +42,7 @@ type Job = {
   targets: string[]
   storage: typeof createPostgresStorage
   bookings: Engine['bookings']
+  replay?: () => Promise<void>
   times: Record<'create' | 'cancel', Sample[]>
 }
 const jobs: Job[] = []
@@ -62,7 +63,8 @@ try {
     }
   }
   for (let i = 0; i < rounds + warmups; i++) {
-    for (const { bookings, times } of jobs) {
+    for (const job of jobs) {
+      const { bookings, times } = job
       async function measure(action: 'create' | 'cancel', run: () => Promise<Receipt>) {
         const lsn = wal && i >= warmups ? await position() : undefined
         const before = calls
@@ -76,7 +78,12 @@ try {
       }
       const input = { key: 'create-' + i, plan: visits([stage]) }
       const created = await measure('create', () => bookings.create(input))
-      const cancelled = await measure('cancel', () => bookings.cancel({ id: created.id, revision: 1, key: 'cancel-' + i }))
+      const cancel = { id: created.id, revision: 1, key: 'cancel-' + i }
+      const cancelled = await measure('cancel', () => bookings.cancel(cancel))
+      if (i === 0) job.replay = async () => {
+        assert.deepEqual(await bookings.create(input), created)
+        assert.deepEqual(await bookings.cancel(cancel), cancelled)
+      }
       assert.equal(cancelled.status, 'cancelled')
       assert.deepEqual(await bookings.create(input), created)
     }
@@ -115,7 +122,7 @@ try {
   await pool.end()
 }
 
-async function drain({ scope, name, targets, storage }: Job) {
+async function drain({ scope, name, targets, storage, replay }: Job) {
   const revisions = new Map<string, number>()
   const consumers: EventConsumer[] = targets.map(consumer => ({
     name: consumer,
@@ -148,6 +155,21 @@ async function drain({ scope, name, targets, storage }: Job) {
     FROM reserve_core.deliveries WHERE scope=$1`, [scope])
   assert.equal(row.receipts, delivered)
   assert.equal(row.acknowledged, delivered)
-  console.log('drain', JSON.stringify({ name, consumers: targets.length, delivered,
+  // Replaying both commands after drain must leave the journal unchanged.
+  assert(replay)
+  await replay()
+  const { rows: [journal] } = await pool.query(`
+    SELECT count(*)::int AS events, sum(pg_column_size(body))::int AS event_bytes,
+      (SELECT count(*)::int FROM reserve_core.commands WHERE scope=$1) AS commands,
+      (SELECT sum(pg_column_size(body))::int FROM reserve_core.commands WHERE scope=$1) AS command_bytes,
+      (SELECT sum(pg_column_size(key))::int FROM reserve_core.deliveries WHERE scope=$1) AS delivery_key_bytes
+    FROM reserve_core.events WHERE scope=$1`, [scope])
+  assert.equal(journal.events, 2 * (rounds + warmups))
+  assert.equal(journal.commands, journal.events)
+  const { rows: [event] } = await pool.query(
+    'SELECT body FROM reserve_core.events WHERE scope=$1 ORDER BY event_id LIMIT 1', [scope])
+  await worker.dispatch!({ scope, event: event.body })
+  assert.deepEqual(await worker.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
+  console.log('drain', JSON.stringify({ name, consumers: targets.length, delivered, ...journal,
     walBytesPerDelivery: +(bytes / delivered).toFixed(1), retainedBodyBytes: row.body_bytes }))
 }

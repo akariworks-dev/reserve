@@ -9,7 +9,7 @@ import { catalog, clock, stage, visits } from './fixtures.js'
 export async function verifyOutboxRecovery(scope: string, first: Storage, second: Storage) {
   let now = clock()
   const config = { storage: () => first, clock: () => now }
-  const writer = createReserve({ ...config, outbox: ['mail'] })
+  const writer = createReserve({ ...config, outbox: ['mail', 'audit'] })
   await writer.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
   const { bookings } = writer.forRequest({ scope, principal: 'customer' })
   const { id, revision } = await bookings.create({ key: 'create', plan: visits([stage]) })
@@ -17,13 +17,15 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
   await bookings.cancel({ id, revision: confirmed.revision, key: 'cancel' })
 
   const attempts: [number, string][] = []
-  function poll(store: Storage, send: () => void | Promise<void> = () => {}) {
+  const audit: [number, string][] = []
+  function poll(store: Storage, send: () => void | Promise<void> = () => {}, name: 'mail' | 'audit' = 'mail') {
     const worker = createReserve({
-      storage: () => store, clock: config.clock, delivery: { leaseMs: 100 },
+      storage: () => store, clock: config.clock, delivery: { leaseMs: 100, maxAttempts: name === 'audit' ? 1 : undefined },
       plugins: [{ name: 'notify', consumers: [{
-        name: 'mail',
+        name,
         deliver(event, { deliveryId }) {
-          attempts.push([event.revision, deliveryId])
+          const log = name === 'mail' ? attempts : audit
+          log.push([event.revision, deliveryId])
           return send()
         },
       }] }],
@@ -58,6 +60,12 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
   }
 
   const empty = { delivered: 0, skipped: 0, failures: [] }
+  // A stopped consumer still needs every revision after its peer has finished.
+  const queue = { scope, consumer: 'audit' }
+  const pollAudit = (send?: () => void) => poll(second, send, 'audit')
+  const offline = Error('offline')
+  const failed = await pollAudit(() => { throw offline })
+  assert.equal(failed.failures[0].error, offline)
   await interrupt('before')
   await check(3, 2, 1, 0)
   now += 99
@@ -97,4 +105,17 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
   assert.equal(attempts[0][1], attempts[1][1])
   assert.equal(attempts[2][1], attempts[3][1])
   assert.equal(new Set(attempts.map(([, key]) => key)).size, 3)
+
+  const stats = await writer.inspectOutbox(queue)
+  assert.deepEqual([stats.pending, stats.dead, stats.blocked, stats.due], [3, 1, 2, 0])
+  assert.deepEqual(await pollAudit(), empty)
+  const [letter] = await writer.listDeadLetters(queue)
+  assert.equal(letter.eventId, failed.failures[0].eventId)
+  await writer.resumeDelivery({ scope, ...letter })
+  for (let i = 0; i < 3; i++)
+    assert.deepEqual(await pollAudit(), { ...empty, delivered: 1 })
+  assert.deepEqual(audit.map(([revision]) => revision), [1, 1, 2, 3])
+  assert.equal(audit[0][1], audit[1][1])
+  assert.equal(new Set([...attempts, ...audit].map(([, key]) => key)).size, 6)
+  assert.equal((await writer.inspectOutbox(queue)).pending, 0)
 }

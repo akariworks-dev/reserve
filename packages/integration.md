@@ -839,6 +839,13 @@ events can be dispatched again. Removing a marker can send the event again
 even after the queue drains. Preserve command receipts separately for the
 entire command retry window. An empty queue alone is insufficient to set a TTL.
 
+Check each consumer in each scope, including names removed from the current
+worker configuration. A consumer with zero due jobs can still have a stopped
+head and blocked successors. Use `inspectOutbox` and `listDeadLetters`
+to reconcile those streams. Account separately for manual dispatch and any
+host replay tools. The [retained column measurements](./benchmarks.md#retained-data-after-drain)
+include delivery keys when estimating the cost of adding consumers.
+
 Fresh native PostgreSQL installations index only jobs with a non-null
 `dueAt` in `deliveries_due`. Blocked and dead jobs stay in `deliveries_head`.
 Promotion or resume restores the due entry. Existing indexes remain compatible.
