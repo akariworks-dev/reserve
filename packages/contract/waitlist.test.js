@@ -118,6 +118,22 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await events(), ['waiting', 'offered', 'accepted'])
   })
 
+  await t.test('inconsistent offer receipts abort acceptance and roll back host writes', async () => {
+    const { scope, reserve, a, match, events } = await setup()
+    await a.join({ key: 'join', plan })
+    const offer = await match('offer')
+    for (const patch of [null, { status: 'released' }, { expiresAt: offer.expiresAt + 1 }]) {
+      await assert.rejects(withPostgresTransaction(pool, async tx => {
+        await tx.client.query(`UPDATE reserve_waitlist.entries SET hold = hold || $3::jsonb
+          WHERE scope=$1 AND entry_id=$2`, [scope, offer.entryId, patch])
+        const owner = waitlistOwnerInTransaction(tx, { scope, owner: 'a', reserve })
+        await assert.rejects(owner.accept(change(offer)), { message: 'Inconsistent waitlist offer' })
+      }), { message: 'Inconsistent waitlist offer' })
+      assert.deepEqual(await events(), ['waiting', 'offered'])
+    }
+    assert.equal((await a.accept(change(offer))).status, 'accepted')
+  })
+
   await t.test('caught offer failure still aborts the host transaction', async () => {
     const { scope, reserve, a, match } = await setup()
     await a.join({ key: 'join', plan })

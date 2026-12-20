@@ -69,6 +69,8 @@ export function bindQueue({ scope, reserve = {}, context = () => ({}), webhook }
         if (state.status === 'waiting' && action === 'leave')
           return save(tx, { ...next, status: 'withdrawn' })
         requireThat(state.status === 'offered', 'invalid_transition', 409)
+        if (hold?.status !== 'held' || !Number.isSafeInteger(hold.expiresAt) || hold.expiresAt !== state.expiresAt)
+          throw new Error('Inconsistent waitlist offer')
         requireThat(clock() < hold.expiresAt, 'offer_expired', 409)
         const request = { id: hold.id, revision: hold.revision, key: randomUUID() }
         const { api } = engine(owner)
