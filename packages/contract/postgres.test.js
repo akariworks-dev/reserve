@@ -341,6 +341,38 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       assert.equal(result.rowCount,3)
     }
   })
+  await t.test('competing workers promote blocked jobs once and retain replay receipts after drain', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const targets = ['crm', 'mail']
+    const { bookings } = createReserve({ storage, clock, outbox: targets })
+      .forRequest({ scope, principal: 'customer' })
+    const input = { key: 'create', plan: visits([stage]) }
+    const created = await bookings.create(input)
+    const cancel = { key: 'cancel', id: created.id, revision: created.revision }
+    const cancelled = await bookings.cancel(cancel)
+    const sent = []
+    const worker = () => createReserve({ storage, clock, plugins: [{ name: 'delivery',
+      consumers: targets.map(name => ({
+        name, deliver(event, { deliveryId }) { sent.push({ name, event, deliveryId }) },
+      })),
+    }] })
+    const poll = () => worker().drainOutbox({ scope, limit: 1 })
+    for (let i = 0; i < 4; i++) {
+      const results = await Promise.all([poll(), poll()])
+      for (const result of results) assert.deepEqual(result.failures, [])
+    }
+    assert.equal(new Set(sent.map(row => row.deliveryId)).size, 4)
+    for (const consumer of targets) {
+      assert.deepEqual(sent.filter(row => row.name === consumer).map(row => row.event.revision), [1, 2])
+      assert.equal((await worker().inspectOutbox({ scope, consumer })).pending, 0)
+    }
+    assert.deepEqual(await bookings.create(input), created)
+    assert.deepEqual(await bookings.cancel(cancel), cancelled)
+    for (const { event } of sent.slice()) await worker().dispatch({ scope, event })
+    assert.deepEqual(await poll(), { delivered: 0, skipped: 0, failures: [] })
+    assert.equal(sent.length, 4)
+  })
   await t.test('bulk append sees an acknowledgment committed during the queue lock wait', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

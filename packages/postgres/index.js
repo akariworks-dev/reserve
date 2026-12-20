@@ -20,9 +20,10 @@ export async function installPostgres(pool) {
     CREATE INDEX IF NOT EXISTS deliveries_head ON reserve_core.deliveries (
       scope, (body->'job'->>'consumer'), (body->'job'->>'claimId'), ((body->'job'->>'revision')::bigint)
     ) WHERE body ? 'job';
+    -- Blocked and dead jobs stay in deliveries_head until promoted or resumed.
     CREATE INDEX IF NOT EXISTS deliveries_due ON reserve_core.deliveries (
       scope, ((body->'job'->>'dueAt')::bigint), key
-    ) WHERE body ? 'job';
+    ) WHERE body ? 'job' AND (body->'job'->>'dueAt')::bigint IS NOT NULL;
     CREATE TABLE IF NOT EXISTS reserve_core.allocations (
       scope text NOT NULL, claim text NOT NULL, resource text NOT NULL, low bigint NOT NULL,
       high bigint NOT NULL, units bigint NOT NULL, expires bigint,
