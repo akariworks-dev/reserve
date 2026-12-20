@@ -16,6 +16,7 @@
     "planning-benchmark.ts",
     "calendar-benchmark.ts",
     "outbox-benchmark.ts",
+    "observer-benchmark.ts",
     "planning-race.ts",
     "waitlist-diagnostics.ts",
     "waitlist-host.ts",

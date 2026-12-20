@@ -71,7 +71,8 @@ export type OperationDetails = {
 function emit(observe: ReserveObserver, event: ReserveObservation) {
   try {
     // No waiting for exporters. An async sink may still reject after the request returns.
-    void Promise.resolve(observe(Object.freeze(event))).catch(() => {})
+    const result: unknown = observe(Object.freeze(event))
+    if (result !== undefined) void Promise.resolve(result).catch(() => {})
   } catch {
     // A diagnostic failure cannot change a successful result or mask a rejection.
   }
