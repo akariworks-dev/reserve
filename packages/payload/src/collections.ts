@@ -1,7 +1,10 @@
+import type { CollectionConfig, Field } from 'payload'
+import type { Options } from './index.js'
+
 const deny = () => false
-const text = name => ({ name, type: 'text', required: true, index: true })
-const json = () => ({ name: 'body', type: 'json', required: true })
-function collection(slug, fields) {
+const text = (name: string) => ({ name, type: 'text' as const, required: true, index: true })
+const json = (): Field => ({ name: 'body', type: 'json', required: true })
+function collection(slug: string, fields: Field[]): CollectionConfig {
   return {
     slug, admin: { hidden: true },
     access: { create: deny, read: deny, update: deny, delete: deny },
@@ -17,7 +20,8 @@ export function collectionNames(prefix = 'reserve') {
     .map(kind => [kind, prefix + '-' + kind]))
 }
 
-export function reservationCollections({ collectionPrefix } = {}) {
+export function reservationCollections(options: Pick<Options, 'collectionPrefix'> = {}): CollectionConfig[] {
+  const { collectionPrefix } = options
   const names = collectionNames(collectionPrefix)
   return [
     ...['services', 'resources'].map(kind => collection(names[kind], [
@@ -45,11 +49,11 @@ export function reservationCollections({ collectionPrefix } = {}) {
   ]
 }
 
-export function seriesCollection(prefix) {
+export function seriesCollection(prefix?: string) {
   return collection(collectionNames(prefix).series, [identity(), { ...text('ref'), unique: true }, json()])
 }
 
-export function waitlistCollection(prefix) {
+export function waitlistCollection(prefix?: string) {
   return collection(collectionNames(prefix).waitlist, [
     identity(), text('kind'), json(),
     { name: 'queueRef', type: 'text', index: true },

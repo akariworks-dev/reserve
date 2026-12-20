@@ -1,3 +1,4 @@
+import type { SQLiteAdapter } from '@payloadcms/db-sqlite'
 import * as cms from 'payload'
 import type { Payload, PayloadRequest } from 'payload'
 import { ReservationError, type Storage, type Transaction } from '@akariworks/reserve'
@@ -7,31 +8,50 @@ const serial = new WeakMap<Payload['db'], Promise<void>>()
 
 // In Payload 3 createPayloadRequest expects HTTP input. Payload 4 uses it
 // for local requests and no longer exports createLocalReq.
-const api: typeof cms & {
-  createLocalReq?: (options: object, payload: Payload) => Promise<PayloadRequest>
-} = cms
+type LocalAPI =
+  | { createLocalReq(options: object, payload: Payload): Promise<PayloadRequest> }
+  | { createPayloadRequest(options: { payload: Payload }): Promise<PayloadRequest> }
 
-export function localRequest(payload: Payload): Promise<PayloadRequest> {
-  return typeof api.createLocalReq === 'function'
+function createLocal(api: LocalAPI, payload: Payload): Promise<PayloadRequest> {
+  return 'createLocalReq' in api
     ? api.createLocalReq({}, payload)
     : api.createPayloadRequest({ payload })
 }
 
-export async function session(payload: Payload, req: PayloadRequest, expected: TransactionID) {
+export function localRequest(payload: Payload) {
+  return createLocal(cms, payload)
+}
+
+// Payload local requests may have no body reader. Normalize synchronous
+// failures as well as rejected promises without losing the request receiver.
+export async function readJson(req: PayloadRequest): Promise<unknown> {
+  try {
+    if (req.json) return await req.json()
+  } catch {
+    // All unreadable request bodies share the wire error below.
+  }
+  throw new ReservationError('invalid_json', 400)
+}
+
+type SqlSession = SQLiteAdapter['sessions'][string]['db']
+
+export async function session(payload: Payload, req: PayloadRequest | undefined, expected: TransactionID): Promise<SqlSession> {
   const id = await expected
   if (req?.payload !== payload || id == null || await req.transactionID !== id)
     throw new ReservationError('transaction_lost', 503)
   const current = payload.db.sessions?.[id]
   if (!current || typeof current !== 'object' || !('db' in current) || !current.db || typeof current.db !== 'object')
     throw new ReservationError('transaction_lost', 503)
-  return current.db
+  // Payload 3 declares the generic session as unknown. Both SQL adapters
+  // expose the shared Drizzle transaction union on the adapter session.
+  return current.db as SqlSession
 }
 
 // Capture the original ID, including a pending host transaction. Payload's
 // local API can otherwise start a new transaction on the same request.
-export function guard(payload: Payload, req: PayloadRequest, expected: TransactionID) {
-  return <Args extends unknown[], Result>(method: (...args: Args) => Result) =>
-    async (...args: Args) => {
+export function guard(payload: Payload, req: PayloadRequest | undefined, expected: TransactionID) {
+  return <Args extends unknown[], Result>(method: (...args: Args) => Promise<Result>) =>
+    async (...args: Args): Promise<Result> => {
       await session(payload, req, expected)
       return method(...args)
     }

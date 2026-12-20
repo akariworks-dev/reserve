@@ -532,3 +532,23 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   assert.deepEqual(view.plan.steps[0].resourceIds, ['staff1'])
   await assert.rejects(client({ id: 2 }).bookings.get({ id: visit.id }), { status: 404 })
 })
+
+test('Payload routes reject missing or failing JSON readers before storage access', async () => {
+  const handlers = [
+    [reservationPlugin({ authorize: () => null })({}).endpoints[0], 'invalid_input'],
+    [configureSeries('indexed').endpoints.find(route => route.path.endsWith('/series/create')), 'invalid_json'],
+    [configureWaitlist('indexed').endpoints.find(route => route.path.endsWith('/waitlist/join')), 'invalid_json'],
+  ]
+  for (const [{ handler }, code] of handlers) {
+    for (const json of [undefined, () => { throw new SyntaxError() }, async () => { throw new SyntaxError() }]) {
+      const req = {
+        json, headers: new Headers({ 'content-type': 'application/json' }),
+        user: { scope: 'clinic', principal: 'customer' }, payload: { logger: { error() {} } },
+      }
+      const response = await handler(req)
+      assert.equal(response.status, 400)
+      assert.deepEqual(await response.json(), { error: code })
+      await assert.rejects(handler({ ...req, transactionID: 1 }), { code, status: 400 })
+    }
+  }
+})

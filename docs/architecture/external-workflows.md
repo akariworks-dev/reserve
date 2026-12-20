@@ -25,9 +25,9 @@ the prerequisite. Reserve checks whether the booking can still change when the c
 Route approval through a trusted server process. A customer cannot grant approval
 through a request parameter. Check direct creation, conversion, rescheduling, series
 operations and offer acceptance. Disable unsupported paths for protected offers.
-In Payload, check [authorize](../../packages/payload/index.js),
-[authorizeWaitlist](../../packages/payload/waitlist.js) and
-[authorizeSeries](../../packages/payload/series.js) separately. Apply the same
+In Payload, check [authorize](../../packages/payload/src/index.ts),
+[authorizeWaitlist](../../packages/payload/src/waitlist.ts) and
+[authorizeSeries](../../packages/payload/src/series.ts) separately. Apply the same
 restrictions to direct application API calls.
 
 Approval covers a specific scope, owner, plan and revision. Reassess the terms after

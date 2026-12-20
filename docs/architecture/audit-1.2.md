@@ -38,7 +38,7 @@ W strefie `America/Santiago` zegar przeszedł z 6 września 2025, godz. 23:59:59
 
 Przy 100 osobach i jednym kliencie p95 dla `best-fit` wyniósł 9,22 ms. Przy 12 klientach wzrósł do 65,25 ms. [Adapter PostgreSQL](../../packages/postgres/index.js) blokuje wiersze zasobów przez `FOR UPDATE` w kolejności identyfikatorów, a usługi przez `FOR SHARE`. Wybór imienny rozkłada obciążenie na różne wiersze. W każdej strategii automatycznej transakcje konkurują o te same wiersze. Czas wywołania `lock` obejmuje też dwa zapytania, przesłanie i dekodowanie katalogu. Percentyle policzono osobno. Ich różnica nie mierzy czasu sortowania.
 
-Próba obejmuje lokalny PostgreSQL 17.12 i Node 24.22.3, jeden proces, jeden etap, krótkie grafiki i brak dodatkowych reguł. Czasy mogą się zmienić przy pracy przez sieć, gęstych grafikach, współdzielonych gabinetach lub wielu etapach. [Adapter Payload](../../packages/payload/storage.js) w układzie `embedded` filtruje zasoby po odczycie rezerwacji. Układ `indexed` filtruje je już przy pobieraniu przydziałów. Oba wymagają osobnego pomiaru dla konkretnego wdrożenia.
+Próba obejmuje lokalny PostgreSQL 17.12 i Node 24.22.3, jeden proces, jeden etap, krótkie grafiki i brak dodatkowych reguł. Czasy mogą się zmienić przy pracy przez sieć, gęstych grafikach, współdzielonych gabinetach lub wielu etapach. [Adapter Payload](../../packages/payload/src/storage.ts) w układzie `embedded` filtruje zasoby po odczycie rezerwacji. Układ `indexed` filtruje je już przy pobieraniu przydziałów. Oba wymagają osobnego pomiaru dla konkretnego wdrożenia.
 
 ## Wybór strategii i dalsze kroki
 
