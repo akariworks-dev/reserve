@@ -148,3 +148,61 @@ After migration, 32 workspace JS files and 14 manual declarations remain.
 Native implementation grew by 23 lines and lost nine handwritten declaration
 lines. Test and compatibility code, including its type-check configuration,
 changed by +63/-65 lines. Benchmark code is unchanged.
+
+## Payload transaction and journal review
+
+At 9512822 the transaction wrapper checked the session when creating a
+journal. Its returned methods could still call the Local API later. A
+retained series load completed after commit on SQLite. The new
+[regression test](../../packages/contract/payload.test.js) covers reads
+and writes through both internal interfaces after commit and rollback.
+Each must reject with transaction_lost and both collections must stay empty.
+
+The [request module](../../packages/payload/src/request.ts) now owns
+session checks, transaction ownership and the per-database writer queue.
+Series and waitlist share the same joined storage binding and scoped
+write helpers. The caller still commits or aborts a joined transaction.
+Both journals compile against the extension contracts. Their type imports
+add no runtime dependency on optional peers. The three internal modules
+emit JS at their original paths. Public Payload declarations still describe
+the remaining JS entry points.
+
+Relative to 9512822, implementation changed by +310/-205 lines, tests by
++24/-0, build and ignore configuration by +18/-1 and benchmarks by zero.
+Five JS files remain in Payload and 29 across all eleven workspaces.
+The increase includes explicit persisted record types and checks before
+using a record as a creation, edit, queue entry or delivery. These checks
+do not validate arbitrary JSON documents supplied by a host.
+
+### Occupancy read profile
+
+Repeated the [existing probe](../../packages/benchmarks.md#payload-busy-read-breakdown)
+before changing the adapter. Node 24.22.3, Payload 4.0.0-beta.14,
+PostgreSQL 17.12, four warmups and 40 samples per layout over 2,000 rows.
+Times are milliseconds. Layer columns are separate medians.
+
+| Layout | Busy p50 | Busy p95 | Pool | Database outside pool | Local API outside database | Reserve outside Local API |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Indexed | 25.411 | 26.401 | 2.823 | 10.406 | 11.746 | 0.274 |
+| Embedded | 24.630 | 25.891 | 4.785 | 8.799 | 10.505 | 0.331 |
+
+Keep the current read path. Most time in this dense fixture was spent
+inside the CMS layers outside the pool. Rewriting the final mapping would
+save little. Any later experiment reducing returned rows should preserve
+full document hooks, expiry boundaries, session identity and planner work.
+This measurement does not establish a performance change from typing.
+
+### Verification after migration
+
+| Payload | SQLite | PostgreSQL |
+| --- | ---: | ---: |
+| 3.86.0 | 30 passed | 40 passed on 16.16 |
+| 3.97.0 from local Reserve archives | 30 passed | 40 passed on 17 |
+| 4.0.0-beta.14 | 30 passed | 40 passed on 17 |
+| 4.0.0-beta.15 from local Reserve archives | 30 passed | 40 passed on 17 |
+
+Each PostgreSQL run used a new database. A clean checkout passed 305 tests
+with five database checks skipped. The API snapshot and all fourteen Payload
+archive paths are unchanged.
+A clean build from git archive at 36aa8ed with npm 12.2.3 produced the
+same SHA256SUMS as the workspace build for all eleven local archives.
