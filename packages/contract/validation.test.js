@@ -19,6 +19,18 @@ test('every flexible stage requires its own end and duplicates never depend on p
   await api.holds.create({ key: 'hold', plan: visits([stage, { ...flex, endTime: '2032-01-05T09:45Z' }]) })
 })
 
+test('flexible visits include both duration limits and reject a one-millisecond overrun', async () => {
+  const seed = catalog()
+  Object.assign(seed.services[0], { durationType: 'flexible', duration: 30 })
+  const api = createReservationEngine({ storage: memoryStorage(seed), actor: 'owner', clock, maxFlexibleDuration: 60 })
+  const check = (ms) => api.availability.check({
+    serviceId: 'visit', resourceIds: ['staff0'], startTime: stage.startTime,
+    endTime: new Date(Date.parse(stage.startTime) + ms).toISOString(),
+  })
+  for (const ms of [30 * 60000, 60 * 60000]) assert.ok((await check(ms)).available)
+  for (const ms of [30 * 60000 - 1, 60 * 60000 + 1]) await assert.rejects(check(ms), { code: 'invalid_plan' })
+})
+
 test('catalog and direct schedule validation reject malformed hours, dates and exceptions', () => {
   const slot = { day: 'mon', startTime: '09:00', endTime: '10:00' }
   for (const schedule of [

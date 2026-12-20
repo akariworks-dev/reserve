@@ -5,7 +5,7 @@ export function addMinutes(date: Date, minutes: number): Date {
   return new Date(date.getTime() + minutes * 60_000)
 }
 
-type Interval = { start: Date; end: Date }
+export type Interval = { start: Date; end: Date }
 
 // Resource days are already merged and sorted. Once a window ends it
 // cannot overlap any later window on the opposite side.
