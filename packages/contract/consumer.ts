@@ -98,6 +98,12 @@ const compatible: typeof legacy = reserve
 // @ts-expect-error a preselected store cannot resolve the host's scope
 reserve.inTransaction(postgres)
 await withPostgresTransaction(pool, async tx => {
+  const scoped = tx.storage('contract')
+  const read: Parameters<typeof scoped.busy> = [['staff'], 0, 100, 0, 'single']
+  await scoped.busy(...read)
+  await scoped.busy(['staff'], 0, 100, 0, new Set(['one', 'two']))
+  // @ts-expect-error ordinary storage only promises single-visit exclusion
+  await postgres.busy(['staff'], 0, 100, 0, new Set(['one', 'two']))
   const joined = reserve.inTransaction(tx)
   const bound: typeof session = joined.forRequest({ scope: 'contract', principal: 'customer' })
   const receipt: Receipt = await bound.bookings.create({ key: 'checkout', plan })

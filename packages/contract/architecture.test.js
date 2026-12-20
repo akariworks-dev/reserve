@@ -1,3 +1,4 @@
+import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
@@ -159,6 +160,10 @@ test('SDK and engine expose exactly the operations in the browser contract', () 
 
 test('in-memory transaction lifetime', () => verifyTransactionLifetime(memoryStorage({ services: [], resources: [] })))
 test('in-memory journal conflicts', () => verifyJournalConflicts(memoryStorage({ services: [], resources: [] })))
+test('memory series occupancy', () => {
+  const store = memoryStorage({ resources: [], services: [] })
+  return verifySeriesOccupancy(store, work => store.transaction(work))
+})
 test('in-memory storage contract', () => verifyStorage(memoryStorage({ services: [], resources: [] })))
 
 test('memory rejects duplicate inserts and updates to missing catalog rows', async () => {

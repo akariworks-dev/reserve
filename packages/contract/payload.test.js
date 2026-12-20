@@ -1,3 +1,4 @@
+import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
@@ -218,6 +219,10 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
     await t.test(layout + ' journal conflicts', () =>
       verifyJournalConflicts(createPayloadStorage(payload, { scope: randomUUID(), layout })))
+    await t.test(layout + ' series occupancy', () => {
+      const store = createPayloadStorage(payload, { scope: randomUUID(), layout, serialize: !pg })
+      return verifySeriesOccupancy(store, work => store.seriesTransaction('owner', true, work))
+    })
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
       scope: scope + '-contract', serialize: !pg, layout,
     })))
