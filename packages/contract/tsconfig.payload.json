@@ -3,5 +3,5 @@
   "compilerOptions": {
     "skipLibCheck": true
   },
-  "include": ["payload-consumer.ts", "layout-benchmark.ts", "planning-postgres.ts", "catalog-benchmark.ts"]
+  "include": ["payload-consumer.ts", "../examples/checkout/payload.ts", "layout-benchmark.ts", "planning-postgres.ts", "catalog-benchmark.ts"]
 }
