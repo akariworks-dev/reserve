@@ -17,6 +17,8 @@
     "outbox-benchmark.ts",
     "planning-race.ts",
     "waitlist-diagnostics.ts",
+    "waitlist-host.ts",
+    "waitlist-soak.ts",
     "capabilities.ts",
     "calendar-example.ts",
     "series-consumer.ts",

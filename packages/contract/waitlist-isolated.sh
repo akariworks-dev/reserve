@@ -42,7 +42,7 @@ client=$("${engine[@]}" create --network "container:$db" --name reserve-bench-wo
   -e RESERVE_TEST_PG=postgres://postgres:fixture@127.0.0.1:5432/reserve_contract \
   -e RESERVE_PROCESSES=1 -e RESERVE_QUEUES=4 -e RESERVE_RACE_INTERVAL_MS=2000 \
   -e RESERVE_WINDOW_SECONDS=60 -e RESERVE_WINDOWS="$minutes" \
-  "$node_image" node contract/waitlist-soak.js --wal)
+  "$node_image" node contract/waitlist-soak.ts --wal)
 timeout "$(( minutes * 65 + 120 ))" "${engine[@]}" start -a "$client" > "$run/windows.jsonl"
 scopes=$("${engine[@]}" run --rm --network none --read-only --cap-drop ALL \
   -v "$PWD/$run:/results:ro" "$node_image" node -e '
