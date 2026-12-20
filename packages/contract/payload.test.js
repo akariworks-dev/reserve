@@ -4,7 +4,7 @@ import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
-import { localRequest } from '../payload/request.js'
+import { localRequest, transactions } from '../payload/request.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { visits } from './fixtures.js'
 import { commitTransaction, initTransaction, killTransaction } from 'payload'
@@ -29,6 +29,32 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('rollback stays with the original session when a hook clears or replaces the ID', async () => {
+    const { transaction } = transactions(payload, undefined, false, req => req)
+    // SQLite only supports one writer. PostgreSQL keeps a second real session open.
+    const other = pg ? await payload.db.beginTransaction() : randomUUID()
+    try {
+      for (const replacement of [undefined, other]) {
+        let original, request
+        try {
+          const result = transaction(async req => {
+            request = req
+            original = req.transactionID
+            req.transactionID = replacement
+            if (!replacement) throw Error('hook failed')
+          })
+          await assert.rejects(result, replacement ? { code: 'transaction_lost', status: 503 } : /hook failed/)
+          assert.equal(payload.db.sessions[original], undefined)
+          assert.equal(request.transactionID, replacement)
+          if (pg) assert.ok(payload.db.sessions[other])
+        } finally {
+          if (original && payload.db.sessions[original]) await payload.db.rollbackTransaction(original)
+        }
+      }
+    } finally {
+      if (pg && payload.db.sessions[other]) await payload.db.rollbackTransaction(other)
+    }
+  })
   await t.test('retained journal methods cannot start a new transaction after commit or rollback', async () => {
     const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg })
