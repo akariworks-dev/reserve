@@ -384,10 +384,55 @@ flag. A new plan write needs one lookup to determine the initial lock set
 plus one locking statement in native PostgreSQL or two in Payload. These counts exclude receipt, occupancy, quota and
 event queries. They do not measure end-to-end latency.
 
+## Shared pool planning on PostgreSQL
+
+Use a fresh disposable PostgreSQL database on 127.0.0.1 named
+`reserve_contract`. Set `RESERVE_TEST_PG` to its connection URL. The
+benchmark pushes the Payload schema, installs the native schema and leaves
+test data behind. Run it from `packages/` and discard the database afterwards.
+
+```sh
+npm run benchmark:planning:postgres
+# Optionally compare another built engine on exactly the same rows.
+npm run benchmark:planning:postgres -- /absolute/path/to/engine/dist/index.js
+```
+
+The [TypeScript benchmark](./contract/planning-postgres.ts) shares its
+[fixture](./contract/planning-fixture.ts) with the in-memory benchmark.
+The engine reads 2,000 confirmed ten-minute pool allocations across a
+30-day range. Each of the 100 returned plans has two parallel visits using
+distinct staff and the same three-unit pool. Four warmups precede 40
+measured calls per build per adapter. The build order reverses each round.
+The comparison checks all ordered offers, planner counters and exactly one
+reader call each for services, resources and busy. The reported busy time
+includes adapter work, row transfer and decoding. The total excludes HTTP,
+catalog setup, import and result comparison.
+
+Node 24.22.3 and Payload 4.0.0-beta.14 ran on the same local
+machine. Baseline engine `92b488c` and current engine `53c060e` shared the
+same adapters. All times are milliseconds.
+
+| PostgreSQL / adapter | Baseline p50 | Current p50 | Baseline p95 | Current p95 | Current busy p50 | Current busy p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16.16 native | 42.02 | 6.73 | 44.01 | 8.17 | 2.09 | 3.00 |
+| 16.16 Payload indexed | 97.91 | 35.18 | 103.57 | 40.88 | 29.05 | 32.41 |
+| 16.16 Payload embedded | 106.47 | 41.32 | 108.88 | 46.93 | 35.12 | 38.59 |
+| 17.12 native | 39.30 | 6.00 | 40.14 | 6.61 | 1.93 | 2.02 |
+| 17.12 Payload indexed | 97.71 | 34.75 | 103.54 | 44.09 | 29.21 | 36.24 |
+| 17.12 Payload embedded | 101.10 | 38.28 | 103.77 | 41.60 | 32.39 | 35.41 |
+
+Every call generated 232 candidates, tried 200 combinations, evaluated
+100 complete plans and spent 1,280 work units. All stopped at the limit.
+The dense fixture makes every allocation relevant. For filtering across
+many unrelated resources, use the separate layout benchmark. These are
+sequential samples from one run per PostgreSQL version. Do not extrapolate to concurrent throughput
+or use the small p95 difference to choose between Payload layouts.
+
 ## Planning and search in memory
 
 Run `npm run benchmark:planning` from `packages/`. The fixture uses 30 days of identical
-09:00–17:00 shifts, a shared pool and no bookings. Search considers 100 staff.
+09:00–17:00 shifts and a shared pool. The original cases have no bookings.
+The added busy-pool case uses the same allocations as the database benchmark. Search considers 100 staff.
 Planning selects five offers with two sequential one-hour steps and 20 choices per
 step. Each case warms up twice and reports the median of 11 calls.
 
@@ -399,7 +444,8 @@ step. Each case warms up twice and reports the median of 11 calls.
 | Five two-step plans | 253.92 ms | 1.80 ms |
 
 Both runs used the same script and Node 24.22.3 in one cloud workspace. To repeat the
-baseline, copy `contract/planning-benchmark.js` into a built 0.12.0 workspace.
+baseline, use the historical JavaScript benchmark from commit `9ca3b73`
+in a built 0.12.0 workspace.
 This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
 Sparse calendars and restrictive policies may require scanning the entire range.
 

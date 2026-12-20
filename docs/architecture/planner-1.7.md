@@ -117,9 +117,39 @@ Relative to the merge this pass changes runtime by +29/-13 lines,
 tests by +74 and the planning benchmark by +24. Documentation is tracked
 separately in this report and the architecture index.
 
-1. Repeat the dense workload against PostgreSQL and both Payload layouts.
-   Track rows, calls, planner work and p95 separately. Include long stays,
-   calendar blocks and conflicting writes from two independent processes.
+### Database and process follow-up
+
+The [database comparison](../../packages/benchmarks.md#shared-pool-planning-on-postgresql)
+replayed the dense fixture through native PostgreSQL and both Payload
+layouts. On PostgreSQL 17.12 the median for 100 offers fell from 39.30 to 6.00 ms natively,
+97.71 to 34.75 ms indexed and 101.10 to 38.28 ms embedded. Payload now
+spends most of this workload in its busy reader. The observed mean server
+execution times for the native allocation, Payload allocation and Payload
+claim selects were 0.61, 4.00 and 7.17 ms in pg_stat_statements. These
+aggregates include setup reads where the query shape matches. They cannot
+be subtracted from per-call medians to estimate framework overhead.
+
+The [two-process test](../../packages/contract/planning-race.ts) gives each
+team different staff and two units of the same three-unit pool. A worker
+sees the same start before the host commits. A separate connection must
+observe that specific worker blocked by that host before the host exits.
+A generic wait can also belong to concurrent schema provisioning. A commit
+must reject the stale offer with `slot_taken`. A rollback must let the
+worker book. Both paths check the final owner and two pool allocations.
+The full suite passed 394 tests on each of PostgreSQL 16.16 and 17.12
+with zero skips. Ten additional alternating races passed on 17.12.
+
+The planner benchmark and new supporting code use directly executable
+TypeScript. The contract projects check erasable syntax with no output.
+Keep shared JavaScript fixtures usable in isolated consumers. Migrate
+published adapter modules only with a build that preserves JavaScript
+exports, declarations and archive contents.
+
+### Remaining release gates
+
+1. Measure Payload materialization with sparse and dense inputs, long
+   stays and calendar blocks. Preserve request transactions and host hooks
+   when evaluating narrower reads.
 2. Trace pool acquisition, lock waits, SQL and COMMIT separately. Correlate
    slow windows with WAL and checkpoints before changing durability or
    retention. Preserve receipt replay and undelivered events.
