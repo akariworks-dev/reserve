@@ -259,10 +259,17 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       await assert.rejects(bind().services(['visit']), { code: 'transaction_lost' })
       assert.ok(await initTransaction(req))
       const joined = bind()
+      const host = createReserve({ storage: () => storage, clock })
+      const checkout = host.inTransaction({
+        storage(requested) {
+          assert.equal(requested, scope)
+          return joined
+        },
+      }).forRequest({ scope, principal: '1' })
       const request = { plan: visits([stage]), key: 'checkout' }
       let receipt
       try {
-        receipt = await createReservationEngine({ storage: joined, clock, actor: '1' }).bookings.create(request)
+        receipt = await checkout.bookings.create(request)
         assert.ok(await joined.claim(receipt.id))
         assert.equal((await joined.busy(['staff0'], clock(), Date.parse(stage.startTime) + 1, clock())).length, 1)
         // Simulate a later failure in the host checkout.
@@ -277,6 +284,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       }
       assert.ok(await initTransaction(req))
       await assert.rejects(joined.services(['visit']), { code: 'transaction_lost' })
+      await assert.rejects(checkout.bookings.create(request), { code: 'transaction_lost' })
       const bound = bind()
       const engine = createReservationEngine({
         storage: bound, clock, actor: '1', pendingUntil: 'start', allowDurationOverride: true,

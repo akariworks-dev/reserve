@@ -28,6 +28,41 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
+  await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
+    const scopes = [randomUUID(), randomUUID()]
+    const observed = []
+    const host = createReserve({
+      storage, clock, rules: { pendingMs: 120000 }, observe: e => observed.push(e),
+      outbox: ['mail'], plugins: [{ name: 'notify', consumers: [{ name: 'mail', deliver() {} }] }],
+    })
+    const ctx = scope => ({ scope, principal: 'customer' })
+    const input = { key: 'same-key', plan: visits([stage]) }
+    const receipts = []
+    let retained
+    await withPostgresTransaction(pool, async tx => {
+      const joined = host.inTransaction(tx)
+      assert.deepEqual(Object.keys(joined).sort(), ['forAdmin', 'forRequest'])
+      for (const scope of scopes) {
+        await joined.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+        const api = joined.forRequest(ctx(scope))
+        const receipt = await api.bookings.create(input)
+        assert.equal(receipt.expiresAt, clock() + 120000)
+        assert.equal((await api.bookings.get({ id: receipt.id })).id, receipt.id)
+        assert.equal(await storage(scope).claim(receipt.id), undefined)
+        receipts.push(receipt)
+        retained = api
+      }
+      assert.notEqual(receipts[0].id, receipts[1].id)
+      await assert.rejects(retained.bookings.get({ id: receipts[0].id }), { code: 'not_found' })
+    })
+    assert.deepEqual(observed.filter(e => e.operation === 'bookings.create').map(e => e.joined), [true, true])
+    await assert.rejects(retained.availability.search(query), { code: 'transaction_lost' })
+    await assert.rejects(retained.bookings.create(input), { code: 'transaction_lost' })
+    for (const [i, scope] of scopes.entries()) {
+      assert.deepEqual(await host.forRequest(ctx(scope)).bookings.create(input), receipts[i])
+      assert.equal((await host.inspectOutbox({ scope, consumer: 'mail' })).pending, 1)
+    }
+  })
   await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
     const scope = randomUUID()
     const store = storage(scope)
@@ -166,8 +201,9 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       const scope = randomUUID()
       await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
       let rejection
-      await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
-        const bound = createReserve({ storage, clock, outbox: ['crm'] }).forRequest({ ...request, scope })
+      const host = createReserve({ storage, clock, outbox: ['crm'] })
+      await assert.rejects(withPostgresTransaction(pool, async tx => {
+        const bound = host.inTransaction(tx).forRequest({ ...request, scope })
         await bound.holds.create(input)
         await assert.rejects(bound.bookings.create(invalid), error => {
           rejection = error
@@ -183,10 +219,9 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('host rollback includes the receipt, allocation, event and queued deliveries', async () => {
     let bound
     const observed = []
-    await assert.rejects(withPostgresTransaction(pool, async ({ storage }) => {
-      bound = createReserve({
-        storage, clock, outbox: ['crm'], observe: event => observed.push(event),
-      }).forRequest(request)
+    const host = createReserve({ storage, clock, outbox: ['crm'], observe: event => observed.push(event) })
+    await assert.rejects(withPostgresTransaction(pool, async tx => {
+      bound = host.inTransaction(tx).forRequest(request)
       const held = await bound.holds.create(input)
       assert.equal((await bound.availability.evaluate({ plan: input.plan })).available, false)
       assert.equal(held.status, 'held')

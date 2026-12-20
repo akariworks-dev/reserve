@@ -146,7 +146,9 @@ export declare function createMovePreview(reader: Reader & {
     joined?: boolean;
 }, options: Options, observe?: ReserveObserver): (input: MoveInput) => Promise<ProposedState>;
 export declare function createReservationEngine(input: EngineOptions): Engine;
-export declare function createReserve(config: ReserveOptions): Reserve;
+export declare function createReserve(config: ReserveOptions): Reserve & {
+    inTransaction(tx: Pick<ReserveOptions, 'storage'>): Requests;
+};
 export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions["storage"]) => Reserve;
 export declare function createReserveMetrics(meter: Meter): ReserveObserver;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
@@ -803,6 +805,7 @@ type Rejection = {
     reason: Reason;
     policy?: string;
 };
+type Requests = Pick<Reserve, 'forRequest' | 'forAdmin'>;
 type SearchWork = Counts & {
     kind: 'search';
     stop: 'complete' | 'limit' | 'output_limit' | 'error';
