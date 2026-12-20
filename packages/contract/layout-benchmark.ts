@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { importClaims } from '@akariworks/reserve'
+import type { createReserveClient } from '@akariworks/reserve-sdk'
+import { importClaims, type HistoricalClaim } from '@akariworks/reserve'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog } from './fixtures.js'
 import { loopback } from './loopback.js'
@@ -13,7 +14,7 @@ seed.resources.pop()
 seed.services = seed.services.filter(s => s.id === 'other')
 // Both layouts contain the same 192 confirmed visits. Only 8 are relevant
 // to the two requested workers, and none overlap the next day's query.
-const claims = seed.resources.flatMap(({ id }) => [9, 10, 11, 12].map(hour => {
+const claims = seed.resources.flatMap<HistoricalClaim>(({ id }) => [9, 10, 11, 12].map(hour => {
   const blockedStart = Date.UTC(2032, 0, 5, hour)
   const blockedEnd = blockedStart + 3600000
   return {
@@ -24,11 +25,12 @@ const claims = seed.resources.flatMap(({ id }) => [9, 10, 11, 12].map(hour => {
     }],
   }
 }))
-const totals = new Map()
-const scopes = new Map()
-async function measure(layout) {
-  await loopback(payload, scopes.get(layout), layout, false, async client => {
-    for (const [name, day, expected] of [['overlap', 5, 26], ['empty', 6, 58]]) {
+type Layout = 'indexed' | 'embedded'
+const totals = new Map<string, { times: number[]; elapsed: number }>()
+const scopes = new Map<Layout, string>()
+async function measure(layout: Layout) {
+  await loopback(payload, scopes.get(layout), layout, false, async (client: ReturnType<typeof createReserveClient>) => {
+    for (const [name, day, expected] of [['overlap', 5, 26], ['empty', 6, 58]] as const) {
       const key = layout + '-' + name
       const result = totals.get(key) ?? { times: [], elapsed: 0 }
       totals.set(key, result)
@@ -50,17 +52,17 @@ async function measure(layout) {
   })
 }
 try {
-  for (const layout of ['embedded', 'indexed']) {
+  for (const layout of ['embedded', 'indexed'] as const) {
     const scope = randomUUID()
     scopes.set(layout, scope)
     const storage = createPayloadStorage(payload, { scope, layout })
     await storage.syncCatalog(seed)
     await importClaims(storage, { claims, pendingUntil: 'end', dryRun: false })
   }
-  for (const layout of ['embedded', 'indexed', 'indexed', 'embedded']) await measure(layout)
+  for (const layout of ['embedded', 'indexed', 'indexed', 'embedded'] as const) await measure(layout)
   for (const [name, { times, elapsed }] of totals) {
     times.sort((a, b) => a - b)
-    const q = p => +times[Math.ceil(p * times.length) - 1].toFixed(2)
+    const q = (p: number) => +times[Math.ceil(p * times.length) - 1].toFixed(2)
     console.log('RESERVE_LAYOUT_HTTP', JSON.stringify({
       name, count: times.length, p50ms: q(.50), p95ms: q(.95), rps: +(times.length * 1000 / elapsed).toFixed(1),
     }))

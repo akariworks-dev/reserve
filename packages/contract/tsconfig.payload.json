@@ -3,5 +3,5 @@
   "compilerOptions": {
     "skipLibCheck": true
   },
-  "include": ["payload-consumer.ts", "planning-postgres.ts"]
+  "include": ["payload-consumer.ts", "layout-benchmark.ts", "planning-postgres.ts"]
 }

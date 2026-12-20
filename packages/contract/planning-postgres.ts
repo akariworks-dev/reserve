@@ -17,10 +17,16 @@ assert.equal(target.hostname, '127.0.0.1')
 assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
 
-const builds = [{ name: 'current', create: createReserve }]
-if (process.argv[2]) {
-  const baseline: typeof import('@akariworks/reserve') = await import(process.argv[2])
-  builds.unshift({ name: 'baseline', create: baseline.createReserve })
+const comparePayload = process.argv[2] === '--payload'
+const path = process.argv[comparePayload ? 3 : 2]
+if (comparePayload) assert(path, 'Pass the baseline Payload adapter entry after --payload')
+let previousEngine = createReserve
+let previousAdapter = createPayloadStorage
+if (path) {
+  const baseline = await import(path)
+  if (comparePayload) previousAdapter = baseline.createPayloadStorage
+  else previousEngine = baseline.createReserve
+  assert.equal(typeof (comparePayload ? previousAdapter : previousEngine), 'function')
 }
 
 const { rows, seed } = sharedPool(2000)
@@ -40,7 +46,7 @@ function quantile(samples: number[], p: number) {
 
 let expected: PlanOffer[] | undefined
 let work: QueryWork | undefined
-async function measure(layout: string, scope: string, store: Storage) {
+async function measure(layout: string, scope: string, store: Storage, previous = store) {
   const reserve = createReserve({ storage: () => store, clock })
   await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(seed)
   for (let i = 0; i < claims.length; i += 500) {
@@ -50,18 +56,20 @@ async function measure(layout: string, scope: string, store: Storage) {
     assert.equal(result.inserted, 500)
   }
 
-  const jobs = builds.map(({ name, create }) => {
+  const builds = [{ name: 'current', create: createReserve, reader: store }]
+  if (path) builds.unshift({ name: 'baseline', create: previousEngine, reader: previous })
+  const jobs = builds.map(({ name, create, reader }) => {
     const reads: string[] = []
     let busyMs = 0
     let query: QueryWork | undefined
     const measured: Storage = {
-      ...store,
-      services(ids) { reads.push('services'); return store.services(ids) },
-      resources(ids) { reads.push('resources'); return store.resources(ids) },
+      ...reader,
+      services(ids) { reads.push('services'); return reader.services(ids) },
+      resources(ids) { reads.push('resources'); return reader.resources(ids) },
       async busy(...args) {
         reads.push('busy')
         const begin = performance.now()
-        const entries = await store.busy(...args)
+        const entries = await reader.busy(...args)
         busyMs = performance.now() - begin
         assert.equal(entries.length, rows.length)
         return entries
@@ -111,12 +119,16 @@ async function measure(layout: string, scope: string, store: Storage) {
 const payload = await start()
 const pool = new Pool({ connectionString: pg })
 try {
-  await installPostgres(pool)
-  const scope = randomUUID()
-  await measure('native', scope, createPostgresStorage(pool, { scope }))
+  if (!comparePayload) {
+    await installPostgres(pool)
+    const scope = randomUUID()
+    await measure('native', scope, createPostgresStorage(pool, { scope }))
+  }
   for (const layout of ['indexed', 'embedded'] as const) {
     const scope = randomUUID()
-    await measure(layout, scope, createPayloadStorage(payload, { scope, layout }))
+    const store = createPayloadStorage(payload, { scope, layout })
+    const previous = comparePayload ? previousAdapter(payload, { scope, layout }) : store
+    await measure(layout, scope, store, previous)
   }
 } finally {
   await pool.end()
