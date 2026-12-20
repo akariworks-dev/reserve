@@ -250,9 +250,8 @@ Keep extension locks private to Payload. Waitlist journal acquisition
 takes the same scoped advisory lock. Series receives its own lock callback
 and a guarded occupancy reader that accepts a set of excluded claim IDs.
 Neither operation requires adding extension namespaces or multiple exclusions
-to every engine adapter. The native recurrence implementation still calls
-lockKey with the series namespace from JS. Preserve its existing lock key
-encoding in a future typed migration so concurrent versions serialize.
+to every engine adapter. At this checkpoint native recurrence still used the series namespace
+from JS. The extension migration below preserves the existing lock key.
 The distinction between Reserve and the result of createReserve remains
 a 1.x compatibility decision as described in the [host guide](../../packages/integration.md#bind-an-existing-transaction).
 
@@ -282,3 +281,73 @@ suite, 30 Payload 3 SQLite tests, 40 Payload 3 and 26 native tests on
 PostgreSQL 16.16, and 145 tests on PostgreSQL 17 including Payload 4,
 recurrence, waitlists and diagnostics. The npm 12.2.3 archive consumers
 and the checksums of all eleven local archives passed.
+
+## Native extension journals after aa393c8
+
+The native series journal now owns its creation lock. The old JavaScript
+call passed a series namespace outside the storage contract. Keep the
+existing PostgreSQL JSON array encoding, including spaces, and read the
+receipt in a separate statement after acquiring the lock. The waitlist
+uses a different key serialized by JSON.stringify. Changing either encoding
+could allow concurrent writers to bypass each other during a rolling upgrade.
+The [lock tests](../../packages/contract/extension-lock.ts) hold each 1.7
+key in SQL and observe a replay waiting on that session. They simulate
+the lock holder without installing a second release.
+
+Strict TypeScript now covers the series journal, batch and catalog cache,
+plus the waitlist journal, HTTP routes and delivery worker. The worker only
+requires claim and finish. The waitlist entry declaration is generated.
+The public API snapshot and dependency manifests are unchanged.
+
+The journal type allows a missing hold even when the state is offered.
+A malformed row reproduced a null dereference during acceptance. The shared
+transition now checks for a held receipt with the same integer expiration
+as the offer before converting or releasing it. Missing, released and
+mismatched receipts abort the joined transaction even if the host catches
+the failure. The regression test injects each inconsistency, verifies that
+no event was appended and accepts the original offer after rollback.
+No tested adapter produced these inconsistent rows during normal use.
+Keep the public journal compatible in 1.x. A future internal discriminated
+union can express this invariant after validation at the storage boundary.
+
+Across eleven workspaces 21 tracked JS files and 12 manual declarations
+remain. Relative to aa393c8 the two extensions changed by +147/-148
+implementation lines and removed 17 declaration lines. Tests added 73
+lines. Build, ignore rules, test configuration and the private trial
+changed by +41/-5. The two benchmarks changed by +42/-18.
+
+The default suite passed 308 tests with five database skips. Payload 3
+passed 30 SQLite tests and 40 PostgreSQL 16.16 tests. Both native
+extensions passed 77 tests on 16.16. PostgreSQL 17 passed 148 tests
+including Payload 4, native adapters and diagnostics. All eleven npm
+archives matched their clean build checksums and passed consumer tests.
+
+### Comparison method
+
+Two sequential comparisons on Node 24.22.3 and PostgreSQL 17.12 gave
+different create medians for 100 visits (176 vs 252 ms and 189 vs 233 ms).
+The second comparison ran current first and overlapped other database tests
+during the first few rounds. The joined waitlist benchmark with 16 clients
+and window preferences gave match medians of 16.62 vs 19.85 ms and 15.58
+vs 18.01 ms. These sequential runs leave the waitlist difference unresolved.
+
+The [paired series benchmark](../../packages/benchmarks.md#recurring-bookings-on-postgresql)
+alternates handler order while keeping dependencies, connection and database
+constant. Use the same schema and a fresh scope per sample. Each baseline used the corresponding extension directory at aa393c8
+with current workspace dependencies. The committed results cover 21 rounds
+per variant with two warm-ups on macOS arm64, Docker and loopback.
+
+| Operation | Baseline p50 / p95 ms | Current p50 / p95 ms |
+| --- | ---: | ---: |
+| Create 100 visits | 222.62 / 269.59 | 221.90 / 331.43 |
+| Reschedule 100 visits | 260.97 / 359.75 | 296.00 / 381.22 |
+| Cancel 100 visits | 208.29 / 281.51 | 201.93 / 360.93 |
+| Match window, 16 clients | 14.91 / 23.38 | 14.45 / 21.98 |
+
+The [series results](series-paired-1.8.csv) show identical median driver
+call counts in all 27 cases. Rescheduling took 13% longer at p50 in this
+run. An earlier paired trial gave 237.40 vs 235.43 ms for the same case.
+The higher tail latencies warrant repeated paired runs with SQL and commit
+timings before attributing a regression to the migration. The [joined
+waitlist results](waitlist-paired-1.8.csv) did not reproduce the sequential
+slowdown for window matching at 16 clients.
