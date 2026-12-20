@@ -97,14 +97,6 @@ function sameClaim(old: Claim, next: Claim) {
   )
 }
 
-function interval(row: Busy) {
-  return {
-    blockedStart: new Date(row.blockedStart),
-    blockedEnd: new Date(row.blockedEnd),
-    units: row.units,
-  }
-}
-
 async function checkCapacity(
   reader: Pick<Reader, 'busy'>,
   resources: Map<string, Resource>,
@@ -117,20 +109,20 @@ async function checkCapacity(
     .filter((line) => line.blockedEnd > now)
   if (!future.length) return
   const byResource = new Map(
-    unique(future.map((l) => l.resource)).map((k) => [k, [] as ReturnType<typeof interval>[]]),
+    unique(future.map((l) => l.resource)).map((k) => [k, [] as Busy[]]),
   )
   let end = now
   for (const line of future) {
     end = Math.max(end, line.blockedEnd)
     byResource
       .get(line.resource)!
-      .push(interval({ ...line, blockedStart: Math.max(now, line.blockedStart) }))
+      .push({ ...line, blockedStart: Math.max(now, line.blockedStart) })
   }
   const rows = await reader.busy([...byResource.keys()], now, end, now)
   const occupied = new Map(
-    [...byResource.keys()].map((k) => [k, [] as ReturnType<typeof interval>[]]),
+    [...byResource.keys()].map((k) => [k, [] as Busy[]]),
   )
-  for (const row of rows) occupied.get(row.resource)!.push(interval(row))
+  for (const row of rows) occupied.get(row.resource)!.push(row)
   for (const [key, incoming] of byResource) {
     const peak = capacityProfile([...incoming, ...occupied.get(key)!])
     const capacity = resources.get(key)!.quantity

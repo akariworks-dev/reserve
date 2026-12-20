@@ -4,7 +4,7 @@ import { capacityProfile, exceedsCapacity } from '../engine/dist/domain/capacity
 
 test('reusing occupancy agrees with rebuilding the combined profile for each proposal', () => {
   const row = (start, end, units) => ({
-    blockedStart: new Date(start), blockedEnd: new Date(end), units,
+    blockedStart: start, blockedEnd: end, units,
   })
   // Include an overloaded gap, coincident edges and unequal demand.
   const occupied = [row(0, 3, 1), row(2, 4, 2), row(4, 5, 6), row(6, 8, 1)]
@@ -22,4 +22,35 @@ test('reusing occupancy agrees with rebuilding the combined profile for each pro
       assert.equal(exceedsCapacity(proposed, peak - 1, profile), true)
     }
   }
+})
+
+test('millisecond profiles agree with direct occupancy across a long stay and touching blocks', () => {
+  const day = 86400000
+  const from = Date.parse('2032-01-05')
+  const rows = [
+    { blockedStart: from - day, blockedEnd: from + 21 * day, units: 2 },
+    ...Array.from({ length: 42 }, (_, i) => ({
+      blockedStart: from + i * day / 2, blockedEnd: from + (i + 1) * day / 2, units: 1 + i % 3,
+    })),
+  ]
+  const peak = capacityProfile(rows)
+  for (let i = 0; i <= 42; i++) {
+    const boundary = from + i * day / 2
+    for (const time of [boundary - 1, boundary, boundary + 1]) {
+      const expected = rows.reduce((sum, row) =>
+        sum + (row.blockedStart <= time && time < row.blockedEnd ? row.units : 0), 0)
+      assert.equal(peak(time, time + 1), expected)
+    }
+  }
+  assert.equal(peak(from - day, from + 22 * day), 5)
+})
+
+test('custom storage timestamps keep Date clipping at fractional and invalid edges', () => {
+  const peak = capacityProfile([
+    { blockedStart: -1.9, blockedEnd: 1.9, units: 1 },
+    { blockedStart: 0, blockedEnd: 8_640_000_000_000_001, units: 2 },
+  ])
+  assert.equal(peak(-2, -1), 0)
+  assert.equal(peak(-1, 1), 1)
+  assert.equal(peak(1, 2), 0)
 })

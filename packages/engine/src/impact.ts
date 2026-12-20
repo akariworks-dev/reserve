@@ -24,15 +24,11 @@ export function capacityConflicts(
       'invalid_occupancy',
       503,
     )
-    entries.push({
-      units: row.units,
-      blockedStart: new Date(row.blockedStart),
-      blockedEnd: new Date(row.blockedEnd),
-    })
+    entries.push(row)
   }
   const conflicts: CapacityConflict[] = []
   for (const { id, quantity } of resources) {
-    const peak = capacityProfile(groups.get(id)!)(new Date(now), new Date(8640000000000000))
+    const peak = capacityProfile(groups.get(id)!)(new Date(now).getTime(), 8_640_000_000_000_000)
     if (peak > quantity) conflicts.push({ resource: id, quantity, peak })
   }
   return conflicts
