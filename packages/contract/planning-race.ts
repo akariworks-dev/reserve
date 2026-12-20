@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { Pool } from 'pg'
 import { createReserve, type Storage } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage } from './fixtures.js'
+import { waitForLock } from './postgres-lock.ts'
 import { parallel } from './planning-fixture.ts'
 
 async function checkout(store: Storage, scope: string, principal: string, offset: number) {
@@ -31,36 +31,26 @@ export async function raceSharedPool(pool: Pool, rollback: boolean) {
   await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(seed)
   const abort = new Error('host rollback')
   const run = promisify(execFile)
-  let child: Promise<void> | undefined
-  let failure: unknown
+  let child: Promise<unknown> | undefined
   try {
     await withPostgresTransaction(pool, async ({ client, storage }) => {
       await checkout(storage(scope), scope, 'first', 0)
-      const { rows: [host] } = await client.query('SELECT pg_backend_pid() AS pid')
+      const { rows: [host] } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
       child = run(process.execPath, [import.meta.filename, scope, rollback ? 'rollback' : 'commit'],
-        { timeout: 20000 }).then(() => {}, error => { failure = error })
-      // A separate session sees new workers. Other suites may also wait for this
-      // transaction during provisioning, so match both ends of the wait.
-      for (let i = 0; i < 500; i++) {
-        if (failure) throw failure
-        const { rowCount } = await pool.query(
-          'SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',
-          [scope, host.pid],
-        )
-        if (rowCount) {
-          if (rollback) throw abort
-          return
-        }
-        await sleep(10)
-      }
-      assert.fail('second process did not wait for the shared pool')
+        { timeout: 20000 })
+      await waitForLock(pool, child, {
+        application: scope, blocker: host.pid, operation: 'shared pool checkout',
+      })
+      if (rollback) throw abort
     })
   } catch (error) {
-    if (error !== abort) throw error
-  } finally {
-    await child
+    if (error !== abort) {
+      // A child expecting commit may also fail after the host rolls back.
+      await child?.catch(() => {})
+      throw error
+    }
   }
-  if (failure) throw failure
+  await child
   const { rows } = await pool.query(
     "SELECT body->>'actor' AS actor FROM reserve_core.claims WHERE scope=$1", [scope],
   )

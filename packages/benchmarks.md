@@ -210,7 +210,7 @@ final times and states, remaining allocations, events and outbox jobs.
 
 ### Waiting for a shared resource
 
-In a separate pass the [probe](./contract/series-lock.js) requests the same
+In a separate pass the [probe](./contract/series-lock.ts) requests the same
 staff row from a second session immediately after the writer's first catalog
 lock. The writer checks that it is blocking this session before continuing.
 Cells show **p50 / p95 wait in ms**, from PostgreSQL's `pg_locks.waitstart`

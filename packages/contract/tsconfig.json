@@ -13,6 +13,7 @@
     "consumer.ts",
     "transaction-lifetime.ts",
     "postgres-lock.ts",
+    "series-lock.ts",
     "extension-lock.ts",
     "upgrade-deadline.ts",
     "outbox-recovery.ts",
