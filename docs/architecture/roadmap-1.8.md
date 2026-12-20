@@ -596,3 +596,47 @@ Relative to a0f8010, test code changed by +94/-45 lines, benchmark code
 by +42/-30 and TypeScript configuration by +1. The published code is
 unchanged. See the [benchmark instructions](../../packages/benchmarks.md)
 for the paired procedure.
+
+## Separating COMMIT timing after c3e6d3b
+
+The waitlist driver can now [pair client and server durations](../../packages/benchmarks.md#comparing-client-and-server-commit-times)
+before dispatching the next operation to the workers. Each matched pair
+refers to one COMMIT. The server interval includes deferred triggers.
+The residual cannot distinguish transport, protocol and scheduling costs.
+The driver never exports the backend ID. It uses the pg client's processID
+internally and fails explicitly if unavailable. The extra observer queries
+run only with `--commit-timing`. Production transactions are unchanged.
+
+The [window data](commit-timing-1.8.csv) come from independent disposable
+Docker databases on macOS arm64 with Node 24.22.3, PostgreSQL 16.16 or
+17.12, WAL and I/O timing, fsync and synchronous commits enabled.
+Each run used 16 clients and four queues. The uninstrumented server
+timing columns are empty for the `before` control on 16.16 with one
+worker and the existing `--wal` diagnostics.
+
+The paced runs used three ten-second windows per configuration and a
+two-second target between race starts. All 2,640 commits across 66 races
+matched. The maximum client duration on 17.12 with one worker was 5.140 ms,
+including 1.087 ms on the server. With two workers the maximum was 5.626 ms,
+including 3.658 ms on the server. These short runs do not reproduce the
+resource limits or duration of the Oracle workload.
+
+The continuous runs used two workers, five-second windows and a 30-second
+checkpoint timeout. The driver retained only counters and three extrema per
+window for commit timing, replacing the initial post-window aggregation
+used in the paced measurements.
+
+| Server | Windows | Races | Matched commits | Max client ms | Server ms for that call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16.16 | 2 | 191 | 7,640 | 9.111 | 8.584 |
+| 17.12 | 8 | 746 | 29,840 | 12.890 | 6.423 |
+
+The timed checkpoint counter advanced in window six on 17.12, the same
+window as the largest client duration. The next window included a 12.041 ms
+client call with 11.722 ms on the server. A single counter change cannot
+attribute either call to checkpoint I/O. No run reproduced the long stalls.
+All 40,120 instrumented commits matched. The seven final integrity reports
+covered 1,027 scopes including warmups and the control, with no discrepancies.
+
+Compared with c3e6d3b, benchmark code changed by +87/-15 lines and tests
+by +35/-3. No public API or dependencies changed.
