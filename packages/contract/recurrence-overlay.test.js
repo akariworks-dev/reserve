@@ -19,11 +19,16 @@ test('proposal occupancy matches the former memory store at exact buffer and exp
     overlay.add(claim)
     await store.transaction(tx => tx.save(claim))
   }
-  for (const ids of [['a'], ['b'], ['room'], ['room', 'a', 'b'], ['other']]) {
+  const cached = Object.freeze([{ resource: 'other', blockedStart: 10, blockedEnd: 20, units: 1 }])
+  const merged = overlay.merge(cached, ['room', 'room'], 0, 40, 99)
+  assert.equal(merged.length, 3)
+  assert.equal(merged[0], cached[0])
+  assert.equal(cached.length, 1)
+  for (const ids of [['a'], ['b'], ['room'], ['room', 'a', 'b'], ['room', 'room'], ['other']]) {
     for (const now of [99, 100, 101]) {
       for (const [from, to] of [[0, 10], [0, 11], [12, 15], [25, 30], [30, 40], [0, 40]]) {
         const sort = rows => rows.sort((a, b) => a.resource.localeCompare(b.resource))
-        assert.deepEqual(sort(await overlay.busy(ids, from, to, now)), sort(await store.busy(ids, from, to, now)))
+        assert.deepEqual(sort(overlay.merge([], ids, from, to, now)), sort(await store.busy(ids, from, to, now)))
       }
     }
   }

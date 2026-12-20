@@ -51,7 +51,7 @@ export function moveOperation(...[ctx, journal, moves, preview]: [...MoveArgs, P
   const busy: Reader['busy'] = async (ids, from, to, now, exclude) => {
     requireThat(exclude !== undefined && pending.has(exclude), 'invalid_targets')
     const rows = await journal.busy(ids, from, to, now, pending)
-    return overlay ? rows.concat(await overlay.busy(ids, from, to, now)) : rows
+    return overlay ? overlay.merge(rows, ids, from, to, now) : rows
   }
   // Delegate to the original receiver. Sessions can be frozen class instances.
   function reader(source: Reader): Reader {

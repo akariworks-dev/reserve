@@ -1,4 +1,4 @@
-import type { Busy, Claim, Reader } from '@akariworks/reserve/storage'
+import type { Busy, Claim } from '@akariworks/reserve/storage'
 
 // One instance per candidate or move preview. Nothing escapes into the journal.
 export function proposals() {
@@ -10,8 +10,17 @@ export function proposals() {
       allocations.set(line.resource, rows)
     }
   }
-  const busy: Reader['busy'] = async (ids, from, to, now) =>
-    ids.flatMap(id => (allocations.get(id) ?? []).filter(row =>
-      row.blockedStart < to && row.blockedEnd > from && (row.expiresAt == null || row.expiresAt > now)))
-  return { add, busy }
+  // A reader may cache its rows across candidates. Copy only on first match.
+  function merge(rows: Busy[], ids: string[], from: number, to: number, now: number) {
+    let result = rows
+    for (const id of new Set(ids)) {
+      for (const row of allocations.get(id) ?? []) {
+        if (row.blockedStart >= to || row.blockedEnd <= from || (row.expiresAt != null && row.expiresAt <= now)) continue
+        if (result === rows) result = rows.slice()
+        result.push(row)
+      }
+    }
+    return result
+  }
+  return { add, merge }
 }
