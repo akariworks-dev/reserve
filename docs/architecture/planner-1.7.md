@@ -238,6 +238,31 @@ The planner rechecks time after I/O. Embedded claims store expiry and
 resource lines inside the body. Keep that layout unchanged to avoid a new
 schema, backfill or database-specific JSON expression.
 
+### Host transactions in 1.x
+
+The [source build](../../packages/integration.md#bind-an-existing-transaction-in-the-17-source-build)
+adds explicit binding only to the result of `createReserve`. Independent and
+joined requests share one compiled registry, scope validation and grant checks.
+Joined bindings expose only request and admin entry points. They cannot poll
+or dispatch uncommitted jobs. A missing storage function fails immediately.
+A non-joined store fails on scope resolution, before any engine operation.
+The adapter owns lifetime enforcement and the host supplies the database.
+
+Keep the structural `Reserve` interface and the curried factory unchanged so
+existing implementations still type-check. The constructor result gains a
+required method. Mocks typed as `ReturnType<typeof createReserve>` must supply
+it or use the base interface. The 1.6.0 consumer compiled against this build.
+No module export, package path, worker method or HTTP operation moved.
+
+A temporary clinic copy used the new constructor and checkout binding while
+retaining all 1.x imports and worker calls. It changed 1,151 lines to 1,150
+and 48,980 bytes to 48,957, with 11 imports across nine package paths in
+both versions. Each passed seven in-memory tests. All four source and target
+recovery pairs passed on PostgreSQL 16.16, including rollback, replay, order
+state and delivery recovery. Both variants used the same engine build.
+The reason to keep the method is the checked transaction boundary. Existing
+factory integrations have little reason to migrate for code size alone.
+
 ### Remaining release gates
 
 1. Correlate slow windows with CPU throttling, disk latency, WAL and
@@ -246,10 +271,7 @@ schema, backfill or database-specific JSON expression.
 2. Reuse existing query counters and outbox observations. Measure the cost
    of additional instrumentation and limit label cardinality. Test rollback,
    lease takeover and duplicate delivery with multiple workers.
-3. Trial `reserve.inTransaction(tx).forRequest(context)` additively. Require
-   equivalent scope isolation, rollback, transaction lifetime and consumer
-   types before adopting it. Keep existing aliases.
-4. Refresh Reserve Booking agent instructions against the selected API.
+3. Refresh Reserve Booking agent instructions against the selected API.
    Repeat Payload 3, upgrade and rollback, browser and archive checks
    following the [release procedure](../../packages/RELEASING.md).
    Publication requires a separate decision.

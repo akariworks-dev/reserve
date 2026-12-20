@@ -73,7 +73,7 @@ never change a booking. Keep the same consumer name and binding across retries.
 | --- | --- |
 | Call the HTTP API from a browser | `createReserveClient` from `@akariworks/reserve-sdk`. Import runtime validators and `ReservationError` from `@akariworks/reserve-contracts`. HTTP errors use the SDK's `ReserveApiError`. |
 | Configure the server once | `createReserve({ storage, ...options })` from `@akariworks/reserve`. Pass a function that opens storage for an authorized scope. |
-| Join a host transaction | Compile `createReserveFactory(options)` once. Pass the transaction's storage function to the returned factory inside each [PostgreSQL callback](./README.md#native-postgresql). |
+| Join a host transaction | Use the [1.6 factory](./README.md#native-postgresql) or [explicit binding in the 1.7 source build](#bind-an-existing-transaction-in-the-17-source-build). |
 | Use a single store with an explicit actor | `createReservationEngine({ storage, actor })` accepts a storage instance. Use the higher-level factories for offerings, plugins and the outbox. |
 | Edit the catalog | Call `reserve.forAdmin` after checking the grant for this scope. Use `@akariworks/reserve/admin` for `CatalogCapacityError`. |
 | Write a plugin or adapter | Use `@akariworks/reserve/extensions` for plugins and `@akariworks/reserve/storage` for adapter types. |
@@ -85,6 +85,44 @@ their callback. Await every operation there, including work started by a
 helper. A retained transaction method can fail with `transaction_lost` (503)
 after commit or rollback. Open a new transaction for later work. When
 joining a Payload request, propagate errors to the host so it can roll back.
+
+## Bind an existing transaction in the 1.7 source build
+
+The [1.6 factory example](./README.md#native-postgresql) still works.
+In the 1.7 source build a host that already uses `createReserve` can reuse
+its compiled configuration for a checkout.
+
+```ts
+import { createReserve } from '@akariworks/reserve'
+import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
+
+const reserve = createReserve({
+  storage: scope => createPostgresStorage(pool, { scope }),
+  rules: { slotStepMinutes: 15 },
+})
+
+const receipt = await withPostgresTransaction(pool, async tx => {
+  const checkout = reserve.inTransaction(tx).forRequest(verifiedContext)
+  const booked = await checkout.bookings.create({ key, plan })
+  await persistOrder(tx.client, booked)
+  return booked
+})
+```
+
+The host supplies an active transaction with a `storage(scope)` method.
+Reserve resolves the authorized scope for each request or admin binding.
+A store must report `joined: true` or binding fails with
+`joined_storage_required` (503). The adapter must pin the correct database
+session and reject late access. The marker alone cannot verify either.
+Keep both the binding and the returned API inside the callback, propagate
+errors and await every operation. Use an idempotent order write for retries.
+
+Only `forRequest` and `forAdmin` are available on the transaction binding.
+The usual grants still apply. Queued deliveries are saved with the booking.
+Run workers on the original instance after commit. For TypeScript, infer the
+constructor result or use `ReturnType<typeof createReserve>` when passing it
+to a checkout helper. The existing `Reserve` interface and the result of
+`createReserveFactory(options)(storage)` retain the 1.x surface.
 
 ## Register storage once
 
