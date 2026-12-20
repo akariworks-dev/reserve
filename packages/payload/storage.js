@@ -1,25 +1,14 @@
 import { seriesJournal } from './journal.js'
-import { localRequest } from './request.js'
+import { guard, session, transactions } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
-import { commitTransaction, initTransaction, killTransaction } from 'payload'
 import { ReservationError, validateCatalog } from '@akariworks/reserve'
 
 import { collectionNames } from './collections.js'
 import { createAdmin } from '@akariworks/reserve/admin'
 
-const serial = new WeakMap()
 const identity = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 const equals = value => ({ equals: value })
 const active = claim => !['cancelled', 'released'].includes(claim.status)
-
-// Payload 4 SQL adapters keep the Drizzle transaction in a request-scoped session.
-// Never fall back to a pooled connection when a session has ended.
-async function session(payload, req, expected) {
-  const id = await expected
-  if (req?.payload !== payload || id == null || await req.transactionID !== id ||
-      !payload.db.sessions?.[id]?.db) throw new ReservationError('transaction_lost', 503)
-  return payload.db.sessions[id].db
-}
 
 function collectionTable(db, slug) {
   const key = slug.replaceAll('-', '_')
@@ -138,30 +127,32 @@ function context(payload, scope, req, layout, names, expected) {
     resources: ids => catalog('resources', ids),
     waitlist() {
       const collection = names.waitlist
+      const checked = guard(payload, req, expected)
       return {
         identity: (...parts) => identity(scope, ...parts),
-        one: key => one(collection, key),
-        insert: data => create(collection, data),
-        update: (id, data) => payload.update({ ...local, collection, id, data }),
-        async list(where, sort, limit) {
+        one: checked(key => one(collection, key)),
+        insert: checked(data => create(collection, data)),
+        update: checked((id, data) => payload.update({ ...local, collection, id, data })),
+        list: checked(async (where, sort, limit) => {
           const { docs } = await payload.find({ ...local, collection, limit, sort,
             where: { ...where, scope: equals(scope) } })
           return docs
-        },
+        }),
       }
     },
     series(actor, store) {
+      const checked = guard(payload, req, expected)
       return seriesJournal({
         store, actor, identity: (...parts) => identity(scope, ...parts),
-        find: async filters => (await find(names.series, filters))[0],
-        insert: data => create(names.series, data),
-        update: (id, body) => payload.update({ ...local, collection: names.series, id, data: { body } }),
+        find: checked(async filters => (await find(names.series, filters))[0]),
+        insert: checked(data => create(names.series, data)),
+        update: checked((id, body) => payload.update({ ...local, collection: names.series, id, data: { body } })),
         busy: (ids, from, to, now, pending) => store.busy(ids, from, to, now, pending),
-        async resources(ids) {
+        resources: checked(async ids => {
           if (!ids.length) return []
           const claims = await find(names.claims, { ref: { in: ids } })
           return [...new Set(claims.flatMap(({ body }) => body.lines.map(line => line.resource)))]
-        },
+        }),
       })
     },
     async busy(ids, from, to, now, exclude) {
@@ -329,52 +320,13 @@ export function createPayloadStorage(payload, {
   const names = collectionNames(collectionPrefix)
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
-  // Payload may start a fresh transaction if a retained method runs after
-  // commit or rollback. Pin every transaction method to its original session.
-  function bind(req, expected) {
+  const { reader, transaction } = transactions(payload, host, serialize, (req, expected) => {
     const api = context(payload, scope, req, layout, names, expected)
     if (req === undefined) return api
-    return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, async (...args) => {
-      await session(payload, req, expected)
-      return fn(...args)
-    }]))
-  }
-  const expected = host?.transactionID
-  const reader = bind(host, expected)
+    const checked = guard(payload, req, expected)
+    return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)]))
+  })
   const { services, resources, busy, claim, ownerClaims } = reader
-  async function joined(work) {
-    await session(payload, host, expected)
-    const result = await work(reader)
-    await session(payload, host, expected)
-    return result
-  }
-  async function attempt(work, snapshot) {
-    const req = await localRequest(payload)
-    if (!await initTransaction(req)) throw new ReservationError('transaction_required', 503)
-    const expected = req.transactionID
-    try {
-      if (snapshot && payload.db.name === 'postgres') {
-        const { sql } = await import('@payloadcms/db-postgres/drizzle')
-        const tx = await session(payload, req, expected)
-        await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`)
-      }
-      const result = await work(bind(req, expected))
-      await session(payload, req, expected)
-      await commitTransaction(req)
-      return result
-    } catch (error) {
-      await killTransaction(req)
-      throw error
-    }
-  }
-  function transaction(work, snapshot = false) {
-    if (host !== undefined) return joined(work)
-    if (!serialize && payload.db.name !== 'sqlite') return attempt(work, snapshot)
-    // Share SQLite's single-writer queue across all requests to this adapter.
-    const job = (serial.get(payload.db) ?? Promise.resolve()).then(() => attempt(work, snapshot))
-    serial.set(payload.db, job.then(() => {}, () => {}))
-    return job
-  }
   const admin = createAdmin({ transaction })
   return {
     joined: host !== undefined, services, resources, busy, claim, ownerClaims, transaction,

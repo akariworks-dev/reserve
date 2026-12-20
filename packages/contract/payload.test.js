@@ -28,6 +28,30 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('retained journal methods cannot start a new transaction after commit or rollback', async () => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg })
+    for (const rollback of [false, true]) {
+      let series, waitlist
+      const result = storage.seriesTransaction('customer', false, async journal => {
+        series = journal
+        waitlist = await journal.store.waitlist()
+        if (rollback) throw Error('abort')
+      })
+      if (rollback) await assert.rejects(result, /abort/)
+      else await result
+      const lost = { code: 'transaction_lost', status: 503 }
+      await assert.rejects(series.load('missing', false), lost)
+      await assert.rejects(series.saveCreation('late', {}, { seriesId: 'late', revision: 1, occurrences: [] }), lost)
+      await assert.rejects(waitlist.one('missing'), lost)
+      await assert.rejects(waitlist.insert({ identity: randomUUID(), kind: 'command', body: {} }), lost)
+    }
+    for (const name of ['series', 'waitlist']) {
+      const result = await payload.count({ collection: collectionPrefix + '-' + name,
+        overrideAccess: true, where: { scope: { equals: scope } } })
+      assert.equal(result.totalDocs, 0)
+    }
+  })
   await t.test('indexed reads filter expiry at the boundary without hiding rows from hooks', async t => {
     const scope = randomUUID()
     const store = createPayloadStorage(payload, { scope, layout: 'indexed' })
