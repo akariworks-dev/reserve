@@ -131,11 +131,33 @@ function context(payload, scope, req, layout, names, expected) {
       const where=and(eq(table.scope,scope),eq(table.consumerRef,identity(consumer)))
       return {sql,tx,table,status,where,and}
   }
+  // The series journal excludes a set of claims. Ordinary readers exclude one.
+  async function busy(ids, from, to, now, exclude) {
+    const excluded = id => exclude instanceof Set ? exclude.has(id) : id === exclude
+    const overlaps = { low: { less_than: to }, high: { greater_than: from } }
+    if (layout === 'embedded') {
+      const claims = await find(names.claims, overlaps, { body: true })
+      return claims.flatMap(({ body }) =>
+        !excluded(body.id) && active(body) && (body.expiresAt === null || body.expiresAt > now)
+          ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
+            .map(line => ({ ...line, expiresAt: body.expiresAt }))
+          : [])
+    }
+    const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {
+      claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
+    }, {
+      or: [{ expires: { exists: false } }, { expires: { greater_than: now } }],
+    })
+    // Full-document hooks still see every overlap and can change expiry.
+    return rows.filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
+      .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
+  }
   const getClaim = id => one(names.claims, identity(scope, id))
   return {
     services: ids => catalog('services', ids),
     resources: ids => catalog('resources', ids),
-    waitlist() {
+    async waitlist() {
+      await advisoryLock(names.claims, 'waitlist', 'journal')
       const collection = names.waitlist
       const checked = guard(payload, req, expected)
       return {
@@ -153,7 +175,8 @@ function context(payload, scope, req, layout, names, expected) {
       return seriesJournal({
         ...journalRows(names.series), store, actor,
         find: checked(async filters => (await find(names.series, filters))[0]),
-        busy: (ids, from, to, now, pending) => store.busy(ids, from, to, now, pending),
+        lockSeries: checked(key => advisoryLock(names.claims, 'series', key)),
+        busy: checked(busy),
         resources: checked(async ids => {
           if (!ids.length) return []
           const claims = await find(names.claims, { ref: { in: ids } })
@@ -161,26 +184,7 @@ function context(payload, scope, req, layout, names, expected) {
         }),
       })
     },
-    async busy(ids, from, to, now, exclude) {
-      const excluded = id => exclude instanceof Set ? exclude.has(id) : id === exclude
-      const overlaps = { low: { less_than: to }, high: { greater_than: from } }
-      if (layout === 'embedded') {
-        const claims = await find(names.claims, overlaps, { body: true })
-        return claims.flatMap(({ body }) =>
-          !excluded(body.id) && active(body) && (body.expiresAt === null || body.expiresAt > now)
-            ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
-              .map(line => ({ ...line, expiresAt: body.expiresAt }))
-            : [])
-      }
-      const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {
-        claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
-      }, {
-        or: [{ expires: { exists: false } }, { expires: { greater_than: now } }],
-      })
-      // Full-document hooks still see every overlap and can change expiry.
-      return rows.filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
-        .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
-    },
+    busy,
     async ownerClaims(actor, now) {
       // Read older claims too, until the optional owner index has been backfilled.
       const rows = await find(names.claims, {

@@ -42,6 +42,8 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       else await result
       const lost = { code: 'transaction_lost', status: 503 }
       await assert.rejects(series.load('missing', false), lost)
+      await assert.rejects(series.load('missing', true), lost)
+      await assert.rejects(series.busy(['staff0'], 0, 100, 0, new Set()), lost)
       await assert.rejects(series.saveCreation('late', {}, { seriesId: 'late', revision: 1, occurrences: [] }), lost)
       await assert.rejects(waitlist.one('missing'), lost)
       await assert.rejects(waitlist.insert({ identity: randomUUID(), kind: 'command', body: {} }), lost)

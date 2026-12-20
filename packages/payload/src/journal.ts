@@ -8,8 +8,8 @@ type RecordBody<T> = { intent: object; receipt: T }
 type Series = RecordBody<SeriesCreated> & { revision: number; baseline: [number, Receipt][] }
 type Body = Series | RecordBody<Edit>
 type Document = { id: string | number; body: Body }
-type Context = Pick<SeriesJournal, 'busy' | 'resources'> & {
-  store: SeriesJournal['store'] & { lockKey(kind: 'series', key: string): Promise<void> }
+type Context = Pick<SeriesJournal, 'store' | 'busy' | 'resources'> & {
+  lockSeries(key: string): Promise<void>
   actor: string
   identity(...parts: string[]): string
   find(filter: { identity: { equals: string } } | { ref: { equals: string } }): Promise<Document | undefined>
@@ -25,13 +25,13 @@ function replay<T>(previous: RecordBody<T>, intent: object) {
 }
 
 // A creation stores the current baseline. Edit receipts are immutable.
-export function seriesJournal({ store, actor, identity, find, insert, update, resources, busy }: Context): SeriesJournal {
+export function seriesJournal({ store, actor, identity, find, insert, update, resources, busy, lockSeries }: Context): SeriesJournal {
   let current: { id: Document['id']; body: Series } | undefined
   return {
     store, resources, busy,
     async creation(key, intent) {
       const command = identity('create', actor, key)
-      await store.lockKey('series', command)
+      await lockSeries(command)
       const row = await find({ identity: { equals: command } })
       if (!row) return
       if (!('baseline' in row.body)) throw Error('Expected series creation')
@@ -45,7 +45,7 @@ export function seriesJournal({ store, actor, identity, find, insert, update, re
     },
     async load(seriesId, lock) {
       const ref = identity('series', actor, seriesId)
-      if (lock) await store.lockKey('series', ref)
+      if (lock) await lockSeries(ref)
       const row = await find({ ref: { equals: ref } })
       current = undefined
       if (!row) return

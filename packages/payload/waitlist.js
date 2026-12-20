@@ -8,8 +8,8 @@ import { waitlistJournal } from './waitlist-journal.js'
 function bind(payload, options, req) {
   const storage = createPayloadStorage(payload, { ...options, req })
   return bindWaitlist(options, work => storage.transaction(async tx => {
-    await tx.lockKey('waitlist', 'journal')
-    return work(waitlistJournal(joinedStorage(tx), await tx.waitlist()))
+    const rows = await tx.waitlist()
+    return work(waitlistJournal(joinedStorage(tx), rows))
   }))
 }
 
