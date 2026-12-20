@@ -1,3 +1,4 @@
+import { behindLegacyLock } from './extension-lock.ts'
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -81,6 +82,18 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     return { scope, reserve, queue, api, match, events, set: value => { time = value },
       a: queue.forOwner('a'), b: queue.forOwner('b') }
   }
+
+  await t.test('join replay waits for a 1.7 waitlist writer', async () => {
+    const { scope, reserve, a, events } = await setup()
+    const command = { key: 'join "a", 01', plan }
+    const receipt = await a.join(command)
+    const replay = await behindLegacyLock(pool, url, client => client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [JSON.stringify(['reserve_waitlist.commands', scope, 'a', command.key])]),
+    worker => createWaitlist({ pool: worker, scope, reserve }).forOwner('a').join(command))
+    assert.deepEqual(replay, receipt)
+    assert.deepEqual(await events(), ['waiting'])
+  })
 
   await t.test('joined offer acceptance rolls back with host writes and replays after commit', async () => {
     const { scope, reserve, a, match, events, set } = await setup()

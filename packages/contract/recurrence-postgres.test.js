@@ -1,3 +1,4 @@
+import { behindLegacyLock } from './extension-lock.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
@@ -45,6 +46,20 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     }
     return { ctx, counts, single }
   }
+
+  await t.test('creation replay waits for a 1.7 series writer', async () => {
+    const { ctx, counts } = await setup()
+    const command = { ...input, key: 'series "a", 01' }
+    const receipt = await createSeries(ctx, command)
+    const before = await counts()
+    const replay = await behindLegacyLock(pool, url, client => client.query(`
+      SELECT pg_advisory_xact_lock(hashtextextended(
+        json_build_array('reserve_core.keys', $1::text, $2::text, $3::text)::text, 0))`,
+      [ctx.scope, 'series', JSON.stringify([ctx.actor, command.key])]),
+    worker => createSeries({ ...ctx, pool: worker }, command))
+    assert.deepEqual(replay, receipt)
+    assert.deepEqual(await counts(), before)
+  })
 
   await t.test('single occurrence moves recheck pending expiry after the booking write', async () => {
     const { ctx, counts } = await setup()

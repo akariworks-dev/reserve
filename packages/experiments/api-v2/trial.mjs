@@ -165,6 +165,7 @@ function trial(tmp) {
   const checks = join(cwd, 'contract')
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
+  for (const file of ['postgres-lock.ts', 'extension-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
   copy(join(root, 'contract/transaction-lifetime.ts'), join(checks, 'transaction-lifetime.ts'))
   write(join(checks, 'outbox-recovery.ts'), migrate(read(join(root, 'contract/outbox-recovery.ts'))
     .replace('.drainOutbox!(', '.drainOutbox(')))
