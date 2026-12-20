@@ -481,3 +481,45 @@ Payload 3 passed 30 SQLite tests and 40 PostgreSQL 16.16 tests. Native
 extensions passed 79 tests on 16.16 and the PostgreSQL 17 suite including
 Payload 4 passed 150. The public API snapshot was unchanged. All eleven
 archives matched the clean build and passed consumer tests.
+
+## Payload storage and HTTP routes after 88121e3
+
+All five remaining Payload runtime files now compile under strict TypeScript.
+The package generates declarations for the root, series and waitlist entry
+points. The compatibility fixture also compiles the implementation against
+Payload 3.97.0. The regular build uses 4.0.0-beta.15. Both versions use one
+adapter with a version-specific local request factory.
+
+A Payload request can omit its JSON reader. The previous series route
+returned HTTP 500 in the regression fixture. Missing readers, synchronous
+throws and rejected reads now follow the same error path. Series and
+waitlist return invalid_json and the base routes preserve invalid_input.
+Joined routes propagate the error for rollback by the host.
+
+The [storage implementation](../../packages/payload/src/storage.ts)
+passes the reader and transaction together to createAdmin. Catalog locks
+still acquire resources before services. Transaction guards now only wrap
+asynchronous methods. Dynamic collection slugs, SQL sessions and wrapping
+methods via Object.entries still require local type assertions. The shared
+session type comes from the SQL adapter declarations. No new runtime
+dependency or schema change was introduced.
+
+Relative to 88121e3 the Payload implementation and declarations changed
+by +309/-238 lines, tests and compatibility checks by +22, build and
+ignore rules by +3/-3 and documentation links by +6/-6. Benchmark sources
+are unchanged. Four tracked JS files remain in the SDK. There are five
+manual declarations across the eleven workspaces.
+
+The [layout measurements](payload-types-1.8.csv) used Node 24, Payload 4
+and PostgreSQL 17 in Docker. In separate HTTP runs the median for overlapping
+queries went from 13.88 to 14.53 ms embedded and 5.85 to 5.43 ms indexed.
+These runs cannot establish a speed change. The paired expiry benchmark
+alternated the two storage implementations on the same fixtures for 40
+measured reads each. All 12 combinations returned the expected allocations
+and identical document counts.
+
+The clean checkout passed 312 tests with five database skips. Payload 3
+and 4 each passed 31 tests on SQLite and 41 on PostgreSQL (16.16 and 17
+respectively). The public API snapshot and all eleven clean archive
+checksums matched. Consumers compiled against the unpacked archives with
+both CMS versions and registered all 26 endpoints.
