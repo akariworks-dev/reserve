@@ -161,6 +161,20 @@ npm run --silent benchmark:series > series.csv
 node contract/series-benchmark.js --locks > series-locks.csv
 ```
 
+For a paired comparison, point `RESERVE_SERIES_BASELINE` at a trusted,
+built recurrence entry point with compatible schemas and installed dependencies.
+
+```sh
+RESERVE_SERIES_BASELINE=../../baseline/packages/recurrence/index.js \
+  npm run --silent benchmark:series > paired.csv
+```
+
+The two handlers share one process, pool, SDK and current schema installer.
+Each handler gets a fresh scope per size. The first handler alternates between
+rounds. The CSV adds a leading `variant` column with `baseline` and `current`.
+Dependencies resolve relative to each handler. Use the same dependency tree
+to isolate changes to recurrence.
+
 These local 1.4 development results used Node 26.14.0 on macOS arm64 with
 PostgreSQL 16.16 in Docker on loopback. Each pass rotates the three sizes
 over two warm-up rounds and 21 measured rounds. Each size starts each round
@@ -850,6 +864,12 @@ URL already set, run the following command for 3,600 measured races.
 ```sh
 RESERVE_WAITLIST_ROUNDS=600 node contract/waitlist-benchmark.js --joined
 ```
+
+For a paired run, set `RESERVE_WAITLIST_BASELINE` to the path of a trusted,
+built waitlist entry point. Both adapters share the pool and current schema.
+Each round alternates the order for every preference and client count.
+The CSV gains a leading `variant` column. Both adapters must support
+host transactions when using `--joined`.
 
 Each round submits one entry per client for a single place, then races the
 same number of matching workers. All clients attempt to accept the winning

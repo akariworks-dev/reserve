@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
 import { Client, Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
@@ -17,6 +18,13 @@ assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
 
 const sizes = [1, 10, 100]
+const baseline = process.env.RESERVE_SERIES_BASELINE
+const variants = [{ name: 'current', handler: createSeriesHandler }]
+if (baseline) {
+  const prior = await import(pathToFileURL(baseline).href)
+  assert.equal(typeof prior.createSeriesHandler, 'function')
+  variants.unshift({ name: 'baseline', handler: prior.createSeriesHandler })
+}
 const warmups = 2
 const rounds = 21
 // The client is dedicated to one sequential workload. Count driver calls,
@@ -37,13 +45,13 @@ class CountingClient extends Client {
   }
 }
 const pool = new Pool({ connectionString, max: 1, Client: CountingClient })
-const samples = new Map(sizes.map(size => [size, new Map()]))
+for (const variant of variants) variant.samples = new Map(sizes.map(size => [size, new Map()]))
 
-async function run(count, record) {
+async function run(count, record, { handler, samples }) {
   const scope = randomUUID()
   const storage = createPostgresStorage(pool, { scope })
   await createAdmin(storage).catalog.apply(catalog())
-  const handle = createSeriesHandler({
+  const handle = handler({
     resolveContext: () => ({ pool, scope, actor: 'owner', clock, outbox: ['calendar'] }),
   })
   const sdk = createSeriesClient({
@@ -124,24 +132,33 @@ try {
   const { rows } = await pool.query('SHOW server_version')
   console.error(`Node ${process.version}, ${process.platform} ${process.arch}, PostgreSQL ${rows[0].server_version}`)
   for (let round = -warmups; round < rounds; round++) {
+    // Alternate first position for each size across rounds on the same connection.
+    const order = round % 2 ? variants.toReversed() : variants
     // Rotate the order to balance position and database growth across sizes.
     for (let i = 0; i < sizes.length; i++) {
-      await run(sizes[(round + warmups + i) % sizes.length], round >= 0)
+      const size = sizes[(round + warmups + i) % sizes.length]
+      for (const variant of order) await run(size, round >= 0, variant)
     }
     if (round >= 0) console.error(`Completed round ${round + 1}/${rounds}`)
   }
-  console.log(probe ? 'visits,operation,samples,wait_p50_ms,wait_p95_ms'
-    : 'visits,operation,samples,p50_ms,p95_ms,median_query_calls')
+  const header = probe ? 'visits,operation,samples,wait_p50_ms,wait_p95_ms'
+    : 'visits,operation,samples,p50_ms,p95_ms,median_query_calls'
+  console.log(baseline ? 'variant,' + header : header)
+  for (const variant of variants) report(variant)
+} finally {
+  await probe?.close()
+  await pool.end()
+}
+
+function report({ name, samples }) {
   for (const [size, results] of samples) {
     for (const [operation, values] of results) {
       assert.equal(values.length, rounds)
       const percentile = (key, p) => values.map(v => v[key]).sort((a, b) => a - b)[Math.ceil(rounds * p) - 1]
       const row = [size, operation, rounds, percentile('ms', .5).toFixed(2), percentile('ms', .95).toFixed(2)]
       if (!probe) row.push(percentile('calls', .5))
+      if (baseline) row.unshift(name)
       console.log(row.join(','))
     }
   }
-} finally {
-  await probe?.close()
-  await pool.end()
 }
