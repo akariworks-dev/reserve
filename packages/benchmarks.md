@@ -1250,12 +1250,17 @@ Pre-pull the two images on the VM. Start with one minute from the consumer
 directory as a non-root user.
 
 ```sh
-sudo docker pull postgres:16.16-alpine
+sudo docker pull postgres:19-alpine
 sudo docker pull node:24-bookworm-slim
 sudo systemd-run --unit=reserve-soak --collect --uid="$(id -un)" \
   --working-directory="$PWD" /bin/bash contract/waitlist-isolated.sh 1
 sudo journalctl -u reserve-soak --no-pager -n 20
 ```
+
+The default image is `postgres:19-alpine`. For a comparison, pre-pull the
+matching image and add `--setenv=RESERVE_PG_VERSION=16.16` to the
+`systemd-run` options to reproduce the original 16.16 profile. The script
+accepts major versions 16 through 19 with an optional minor version.
 
 The transient service continues after SSH disconnects. Replace 1 with the
 desired duration after a successful smoke test. To stop it early, run

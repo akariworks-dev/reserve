@@ -748,3 +748,27 @@ extension and diagnostics checks passed on 16.16, 17.12 and 18.7 (113 each).
 On 19.0 the same checks plus Payload 4 passed 154 tests. Production sources
 changed by +22/-4 lines, tests by +38, the declaration snapshot by +4 and
 the benchmark by +6/-1.
+
+## PostgreSQL development baseline after cbdac6e
+
+Use 19 for new development fixtures and isolated benchmarks. Keep 16 as
+the compatibility floor. It passes the same native contracts without
+production branches or extra dependencies. Review the floor if a required
+feature needs a newer server or before the [upstream support deadline](https://www.postgresql.org/support/versioning/)
+on 9 November 2028. The 17 and 18 local compatibility results above remain
+relevant for host upgrades.
+
+The two existing CI jobs now run `npm run test:postgres` in separate
+databases. The 19 job adds Payload 4 and rehearses restore. The 16 job
+runs Payload 3 in its own workspace. The same two jobs still gate the
+prerelease and only the 19 job prepares candidate archives. The runner
+requires RESERVE_TEST_PG and serializes files while preserving concurrency
+within each suite.
+
+Local verification passed 154 checks on 19 and 113 plus 41 on 16. The
+default suite passed 320 with five database skips. A one-minute worker
+smoke test on PostgreSQL 19.0 with 288 MiB for the database and 320 MiB
+for Node completed 31 races and 1,984 measured calls. The final integrity
+report was empty. On macOS the temporary launcher used the local Docker
+CLI and host disk path and omitted Linux flock. The committed Linux
+script passed Bash syntax checks. No application database was upgraded.

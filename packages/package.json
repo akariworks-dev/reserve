@@ -26,6 +26,7 @@
     "build": "tsc -p contracts && tsc -p sdk && tsc -p engine/tsconfig.json && tsc -p postgres && tsc -p recurrence && tsc -p testing && tsc -p plugin-booking-window && tsc -p plugin-webhooks && tsc -p waitlist && tsc -p payload && tsc -p calendar",
     "check": "npm run build && tsc -p contract/tsconfig.json && tsc -p contract/tsconfig.adapters.json && tsc -p contract/tsconfig.payload.json",
     "test": "npm run check && node --test contract/*.test.js",
+    "test:postgres": "node -e \"require('node:assert')(process.env.RESERVE_TEST_PG, 'Set RESERVE_TEST_PG to a disposable local reserve_contract database')\" && node --test --test-concurrency=1 contract/postgres.test.js contract/recurrence-postgres.test.js contract/waitlist.test.js contract/waitlist-diagnostics.test.js",
     "pack:local": "npm run check && node pack-local.js && node contract/archives.js",
     "benchmark:planning": "npm run build && node contract/planning-benchmark.ts",
     "benchmark:planning:postgres": "npm run build && node contract/planning-postgres.ts",
