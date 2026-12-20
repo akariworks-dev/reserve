@@ -197,6 +197,41 @@ All 400 tests passed on each server. The legacy index also passed the
 25 native PostgreSQL tests on 17.12. Rehearsing index replacement inside
 a transaction and rolling back restored the original definition on both.
 
+### Booking outbox recovery across adapters
+
+The [shared recovery contract](../../packages/contract/outbox-recovery.ts)
+uses three successive revisions of a booking and a controlled 100 ms lease.
+Each interruption is injected at the storage transaction boundary. The
+adapter executes its normal writes. Consumers record the delivery ID
+before reporting success.
+
+| Revision | Interruption | Verified result |
+| --- | --- | --- |
+| Create | Acknowledgment rolls back after the external effect | Both successors stay blocked. A second worker retries the same delivery ID at expiry. |
+| Confirm | The original sender finishes during the replacement lease | The stale worker gets `delivery_lease_lost`. Only the replacement can release the cancellation. |
+| Cancel | The acknowledgment commits and its response is lost | The caller sees a failure. The queue stays empty after another lease interval. |
+
+Five sends used three distinct delivery IDs. Consumers must deduplicate
+effects by delivery ID. A failed drain report alone cannot establish
+whether an acknowledgment committed. The test checks pending, blocked,
+leased and due counts from a second worker between transitions.
+
+On 2026-12-20 the contract passed in memory, on independent native
+PostgreSQL pools and on both indexed and embedded Payload layouts.
+Payload uses separate storage handles on one Payload instance. SQLite
+serializes transactions. These tests simulate failures within one process.
+
+| Suite | Passed |
+| --- | ---: |
+| Full suite including PostgreSQL 17 and Payload 4 | 412/412 |
+| Native PostgreSQL 16 | 26/26 |
+| Payload 4 SQLite | 29/29 |
+| Payload 3 PostgreSQL 16 | 39/39 |
+| Payload 3 SQLite | 29/29 |
+
+Use a fresh disposable database for each Payload major. Schema push
+can otherwise request removal of tables from the previous major.
+
 ### Numeric capacity profiles
 
 Keep half-open epoch millisecond boundaries from storage through capacity
@@ -281,8 +316,7 @@ rollback and fencing while a replacement lease is active.
    Preserve receipt replay and undelivered events in retention
    experiments.
 2. Reuse existing query counters and outbox observations. Measure the cost
-   of additional instrumentation and limit label cardinality. Extend the
-   multi-worker fault checks to the core outbox adapters.
+   of additional instrumentation and limit label cardinality.
 3. Refresh Reserve Booking agent instructions against the selected API.
    Repeat Payload 3, upgrade and rollback, browser and archive checks
    following the [release procedure](../../packages/RELEASING.md).

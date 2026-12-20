@@ -1,3 +1,4 @@
+import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { raceSharedPool } from './planning-race.ts'
 import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { installTestPostgres } from './postgres-setup.js'
@@ -181,6 +182,12 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(views.map(view=>view.plan.steps[0].resourceIds[0]), ['staff0','staff0','staff1'])
   })
   await testPostgresFaults(t, pool)
+  await t.test('independent pools recover outbox rollback, takeover and lost commit response', async t => {
+    const scope = randomUUID()
+    const other = new Pool({ connectionString: url, max: 1, lock_timeout: 1000 })
+    t.after(() => other.end())
+    await verifyOutboxRecovery(scope, storage(scope), createPostgresStorage(other, { scope }))
+  })
   const reserve = createReserve({ storage, clock })
   const request = { scope, principal: 'customer' }
   const api = reserve.forRequest(request)

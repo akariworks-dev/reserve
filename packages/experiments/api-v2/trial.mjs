@@ -166,6 +166,8 @@ function trial(tmp) {
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
   copy(join(root, 'contract/transaction-lifetime.ts'), join(checks, 'transaction-lifetime.ts'))
+  write(join(checks, 'outbox-recovery.ts'), migrate(read(join(root, 'contract/outbox-recovery.ts'))
+    .replace('.drainOutbox!(', '.drainOutbox(')))
   mkdirSync(host, { recursive: true })
   for (const file of ['consumer.ts', 'first-booking.ts', 'host.test.js', 'integrations.ts',
     'integrations.test.js', 'tsconfig.json']) {

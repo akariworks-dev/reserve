@@ -12,6 +12,7 @@
   "include": [
     "consumer.ts",
     "transaction-lifetime.ts",
+    "outbox-recovery.ts",
     "planning-benchmark.ts",
     "calendar-benchmark.ts",
     "outbox-benchmark.ts",

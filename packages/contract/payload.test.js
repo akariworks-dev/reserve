@@ -1,3 +1,4 @@
+import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
@@ -181,6 +182,11 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       assert.deepEqual(await read(), expected)
       assert.equal(selection(), undefined)
       assert.equal(calls, 2)
+    })
+    await t.test(layout + ' outbox rollback, takeover and lost commit response', async () => {
+      const scope = randomUUID()
+      const open = () => createPayloadStorage(payload, { scope, layout, serialize: !pg })
+      await verifyOutboxRecovery(scope, open(), open())
     })
     await t.test(layout + ' transaction lifetime', () =>
       verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
