@@ -793,6 +793,38 @@ transactions. For SQLite run a single serialized writer in the same process as t
   Use one dispatch strategy for each subscription. Manual dispatch targets all installed
   consumers, including those outside the writer's queue configuration.
 
+### Delivery retention and native index maintenance
+
+Keep events for all unfinished jobs, including blocked, leased, deferred and
+dead-letter jobs that can be resumed. Keep delivery acknowledgments while
+events can be dispatched again. Removing a marker can send the event again
+even after the queue drains. Preserve command receipts separately for the
+entire command retry window. An empty queue alone is insufficient to set a TTL.
+
+Fresh native PostgreSQL installations index only jobs with a non-null
+`dueAt` in `deliveries_due`. Blocked and dead jobs stay in `deliveries_head`.
+Promotion or resume restores the due entry. Existing indexes remain compatible.
+Running `installPostgres(pool)` again preserves their definitions.
+
+For an optional upgrade, inspect the existing definition first. Schedule a
+maintenance window with writes paused and space for both indexes. For the
+original job-only predicate, rehearse the following in a single SQL session
+with the legacy name available.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '2s';
+ALTER INDEX reserve_core.deliveries_due RENAME TO deliveries_due_legacy;
+CREATE INDEX deliveries_due ON reserve_core.deliveries (
+  scope, ((body->'job'->>'dueAt')::bigint), key
+) WHERE body ? 'job' AND (body->'job'->>'dueAt')::bigint IS NOT NULL;
+SELECT pg_get_indexdef('reserve_core.deliveries_due'::regclass);
+ROLLBACK;
+```
+
+Use `COMMIT` in place of `ROLLBACK` for the reviewed migration. Verify polling
+and retire the legacy index during maintenance to avoid paying for both on writes.
+
 ### Optional adapter support for multiple consumers
 
 For two or more targets the engine uses `Transaction.appendDeliveries`

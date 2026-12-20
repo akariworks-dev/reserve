@@ -4,7 +4,7 @@ Run these commands from [the standalone workspace](./README.md). Historical timi
 
 ## Booking outbox writes
 
-Run the [outbox benchmark](./contract/outbox-benchmark.js) from the repository
+Run the [outbox benchmark](./contract/outbox-benchmark.ts) from the repository
 root with built packages and a disposable PostgreSQL database. Set
 `RESERVE_TEST_PG` to a connection URL for `reserve_contract` on `127.0.0.1`.
 The script installs the schema and leaves fixtures in random scopes.
@@ -15,7 +15,7 @@ on the same engine, supply a trusted baseline module.
 baseline=$(mktemp -d)
 git archive 26d60f1:packages/postgres | tar -xf - -C "$baseline"
 ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
-node packages/contract/outbox-benchmark.js "$baseline/index.js"
+node packages/contract/outbox-benchmark.ts "$baseline/index.js"
 ```
 
 One connection rotates through all variants for eight warm-up rounds
@@ -40,6 +40,38 @@ The zero and one consumer paths are unchanged and illustrate timing noise.
 Rows and locks still scale with consumer count. This short run measures
 booking writes only. Worker throughput, waitlist webhooks and tail latency
 under sustained contention require separate measurements.
+
+### Booking outbox WAL and retention
+
+Run `node packages/contract/outbox-benchmark.ts --wal` from the repository root
+on an idle disposable cluster. The optional module argument only changes
+storage calls. Both variants share the schema installed by the current adapter.
+To compare index definitions, run once per fresh database with the same script
+and engine. For the baseline, provision the schema first with the adapter
+from `316a7a7`. The installer preserves an existing index by name.
+
+Each probe reads the cluster-wide WAL insert position outside the command
+timer and query counter. Background writes, checkpoints and page splits
+can affect the deltas. Index size is measured before polling, across all
+scopes including warm-ups. Each run queues 2,856 deliveries, half blocked
+behind revision one. The worker polls in batches of up to 100 and verifies
+revision order and all acknowledgments.
+
+One paired run per server on Node 24.22.3, showing the original index /
+the index restricted to jobs with a deadline. WAL columns are mean bytes
+at 16 consumers. Delivery includes leasing, acknowledgment and promotion.
+
+| PostgreSQL | Due index KiB | WAL/create | WAL/cancel | WAL/delivery |
+| --- | ---: | ---: | ---: | ---: |
+| 16.16 | 688 / 352 | 26,123 / 26,054 | 23,098 / 17,864 | 2,189 / 2,185 |
+| 17.12 | 712 / 352 | 25,944 / 26,741 | 22,987 / 17,462 | 2,157 / 2,156 |
+
+Cancellation adds a blocked successor in this workload. Its WAL fell by
+23–24% with 13 client calls in both cases. Creation and worker WAL showed
+no consistent improvement. The index saving depends on backlog composition.
+The 2,176 acknowledged rows at 16 consumers retained 132,736 bytes of JSONB
+bodies (61 bytes each), excluding keys, row overhead and indexes. See
+[delivery retention](./integration.md#delivery-retention-and-native-index-maintenance).
 
 ## Indexed allocation replacement
 

@@ -184,6 +184,19 @@ and observed a delta of one on each. No durability setting changed.
 The short run found no evidence that would justify changing checkpoint
 frequency, transaction isolation or the public observer contract.
 
+### Native booking outbox
+
+Restrict the due index to jobs with a deadline. The poll already requires
+`dueAt <= now`, and the head index still covers the entire unfinished stream.
+Generic poll plans used the narrower index on PostgreSQL 16.16 and 17.12.
+The [paired measurements](../../packages/benchmarks.md#booking-outbox-wal-and-retention)
+support the change for blocked backlogs. Leave existing installations under
+host control and retain replay receipts. The two-worker regression covers
+ordered promotion, command replay and manual dispatch after drain.
+All 400 tests passed on each server. The legacy index also passed the
+25 native PostgreSQL tests on 17.12. Rehearsing index replacement inside
+a transaction and rolling back restored the original definition on both.
+
 ### Remaining release gates
 
 1. Extend the measurements to long stays and external calendar blocks.
