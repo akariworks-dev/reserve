@@ -1,16 +1,9 @@
 # Reserve 1.9 audit and roadmap
 
-The baseline is `reserve-v1.8.0` (`d895360`). The branch keeps the 1.x API,
-database schema and dependency graph. These are development results.
-The published 1.8.0 packages do not contain the fixes described below.
-
-## First decision
-
-Prioritize a small corrective release for native PostgreSQL after review.
-A host can accidentally return before awaiting a joined operation. The
-database can then commit the first part of the command. Correctly awaited
-operations do not need a migration. Keep the 1.9 development cycle separate
-from the decision to release a patch.
+The audit starts at `reserve-v1.8.0` (`d895360`). The PostgreSQL rollback
+and memory journal fixes shipped in [1.8.1](../../CHANGELOG.md#181).
+The [series changes](#series-occupancy) are under
+review for 1.9. The database schema and dependency graph are unchanged.
 
 ## Inventory
 
@@ -163,13 +156,12 @@ delivery ID. The queue emptied. This is at-least-once delivery. Consumers
 must deduplicate effects. The test uses a controlled clock, explicit process
 exit and a normal database restart. It does not simulate power loss.
 
-## Verification and change size
+## Verification and change size for 1.8.1
 
 The default suite passed 324 tests with five database-only skips. Each
 native database suite passed 117 tests. Each Payload PostgreSQL run passed
 43 tests (3.97.0 on 16 and 4.0.0-beta.15 on 19). The clean build packed
 11 archives. The generated public API snapshot matched byte for byte.
-Changesets projects 1.8.1 for the fixed set without changing versions.
 
 Before the TCP follow-up, relative to d895360, workspace code changed by +16/-5 lines, contract tests
 and compatibility tooling by +191/-4, and examples by +167/-56 excluding
@@ -190,22 +182,19 @@ are fixtures with a fixed identity and no production authentication.
 
 | Priority | Next decision | Evidence required | Risk |
 | --- | --- | --- | --- |
-| P0 | Review the rollback fix for a 1.8 patch | Rerun both database jobs and compare the public snapshot and packed files | Low for hosts awaiting operations |
-| P1 | Review storage capabilities at the series boundary | Preserve multi-visit exclusion, delegated receivers, lock order and buffered occupancy across adapters | High |
 | P1 | Check planner simplification against the 1.8 oracle | Require identical candidate order, assignment, expiry and calendar coverage | High |
 | P1 | Repeat outbox measurements under sustained load | Alternate run order, report SQL, lock wait, COMMIT, WAL, heap, index growth and retention independently | Medium |
 | P1 | Pilot the new examples with independent hosts | Count setup failures, time to first conversion and custom glue, including real authorization | Low |
 | P2 | Convert touched JS fixtures and simplify release tooling | Retain ESM, archive verification, provenance and clean installs | Low |
 
-Keep the PostgreSQL 16 floor and the 19 development baseline. The current
-Core packages (key, queue, single-flight and subscription) do not own a host
-SQL session or enforce durable uniqueness. Keep the [Core evaluation](api-core.md)
+Keep the PostgreSQL 16 floor and the 19 development baseline. Keep the
+[Core evaluation](api-core.md)
 and [2.0 trial](../../packages/experiments/api-v2/README.md) private to
 development. Revisit grouping worker methods or removing root aliases only
 if host trials show a measurable benefit worth migrating existing clients.
 No new business modules, dependency or infrastructure are needed here.
 
-## Series follow-up after the 1.8.1 source tag
+## Series occupancy
 
 Both preview paths now call the same synchronous occupancy merge. The
 [overlay contract](../../packages/contract/recurrence-overlay.test.js)
