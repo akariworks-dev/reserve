@@ -332,11 +332,46 @@ The extended suite passed 413/413 on both PostgreSQL 16.16 and 17.12
 with Payload 4. Payload 3 passed 39/39 on PostgreSQL 17.12. Both Payload
 majors passed 29/29 on SQLite.
 
+### Compatibility rehearsal and agent guide
+
+The 2026-12-20 rehearsal used research runtime `65fa5bd`, Node 24.22.3
+and clean, separate installations of 1.6.0 and 1.5.0. The research
+manifests still use 1.6.0. Build local test archives outside the release
+directory to avoid overwriting stable artifacts.
+
+| Check | 1.6.0 | 1.5.0 |
+| --- | ---: | ---: |
+| Previous entry points loaded | 27 | 27 |
+| Previous runtime exports present with matching kinds | 108 | 105 |
+| Route contracts matched | 26 | 26 |
+| Identical planner cases on PostgreSQL 17 | 480 | 480 |
+| Nonempty cases | 272 | 272 |
+| Receipt replays / rollback replay / deliveries | 8 / 1 / 9 | 8 / 1 / 9 |
+| SDK operations / cross-client replays per database | 13 / 8 | 13 / 8 |
+
+The [upgrade check](../../packages/contract/upgrade.js) verified persisted
+deadlines after rollback to both releases. For 1.6.0 it also verified
+conversion before upgrade, replay after expiry and capacity at both sides
+of the pending deadline. The [HTTP check](../../packages/contract/upgrade-http.js)
+used Payload 4 on a separate PostgreSQL 17 database and on SQLite, including
+the missing-booking 404. Five TypeScript consumer examples from the 1.6.0
+tag compiled against the research build. These checks cover selected uses
+of the declarations. The public API snapshot still records additions such
+as `inTransaction` and optional `appendDeliveries`.
+
+All 37 consumer tests passed against the eleven local archives. The Reserve
+site passed 12 Playwright tests. In the separate AKARI website repository,
+the Reserve Booking skill now targets the published 1.6.0 API. The shipped
+snippet test uses a memory store, competing holds, conversion immediately
+before hold expiry and replay after pending expiry. The website passed 73
+checks, four skill tests and browser checks including agent downloads at
+320, 768 and 1440 pixels. Publishing the guide remains a separate step.
+
 ### Remaining release gates
 
 1. Repeat the paced Oracle workload on constrained storage. Correlate
    slow commits with host counters, WAL and checkpoint logs.
-2. Refresh Reserve Booking agent instructions against the selected API.
-   Repeat Payload 3, upgrade and rollback, browser and archive checks
-   following the [release procedure](../../packages/RELEASING.md).
+2. Repeat Payload 3, upgrade and rollback, browser and archive checks on
+   the versioned candidate following the [release procedure](../../packages/RELEASING.md).
+   Revisit the agent guide if the released checkout contract changes.
    Publication requires a separate decision.
