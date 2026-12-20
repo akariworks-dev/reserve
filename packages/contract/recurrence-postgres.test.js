@@ -483,6 +483,27 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual((await previewCancellation(ctx, { seriesId })).command, command)
   })
 
+  await t.test('batch moves compare ordered revisions and normalized destinations before writing', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId } = await createSeries(ctx, input)
+    const { command } = await previewSeriesMove(ctx, { seriesId, shift: { time: '11:00' } })
+    const request = { ...command, key: 'move' }
+    const before = await counts()
+    const [first, ...rest] = command.targets
+    for (const targets of [
+      command.targets.toReversed(),
+      [{ ...first, revision: first.revision + 1 }, ...rest],
+      [{ ...first, startTime: '2032-01-05T11:01Z' }, ...rest],
+    ]) {
+      await assert.rejects(rescheduleSeries(ctx, { ...request, targets }), { code: 'stale_revision' })
+      assert.deepEqual(await counts(), before)
+    }
+    const targets = [{ ...first, startTime: '2032-01-05T12:00+01:00' }, ...rest]
+    const result = await rescheduleSeries(ctx, { ...request, targets })
+    assert.equal(result.occurrences[0].startTime, first.startTime)
+    assert.deepEqual(await rescheduleSeries(ctx, request), result)
+  })
+
   await t.test('shift into vacated visits, replay once, move back and cancel without creating exceptions', async () => {
     const { ctx, counts } = await setup()
     const { seriesId, occurrences } = await createSeries(ctx, input)

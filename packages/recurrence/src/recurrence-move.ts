@@ -1,4 +1,4 @@
-import type { MoveInput, NormalizedPlan } from '@akariworks/reserve-contracts'
+import type { MoveInput, BookingPlan, Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesShift } from '@akariworks/reserve-contracts/series'
 import type { Reader } from '@akariworks/reserve/storage'
 import type { prepareSeriesRequest } from '@akariworks/reserve/series-support'
@@ -21,8 +21,8 @@ export function normalizeShift(input: SeriesShift): Required<SeriesShift> {
 
 export function moveResolver(timeZone: string, shift: Required<SeriesShift>, now: number) {
   const resolve = localStartResolver(timeZone, shift.time, shift.fold)
-  return (booking: { plan: NormalizedPlan }, index: number) => {
-    const start = Math.min(...booking.plan.steps.map(step => Date.parse(step.startTime)))
+  return (plan: BookingPlan, index: number) => {
+    const start = Math.min(...plan.steps.map(step => Date.parse(step.startTime)))
     const day = getDayKeyInTimezone(new Date(start), timeZone)
     const startTime = resolve(addDaysToDayKey(day, shift.days), index)
     const destination = Date.parse(startTime)
@@ -34,9 +34,17 @@ export function moveResolver(timeZone: string, shift: Required<SeriesShift>, now
 
 // Preview excludes every original allocation and stages successful proposals.
 // During commit SQL takes over each moved visit as soon as its save succeeds.
-export function moveOperation(ctx: ReturnType<typeof prepareSeriesRequest>,
-  journal: Pick<SeriesJournal, 'store' | 'busy'>, moves: Pick<MoveInput, 'id'>[],
-  preview?: Parameters<typeof createMovePreview>[1]) {
+type MoveArgs = [
+  ctx: ReturnType<typeof prepareSeriesRequest>,
+  journal: Pick<SeriesJournal, 'store' | 'busy'>,
+  moves: Pick<MoveInput, 'id'>[],
+]
+type PreviewOptions = Parameters<typeof createMovePreview>[1]
+
+export function moveOperation(...args: MoveArgs): (input: MoveInput) => Promise<Receipt>
+export function moveOperation(...args: [...MoveArgs, PreviewOptions]):
+  (input: MoveInput) => Promise<Pick<Receipt, 'status' | 'expiresAt'>>
+export function moveOperation(...[ctx, journal, moves, preview]: [...MoveArgs, PreviewOptions?]) {
   const { store } = journal
   const pending = new Set(moves.map(move => move.id))
   const overlay = preview && proposals()
