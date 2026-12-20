@@ -349,7 +349,10 @@ one operation observation. The SDK sends one request per call.
 For an unsuccessful HTTP response the SDK throws `ReserveApiError`. Its
 `status` is the HTTP status. Its `code` is the server's string `error` field
 or `request_failed` if that field is missing, has a different type, or the
-body is not JSON. Network and abort errors propagate from `fetch`.
+body is not JSON. Network and abort errors propagate from `fetch`. If an
+abort interrupts the read of an HTTP error body, the SDK propagates the
+signal's reason. Cancelling the request does not guarantee that the server
+rolled back the command.
 
 | Operation | Execution |
 | --- | --- |

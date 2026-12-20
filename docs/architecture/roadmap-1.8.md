@@ -523,3 +523,39 @@ and 4 each passed 31 tests on SQLite and 41 on PostgreSQL (16.16 and 17
 respectively). The public API snapshot and all eleven clean archive
 checksums matched. Consumers compiled against the unpacked archives with
 both CMS versions and registered all 26 endpoints.
+
+## Browser SDK after c38b20c
+
+All eleven published workspaces now use TypeScript for runtime sources.
+Only recurrence/context.d.ts and waitlist/options.d.ts remain as handwritten
+type-only files. JavaScript still exists in test infrastructure and tools.
+
+The SDK generates declarations for all three entry points. Series and
+waitlist share a route binder. The transport reads errors as unknown and
+checks the code and occurrence index before exposing them. Successful JSON
+still relies on the server contract. Assertions at the route bindings
+connect those responses to the operation types without validating each
+response at runtime.
+
+A regression test reproduced a lost cancellation after HTTP 409 headers.
+If reading the error body fails with an aborted signal, the caller now
+receives the original abort reason. Unreadable error bodies otherwise
+retain the HTTP status and request_failed fallback.
+
+The SDK sources and declarations changed by +91/-84 lines, tests by +31
+and build and ignore rules by +12/-1. Benchmark sources are unchanged.
+The HTTP layout benchmark ran 160 requests per case on Node 24, Payload 4
+and PostgreSQL 17 in Docker. Separate runs cannot establish a speed change.
+
+| Layout and query | Before p50/p95 (ms) | After p50/p95 (ms) |
+| --- | ---: | ---: |
+| Embedded overlap | 13.88 / 16.56 | 14.09 / 18.16 |
+| Embedded empty | 5.52 / 7.22 | 5.80 / 7.68 |
+| Indexed overlap | 5.64 / 7.01 | 5.54 / 7.00 |
+| Indexed empty | 5.54 / 7.16 | 5.52 / 6.77 |
+
+The clean checkout passed 314 tests with five database skips. The PostgreSQL
+17 run covered the skipped cases and passed all 151 tests. PostgreSQL 16.16
+passed 79 extension tests and 41 Payload 3 tests. Payload 3 also passed 31
+SQLite tests. The public API snapshot matched and all eleven archive
+checksums agreed between the clean checkout and the working tree.
