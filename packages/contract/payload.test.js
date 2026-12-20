@@ -98,6 +98,52 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' occupancy reads preserve full documents for collection and field hooks', async t => {
+      const scope = randomUUID()
+      const store = createPayloadStorage(payload, { scope, layout })
+      await store.seed(catalog())
+      const api = createReservationEngine({ storage: store, actor: 'owner', clock })
+      const { id } = await api.bookings.create({ key: 'one', plan: visits([stage]) })
+      const start = Date.parse(stage.startTime)
+      const read = exclude => store.busy(['staff0'], start, start + 1, clock(), exclude)
+      const find = t.mock.method(payload, 'find')
+      const expected = await read()
+      const selection = () => find.mock.calls.at(-1).arguments[0].select
+      assert.deepEqual(selection(), layout === 'embedded' ? { body: true } : {
+        claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
+      })
+      assert.equal(expected.length, 1)
+      assert.deepEqual(await read(id), [])
+
+      const indexed = layout === 'indexed'
+      const { config } = payload.collections[indexed ? 'reserve-allocations' : 'reserve-claims']
+      const original = config.hooks.afterRead
+      const field = config.flattenedFields.find(f => f.name === 'scope')
+      const hooks = field.hooks
+      t.after(() => {
+        config.hooks.afterRead = original
+        field.hooks = hooks
+      })
+      let calls = 0
+      config.hooks.afterRead = [({ doc }) => {
+        assert.equal(doc.scope, scope)
+        assert.equal(indexed ? doc.claimRef : doc.ref, id)
+        calls++
+        return doc
+      }]
+      assert.deepEqual(await read(), expected)
+      assert.equal(selection(), undefined)
+      assert.equal(calls, 1)
+      config.hooks.afterRead = original
+      field.hooks = { ...hooks, afterRead: [({ value }) => {
+        assert.equal(value, scope)
+        calls++
+        return value
+      }] }
+      assert.deepEqual(await read(), expected)
+      assert.equal(selection(), undefined)
+      assert.equal(calls, 2)
+    })
     await t.test(layout + ' transaction lifetime', () =>
       verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {

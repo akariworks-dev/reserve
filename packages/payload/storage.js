@@ -54,21 +54,33 @@ async function lockCatalogRows(payload, req, expected, slug, scope, layout, ids,
   return locked
 }
 
+const hasHooks = config => Object.values(config.hooks ?? {}).some(list => list?.length)
+
+// Local API hooks can inspect sibling fields. Keep their original document
+// and query shape, including when a host adds nested or rich text fields.
+function occupancySelect(config, fields) {
+  if (config.select || hasHooks(config) || config.fields.some(field =>
+    field.hooks?.afterRead?.length || field.fields || field.tabs || field.blocks || field.type === 'richText'
+  )) return
+  return fields
+}
+
 function context(payload, scope, req, layout, names, expected) {
   const local = { overrideAccess: true, depth: 0, req }
-  async function find(collection, filters) {
+  async function find(collection, filters, fields) {
+    const select = fields && occupancySelect(payload.collections[collection].config, fields)
     const { docs } = await payload.find({
-      ...local, collection, pagination: false, limit: 0, where: { scope: equals(scope), ...filters },
+      ...local, collection, pagination: false, limit: 0,
+      where: { scope: equals(scope), ...filters }, ...(select && { select }),
     })
     return docs
   }
   async function removeAllocations(ref, count) {
     const collection = names.allocations
-    const hooks = payload.collections[collection].config.hooks
     const inconsistent = () => new ReservationError('inconsistent_allocations', 503)
     // Keep host collection hooks on the Local API. Payload 3 fans bulk deletes
     // out on one connection, so delete these rows in sequence.
-    if (Object.values(hooks ?? {}).some(list => list?.length)) {
+    if (hasHooks(payload.collections[collection].config)) {
       const rows = await find(collection, { claimRef: equals(ref) })
       if (rows.length !== count) throw inconsistent()
       for (const { id } of rows) await payload.delete({ ...local, collection, id })
@@ -155,14 +167,16 @@ function context(payload, scope, req, layout, names, expected) {
       const excluded = id => exclude instanceof Set ? exclude.has(id) : id === exclude
       const overlaps = { low: { less_than: to }, high: { greater_than: from } }
       if (layout === 'embedded') {
-        const claims = await find(names.claims, overlaps)
+        const claims = await find(names.claims, overlaps, { body: true })
         return claims.flatMap(({ body }) =>
           !excluded(body.id) && active(body) && (body.expiresAt === null || body.expiresAt > now)
             ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
               .map(line => ({ ...line, expiresAt: body.expiresAt }))
             : [])
       }
-      const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } })
+      const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {
+        claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
+      })
       return rows.filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
         .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
     },
