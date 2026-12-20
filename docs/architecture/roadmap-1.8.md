@@ -431,3 +431,53 @@ Payload 3 passed 30 SQLite tests and 40 PostgreSQL 16.16 tests. The
 native extensions passed 78 tests on 16.16. PostgreSQL 17 passed 149
 tests including Payload 4. The API snapshot was unchanged and all eleven
 archives matched the clean build checksums and passed consumer tests.
+
+## Series commands and package entry points after 5696b3b
+
+All recurrence runtime sources now compile from strict TypeScript. The
+root and adapter declaration files come from the implementation. Keep
+the existing ESM paths and the exported Edit and Replay type aliases.
+The remaining context declaration only defines shared configuration
+types. The adapter entry must still work without pg or ambient Node types.
+
+The [host regression](../../packages/contract/recurrence-availability.test.js)
+reproduced a detached transaction method during creation. Bind the method
+to the original host and pass the reader separately for previews so a
+prototype getter for the actor also works. A replay uses the same host
+and creates no additional claims.
+
+The [edit path](../../packages/recurrence/src/operations.ts) checks for
+replay before comparing revisions. A batch move compares the ordered
+indices, booking revisions and normalized destination instants directly.
+The PostgreSQL regression checks rollback on a mismatch and retries the
+same key with an equivalent UTC offset. Preview may return conflicts or
+proposed states. Execution requires complete receipts and aborts on the
+first failure. Both paths reuse the same eligibility and move selection.
+
+Two assertions remain at the journal boundary. The stored creation
+intent is opaque and the change receipt is a union across actions.
+A matching intent selects the expected receipt type. This assumes the
+adapter returns the corresponding stored record. Consider correlating
+actions and results in a future adapter contract and validating persisted
+records separately. No public type change is required for this migration.
+
+Relative to 5696b3b, implementation and declarations changed by +254/-203
+lines, tests by +46 and build configuration and ignore rules by +5/-8.
+Benchmark sources are unchanged. Nine tracked JS files remain in the
+eleven workspaces, five in Payload and four in the SDK. Eight manual
+declarations remain.
+
+The [paired series run](series-commands-1.8.csv) compared 5696b3b and
+94f7ce7 on Node 24.22.3 and PostgreSQL 17.12. All 27 cases retained
+the same median driver call counts. For 100 visits, median create time
+was 201.58 vs 200.43 ms, move preview 49.88 vs 54.06 ms and reschedule
+260.76 vs 266.97 ms. Cancellation p95 was 249.73 vs 276.07 ms. The
+direction of the tail difference matches the preceding comparison, but
+each run has only 21 observations and the baselines differ. Investigate
+latency with repeated runs and separate SQL and commit timings.
+
+The clean checkout passed 311 default tests with five database skips.
+Payload 3 passed 30 SQLite tests and 40 PostgreSQL 16.16 tests. Native
+extensions passed 79 tests on 16.16 and the PostgreSQL 17 suite including
+Payload 4 passed 150. The public API snapshot was unchanged. All eleven
+archives matched the clean build and passed consumer tests.
