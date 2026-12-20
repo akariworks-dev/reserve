@@ -1,6 +1,6 @@
 import * as cms from 'payload'
 import type { Payload, PayloadRequest } from 'payload'
-import { ReservationError } from '@akariworks/reserve'
+import { ReservationError, type Storage, type Transaction } from '@akariworks/reserve'
 
 type TransactionID = PayloadRequest['transactionID']
 const serial = new WeakMap<Payload['db'], Promise<void>>()
@@ -37,7 +37,12 @@ export function guard(payload: Payload, req: PayloadRequest, expected: Transacti
     }
 }
 
-export function transactions<T>(
+// Extension commands run against the same writer as their journal.
+export function joinedStorage<T extends Transaction>(tx: T): T & Storage {
+  return { ...tx, joined: true, transaction: work => work(tx) }
+}
+
+export function transactions<T extends Transaction>(
   payload: Payload,
   host: PayloadRequest | undefined,
   serialize: boolean,

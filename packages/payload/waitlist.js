@@ -1,3 +1,4 @@
+import { joinedStorage } from './request.js'
 import { bindWaitlist, respond } from '@akariworks/reserve-waitlist/adapter'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 import { waitlistCollection } from './collections.js'
@@ -8,8 +9,7 @@ function bind(payload, options, req) {
   const storage = createPayloadStorage(payload, { ...options, req })
   return bindWaitlist(options, work => storage.transaction(async tx => {
     await tx.lockKey('waitlist', 'journal')
-    const store = { ...tx, joined: true, transaction: callback => callback(tx) }
-    return work(waitlistJournal(store, await tx.waitlist()))
+    return work(waitlistJournal(joinedStorage(tx), await tx.waitlist()))
   }))
 }
 

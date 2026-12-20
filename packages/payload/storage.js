@@ -1,5 +1,5 @@
 import { seriesJournal } from './journal.js'
-import { guard, session, transactions } from './request.js'
+import { guard, joinedStorage, session, transactions } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { ReservationError, validateCatalog } from '@akariworks/reserve'
 
@@ -92,6 +92,16 @@ function context(payload, scope, req, layout, names, expected) {
   function create(collection, data) {
     return payload.create({ ...local, collection, data: { ...data, scope } })
   }
+  // The journal can outlive the method that created it. Check the original
+  // request again on every call into the Local API.
+  function journalRows(collection) {
+    const checked = guard(payload, req, expected)
+    return {
+      identity: (...parts) => identity(scope, ...parts),
+      insert: checked(data => create(collection, data)),
+      update: checked((id, data) => payload.update({ ...local, collection, id, data })),
+    }
+  }
   async function catalog(kind, ids) {
     const docs = await find(names[kind], { ref: { in: ids } })
     if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
@@ -129,10 +139,8 @@ function context(payload, scope, req, layout, names, expected) {
       const collection = names.waitlist
       const checked = guard(payload, req, expected)
       return {
-        identity: (...parts) => identity(scope, ...parts),
+        ...journalRows(collection),
         one: checked(key => one(collection, key)),
-        insert: checked(data => create(collection, data)),
-        update: checked((id, data) => payload.update({ ...local, collection, id, data })),
         list: checked(async (where, sort, limit) => {
           const { docs } = await payload.find({ ...local, collection, limit, sort,
             where: { ...where, scope: equals(scope) } })
@@ -143,10 +151,8 @@ function context(payload, scope, req, layout, names, expected) {
     series(actor, store) {
       const checked = guard(payload, req, expected)
       return seriesJournal({
-        store, actor, identity: (...parts) => identity(scope, ...parts),
+        ...journalRows(names.series), store, actor,
         find: checked(async filters => (await find(names.series, filters))[0]),
-        insert: checked(data => create(names.series, data)),
-        update: checked((id, body) => payload.update({ ...local, collection: names.series, id, data: { body } })),
         busy: (ids, from, to, now, pending) => store.busy(ids, from, to, now, pending),
         resources: checked(async ids => {
           if (!ids.length) return []
@@ -331,10 +337,7 @@ export function createPayloadStorage(payload, {
   return {
     joined: host !== undefined, services, resources, busy, claim, ownerClaims, transaction,
     seriesTransaction(actor, readOnly, work) {
-      return transaction(async tx => {
-        const store = { ...tx, joined: true, transaction: callback => callback(tx) }
-        return work(await tx.series(actor, store))
-      }, readOnly)
+      return transaction(async tx => work(await tx.series(actor, joinedStorage(tx))), readOnly)
     },
     setSchedules: (resourceId, schedules, revision) => admin.schedules.replace({ resourceId, schedules, revision }),
     syncCatalog: admin.catalog.apply,
