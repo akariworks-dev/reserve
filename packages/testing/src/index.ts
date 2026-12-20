@@ -38,9 +38,9 @@ export function memoryStorage(seed: Catalog & {
         for (const claim of get().claims.values()) {
           if ((exclude instanceof Set ? exclude.has(claim.id) : claim.id === exclude) || ['released', 'cancelled'].includes(claim.status) ||
             (claim.expiresAt !== null && claim.expiresAt <= now)) continue
-          for (const line of claim.lines) {
-            if (ids.includes(line.resource) && line.blockedStart < to && line.blockedEnd > from) {
-              result.push({ ...copy(line), expiresAt: claim.expiresAt })
+          for (const { resource, blockedStart, blockedEnd, units } of claim.lines) {
+            if (ids.includes(resource) && blockedStart < to && blockedEnd > from) {
+              result.push({ resource, blockedStart, blockedEnd, units, expiresAt: claim.expiresAt })
             }
           }
         }

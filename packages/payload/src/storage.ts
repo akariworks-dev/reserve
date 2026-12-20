@@ -169,7 +169,8 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       return claims.flatMap(({ body }) =>
         !excluded(body.id) && active(body) && (body.expiresAt === null || body.expiresAt > now)
           ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
-            .map(line => ({ ...line, expiresAt: body.expiresAt }))
+            .map(({ resource, blockedStart, blockedEnd, units }) =>
+              ({ resource, blockedStart, blockedEnd, units, expiresAt: body.expiresAt }))
           : [])
     }
     const rows = await find<Allocation>(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {

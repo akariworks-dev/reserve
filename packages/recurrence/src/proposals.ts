@@ -4,10 +4,10 @@ import type { Busy, Claim } from '@akariworks/reserve/storage'
 export function proposals() {
   const allocations = new Map<string, Busy[]>()
   function add({ lines, expiresAt }: Pick<Claim, 'lines' | 'expiresAt'>) {
-    for (const line of lines) {
-      const rows = allocations.get(line.resource) ?? []
-      rows.push({ ...line, expiresAt })
-      allocations.set(line.resource, rows)
+    for (const { resource, blockedStart, blockedEnd, units } of lines) {
+      const rows = allocations.get(resource) ?? []
+      rows.push({ resource, blockedStart, blockedEnd, units, expiresAt })
+      allocations.set(resource, rows)
     }
   }
   // A reader may cache its rows across candidates. Copy only on first match.

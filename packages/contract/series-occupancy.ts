@@ -25,6 +25,12 @@ export async function verifySeriesOccupancy(store: Storage,
   const start = Date.parse(stage.startTime)
   const end = start + 6 * 3600000
   const buffer = start + 3600000
+  assert.deepEqual(await store.busy([], start, end, clock()), [])
+  assert.deepEqual(await store.busy(ids, start - 1, start, clock()), [])
+  const first = await store.busy(ids, start, start + 1, clock())
+  assert.deepEqual(first, [{
+    resource: 'pool', blockedStart: start, blockedEnd: buffer + 600000, units: 1, expiresAt: a.expiresAt,
+  }])
   assert.equal((await store.busy(ids, start, end, clock(), a.id)).length, 2)
   await read(async journal => {
     const pending = new Set([a.id, b.id])
@@ -32,8 +38,7 @@ export async function verifySeriesOccupancy(store: Storage,
     assert.deepEqual(await journal.busy(ids, start, end, expiry, pending), [])
     pending.delete(a.id)
     const rows = await journal.busy(ids, buffer, end, expiry, pending)
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0].blockedEnd, buffer + 600000)
+    assert.deepEqual(rows, first)
     assert.deepEqual(await journal.busy(ids, buffer + 600000, end, expiry, pending), [])
     pending.clear()
     assert.equal((await journal.busy(ids, start, end, expiry, pending)).length, 2)
