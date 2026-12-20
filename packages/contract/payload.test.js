@@ -27,6 +27,44 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('indexed reads filter expiry at the boundary without hiding rows from hooks', async t => {
+    const scope = randomUUID()
+    const store = createPayloadStorage(payload, { scope, layout: 'indexed' })
+    const seed = catalog()
+    for (const resource of seed.resources) resource.quantity = 2
+    await store.seed(seed)
+    const pending = { ...historical('pending'), status: 'pending' }
+    const permanent = historical('permanent')
+    await importClaims(store, {
+      claims: [pending, permanent], pendingUntil: 'start', clock, dryRun: false,
+    })
+    const at = Date.parse(stage.startTime)
+    const find = t.mock.method(payload, 'find')
+    const read = (now, exclude) => store.busy(['staff0'], at, at + 7200000, now, exclude)
+    const docs = async () => (await find.mock.calls.at(-1).result).docs.length
+    assert.equal((await read(at - 1)).length, 2)
+    assert.equal(await docs(), 2)
+    const active = await read(at)
+    assert.equal(active.length, 1)
+    assert.equal(active[0].expiresAt, null)
+    assert.equal(await docs(), 1)
+    assert.deepEqual(await read(at + 1, permanent.id), [])
+    assert.deepEqual(await read(at - 1, new Set([pending.id])), active)
+
+    const { hooks } = payload.collections['reserve-allocations'].config
+    const original = hooks.afterRead
+    t.after(() => { hooks.afterRead = original })
+    let calls = 0
+    hooks.afterRead = [({ doc }) => {
+      assert.equal(doc.scope, scope)
+      assert.equal(doc.resourceRef, 'staff0')
+      calls++
+      return doc
+    }]
+    assert.deepEqual(await read(at), active)
+    assert.equal(calls, 2)
+    assert.equal(await docs(), 2)
+  })
   await t.test('a failure during indexed allocation replacement rolls back the claim and every allocation', async t => {
     const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })

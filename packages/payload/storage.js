@@ -67,11 +67,12 @@ function occupancySelect(config, fields) {
 
 function context(payload, scope, req, layout, names, expected) {
   const local = { overrideAccess: true, depth: 0, req }
-  async function find(collection, filters, fields) {
+  async function find(collection, filters, fields, projectedFilters) {
     const select = fields && occupancySelect(payload.collections[collection].config, fields)
     const { docs } = await payload.find({
       ...local, collection, pagination: false, limit: 0,
-      where: { scope: equals(scope), ...filters }, ...(select && { select }),
+      where: { scope: equals(scope), ...filters, ...(select && projectedFilters) },
+      ...(select && { select }),
     })
     return docs
   }
@@ -176,7 +177,10 @@ function context(payload, scope, req, layout, names, expected) {
       }
       const rows = await find(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {
         claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
+      }, {
+        or: [{ expires: { exists: false } }, { expires: { greater_than: now } }],
       })
+      // Full-document hooks still see every overlap and can change expiry.
       return rows.filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
         .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
     },
