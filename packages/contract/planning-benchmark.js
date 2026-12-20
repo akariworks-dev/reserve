@@ -66,6 +66,28 @@ const team = createReserve({ storage: () => splitStore, clock }).forRequest({
   scope: 'clinic', principal: 'customer',
 })
 const fragmented = () => team.availability.search({ ...query, resources: { allOf: ['staff0', 'staff1'] } })
+// Both steps use the same pool. Keep storage work constant across attempts.
+function sharedPool(count) {
+  const seed = catalog()
+  seed.resources[2].quantity = 3
+  const store = memoryStorage(seed)
+  const rows = Array.from({ length: count }, (_, i) => {
+    const blockedStart = Date.parse(range.from) + i * 15 * 60000
+    return { resource: 'pool', blockedStart, blockedEnd: blockedStart + 10 * 60000, units: 1 }
+  })
+  store.busy = async () => rows
+  const api = createReserve({ storage: () => store, clock }).forRequest({
+    scope: 'clinic', principal: 'customer',
+  })
+  return () => api.availability.findPlans({
+    range, limit: 100,
+    steps: [
+      { id: 'one', serviceId: 'visit', resources: { allOf: ['staff0'] } },
+      { id: 'two', serviceId: 'visit', resources: { allOf: ['staff1'] }, parallelWith: 'one' },
+    ],
+  })
+}
+
 for (const [name, run, count, first] of [
   ['first', () => search('first'), 1, stage.startTime],
   ['late-first', () => search('first', '2032-02-03T15:00:00.000Z'), 1, '2032-02-03T15:00:00.000Z'],
@@ -73,6 +95,8 @@ for (const [name, run, count, first] of [
   ['two-step', plan, 5, stage.startTime],
   ['sparse-branch', branch, 1, '2032-01-05T15:00:00.000Z'],
   ['fragmented', fragmented, 96, '2032-01-05T00:02:00.000Z'],
+  ['empty-pool', sharedPool(0), 100, stage.startTime],
+  ['busy-pool', sharedPool(2000), 100, stage.startTime],
 ]) {
   const times = []
   for (let i = 0; i < 13; i++) {
