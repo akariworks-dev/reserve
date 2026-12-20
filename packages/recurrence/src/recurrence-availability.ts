@@ -1,3 +1,8 @@
+import type { Claim, Reader, Storage } from '@akariworks/reserve/storage'
+import type { NormalizedPlan } from '@akariworks/reserve-contracts'
+import type { SeriesInput, SeriesPreview, SeriesSlot } from '@akariworks/reserve-contracts/series'
+import type { Settings } from '../context.js'
+import type { Options } from './series-planner.js'
 import { previewCatalog } from './catalog.js'
 import { proposals } from './proposals.js'
 import { id, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
@@ -5,7 +10,7 @@ import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import { assessVisit, rankTeam } from './series-planner.js'
 import { previewSeries } from './recurrence-preview.js'
 
-export function seriesAssignment({ autoAssign, sameAssignee }, plan) {
+export function seriesAssignment({ autoAssign, sameAssignee }: SeriesInput, plan: NormalizedPlan) {
   if (autoAssign === undefined) {
     requireThat(sameAssignee === undefined, 'invalid_assignment')
     return {}
@@ -14,7 +19,7 @@ export function seriesAssignment({ autoAssign, sameAssignee }, plan) {
   return { autoAssign: id(autoAssign), sameAssignee: sameAssignee ?? false }
 }
 
-export async function previewAvailability(context, input) {
+export async function previewAvailability(context: Settings & { storage: Reader }, input: SeriesInput): Promise<SeriesPreview> {
   const slots = previewSeries(input.rule)
   const options = prepareSeriesRequest(context).options()
   const plan = normalizePlan(input.plan)
@@ -24,7 +29,9 @@ export async function previewAvailability(context, input) {
 }
 
 // Both paths pass a normalized plan. Creation requests locks only after receipt replay.
-export async function chooseCommonAssignee(storage, options, { plan: template, autoAssign }, slots, lock) {
+export async function chooseCommonAssignee(storage: Reader | Storage, options: Options,
+  { plan: template, autoAssign }: { plan: NormalizedPlan; autoAssign: string },
+  slots: SeriesSlot[], lock: boolean): Promise<SeriesPreview> {
   const { reader, index, candidates } = await rankTeam(storage, options, template, slots[0].startTime, autoAssign, lock)
   // Each candidate gets a fresh overlay for overlaps between occurrences.
   for (const candidate of candidates) {
@@ -38,20 +45,21 @@ export async function chooseCommonAssignee(storage, options, { plan: template, a
   const separate = await evaluateSeries(reader, options, slots, template, autoAssign)
   const blocked = separate.occurrences.find(row => !row.available && row.reason !== 'slot_taken')
   return {
-    available: false, reason: blocked?.reason ?? 'no_common_assignee',
+    available: false, reason: blocked && !blocked.available ? blocked.reason : 'no_common_assignee',
     occurrences: separate.occurrences.map(row => ({
       index: row.index, day: row.day, startTime: row.startTime,
-      available: false, reason: row.reason ?? 'no_common_assignee',
+      available: false, reason: row.available ? 'no_common_assignee' : row.reason,
     })),
   }
 }
 
-async function evaluateSeries(storage, options, slots, template, autoAssign, stopOnConflict = false) {
+async function evaluateSeries(storage: Reader, options: Options, slots: SeriesSlot[],
+  template: NormalizedPlan, autoAssign?: string, stopOnConflict = false): Promise<SeriesPreview> {
   // Later reads can cross the start of an earlier proposal. Its allocations
   // and quota may have changed later results, so rebuild the whole overlay once.
   for (let attempt = 0; ; attempt++) {
     const result = await evaluatePass(storage, options, slots, template, autoAssign, stopOnConflict)
-    if (!result.occurrences) return result
+    if (stopOnConflict && !result.available) return result
     const now = options.clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
     const elapsed = result.occurrences.find(row => {
@@ -60,21 +68,21 @@ async function evaluateSeries(storage, options, slots, template, autoAssign, sto
       return start < now || (options.pendingUntil === 'start' && start === now)
     })
     if (!elapsed) return result
-    if (stopOnConflict) return { available: false }
+    if (stopOnConflict) return { available: false, occurrences: [] }
     if (attempt) {
-      const error = new ReservationError('past', 409)
-      error.occurrence = elapsed.index
-      throw error
+      throw Object.assign(new ReservationError('past', 409), { occurrence: elapsed.index })
     }
   }
 }
 
-async function evaluatePass(storage, options, slots, template, autoAssign, stopOnConflict) {
+async function evaluatePass(storage: Reader, options: Options, slots: SeriesSlot[],
+  template: NormalizedPlan, autoAssign: string | undefined, stopOnConflict: boolean): Promise<SeriesPreview> {
   const { actor } = options
-  const accepted = []
+  const accepted: Claim[] = []
   const overlay = proposals()
   // Only successful proposals contribute to future occupancy and owner limits.
-  const reader = {
+  const reader: Reader = {
+    claim: id => storage.claim(id),
     ...previewCatalog(storage),
     async ownerClaims(owner, now) {
       return [...await storage.ownerClaims(owner, now), ...accepted]
@@ -84,15 +92,15 @@ async function evaluatePass(storage, options, slots, template, autoAssign, stopO
     },
   }
 
-  const occurrences = []
+  const occurrences: SeriesPreview['occurrences'] = []
   for (const slot of slots) {
     const { reason, lines, plan } = await assessVisit(reader, options, template, slot.startTime, autoAssign)
     if (reason) {
-      if (stopOnConflict) return { available: false }
+      if (stopOnConflict) return { available: false, occurrences: [] }
       occurrences.push({ ...slot, available: false, reason })
       continue
     }
-    accepted.push({ id: 'preview-' + slot.index, actor, status: 'pending', expiresAt: null, lines })
+    accepted.push({ id: 'preview-' + slot.index, revision: 1, actor, status: 'pending', expiresAt: null, lines })
     overlay.add({ lines, expiresAt: null })
     occurrences.push({ ...slot, available: true, plan })
   }

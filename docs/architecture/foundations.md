@@ -167,11 +167,11 @@ requests because hosts can resolve different policies and definitions per actor.
 
 ## Recurrence and delivery
 
-The [series preview](../../packages/recurrence/recurrence-move.js) now uses
+The [series preview](../../packages/recurrence/src/recurrence-move.ts) now uses
 the same read-only evaluation as a single reschedule preview. The version-matched
 `series-support` entry point exposes `createMovePreview` so the adapter can
 stage successful allocations with their buffers, units and expiry in a local
-[proposal index](../../packages/recurrence/proposals.js). The HTTP and SDK
+[proposal index](../../packages/recurrence/src/proposals.ts). The HTTP and SDK
 responses omit these allocations. Observers now see `bookings.previewReschedule`
 for proposed moves and `bookings.reschedule` for actual commands.
 

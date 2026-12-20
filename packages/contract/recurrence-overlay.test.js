@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { proposals } from '../recurrence/proposals.js'
 import { createReservationEngine } from '@akariworks/reserve'
-import { moveOperation } from '../recurrence/recurrence-move.js'
+import { previewSeries } from '@akariworks/reserve-recurrence'
+import { moveOperation, normalizeShift } from '../recurrence/recurrence-move.js'
 import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
@@ -49,4 +50,42 @@ test('move previews use only reads and stage allocations only after policy appro
   await assert.rejects(preview(moves[2]), { code: 'slot_taken' })
   assert.deepEqual(events, Array(3).fill('bookings.previewReschedule'))
   assert.deepEqual(store.inspect(), before)
+})
+
+test('series moves preserve the transaction receiver and inherited methods', async () => {
+  const store = memoryStorage(catalog())
+  const ctx = prepareSeriesRequest({ clock, actor: 'owner', scope: 'series' })
+  const { bookings } = ctx.api(store)
+  const { id, revision } = await bookings.create({ key: 'first', plan: visits([stage]) })
+  const input = { id, revision, startTime: '2032-01-05T14:00:00Z' }
+  class Session {
+    #tx
+    constructor(tx) {
+      this.#tx = tx
+      const { lockCommand, ...rest } = tx
+      Object.assign(this, rest)
+      Object.freeze(this)
+    }
+    lockCommand(...args) { return this.#tx.lockCommand(...args) }
+  }
+  const journal = {
+    store: { ...store, transaction: work => store.transaction(tx => work(new Session(tx))) },
+    busy: async () => [],
+  }
+  const result = await moveOperation(ctx, journal, [input])(input)
+  assert.equal(result.revision, revision + 1)
+  assert.equal((await bookings.get({ id })).plan.steps[0].startTime, new Date(input.startTime).toISOString())
+})
+
+test('series rules and moves share time and fold validation with distinct errors', () => {
+  const rule = { first: '2032-01-05', timeZone: 'UTC', frequency: 'daily', count: 1 }
+  for (const time of ['00:00', '23:59']) {
+    assert.equal(previewSeries({ ...rule, time })[0].startTime, rule.first + 'T' + time + ':00.000Z')
+    assert.deepEqual(normalizeShift({ time }), { days: 0, time, fold: 'earlier' })
+  }
+  for (const [field, value] of [['time', '24:00'], ['time', '9:00'], ['fold', 'both']]) {
+    const shift = { time: '09:00', [field]: value }
+    assert.throws(() => previewSeries({ ...rule, ...shift }), { name: 'RangeError', message: field })
+    assert.throws(() => normalizeShift(shift), { code: 'invalid_' + field })
+  }
 })

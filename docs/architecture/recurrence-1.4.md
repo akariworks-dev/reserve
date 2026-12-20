@@ -1,7 +1,7 @@
 # Projekt rezerwacji cyklicznych w Reserve 1.4
 
-[Generator](../../packages/recurrence/recurrence-preview.js) wyznacza daty i chwile UTC.
-[Podgląd dostępności](../../packages/recurrence/recurrence-availability.js) sprawdza je
+[Generator](../../packages/recurrence/src/recurrence-preview.ts) wyznacza daty i chwile UTC.
+[Podgląd dostępności](../../packages/recurrence/src/recurrence-availability.ts) sprawdza je
 w planerze bez zapisywania rezerwacji. Od wersji 1.4.0 obsługę serii udostępnia pakiet `@akariworks/reserve-recurrence`.
 Z katalogu packages po instalacji zależności wykonaj `npm run build`, a następnie
 `node --test contract/recurrence*.test.js`.
@@ -254,7 +254,7 @@ if (preview.available) {
   daty źródłowe i identyfikatory wizyt pozostają bez zmian. Najnowszy
   zbiorowy zapis dla danego indeksu stanowi punkt odniesienia do wykrywania
   indywidualnych wyjątków. Kolejna operacja może więc objąć te same wizyty.
-- [Podgląd](../../packages/recurrence/recurrence-move.js) czyta jedną migawkę
+- [Podgląd](../../packages/recurrence/src/recurrence-move.ts) czyta jedną migawkę
   PostgreSQL i zapisuje próbne zmiany w pamięci. Przy ocenie pojemności
   pomija stare przydziały przenoszonych wizyt i uwzględnia już zaakceptowane
   nowe przydziały. Pozwala to zająć termin zwalniany w tej samej operacji.

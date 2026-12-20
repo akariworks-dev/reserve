@@ -1,33 +1,44 @@
+import type { SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
 import { ReservationError } from '@akariworks/reserve-contracts'
 import {
   addDaysToDayKey, combineDayKeyAndTime, isValidDayKey, isValidTimezone,
 } from '@akariworks/reserve/series-support'
 
 export class SeriesRuleError extends RangeError {
-  constructor(reason, index) {
+  declare occurrence?: number
+
+  constructor(reason: string, index?: number) {
     super(reason)
     if (index !== undefined) this.occurrence = index
   }
 
   toReservationError() {
     const error = new ReservationError('invalid_rule', 400)
-    if (this.occurrence !== undefined) error.occurrence = this.occurrence
+    if (this.occurrence !== undefined) Object.assign(error, { occurrence: this.occurrence })
     return error
   }
 }
 
-function requireRule(valid, reason, index) {
+function requireRule(valid: unknown, reason: string, index?: number) {
   if (!valid) throw new SeriesRuleError(reason, index)
+}
+
+export function validTime(value: unknown) {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
+
+export function validFold(value: unknown) {
+  return value === 'earlier' || value === 'later'
 }
 
 // A move keeps the original index, even for a suffix with skipped visits.
 // Reuse the formatter across all destinations within this operation.
-export function localStartResolver(timeZone, time, fold) {
+export function localStartResolver(timeZone: string, time: string, fold: SeriesRule['fold']) {
   const local = new Intl.DateTimeFormat('en-US', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   })
-  return (day, index) => {
+  return (day: string, index: number) => {
     requireRule(isValidDayKey(day) && day >= '0100-01-01', 'date overflow', index)
     const instant = combineDayKeyAndTime(day, time, timeZone, fold)
     // The shift resolver can normalize a missing wall time. A visit must not silently move.
@@ -42,12 +53,12 @@ export function localStartResolver(timeZone, time, fold) {
 
 export function previewSeries({
   first, time, timeZone, frequency, count, interval = 1, fold = 'earlier', exclude = [],
-}) {
+}: SeriesRule): SeriesSlot[] {
   requireRule(typeof first === 'string' && isValidDayKey(first) && first >= '0100-01-01', 'first')
-  requireRule(typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time), 'time')
+  requireRule(validTime(time), 'time')
   requireRule(typeof timeZone === 'string' && !/^[+-]/.test(timeZone) && isValidTimezone(timeZone), 'timeZone')
   requireRule(['daily', 'weekly'].includes(frequency), 'frequency')
-  requireRule(['earlier', 'later'].includes(fold), 'fold')
+  requireRule(validFold(fold), 'fold')
   requireRule(Number.isInteger(count) && count > 0 && count <= 100, 'count')
   requireRule(Number.isInteger(interval) && interval > 0, 'interval')
   const days = interval * (frequency === 'weekly' ? 7 : 1)
