@@ -539,6 +539,43 @@ PostgreSQL framing (93,783 and 644,890 bytes of field text). Each run
 produced the same 100 ordered offers and work counters across layouts.
 These dense fixtures do not predict the relative cost of selective queries.
 
+### Indexed allocation expiry
+
+Run the [layout benchmark](./contract/layout-benchmark.ts) from the repository
+root with built packages and a fresh disposable PostgreSQL database as above.
+Omit the baseline path for a single build. The comparison must load both
+adapters against the same Payload installation.
+
+```sh
+baseline=$(mktemp -d)
+git archive 6efb009:packages/payload | tar -xf - -C "$baseline"
+ln -s "$PWD/packages/node_modules" "$baseline/node_modules"
+node packages/contract/layout-benchmark.ts --expiry "$baseline/index.js"
+```
+
+Each of 48 resources has three pending visits that expire at 09:00, 10:00
+and 11:00 UTC and one confirmed noon visit. The full-day window stays fixed.
+Reads at 08:00, 10:00 and 11:00 check every active resource and start time.
+The probe counts documents returned by Payload before Reserve maps them.
+It reverses adapter order each round and discards four warmups before
+40 samples per case. These direct reads exclude HTTP and planning.
+
+Indexed results for 48 resources on Node 24.22.3 and Payload 4.0.0-beta.14.
+Each pair shows baseline / current. Times are medians in milliseconds.
+
+| Expired | Documents | PostgreSQL 16.16 | PostgreSQL 17.12 |
+| ---: | ---: | ---: | ---: |
+| 0% | 192 / 192 | 2.962 / 3.049 | 3.003 / 3.005 |
+| 50% | 192 / 96 | 2.851 / 1.921 | 2.830 / 1.869 |
+| 75% | 192 / 48 | 2.809 / 1.334 | 2.832 / 1.319 |
+
+The extra predicate has a small cost when all rows are active. With only
+two resources requested, resource filtering already reduced the input to
+eight rows. At 75% expiry the new query returned two documents and saved
+0.010 ms on PG16 and 0.030 ms on PG17. Embedded still returned all 192
+overlapping claims in every case. The separate default HTTP run on PG17
+verified all 640 measured searches across both layouts and both days.
+
 ## Planning and search in memory
 
 Run `npm run benchmark:planning` from `packages/`. The fixture uses 30 days of identical

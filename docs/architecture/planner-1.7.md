@@ -225,9 +225,18 @@ but their lower document processing costs narrowed the total difference.
 
 Keep the Local API boundary for host hooks, projections and transaction
 context. This fixture provides no evidence for another capacity index,
-a shared occupancy cache or changing the default layout. Future adapter
-experiments should measure how many documents reach Payload when a query
-includes unrelated or expired allocations and preserve hook behavior.
+a shared occupancy cache or changing the default layout. The [expiry comparison](../../packages/benchmarks.md#indexed-allocation-expiry)
+shows when a narrower database predicate is worthwhile.
+
+For standard indexed projections, pass the supplied read time to Payload
+and request only allocations with no expiry or an expiry strictly after
+that instant. Keep the existing scope, interval and resource predicates.
+Use the same eligibility check as the narrow field selection. Hooks can
+observe or change overlapping documents, so full-document reads retain
+their original query and the adapter still checks expiry after reading.
+The planner rechecks time after I/O. Embedded claims store expiry and
+resource lines inside the body. Keep that layout unchanged to avoid a new
+schema, backfill or database-specific JSON expression.
 
 ### Remaining release gates
 
