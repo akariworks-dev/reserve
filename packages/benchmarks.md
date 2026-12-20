@@ -428,6 +428,35 @@ many unrelated resources, use the separate layout benchmark. These are
 sequential samples from one run per PostgreSQL version. Do not extrapolate to concurrent throughput
 or use the small p95 difference to choose between Payload layouts.
 
+### Payload occupancy projections
+
+To compare adapters while keeping the engine fixed, supply a baseline
+Payload package entry with its relative modules and peer dependencies
+available. Use a fresh database as above.
+
+```sh
+npm run benchmark:planning:postgres -- --payload /absolute/path/to/payload/index.js
+```
+
+With the same 2,000-row fixture, Node 24.22.3, Payload 4.0.0-beta.14 and
+PostgreSQL 17.12, each pair alternated between the adapter at `59ccfd0`
+and a narrower Local API select. Times below are milliseconds for the
+same run. The earlier engine comparison used a separate database and run.
+
+| Layout | Busy p50 before / after | Plan p50 before / after | Plan p95 before / after |
+| --- | ---: | ---: | ---: |
+| Indexed | 37.15 / 24.38 | 42.64 / 30.05 | 50.64 / 31.21 |
+| Embedded | 41.94 / 24.70 | 47.58 / 30.50 | 52.36 / 32.96 |
+
+Both readers returned the expected row count and produced the same ordered
+offers and work counters. This comparison covers the default collections.
+Custom read hooks can require the complete documents.
+
+The separate `npm run benchmark:layouts` HTTP test passed all 640 measured
+requests. With eight relevant visits among 192, p50 was 5.72 ms indexed
+and 14.30 ms embedded. With no overlaps it was 5.49 and 5.85 ms respectively.
+These HTTP timings cover only the changed build.
+
 ## Planning and search in memory
 
 Run `npm run benchmark:planning` from `packages/`. The fixture uses 30 days of identical

@@ -145,11 +145,34 @@ Keep shared JavaScript fixtures usable in isolated consumers. Migrate
 published adapter modules only with a build that preserves JavaScript
 exports, declarations and archive contents.
 
+### Payload occupancy reads
+
+The [adapter comparison](../../packages/benchmarks.md#payload-occupancy-projections)
+isolates a second change after capacity profile reuse. Embedded reads need
+the claim body. Indexed reads need the claim and resource references,
+both interval boundaries, expiry and units. Keep scope and overlap filters
+in the Local API query and keep passing the original request. Preserve
+exclusions and expiry checks for both layouts. Catalog reads are unchanged.
+
+Use complete documents for collections with hooks or a custom select,
+fields with afterRead hooks and nested or rich text fields. Check this
+on each read so configuration changes cannot leave a stale choice. A
+lower-level database probe was faster but bypassed Local API processing.
+The narrower select preserves that boundary without additional adapters,
+migration or configuration.
+
+The updated suite passed 396 tests on each PostgreSQL version. Payload
+3.86.0 passed 36 on PostgreSQL 17 and 26 on SQLite. Payload 4 passed 26
+on SQLite. All 37 archive consumer tests passed. A separate local comparison
+against `59ccfd0` matched all rows for 45 reads per layout across three
+start times, five window lengths and three exclusion modes. With one,
+seven and 21 days blocked on the shared pool, both adapters returned
+the same 100 ordered offers per layout starting at the end of each block.
+
 ### Remaining release gates
 
-1. Measure Payload materialization with sparse and dense inputs, long
-   stays and calendar blocks. Preserve request transactions and host hooks
-   when evaluating narrower reads.
+1. Extend the measurements to long stays and external calendar blocks.
+   Separate time spent decoding claims from time spent on capacity lookups.
 2. Trace pool acquisition, lock waits, SQL and COMMIT separately. Correlate
    slow windows with WAL and checkpoints before changing durability or
    retention. Preserve receipt replay and undelivered events.
