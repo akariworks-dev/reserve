@@ -715,3 +715,36 @@ capacity, replayed commands and verified clinic HTTP, ordered delivery,
 series and waitlist recovery. Each cross-version run left zero temporary
 restore databases. The fixtures exclude host-specific Payload schemas,
 external extensions and production roles. This test does not run pg_upgrade.
+
+## Combined outbox poll read after 8860de8
+
+The native adapter now reads the delivery and event together after the
+delivery lock. The optional Transaction.deliveryWithEvent method adds
+four lines to the storage snapshot. The application API, schema, packages
+and runtime exports stay unchanged. Older adapters use separate reads.
+The method is non-enumerable so spread wrappers keep their read overrides.
+A real lock test commits an acknowledgment while another worker waits.
+The waiter must skip the stale candidate. Lease checks, error handling,
+acknowledgment and promotion still have one engine implementation.
+
+The [driver measurements](outbox-read-1.8.csv) compare the adapter built
+at 44742c3 with the combined read under the same new engine on Node 24.
+Each pair used separate scopes on one cluster and the same schema.
+Subtract three calls per poll including the final empty one. The mixed
+workload then takes 12.5 calls per delivery instead of 13.5 for all six
+comparisons. Different batch counts reflect ordering of due jobs and
+their promoted successors. Two PostgreSQL 19.0 backlog drains of 10,240
+deliveries took 128,312 calls each, down 10,240 (7.39%) against the earlier
+103-batch workload. This includes 312 calls for polling.
+
+A first PostgreSQL 19 comparison included a 599-second sample spanning
+macOS idle sleep. The CSV uses the repeated comparison with idle sleep
+inhibited. A second sleep occurred during the separate backlog process.
+Use those backlog results for counts only. The comparison order was fixed
+for each drain, so these runs cannot establish a latency or WAL improvement.
+
+The default suite passed 320 tests with five database skips. Native,
+extension and diagnostics checks passed on 16.16, 17.12 and 18.7 (113 each).
+On 19.0 the same checks plus Payload 4 passed 154 tests. Production sources
+changed by +22/-4 lines, tests by +38, the declaration snapshot by +4 and
+the benchmark by +6/-1.
