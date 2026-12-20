@@ -289,6 +289,7 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
 }) => Promise<T>): Promise<T> {
   const client = await pool.connect()
   let active = false
+  let pending = 0
   let discard = false
   let failure: { error: unknown } | undefined
   function checkFailure() {
@@ -315,18 +316,24 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
           ...reader(query),
           async transaction(run) {
             if (!usable()) throw new ReservationError('transaction_lost', 503)
+            pending++
             try {
               return await run(writer(query))
             } catch (error) {
               // A callback can reject with any JS value, including null.
               failure ??= { error }
               throw error
+            } finally {
+              pending--
             }
           },
         }
       },
     })
     checkFailure()
+    // A host returning while a joined callback is suspended can otherwise
+    // commit a claim or receipt before its event and deliveries are written.
+    if (pending) throw new ReservationError('transaction_lost', 503)
     active = false
     const end = await client.query('COMMIT')
     if (end.command !== 'COMMIT') throw new ReservationError('transaction_lost', 503)

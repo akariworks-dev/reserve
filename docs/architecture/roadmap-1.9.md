@@ -1,0 +1,206 @@
+# Reserve 1.9 audit and roadmap
+
+The baseline is `reserve-v1.8.0` (`d895360`). The branch keeps the 1.x API,
+database schema and dependency graph. These are development results.
+The published 1.8.0 packages do not contain the fixes described below.
+
+## First decision
+
+Prioritize a small corrective release for native PostgreSQL after review.
+A host can accidentally return before awaiting a joined operation. The
+database can then commit the first part of the command. Correctly awaited
+operations do not need a migration. Keep the 1.9 development cycle separate
+from the decision to release a patch.
+
+## Inventory
+
+Count tracked files under packages at the tag, including comments and blank
+lines. Use workspace names from package.json, separating declarations from TS.
+Count public names per path with [the API check](../../packages/contract/public-api.js).
+
+| Area | Files | Lines |
+| --- | ---: | ---: |
+| Workspace implementations, all TypeScript | 93 | 9,888 |
+| Handwritten type-only declarations | 2 | 28 |
+| Contract tests, JS | 50 | 9,539 |
+| Contract benchmarks, JS and TS | 8 + 6 | 745 + 792 |
+| Other contract helpers, JS and TS | 32 + 20 | 2,937 + 1,734 |
+| Examples, JS | 9 | 1,188 |
+| Root tools, JS and MJS | 1 + 7 | 88 + 398 |
+| Payload 3 compatibility runner, MJS | 1 | 29 |
+
+Exclude private experiments. The 11 packages expose 27 import paths,
+108 runtime names and 26 HTTP operations. Keep recurrence/context.d.ts and
+waitlist/options.d.ts as type-only inputs. Neither mirrors a JS implementation.
+Generating empty runtime modules would add no type coverage.
+
+A TypeScript AST walk over workspace implementation files found zero explicit
+`any` keywords, 28 `as` expressions excluding `as const` and 20 non-null
+assertions at the tag. The retained changes leave these counts unchanged.
+This does not measure inferred types or validate rows returned by a database.
+Review catalog membership before changing the non-null assertions in planning,
+import and decision code. Many follow explicit validation or map construction.
+
+## Failure analysis
+
+### Native PostgreSQL
+
+The [boundary test](../../packages/contract/postgres-boundary.ts) pauses a
+joined callback after recording a receipt and before enqueueing the event.
+An early host return on the original code resolved successfully. A separate
+SQL query found one command without an event in that scope. Count outstanding
+joined callbacks on the checked-out connection, across scopes. Check for an
+earlier failure first. If any callback is outstanding, reject with
+`transaction_lost`, roll back and invalidate the scoped writer before release.
+The check adds no SQL and does not retry an uncertain commit.
+
+This covers a started `storage.transaction` callback. The host must still
+await every command, handle rejected promises and manage any raw client SQL.
+Payload hosts continue to own rollback of their own transactions. The test
+also holds the only connection in a pool, checks the acquisition timeout
+never enters the callback, then releases it and retries successfully.
+
+### Ambiguous commit over TCP
+
+The [PostgreSQL fault suite](../../packages/contract/postgres-faults.ts)
+now uses a local TCP relay in place of a simulated driver error. It arms
+after the last awaited booking write. Dropping the next client bytes keeps
+COMMIT from reaching the database. Dropping the next server bytes hides its
+response from the driver. Both cases reject and evict the connection.
+
+On PostgreSQL 16 and 19 an independent pool found zero rows in each of
+claims, allocations, commands, events and deliveries in the first case,
+and one per table in the second. The stored receipt matched the original
+in the second case. Retrying twice with the same input left one row per
+table in both cases. Changing the resource with that key failed with
+`key_reused`. The host must deduplicate its own writes on retry.
+This verifies a local connection loss with a live primary. It does not
+test failover to a replica.
+
+### Journal identity
+
+On 1.8 the memory adapter overwrote an existing command and accepted two
+events with the same ID. Looking up the second event returned the first.
+Keep the command key scoped to the principal and index events by ID. Reject
+duplicate inserts and preserve insertion order in the array returned by
+`inspect()`. [Shared tests](../../packages/contract/transaction-lifetime.ts)
+check the original record and rollback of a distinct earlier write on memory,
+native PostgreSQL and both Payload layouts. Native PostgreSQL also enforces
+a unique claim/revision pair. The shared test covers event identity only.
+
+This exposed a dependency in the clinic example. Its series journal wrote
+mutable state and lists through `Transaction.record`, despite the command
+receipt contract. Keep a private per-scope, per-owner draft inside the
+serialized memory callback. Publish the draft only after the series operation
+succeeds. The demo depends on immediate memory commit and a writer that can
+exclude a set of visits. Never use that journal with an arbitrary SQL store.
+The clinic HTTP test covers edits, stale offers, DST and replay.
+
+### Payload guard experiment and local timings
+
+Retain the original implementation. The experiment shared a single guard
+across the writer and journal methods, used `satisfies Writer` on the concrete
+method table and replaced each method in place via Object.defineProperty.
+It eliminated the double assertion through unknown. Dynamic rows and
+the Payload 3 session boundary still required runtime validation.
+
+[HTTP measurements](checkout-1.9.csv) use Node 24.22.3, Payload 4.0.0-beta.15,
+in-memory SQLite and local HTTP. Run `node contract/benchmark.js` in packages
+after building. Each sample discards ten calls and measures 100 sequential
+calls per case. The first pair (benchmark, after) compares the original
+release to the development build with the experiment. The indexed booking
+p99 moved from 7.13 to 16.18 ms. Repeat in a clean installation, switching
+only the compiled Payload storage module in ABBA ABBA order. In the CSV
+`before1..4` means A (unchanged) and `current1..4` means B (discarded).
+Values below are medians of four per-run percentiles in milliseconds.
+
+| Booking layout | Variant | p50 | p95 | p99 |
+| --- | --- | ---: | ---: | ---: |
+| Embedded | Original | 5.120 | 6.310 | 8.230 |
+| Embedded | Experiment | 4.910 | 6.335 | 7.915 |
+| Indexed | Original | 5.690 | 7.065 | 7.550 |
+| Indexed | Experiment | 6.035 | 8.010 | 8.850 |
+
+No consistent benefit across layouts. Four runs cannot distinguish a
+causal slowdown from machine noise. Keep the experiment out of the patch.
+These samples say nothing about PostgreSQL latency or WAL.
+
+Planning baseline at the tag from `node contract/planning-benchmark.ts`
+after build, median of 11 timed runs following two warmups, in milliseconds.
+First 0.90, late-first 0.52, summary 8.67, two-step 1.15, sparse-branch 6.34,
+fragmented 4.95, empty-pool 1.80 and busy-pool 2.52.
+
+## Reproducing abrupt process exits
+
+Use Node 24, a fresh disposable local reserve_contract and a PostgreSQL
+container that survives a restart. Work in packages after npm run build.
+Set RESERVE_TEST_PG to a local postgres:// URL with 127.0.0.1. Use a fixed
+host port or update the URL after the restart. The script only touches
+Reserve tables in the disposable database. Use a new scope per trial.
+
+```sh
+set -e
+scope=$(node -p 'crypto.randomUUID()')
+fixture=contract/postgres-interruption.ts
+code=0
+node "$fixture" write "$scope" || code=$?
+test "$code" = 81
+effect=$(node "$fixture" deliver "$scope") || code=$?
+test "$code" = 82
+test -n "$effect"
+# Restart only the disposable PostgreSQL container and wait for readiness.
+docker restart "$RESERVE_PG_CONTAINER"
+until docker exec "$RESERVE_PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+node "$fixture" recover "$scope" "$effect"
+```
+
+On PostgreSQL 16 and 19 the interrupted transaction left no claim, command,
+event, delivery or occupied visit. The next process committed the booking
+and exited after recording the external effect, before acknowledgment.
+After database restart the same command replayed its receipt. A second
+worker saw no delivery at 99 ms and retried at 100 ms using the original
+delivery ID. The queue emptied. This is at-least-once delivery. Consumers
+must deduplicate effects. The test uses a controlled clock, explicit process
+exit and a normal database restart. It does not simulate power loss.
+
+## Verification and change size
+
+The default suite passed 324 tests with five database-only skips. Each
+native database suite passed 117 tests. Each Payload PostgreSQL run passed
+43 tests (3.97.0 on 16 and 4.0.0-beta.15 on 19). The clean build packed
+11 archives. The generated public API snapshot matched byte for byte.
+Changesets projects 1.8.1 for the fixed set without changing versions.
+
+Before the TCP follow-up, relative to d895360, workspace code changed by +16/-5 lines, contract tests
+and compatibility tooling by +191/-4, and examples by +167/-56 excluding
+Markdown. Benchmark code did not change. The CSV records 100 measurement
+rows and a header. Count documentation separately with
+`git diff --numstat d895360 -- '*.md'`.
+
+## Adoption and 2.0 decisions
+
+[Three independent installations](../../packages/examples/checkout/README.md)
+used only npm packages at Reserve 1.8.0, Node 24 and new databases. The common
+34-line checkout passed in a native PostgreSQL 19 host (14 lines) and in
+Payload 3.97.0 on PostgreSQL 16 and 4.0.0-beta.15 on 19 (42 lines for
+either host including SDK transport). Each produced a pending booking at
+revision 2 and replayed the conversion. The SDK used in-process requests.
+The main contract suite separately exercises loopback HTTP. The samples
+are fixtures with a fixed identity and no production authentication.
+
+| Priority | Next decision | Evidence required | Risk |
+| --- | --- | --- | --- |
+| P0 | Review the rollback fix for a 1.8 patch | Rerun both database jobs and compare the public snapshot and packed files | Low for hosts awaiting operations |
+| P1 | Review storage capabilities at the series boundary | Preserve multi-visit exclusion, delegated receivers, lock order and buffered occupancy across adapters | High |
+| P1 | Check planner simplification against the 1.8 oracle | Require identical candidate order, assignment, expiry and calendar coverage | High |
+| P1 | Repeat outbox measurements under sustained load | Alternate run order, report SQL, lock wait, COMMIT, WAL, heap, index growth and retention independently | Medium |
+| P1 | Pilot the new examples with independent hosts | Count setup failures, time to first conversion and custom glue, including real authorization | Low |
+| P2 | Convert touched JS fixtures and simplify release tooling | Retain ESM, archive verification, provenance and clean installs | Low |
+
+Keep the PostgreSQL 16 floor and the 19 development baseline. The current
+Core packages (key, queue, single-flight and subscription) do not own a host
+SQL session or enforce durable uniqueness. Keep the [Core evaluation](api-core.md)
+and [2.0 trial](../../packages/experiments/api-v2/README.md) private to
+development. Revisit grouping worker methods or removing root aliases only
+if host trials show a measurable benefit worth migrating existing clients.
+No new business modules, dependency or infrastructure are needed here.

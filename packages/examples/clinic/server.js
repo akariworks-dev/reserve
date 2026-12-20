@@ -7,7 +7,7 @@ import { catalog, clinicFactory, doctors, scope } from './model.js'
 import { memoryStorage } from '@akariworks/reserve-testing'
 
 import { date, label, time, timezone } from './dates.js'
-import { memorySeries } from './series-memory.js'
+import { memorySeries } from './series-memory.ts'
 import { seriesPage, seriesPicker } from './series-ui.js'
 
 const style = readFileSync(new URL('./clinic.css', import.meta.url), 'utf8')

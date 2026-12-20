@@ -16,8 +16,12 @@ export function memoryStorage(seed: Catalog & {
   let state = {
     claims: new Map<string, Claim>(),
     commands: new Map<string, CommandRecord>(),
-    events: Array<ReservationEvent>(),
+    events: new Map<string, ReservationEvent>(),
     deliveries: new Map<string, DeliveryState>(),
+  }
+  function append<T>(journal: Map<string, T>, key: string, value: T) {
+    if (journal.has(key)) throw Error('Duplicate journal entry')
+    journal.set(key, copy(value))
   }
   let catalog = { services, resources }
   let tail: Promise<unknown> = Promise.resolve()
@@ -46,7 +50,7 @@ export function memoryStorage(seed: Catalog & {
   }
   return {
     ...reader(() => state, () => catalog),
-    inspect: () => copy(state),
+    inspect: () => copy({ ...state, events: [...state.events.values()] }),
     transaction(work) {
       const job = tail.then(async () => {
         const draft = copy(state)
@@ -96,7 +100,7 @@ export function memoryStorage(seed: Catalog & {
             }
             return { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt }
           },
-          event: async id => copy(draft.events.find(e => e.eventId === id)),
+          event: async id => copy(draft.events.get(id)),
           delivery: async key => copy(draft.deliveries.get(key)),
           setDelivery: async (key, state) => { draft.deliveries.set(key, copy(state)) },
           command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
@@ -106,11 +110,11 @@ export function memoryStorage(seed: Catalog & {
               throw new ReservationError('stale_revision', 409)
             draft.claims.set(claim.id, copy(claim))
           },
-          record: async (actor, key, row) => { draft.commands.set(JSON.stringify([actor, key]), copy(row)) },
+          record: async (actor, key, row) => { append(draft.commands, JSON.stringify([actor, key]), row) },
           async enqueue(event) {
             await beforeEnqueue?.(event)
             checkActive()
-            draft.events.push(copy(event))
+            append(draft.events, event.eventId, event)
           },
           async insertCatalog(kind, row) {
             const rows = edit(kind)

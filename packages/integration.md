@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md).
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.8.0`.
+The stable engine and its ten companion packages share version `1.8.1`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.8.0 @akariworks/reserve-postgres@1.8.0 pg@8
+npm install @akariworks/reserve@1.8.1 @akariworks/reserve-postgres@1.8.1 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.8.0
+npm install @akariworks/reserve-sdk@1.8.1
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ Use one of the [supported versions](./payload/README.md) with a matching databas
 
 ### Build from source
 
-For the 1.8.0 source, use the [reserve-v1.8.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.8.0).
+For the 1.8.1 source, use the [reserve-v1.8.1 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.8.1).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.0.tgz ./vendor/akariworks-reserve-1.8.0.tgz ./vendor/akariworks-reserve-postgres-1.8.0.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.1.tgz ./vendor/akariworks-reserve-1.8.1.tgz ./vendor/akariworks-reserve-postgres-1.8.1.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.0.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.8.0 @akariworks/reserve-calendar@1.8.0 @akariworks/reserve-postgres@1.8.0
+npm install pg@8 @akariworks/reserve@1.8.1 @akariworks/reserve-calendar@1.8.1 @akariworks/reserve-postgres@1.8.1
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -116,6 +116,15 @@ A store must report `joined: true` or binding fails with
 session and reject late access. The marker alone cannot verify either.
 Keep both the binding and the returned API inside the callback, propagate
 errors and await every operation. Use an idempotent order write for retries.
+Starting with 1.8.1, the native PostgreSQL helper rolls back with `transaction_lost` if a joined
+storage transaction is still running when the host callback returns. It cannot
+track detached host queries or work that has not entered storage yet.
+
+If the connection drops during `COMMIT`, PostgreSQL may have saved the
+entire checkout even though the helper rejected. Retry the whole checkout
+in a fresh transaction with the same scope, principal, command key and
+input. Use the same order identifier for host writes. Reserve deduplicates
+its own command only. Keep external effects in an outbox.
 
 Only `forRequest` and `forAdmin` are available on the transaction binding.
 The usual grants still apply. Queued deliveries are saved with the booking.
@@ -1086,6 +1095,15 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.8.1
+
+Upgrade all Reserve packages together. No schema or HTTP changes are required.
+Await every joined command inside the [host transaction](./integration.md#bind-an-existing-transaction).
+The native PostgreSQL helper now rolls back if a joined storage callback is
+still running on return. The memory adapter rejects duplicate command keys
+and event IDs. Store mutable application state separately from command receipts.
+For upgrades from earlier versions, also follow the [1.8.0 instructions](#moving-to-180).
 
 ## Moving to 1.8.0
 

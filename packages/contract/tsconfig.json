@@ -11,8 +11,13 @@
   },
   "include": [
     "consumer.ts",
+    "../examples/checkout/native.ts",
+    "../examples/clinic/series-memory.ts",
     "transaction-lifetime.ts",
     "postgres-lock.ts",
+    "postgres-boundary.ts",
+    "postgres-faults.ts",
+    "postgres-interruption.ts",
     "series-lock.ts",
     "extension-lock.ts",
     "upgrade-deadline.ts",

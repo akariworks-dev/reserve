@@ -1,5 +1,5 @@
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
-import { verifyTransactionLifetime } from './transaction-lifetime.ts'
+import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
@@ -216,6 +216,8 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     })
     await t.test(layout + ' transaction lifetime', () =>
       verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
+    await t.test(layout + ' journal conflicts', () =>
+      verifyJournalConflicts(createPayloadStorage(payload, { scope: randomUUID(), layout })))
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
       scope: scope + '-contract', serialize: !pg, layout,
     })))

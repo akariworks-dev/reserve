@@ -1,5 +1,12 @@
 # Reserve changelog
 
+## 1.8.1
+
+- Roll back native PostgreSQL transactions when the host returns with a joined storage callback still running. Continue to await every operation.
+- Reject duplicate command keys and event IDs in the memory adapter.
+
+[Upgrade all eleven packages together](./packages/integration.md#moving-to-181). The schema and public API are unchanged.
+
 ## 1.8.0
 
 - Save one PostgreSQL round trip per successful polled delivery by reading the job and event together after the delivery lock.

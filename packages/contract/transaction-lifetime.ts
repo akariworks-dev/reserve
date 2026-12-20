@@ -31,3 +31,28 @@ export async function verifyTransactionLifetime(storage: Storage) {
     })
   }
 }
+
+// Both journals are append-only. A rejected insert must also roll back
+// earlier writes in the same transaction, leaving the original replay intact.
+export async function verifyJournalConflicts(storage: Storage) {
+  const row: CommandRecord = {
+    intent: 'create', receipt: { id: 'first', revision: 1, status: 'pending', expiresAt: null },
+  }
+  const event = { ...row.receipt, principal: 'owner', eventId: 'original', action: 'create', occurredAt: 1 }
+  await storage.transaction(async tx => {
+    await tx.record('owner', 'original', row)
+    await tx.enqueue(event)
+  })
+  for (const journal of ['command', 'event']) {
+    await assert.rejects(storage.transaction(async tx => {
+      await tx.record('owner', journal, row)
+      if (journal === 'command') await tx.record('owner', 'original', { ...row, intent: 'cancel' })
+      else await tx.enqueue({ ...event, id: 'second' })
+    }), journal)
+    await storage.transaction(async tx => {
+      assert.equal(await tx.command('owner', journal), undefined)
+      assert.deepEqual(await tx.command('owner', 'original'), row)
+      assert.deepEqual(await tx.event('original'), event)
+    })
+  }
+}

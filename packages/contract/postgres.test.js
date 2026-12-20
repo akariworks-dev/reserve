@@ -1,9 +1,10 @@
+import { verifyPostgresBoundary } from './postgres-boundary.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { raceSharedPool } from './planning-race.ts'
-import { verifyTransactionLifetime } from './transaction-lifetime.ts'
+import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
-import { testPostgresFaults } from './postgres-faults.js'
+import { testPostgresFaults } from './postgres-faults.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -28,6 +29,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
   await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
+  await t.test('journal conflicts', () => verifyJournalConflicts(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
     const scopes = [randomUUID(), randomUUID()]
@@ -181,7 +183,8 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     const views = await Promise.all([first,second,middle].map(({id}) => api.bookings.get({id})))
     assert.deepEqual(views.map(view=>view.plan.steps[0].resourceIds[0]), ['staff0','staff0','staff1'])
   })
-  await testPostgresFaults(t, pool)
+  await testPostgresFaults(t, pool, url)
+  await verifyPostgresBoundary(t, url)
   await t.test('independent pools recover outbox rollback, takeover and lost commit response', async t => {
     const scope = randomUUID()
     const other = new Pool({ connectionString: url, max: 1, lock_timeout: 1000 })

@@ -232,9 +232,9 @@ test("stable install and release notes match the engine", async ({page}) => {
 test("the stable guide links series operations and both storage adapters", async ({ page }) => {
   await page.goto("/guides/");
   await expect(page.getByRole("main").getByRole("link", { name: "upgrade notes" }))
-    .toHaveAttribute("href", "/engine-migrations/#moving-to-180");
-  await expect(page.getByRole("main").getByRole("link", { name: "1.8.0 upgrade guide" }))
-    .toHaveAttribute("href", "/engine-migrations/#moving-to-180");
+    .toHaveAttribute("href", "/engine-migrations/#moving-to-181");
+  await expect(page.getByRole("main").getByRole("link", { name: "1.8.1 upgrade guide" }))
+    .toHaveAttribute("href", "/engine-migrations/#moving-to-181");
   await page.locator("main table").getByRole("link", { name: "Waitlists" }).click();
   await expect(page.locator("h1")).toHaveText("Waitlists");
   await expect(page.locator("main")).toContainText("@akariworks/reserve-waitlist@" + version);
@@ -242,11 +242,11 @@ test("the stable guide links series operations and both storage adapters", async
   await page.goto("/guides/");
   await page.locator("main table").getByRole("link", { name: "Recurring bookings" }).click();
   await expect(page.locator("h1")).toHaveText("Recurring bookings");
-  await expect(page.locator("main")).toContainText("Stable · 1.8.0");
+  await expect(page.locator("main")).toContainText("Stable · 1.8.1");
   await expect(page.locator("main")).toContainText("installSeries(pool)");
   await expect(page.locator("main")).toContainText("reservationSeriesPlugin");
   await expect(page.locator("main tbody tr")).toHaveCount(8);
   await page.locator("main").getByRole("link", { name: "booking operations" }).click();
-  await page.locator("main").getByRole("link", { name: "1.8.0 series API" }).click();
+  await page.locator("main").getByRole("link", { name: "1.8.1 series API" }).click();
   await expect(page).toHaveURL(/\/recurrence\/#edit-a-series$/);
 });

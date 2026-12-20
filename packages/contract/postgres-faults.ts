@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { createConnection, createServer } from 'node:net'
+import type { TestContext } from 'node:test'
+import { Pool } from 'pg'
 import { once } from 'node:events'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 // Only called by postgres.test.js after it checks the disposable local URL.
-export async function testPostgresFaults(t, pool) {
-  const storage = (scope) => createPostgresStorage(pool, { scope })
+export async function testPostgresFaults(t: TestContext, pool: Pool, url: string) {
+  const storage = (scope: string) => createPostgresStorage(pool, { scope })
   const config = { clock, storage, outbox: ['mail'] }
   const reserve = createReserve(config)
   async function setup() {
@@ -15,7 +18,7 @@ export async function testPostgresFaults(t, pool) {
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
     return { scope, principal: 'customer' }
   }
-  async function counts(scope, count) {
+  async function counts(scope: string, count: number) {
     // All scenarios use one independent allocation and one job per creation.
     for (const table of ['claims', 'commands', 'events', 'allocations', 'deliveries']) {
       const { rows } = await pool.query(
@@ -25,7 +28,7 @@ export async function testPostgresFaults(t, pool) {
       assert.equal(rows[0].n, count, table)
     }
   }
-  function input(key, resource = 'staff0', hour = '09') {
+  function input(key: string, resource = 'staff0', hour = '09') {
     return {
       key,
       plan: visits([
@@ -77,51 +80,76 @@ export async function testPostgresFaults(t, pool) {
     },
   )
 
-  await t.test(
-    'a lost acknowledgment after real COMMIT replays the persisted receipt',
-    async () => {
+  for (const cut of ['request', 'response'] as const) {
+    await t.test('TCP disconnect on COMMIT ' + cut, async () => {
       const request = await setup()
       const book = input('ambiguous')
-      let receipt
-      const lost = Error('response lost after commit')
-      // Suppress only the successful COMMIT response. The database is real.
-      const fault = {
-        async connect() {
-          const client = await pool.connect()
-          return {
-            on: client.on.bind(client),
-            removeListener: client.removeListener.bind(client),
-            release: client.release.bind(client),
-            async query(...args) {
-              const result = await client.query(...args)
-              if (result.command === 'COMMIT') throw lost
-              return result
-            },
-          }
-        },
-      }
-      await assert.rejects(
-        withPostgresTransaction(fault, async ({ storage }) => {
-          receipt = await createReserve({ ...config, storage })
-            .forRequest(request)
-            .bookings.create(book)
-        }),
-        (error) => error === lost,
-      )
-      await counts(request.scope, 1)
+      const target = new URL(url)
+      const host = '127.0.0.1'
+      const port = Number(target.port || 5432)
+      let interrupted = false
+      let arm: (() => void) | undefined
+      // Forward one local session until the final awaited write has returned.
+      // Drop the next bytes in one direction, even if a frame is fragmented.
+      const relay = createServer(client => {
+        const db = createConnection({ host, port })
+        function close() {
+          db.destroy()
+          client.destroy()
+        }
+        client.on('error', close).on('close', close)
+        db.on('error', close).on('close', close)
+        client.pipe(db).pipe(client)
+        arm = () => {
+          const source = cut === 'request' ? client : db
+          source.unpipe()
+          source.once('data', () => {
+            interrupted = true
+            close()
+          })
+          source.resume()
+        }
+      })
+      relay.listen(0, host)
+      await once(relay, 'listening')
+      const address = relay.address()
+      assert.ok(address && typeof address === 'object')
+      target.port = String(address.port)
+      const isolated = new Pool({ connectionString: target.href, max: 1, query_timeout: 5000 })
       const api = reserve.forRequest(request)
-      assert.deepEqual(await api.bookings.create(book), receipt)
+      let receipt: Awaited<ReturnType<typeof api.bookings.create>> | undefined
+      try {
+        await assert.rejects(
+          withPostgresTransaction(isolated, async tx => {
+            receipt = await reserve.inTransaction(tx).forRequest(request).bookings.create(book)
+            assert.ok(arm)
+            arm()
+          }),
+          /connection terminated|ECONNRESET/i,
+        )
+        assert.ok(interrupted)
+        assert.equal(isolated.totalCount, 0)
+      } finally {
+        await isolated.end()
+        await new Promise<void>(resolve => relay.close(() => resolve()))
+      }
+      await counts(request.scope, cut === 'response' ? 1 : 0)
+      const saved = await storage(request.scope).transaction(tx => tx.command(request.principal, book.key))
+      assert.deepEqual(saved?.receipt, cut === 'response' ? receipt : undefined)
+      const retry = await api.bookings.create(book)
+      if (cut === 'response') assert.deepEqual(retry, receipt)
+      assert.deepEqual(await api.bookings.create(book), retry)
       await assert.rejects(api.bookings.create(input(book.key, 'staff1')), { code: 'key_reused' })
       await counts(request.scope, 1)
-    },
-  )
+    })
+  }
 
   await t.test(
     'opposite host lock order aborts one checkout and a whole-transaction retry succeeds',
     async () => {
       const request = await setup()
-      const ready = [Promise.withResolvers(), Promise.withResolvers()]
-      const checkout = (i, overlap) =>
+      const ready = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+      const checkout = (i: number, overlap: boolean) =>
         withPostgresTransaction(pool, async ({ client, storage }) => {
           await client.query("SET LOCAL lock_timeout='8s'")
           const { bookings } = createReserve({ ...config, storage }).forRequest(request)
@@ -140,7 +168,9 @@ export async function testPostgresFaults(t, pool) {
       )
       const loser = results.findIndex((r) => r.status === 'rejected')
       assert.notEqual(loser, -1)
-      assert.equal(results[loser].reason.code, '40P01')
+      const failure = results[loser]
+      assert.equal(failure.status, 'rejected')
+      assert.equal(failure.reason.code, '40P01')
       assert.equal(results[1 - loser].status, 'fulfilled')
       await counts(request.scope, 2)
       const recovered = await checkout(loser, false)
