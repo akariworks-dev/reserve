@@ -1,6 +1,6 @@
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { raceSharedPool } from './planning-race.ts'
-import { verifyTransactionLifetime } from './transaction-lifetime.ts'
+import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { installTestPostgres } from './postgres-setup.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { testPostgresFaults } from './postgres-faults.js'
@@ -28,6 +28,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
   await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
+  await t.test('journal conflicts', () => verifyJournalConflicts(storage(randomUUID())))
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
     const scopes = [randomUUID(), randomUUID()]
