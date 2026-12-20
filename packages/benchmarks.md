@@ -510,6 +510,41 @@ in a built 0.12.0 workspace.
 This fixture favors early matches and repeated shifts. It excludes HTTP and SQL.
 Sparse calendars and restrictive policies may require scanning the entire range.
 
+### Long stays and calendar blocks
+
+After building, run `node contract/calendar-benchmark.ts` from `packages/`.
+The [benchmark](./contract/calendar-benchmark.ts) measures snapshot publication
+and reads separately. It then searches a 30-day window for the first visit
+after 21 days of pool occupancy. A single imported stay, 2,016 touching
+15-minute claims and 2,016 external calendar blocks all release the same pool.
+Each fixture checks one busy read per search, the first plan, exact decisions,
+rejection of a blocked booking and successful checkout of the offer.
+Snapshot capture, import and checkout are outside the search timer.
+
+Local Node 24.22.3 medians in milliseconds over 31 searches after five warmups.
+The baseline is `687417f`. Preloaded runs reuse only the returned busy rows
+for this fixed query. The engine rebuilds the capacity profile on every call.
+
+| Pool input | Baseline search | Numeric search | Baseline busy | Numeric busy |
+| --- | ---: | ---: | ---: | ---: |
+| One stay | 1.265 | 1.270 | 0.004 | 0.005 |
+| Claims in memory | 4.081 | 3.915 | 2.160 | 2.227 |
+| Preloaded claims | 1.583 | 1.414 | <0.001 | <0.001 |
+| Calendar | 1.917 | 1.630 | 0.001 | <0.001 |
+
+The last probe isolates profile construction and a batch of 2,016 one-hour
+lookups (20 warmups, 101 samples). In a separate alternating comparison,
+building from numeric rows took 0.292 ms with the old Date conversion and
+0.154 ms with direct input. Lookups with precomputed endpoints took
+0.421 and 0.261 ms respectively. These probes exclude adapter decoding.
+
+The existing 2,000-row PostgreSQL 17.12 comparison matched all 100 ordered
+plans, counters and reads for both engines on all three adapters. Median
+times changed from 6.07 to 5.87 ms native, 25.84 to 25.60 ms indexed and
+24.62 to 24.26 ms embedded. Native p95 rose from 8.27 to 9.08 ms in this
+short run. The data does not establish a general latency improvement.
+Payload busy reads alone took 19.98 and 18.52 ms respectively.
+
 ### Foundations planning comparison
 
 Run `npm run benchmark:planning` from `packages/`. The added `fragmented`

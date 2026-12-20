@@ -197,10 +197,27 @@ All 400 tests passed on each server. The legacy index also passed the
 25 native PostgreSQL tests on 17.12. Rehearsing index replacement inside
 a transaction and rolling back restored the original definition on both.
 
+### Numeric capacity profiles
+
+Keep half-open epoch millisecond boundaries from storage through capacity
+checks, imports and catalog impact analysis. Calendar expansion and local
+schedules still handle wall time. The previous profile converted numeric
+rows to Date objects and immediately extracted their timestamps. Preserve
+Date clipping for custom rows. The internal helper has two direct website
+callers and no public export. Core timeline manages undo history and offers
+no capacity sweep.
+
+The [long-stay comparison](../../packages/benchmarks.md#long-stays-and-calendar-blocks)
+uses an imported allocation because new fixed services are capped at 1,440
+minutes. A single long stay remained essentially unchanged. Dense input
+benefited from dropping the conversions. A separate seeded comparison
+matched 100,000 peak queries and 100,000 multi-demand checks against
+`687417f`. Both PostgreSQL suites passed 402 tests each.
+
 ### Remaining release gates
 
-1. Extend the measurements to long stays and external calendar blocks.
-   Separate time spent decoding claims from time spent on capacity lookups.
+1. Profile Payload busy reads further. Separate row transfer and claim
+   decoding before considering any additional capacity data structure.
 2. Correlate slow windows with CPU throttling, disk latency, WAL and
    checkpoints on a longer run. Preserve receipt replay and undelivered
    events in retention experiments.
