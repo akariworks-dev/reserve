@@ -100,3 +100,14 @@ database reserve_contract for the last command only. Payload was 4.0.0-beta.14.
    action v4 references in standalone and release workflows. Share checks
    only if tag, digest, manifest, trusted publication and downloaded archive
    verification in the [procedure](../../packages/RELEASING.md) remain intact.
+
+## Native implementation decision
+
+Compile postgres/src/index.ts with strict TypeScript after engine. Emit
+index.js and index.d.ts in the workspace root to retain the exact 1.7
+archive paths without staging changes. Both are ignored build outputs.
+Use the engine storage types for methods, catalog variants and the hidden
+batch callback. SQL result types document the default pg parsers and
+trusted JSONB shapes. They cannot validate corrupted data at runtime.
+Keep bulk append non-enumerable so spread-based journals still intercept
+individual delivery writes. Public declarations remain snapshot-checked.
