@@ -1,5 +1,20 @@
 # @akariworks/reserve-waitlist
 
+## 1.8.0
+
+### Minor Changes
+
+- Check the stored hold and receipt before offering, converting or releasing a waitlist entry.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+  - @akariworks/reserve-postgres@1.8.0
+  - @akariworks/reserve-webhooks@1.8.0
+  - @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

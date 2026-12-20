@@ -1,5 +1,19 @@
 # @akariworks/reserve-recurrence
 
+## 1.8.0
+
+### Minor Changes
+
+- Preserve storage methods and host transactions across series changes. Compare normalized move targets during replay.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+  - @akariworks/reserve-postgres@1.8.0
+  - @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

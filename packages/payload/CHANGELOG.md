@@ -1,5 +1,21 @@
 # @akariworks/reserve-payload
 
+## 1.8.0
+
+### Minor Changes
+
+- Support Payload 3.97.0 and 4.0.0-beta.15 with matching SQL adapters. Pin journal operations to the original transaction and reject unreadable JSON before writes.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+  - @akariworks/reserve-recurrence@1.8.0
+  - @akariworks/reserve-waitlist@1.8.0
+  - @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

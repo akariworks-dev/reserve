@@ -1,5 +1,15 @@
 # @akariworks/reserve
 
+## 1.8.0
+
+### Minor Changes
+
+- Add an optional deliveryWithEvent storage read for polling under the delivery lock. Existing adapters continue to use separate reads.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Minor Changes

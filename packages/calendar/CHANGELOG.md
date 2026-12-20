@@ -1,5 +1,13 @@
 # @akariworks/reserve-calendar
 
+## 1.8.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+  - @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

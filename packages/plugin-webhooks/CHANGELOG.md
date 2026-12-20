@@ -1,5 +1,12 @@
 # @akariworks/reserve-webhooks
 
+## 1.8.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

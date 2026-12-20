@@ -1,5 +1,16 @@
 # @akariworks/reserve-postgres
 
+## 1.8.0
+
+### Minor Changes
+
+- Read the delivery state and event in one statement after the advisory lock. Accept a checked-out pg client for schema installation.
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

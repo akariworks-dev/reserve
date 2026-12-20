@@ -1,5 +1,15 @@
 # @akariworks/reserve-sdk
 
+## 1.8.0
+
+### Minor Changes
+
+- Preserve the abort reason when cancellation interrupts an HTTP error body. Generate browser client declarations from TypeScript.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes

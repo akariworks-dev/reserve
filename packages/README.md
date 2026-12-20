@@ -5,7 +5,7 @@ The TypeScript engine runs independently of the storage adapter. Choose native P
 Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
 
 ```sh
-npm install @akariworks/reserve@1.7.0
+npm install @akariworks/reserve@1.8.0
 ```
 
 See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
@@ -17,7 +17,7 @@ Reserve supports [waitlists](./waitlist/README.md) for individual visits, includ
 
 ## Package boundaries
 
-The 1.7.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-170) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+The 1.8.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-180) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -30,8 +30,8 @@ The 1.7.0 distribution covers the engine, shared contracts, SDK and native Postg
 | [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 | [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
-| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.7.0 |
-| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.7.0 |
+| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.8.0 |
+| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.8.0 |
 
 ## Running the workspace
 

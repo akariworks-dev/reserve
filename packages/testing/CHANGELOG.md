@@ -1,5 +1,17 @@
 # @akariworks/reserve-testing
 
+## 1.8.0
+
+### Minor Changes
+
+- Enforce revision checks and transaction lifetime in memory storage.
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@1.8.0
+  - @akariworks/reserve-contracts@1.8.0
+
 ## 1.7.0
 
 ### Patch Changes
