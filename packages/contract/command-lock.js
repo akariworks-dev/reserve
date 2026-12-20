@@ -1,22 +1,12 @@
 import { localRequest } from '../payload/request.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { waitForLock } from './postgres-lock.ts'
 import { initTransaction, commitTransaction, killTransaction } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import { createReservationEngine } from '@akariworks/reserve'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock, stage, visits } from './fixtures.js'
-
-async function waitForLock(payload, pid) {
-  for (let i = 0; i < 100; i++) {
-    const { rowCount } = await payload.db.pool.query(
-      "SELECT 1 FROM pg_locks WHERE pid = $1 AND locktype = 'advisory' AND NOT granted", [pid])
-    if (rowCount) return
-    await sleep(10)
-  }
-  assert.fail('The second transaction did not wait for the command key')
-}
 
 // Force an overlap before the first receipt read, including writes to disjoint resources.
 export async function testCommandLock(t, payload, layout) {
@@ -47,10 +37,14 @@ export async function testCommandLock(t, payload, layout) {
         const db = payload.db.sessions[await b.transactionID].db
         await db.execute(sql`SET LOCAL lock_timeout='5s'`)
         const { rows } = await db.execute(sql`SELECT pg_backend_pid() AS pid`)
+        const holder = payload.db.sessions[await a.transactionID].db
+        const { rows: [blocker] } = await holder.execute(sql`SELECT pg_backend_pid() AS pid`)
         const first = await api(a)[group][method](input)
         pending = api(b)[group][method](other)
         pending.catch(() => {})
-        await waitForLock(payload, rows[0].pid)
+        await waitForLock(payload.db.pool, pending, {
+          waiter: rows[0].pid, blocker: blocker.pid, operation: action, advisory: true,
+        })
         if (action === 'rollback') await killTransaction(a)
         else await commitTransaction(a)
         if (create) {

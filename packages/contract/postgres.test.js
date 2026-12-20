@@ -7,28 +7,11 @@ import { testPostgresFaults } from './postgres-faults.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { waitForLock } from './postgres-lock.ts'
 import { Pool } from 'pg'
 import { createReserve, ownerQuota } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
-
-async function waitForQueueLock(pool, pid, pending, operation) {
-  let settled = false
-  pending.then(() => { settled = true }, () => { settled = true })
-  const deadline = performance.now() + 5000
-  do {
-    if (settled) {
-      await pending
-      assert.fail(`${operation} finished without waiting for the queue lock`)
-    }
-    const { rowCount } = await pool.query(
-      "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
-    if (rowCount) return
-    await sleep(10)
-  } while (performance.now() < deadline)
-  assert.fail(`${operation} did not reach the queue lock within 5 seconds`)
-}
 
 const url = process.env.RESERVE_TEST_PG
 test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
@@ -293,21 +276,14 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       })
       pending.catch(error => started.reject(error))
       const pid = await started.promise
-      for (let i = 0; i < 100; i++) {
-        const { rows } = await client.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting', [pid])
-        if (rows[0].waiting) {
-          // The waiter holds staff0 even though staff1 was listed first.
-          await assert.rejects(pool.query(row + ' FOR SHARE NOWAIT', [scope, 'resources', 'staff0']),
-            { code: '55P03' })
-          // Services remain editable until the last resource is locked.
-          await client.query(row + ' FOR UPDATE NOWAIT', [scope, 'services', 'visit'])
-          await client.query(`UPDATE reserve_core.catalog SET body=jsonb_set(body, '{duration}', '45')
-            WHERE scope=$1 AND kind='services' AND ref='visit'`, [scope])
-          return
-        }
-        await sleep(10)
-      }
-      assert.fail('checkout did not wait for staff1')
+      await waitForLock(client, pending, { waiter: pid, operation: 'checkout behind staff1' })
+      // The waiter holds staff0 even though staff1 was listed first.
+      await assert.rejects(pool.query(row + ' FOR SHARE NOWAIT', [scope, 'resources', 'staff0']),
+        { code: '55P03' })
+      // Services remain editable until the last resource is locked.
+      await client.query(row + ' FOR UPDATE NOWAIT', [scope, 'services', 'visit'])
+      await client.query(`UPDATE reserve_core.catalog SET body=jsonb_set(body, '{duration}', '45')
+        WHERE scope=$1 AND kind='services' AND ref='visit'`, [scope])
     })
     await pending
     for (const [resources, services] of [[['missing'], ['visit']], [['staff0'], ['missing']]]) {
@@ -333,12 +309,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       })
       pending.catch(error => started.reject(error))
       const pid = await started.promise
-      for (let i = 0; i < 100; i++) {
-        const { rows } = await client.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting', [pid])
-        if (rows[0].waiting) return
-        await sleep(10)
-      }
-      assert.fail('checkout did not wait for the service edit')
+      await waitForLock(client, pending, { waiter: pid, operation: 'checkout behind service edit' })
     })
     await assert.rejects(pending, { code: 'catalog_changed' })
     assert.equal(await storage(scope).transaction(tx => tx.command(request.principal, input.key)), undefined)
@@ -386,13 +357,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       })
       pending.catch(error => started.reject(error))
       const pid = await started.promise
-      for (let i=0; i<100; i++) {
-        const {rowCount} = await pool.query(
-          "SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted", [pid])
-        if (rowCount) return
-        await sleep(10)
-      }
-      assert.fail('second session did not wait for the owner')
+      await waitForLock(first.client, pending, { waiter: pid, operation: 'owner quota', advisory: true })
     })
     await assert.rejects(pending, {code:'owner_limit'})
     for (const table of ['claims','commands','events']) {
@@ -432,10 +397,15 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(await poll(), { delivered: 0, skipped: 0, failures: [] })
     assert.equal(sent.length, 4)
   })
+  // Keep the worker on one identified backend across lease, send and acknowledgment.
+  const workerPool = new Pool({ connectionString: url, max: 1, idleTimeoutMillis: 0 })
+  t.after(() => workerPool.end())
+  const workerStorage = scope => createPostgresStorage(workerPool, { scope })
+  const { rows: [{ pid: waiter }] } = await workerPool.query('SELECT pg_backend_pid() AS pid')
   await t.test('bulk append sees an acknowledgment committed during the queue lock wait', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
-    const { bookings } = createReserve({ storage, clock, outbox: ['mail', 'crm'] })
+    const { bookings } = createReserve({ storage: workerStorage, clock, outbox: ['mail', 'crm'] })
       .forRequest({ scope, principal: 'customer' })
     const { id } = await bookings.create({ key: 'book', plan: visits([stage]) })
     let pending
@@ -447,9 +417,8 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
           await tx.setDelivery(JSON.stringify([scope, head.eventId, 'mail']),
             { status: 'delivered', deliveredAt: clock() })
         })
-        const { rows: [{ pid }] } = await host.client.query('SELECT pg_backend_pid() AS pid')
         pending = bookings.confirm({ id, revision: 1, key: 'confirm' })
-        await waitForQueueLock(pool, pid, pending, 'append')
+        await waitForLock(host.client, pending, { waiter, operation: 'append', advisory: true })
       })
       await pending
     } finally {
@@ -491,7 +460,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     const started = Promise.withResolvers()
     const finish = Promise.withResolvers()
     const sent = []
-    const worker = createReserve({storage,clock,plugins:[{name:'notify',consumers:[{
+    const worker = createReserve({storage: workerStorage,clock,plugins:[{name:'notify',consumers:[{
       name:'crm', async deliver(event) {
         sent.push(event.revision)
         started.resolve()
@@ -504,9 +473,8 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       await started.promise
       await withPostgresTransaction(pool, async host => {
         await writer(host.storage).bookings.confirm({id,revision:1,key:'confirm'})
-        const {rows:[{pid}]} = await host.client.query('SELECT pg_backend_pid() AS pid')
         finish.resolve()
-        await waitForQueueLock(pool, pid, pending, 'acknowledgment')
+        await waitForLock(host.client, pending, { waiter, operation: 'acknowledgment', advisory: true })
       })
     } finally {
       finish.resolve()

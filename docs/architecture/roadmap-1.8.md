@@ -111,3 +111,40 @@ batch callback. SQL result types document the default pg parsers and
 trusted JSONB shapes. They cannot validate corrupted data at runtime.
 Keep bulk append non-enumerable so spread-based journals still intercept
 individual delivery writes. Public declarations remain snapshot-checked.
+
+## Lock observation and compatibility checks
+
+The old queue probe accepted any advisory waiter behind the host. A
+concurrent installer could meet that condition. Owner and Payload probes
+only identified the waiter. Five polling loops now share one typed probe
+that matches both backend IDs and reports early completion or rejection.
+The queue worker uses a single connection for a stable PID. Catalog, owner
+and Payload probes now use the same five-second observation budget as the
+queue tests instead of 100 polls. Production lock timeouts are unchanged.
+These weaknesses made false results possible. The historical intermittent
+failure and long COMMIT stalls remain unattributed.
+
+Checks on this branch with Node 24.22.3, using a fresh reserve_contract
+database for each CMS line. Never push the Payload 3 test schema over the
+Payload 4 fixtures. Their generated version tables differ.
+
+| Environment | Result |
+| --- | --- |
+| Clean npm ci, npm test | 304 passed, 5 database checks skipped |
+| PostgreSQL 16.16 and 17, Payload 4.0.0-beta.14 | 144 passed per server across Payload, native, recurrence, waitlist and diagnostics |
+| Three additional native runs on 16.16 | 26 passed per run |
+| Payload 3.86.0 on 16.16 | 39 passed |
+| Local archives with Payload 3.97.0 and 4.0.0-beta.15 | Per version, consumer compiled, 29 SQLite and 39 PostgreSQL 17 tests passed |
+
+The last row used temporary npm installations of all eleven local tarballs
+with matching versions of payload and its two database adapters. These
+versions came from the npm latest and beta tags on 2026-12-20. Keep the
+pinned workspace versions as separate compatibility evidence. No dependency
+or lockfile changes. The npm 12.2.3 archive checks and all eleven SHA-256
+checks passed. The PostgreSQL archive retains its five original file paths.
+The API snapshot is unchanged.
+
+After migration, 32 workspace JS files and 14 manual declarations remain.
+Native implementation grew by 23 lines and lost nine handwritten declaration
+lines. Test and compatibility code, including its type-check configuration,
+changed by +63/-65 lines. Benchmark code is unchanged.
