@@ -13,6 +13,23 @@ import { createReserve, ownerQuota } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
+async function waitForQueueLock(pool, pid, pending, operation) {
+  let settled = false
+  pending.then(() => { settled = true }, () => { settled = true })
+  const deadline = performance.now() + 5000
+  do {
+    if (settled) {
+      await pending
+      assert.fail(`${operation} finished without waiting for the queue lock`)
+    }
+    const { rowCount } = await pool.query(
+      "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
+    if (rowCount) return
+    await sleep(10)
+  } while (performance.now() < deadline)
+  assert.fail(`${operation} did not reach the queue lock within 5 seconds`)
+}
+
 const url = process.env.RESERVE_TEST_PG
 test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
   const target = new URL(url)
@@ -432,14 +449,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
         })
         const { rows: [{ pid }] } = await host.client.query('SELECT pg_backend_pid() AS pid')
         pending = bookings.confirm({ id, revision: 1, key: 'confirm' })
-        pending.catch(() => {})
-        for (let i = 0; i < 100; i++) {
-          const { rowCount } = await pool.query(
-            "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
-          if (rowCount) return
-          await sleep(10)
-        }
-        assert.fail('append missed the pending acknowledgment')
+        await waitForQueueLock(pool, pid, pending, 'append')
       })
       await pending
     } finally {
@@ -496,13 +506,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
         await writer(host.storage).bookings.confirm({id,revision:1,key:'confirm'})
         const {rows:[{pid}]} = await host.client.query('SELECT pg_backend_pid() AS pid')
         finish.resolve()
-        for (let i=0; i<100; i++) {
-          const {rowCount} = await pool.query(
-            "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND $1=ANY(pg_blocking_pids(pid))", [pid])
-          if (rowCount) return
-          await sleep(10)
-        }
-        assert.fail('acknowledgment missed the pending append')
+        await waitForQueueLock(pool, pid, pending, 'acknowledgment')
       })
     } finally {
       finish.resolve()
