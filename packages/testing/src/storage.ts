@@ -1,9 +1,10 @@
+import type { BookingPlan, ReservationEvent, Service, Storage } from '@akariworks/reserve'
 import assert from 'node:assert/strict'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createReservationEngine, createReserve } from '@akariworks/reserve'
 
-// Use a fresh, empty scope. The caller supplies the adapter and owns teardown.
-export async function verifyStorage(storage) {
+/** Runs destructive fixture operations. Supply a fresh isolated scope. */
+export async function verifyStorage(storage: Storage): Promise<void> {
   const admin = createAdmin(storage)
   await admin.catalog.apply({
     services: [{ id: 'consultation', durationType: 'fixed', duration: 30, requiredResources: ['room'] },
@@ -32,7 +33,7 @@ export async function verifyStorage(storage) {
   })
   const manager = model.forAdmin({ scope: 'test', grants: { manageCatalog: true } })
   assert.deepEqual(await manager.catalog.check(), [])
-  const replacement = { id: 'consultation', durationType: 'fixed', duration: 30, requiredResources: ['new-room'] }
+  const replacement: Service = { id: 'consultation', durationType: 'fixed', duration: 30, requiredResources: ['new-room'] }
   assert.deepEqual(await manager.catalog.check({ services: [replacement], resources: [] }), [
     { severity: 'error', code: 'unknown_resource', resourceId: 'new-room' },
   ])
@@ -40,7 +41,7 @@ export async function verifyStorage(storage) {
   const clock = () => Date.parse('2032-01-04T00:00Z')
   const options = { clock, actor: 'owner', storage }
   const api = createReservationEngine(options)
-  const book = resource => ({
+  const book = (resource: string) => ({
     key: resource, plan: { steps: [{
       id: 'visit', startTime: '2032-01-05T09:00Z', serviceId: 'consultation', resourceIds: [resource],
     }] },
@@ -58,10 +59,22 @@ export async function verifyStorage(storage) {
   assert.equal(await storage.transaction(tx => tx.command('owner', 'a')), undefined)
   const results = await Promise.allSettled(['a', 'b'].map(id => api.bookings.create(book(id))))
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
-  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'slot_taken')
+  assert.equal(results.find(r => r.status === 'rejected')?.reason.code, 'slot_taken')
   const index = results.findIndex(r => r.status === 'fulfilled')
-  const receipt = results[index].value
+  const winner = results[index]
+  assert.equal(winner.status, 'fulfilled')
+  const receipt = winner.value
   assert.deepEqual(await api.bookings.create(book(index ? 'b' : 'a')), receipt)
+  const saved = await storage.claim(receipt.id)
+  assert.ok(saved)
+  const occupied = () => storage.busy(['room'], clock(), Date.parse('2032-01-06T00:00Z'), clock())
+  const before = await occupied()
+  assert.equal(before.length, 1)
+  await assert.rejects(storage.transaction(tx => tx.save({
+    ...saved, revision: saved.revision + 2, status: 'cancelled',
+  })), { code: 'stale_revision', status: 409 })
+  assert.deepEqual(await storage.claim(receipt.id), saved)
+  assert.deepEqual(await occupied(), before)
   const change = { id: receipt.id, revision: receipt.revision, key: 'cancel' }
   await api.bookings.cancel(change)
   await assert.rejects(api.bookings.cancel({ ...change, key: 'stale' }), { code: 'stale_revision' })
@@ -69,7 +82,7 @@ export async function verifyStorage(storage) {
 
   // Different actors, keys and resources. Only the beneficiary lock is shared.
   const scope = 'contract'
-  const ids = []
+  const ids: string[] = []
   const reserve = createReserve({
     storage: () => storage, clock, rules: { maxActivePerOwner: 1 },
     newId() { const value = globalThis.crypto.randomUUID(); ids.push(value); return value },
@@ -85,12 +98,15 @@ export async function verifyStorage(storage) {
   })
   const race = await Promise.allSettled([patient.holds.create(inputs[0]), staff.holds.create(inputs[1])])
   assert.equal(race.filter(row => row.status === 'fulfilled').length, 1)
-  assert.equal(race.find(row => row.status === 'rejected').reason.code, 'owner_limit')
-  const hold = race.find(row => row.status === 'fulfilled').value
-  assert.equal((await patient.availability.evaluate({ plan: inputs[0].plan })).reason, 'owner_limit')
+  assert.equal(race.find(row => row.status === 'rejected')?.reason.code, 'owner_limit')
+  const successful = race.find(row => row.status === 'fulfilled')
+  assert.ok(successful)
+  const hold = successful.value
+  assert.deepEqual(await patient.availability.evaluate({ plan: inputs[0].plan }), { available: false, reason: 'owner_limit' })
   const event = await storage.transaction(tx => tx.event(ids[1]))
+  assert.ok(event)
   assert.equal(event.id, hold.id)
-  const sent = []
+  const sent: string[] = []
   const worker = () => createReserve({
     storage: () => storage, clock,
     plugins: [{ name: 'notify', consumers: [
@@ -98,9 +114,14 @@ export async function verifyStorage(storage) {
       { name: 'crm', deliver() { if (sent.push('crm') === 2) throw Error('offline') } },
     ] }],
   })
-  await assert.rejects(worker().dispatch({scope,event:{...event, action:'forged'}}), /offline/)
-  await worker().dispatch({scope,event})
-  await worker().dispatch({scope,event})
+  const dispatch = (event: ReservationEvent) => {
+    const { dispatch } = worker()
+    assert.ok(dispatch)
+    return dispatch({ scope, event })
+  }
+  await assert.rejects(dispatch({ ...event, action: 'forged' }), /offline/)
+  await dispatch(event)
+  await dispatch(event)
   assert.deepEqual(sent, ['hold','crm','crm'])
   const converted = await patient.holds.convert({ id: hold.id, revision: 1, key: 'buy' })
   await patient.bookings.cancel({id: hold.id, revision: converted.revision, key:'free'})
@@ -111,15 +132,15 @@ export async function verifyStorage(storage) {
 
 // One worker can be unavailable across multiple revisions. Other consumers and
 // claims keep moving, including when a new worker takes over after a restart.
-async function verifyOutbox(storage, scope, clock, plan) {
+async function verifyOutbox(storage: Storage, scope: string, clock: () => number, plan: BookingPlan) {
   let now = clock()
   const config = {storage: () => storage, clock: () => now}
   const outbox = ['mail', 'calendar']
   const context = {scope, principal:'queue-owner'}
   const writer = createReserve({...config, outbox}).forRequest(context)
-  const sent = {mail: [], calendar: []}
+  const sent: Record<string, number[]> = { mail: [], calendar: [] }
   const consumers = outbox.map(name => ({
-    name, async deliver(event) {
+    name, async deliver(event: ReservationEvent) {
       const current = await status(name)
       assert.equal(current.leased, 1)
       assert.equal(current.due, 0)
@@ -130,10 +151,14 @@ async function verifyOutbox(storage, scope, clock, plan) {
   const worker = () => createReserve({
     ...config, delivery:{retryMs:500,jitter:0}, plugins:[{name:'delivery',consumers}],
   })
-  const drain = () => worker().drainOutbox({scope})
+  function poll({ drainOutbox }: ReturnType<typeof createReserve>) {
+    assert.ok(drainOutbox)
+    return drainOutbox({ scope })
+  }
+  const drain = () => poll(worker())
   // Monitor without registering any handlers. Reads must leave the queue untouched.
   const monitor = createReserve(config)
-  const status = consumer => monitor.inspectOutbox({ scope, consumer })
+  const status = (consumer: string) => monitor.inspectOutbox({ scope, consumer })
   const idle = { dead:0, oldestFailureMs:0, pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
   assert.deepEqual(await status('calendar'), idle)
   const empty = {delivered:0,skipped:0,failures:[]}
@@ -166,7 +191,8 @@ async function verifyOutbox(storage, scope, clock, plan) {
   assert.equal(result.delivered,1)
   assert.equal(result.failures.length,1)
   assert.equal(result.failures[0].consumer,'calendar')
-  assert.match(result.failures[0].error.message,/offline/)
+  assert.ok(result.failures[0].error instanceof Error)
+  assert.match(result.failures[0].error.message, /offline/)
   assert.equal((await drain()).delivered,1)
   assert.equal((await drain()).delivered,1)
   assert.deepEqual(await drain(),empty)
@@ -184,16 +210,16 @@ async function verifyOutbox(storage, scope, clock, plan) {
   const queue = { scope, consumer }
   const api = createReserve({ ...config, outbox:[consumer] }).forRequest(context)
   const { id } = await api.bookings.create({ key:'stop', plan })
-  const attempts = []
+  const attempts: [number, string][] = []
   let offline = true
-  const run = () => createReserve({
+  const run = () => poll(createReserve({
     ...config, delivery:{maxAttempts:1}, plugins:[{name:'alerts',consumers:[{
       name:consumer, deliver(event, {deliveryId}) {
         attempts.push([event.revision,deliveryId])
         if (offline) throw Error('private-error')
       },
     }]}],
-  }).drainOutbox({scope})
+  }))
   assert.equal((await run()).failures.length,1)
   await api.bookings.cancel({id,revision:1,key:'cancel-stopped'})
   now += 1000
@@ -206,7 +232,7 @@ async function verifyOutbox(storage, scope, clock, plan) {
   const resume = () => monitor.resumeDelivery({scope,...letter})
   const race = await Promise.allSettled([resume(),resume()])
   assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
-  assert.equal(race.find(r=>r.status==='rejected').reason.code,'stale_dead_letter')
+  assert.equal(race.find(r=>r.status==='rejected')?.reason.code,'stale_dead_letter')
   assert.equal((await run()).failures.length,1)
   await assert.rejects(resume(),{code:'stale_dead_letter'})
   offline=false

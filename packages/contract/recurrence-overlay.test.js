@@ -11,7 +11,7 @@ test('proposal occupancy matches the former memory store at exact buffer and exp
   const store = memoryStorage({ resources: [], services: [] })
   const overlay = proposals()
   for (const [id, expiresAt] of [['a', 100], ['b', null]]) {
-    const claim = { id, status: 'pending', expiresAt, lines: [
+    const claim = { id, revision: 1, actor: 'owner', status: 'pending', expiresAt, lines: [
       { resource: 'room', blockedStart: 10, blockedEnd: 30, units: 2 },
       { resource: id, blockedStart: 15, blockedEnd: 25, units: 1 },
     ] }

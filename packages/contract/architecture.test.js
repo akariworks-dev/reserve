@@ -159,3 +159,31 @@ test('SDK and engine expose exactly the operations in the browser contract', () 
 
 test('in-memory transaction lifetime', () => verifyTransactionLifetime(memoryStorage({ services: [], resources: [] })))
 test('in-memory storage contract', () => verifyStorage(memoryStorage({ services: [], resources: [] })))
+
+test('memory rejects duplicate inserts and updates to missing catalog rows', async () => {
+  const seed = catalog()
+  const store = memoryStorage(seed)
+  for (const kind of ['services', 'resources']) {
+    const row = seed[kind][0]
+    const before = await store[kind]([row.id])
+    await assert.rejects(store.transaction(tx => tx.insertCatalog(kind, row)), { code: 'catalog_changed' })
+    await assert.rejects(store.transaction(tx => tx.updateCatalog(kind, { ...row, id: 'absent' })),
+      { code: 'catalog_changed' })
+    assert.deepEqual(await store[kind]([row.id, 'absent']), before)
+  }
+})
+
+test('an enqueue waiting on a hook cannot mutate committed memory after its transaction ends', async () => {
+  const gate = Promise.withResolvers()
+  const store = memoryStorage({ ...catalog(), beforeEnqueue: () => gate.promise })
+  let pending
+  await store.transaction(async tx => {
+    pending = tx.enqueue({
+      id: 'visit', eventId: 'late', revision: 1, principal: 'customer',
+      status: 'pending', expiresAt: null, action: 'create', occurredAt: clock(),
+    })
+  })
+  gate.resolve()
+  await assert.rejects(pending, { code: 'transaction_lost', status: 503 })
+  assert.deepEqual(store.inspect().events, [])
+})
