@@ -199,7 +199,7 @@ are fixtures with a fixed identity and no production authentication.
 | Priority | Next decision | Evidence required | Risk |
 | --- | --- | --- | --- |
 | P1 | Check any candidate pruning changes against the 1.8 oracle | Require identical candidate order, assignment, expiry and calendar coverage | High |
-| P1 | Repeat outbox measurements under sustained load | Alternate run order, report SQL, lock wait, COMMIT, WAL, heap, index growth and retention independently | Medium |
+| P1 | Measure continuous outbox traffic with overlapping writers and workers | Separate SQL, lock wait, COMMIT, WAL and heap. Include retained acknowledgments and slow consumers | Medium |
 | P1 | Pilot the new examples with independent hosts | Count setup failures, time to first conversion and custom glue, including real authorization | Low |
 | P2 | Convert touched JS fixtures and simplify release tooling | Retain ESM, archive verification, provenance and clean installs | Low |
 
@@ -232,9 +232,55 @@ for every consumer. These fixed-order runs used one process and no remote
 I/O. They cannot predict throughput with slow or uneven destinations.
 
 After the second vacuum the delivery indexes occupied 12.65, 14.04 and
-16.35 MiB respectively despite zero live deliveries. Two cycles are
-insufficient to attribute index growth to worker count. Check space reuse
-over longer runs before changing indexes or retention policy.
+16.35 MiB respectively despite zero live deliveries. These runs do not
+isolate worker count as a cause of index growth.
+
+### Delivery index reuse
+
+Run `node contract/outbox-benchmark.ts --split --cycles=8` from packages
+on a fresh disposable database per version. The [cycle measurements](outbox-indexes-1.9.csv)
+use four independent pools, 16 equally loaded consumers and 10,240
+deliveries per cycle. Each cycle closes its own scope, removes the events
+and acknowledgments and runs ordinary vacuum. Both runs ended with 5,120
+command receipts and zero delivery rows. The delivery table occupied 24 KiB
+after each vacuum. Combined delivery index sizes below are in KiB.
+
+| PostgreSQL | Cycle 1 | Cycle 2 | Cycle 4 | Cycle 8 | Growth from 2 to 8 | Median drain |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16.16 | 8,424 | 16,504 | 17,072 | 17,528 | 1,024 | 13.01 s |
+| 19.0 | 8,592 | 17,064 | 17,096 | 17,136 | 72 | 11.37 s |
+
+On 16.16 the due index accounted for 944 KiB of the later growth.
+On 19.0 it held steady after cycle two. Median drain WAL was 21,841,924
+and 21,768,296 bytes respectively. Each cycle used 128,336 driver calls
+except cycle three on 19.0, which needed four fewer batch polls.
+
+The much smaller increments after cycle two are consistent with reuse.
+Keep the current indexes and host-owned retention. There is no evidence
+here for scheduled reindexing. These fixtures fully empty the delivery
+table between cycles. Continuously active scopes and long-lived receipts
+need separate measurements. Run order was fixed, so the timings alone
+cannot establish a version advantage.
+
+### Worker lifetime
+
+The benchmark owns one pool per worker. If one worker fails, wait for
+the other workers to settle before closing their pools. Preserve the
+failure and skip retirement of the incomplete scope.
+
+A PostgreSQL 19 fault probe rejected one of four concurrent polls.
+Pool shutdown previously began with three active polls. After the change
+it began with zero. Both runs surfaced the injected failure.
+
+An isolated Node 24 probe used two memory workers. One failed after the
+other entered its handler. Both `Promise.all` and Effect 4.2.1
+`acquireUseRelease` with concurrent `forEach` over `tryPromise` ran cleanup
+before the delayed acknowledgment. The underlying promise continued
+after interruption. Wrapping the operation with `Effect.uninterruptible`
+or using `Promise.allSettled` allowed the acknowledgment to finish first.
+Keep the latter in this finite benchmark. No library dependency is needed.
+Core's queue at `964dce6` serializes operations within a queue, whereas
+this comparison needs independent concurrent workers.
 
 ### Memory storage
 
