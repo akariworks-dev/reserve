@@ -7,6 +7,10 @@ import { engineVersion } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Reserve 1.10.0 cancels pending calendar retries on revocation or replacement, rejects expired PostgreSQL locks and reports duplicate Payload catalog identities as `catalog_changed` (409). [Upgrade all eleven packages together](/engine-migrations/#moving-to-1100). No schema migration is required.
+
+## Standalone engine 1.9.2
+
 Reserve 1.9.2 waits for unfinished PostgreSQL operations before rollback and checks the original Payload session before each Local API write. [Upgrade all eleven packages together](/engine-migrations/#moving-to-192). No schema migration is required.
 
 ## Standalone engine 1.9.1

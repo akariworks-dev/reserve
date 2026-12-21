@@ -1,5 +1,16 @@
 # @akariworks/reserve-payload
 
+## 1.10.0
+
+### Patch Changes
+
+- 8a49a13: Report duplicate service and resource identities as catalog_changed (409) and preserve the original Payload validation error as the cause.
+- Updated dependencies [8a49a13]
+  - @akariworks/reserve@1.10.0
+  - @akariworks/reserve-recurrence@1.10.0
+  - @akariworks/reserve-waitlist@1.10.0
+  - @akariworks/reserve-contracts@1.10.0
+
 ## 1.9.2
 
 ### Patch Changes

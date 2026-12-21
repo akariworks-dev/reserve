@@ -1,5 +1,12 @@
 # @akariworks/reserve
 
+## 1.10.0
+
+### Patch Changes
+
+- 8a49a13: Separate command execution from request validation while keeping joined validation failures inside the host transaction.
+  - @akariworks/reserve-contracts@1.10.0
+
 ## 1.9.2
 
 ### Patch Changes

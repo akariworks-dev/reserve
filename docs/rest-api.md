@@ -32,7 +32,7 @@ The [waitlist API](../packages/waitlist/README.md#http-and-sdk) adds five JSON P
 
 ## Optional series operations
 
-The [1.9.2 series API](./recurrence.md#edit-a-series) adds eight JSON POST operations under `/api/reserve/series/`. Use the separate `@akariworks/reserve-sdk/series` entry point. The standard client and routes above stay unchanged.
+The [1.10.0 series API](./recurrence.md#edit-a-series) adds eight JSON POST operations under `/api/reserve/series/`. Use the separate `@akariworks/reserve-sdk/series` entry point. The standard client and routes above stay unchanged.
 
 | Path after /api/reserve/ | SDK method | Success |
 | --- | --- | --- |
