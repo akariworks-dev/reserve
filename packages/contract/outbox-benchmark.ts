@@ -18,7 +18,12 @@ const split = process.argv.includes('--split')
 assert(!(shared && split), 'Choose one worker layout')
 const backlog = shared || split || process.argv.includes('--backlog')
 const wal = backlog || process.argv.includes('--wal')
-const baseline = process.argv.slice(2).find(arg => !['--wal', '--backlog', '--shared', '--split'].includes(arg))
+const args = process.argv.slice(2)
+const repeat = args.filter(arg => arg.startsWith('--cycles='))
+assert(repeat.length <= 1 && (!repeat.length || backlog), 'Use --cycles=N once with a backlog mode')
+const cycles = repeat.length ? Number(repeat[0].slice('--cycles='.length)) : backlog ? 2 : 1
+assert(Number.isSafeInteger(cycles) && cycles > 0, 'Expected a positive cycle count')
+const baseline = args.find(arg => arg !== repeat[0] && !['--wal', '--backlog', '--shared', '--split'].includes(arg))
 assert(!backlog || !baseline, 'Backlog measurements require one adapter on a fresh database')
 const variants: [string, typeof createPostgresStorage][] = [['current', createPostgresStorage]]
 if (baseline) variants.unshift(['baseline', (await import(baseline)).createPostgresStorage])
@@ -64,8 +69,7 @@ try {
   await installPostgres(pool)
   console.log(process.version, (await pool.query('SHOW server_version')).rows[0].server_version)
   if (backlog) await snapshot('empty', 0, 0, 0)
-  await workload(1)
-  if (backlog) await workload(2)
+  for (let cycle = 1; cycle <= cycles; cycle++) await workload(cycle)
 } finally {
   await Promise.all(pools.map(db => db.end()))
 }
@@ -166,7 +170,9 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   let delivered = 0
   let skipped = 0
   let batches = 0
-  const distribution = await Promise.all(workers.map(async worker => {
+  // Wait for every worker before the outer finally closes its pool, even
+  // when a peer fails while another acknowledgment is still in flight.
+  const results = await Promise.allSettled(workers.map(async worker => {
     let count = 0
     for (;;) {
       const result = await worker.drainOutbox!({ scope, limit: 100 })
@@ -179,9 +185,13 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
       skipped += result.skipped
     }
   }))
-  if (split) assert(distribution.every(n => n === deliveriesPerScope / workers.length))
   const elapsedMs = performance.now() - start
   const queries = calls - initialCalls
+  const distribution = results.map(result => {
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+  })
+  if (split) assert(distribution.every(n => n === deliveriesPerScope / workers.length))
   const bytes = Number(await position() - before)
   if (backlog) {
     // At most 12 calls per lease + acknowledgment, one extra per promotion,
@@ -236,7 +246,11 @@ async function snapshot(phase: string, deliveries: number, eventRows: number, co
     FROM pg_stat_user_tables WHERE schemaname = 'reserve_core'
       AND relname IN ('commands','deliveries','events') ORDER BY relname`)
   assert.equal(rows.length, 3)
-  console.log('snapshot', JSON.stringify({ phase, counts, rows }))
+  const { rows: indexes } = await pool.query<{ name: string; bytes: number }>(`
+    SELECT indexrelname AS name, pg_total_relation_size(indexrelid)::float8 AS bytes
+    FROM pg_stat_user_indexes WHERE relid = 'reserve_core.deliveries'::regclass
+    ORDER BY indexrelname`)
+  console.log('snapshot', JSON.stringify({ phase, counts, rows, indexes }))
 }
 
 // Only this benchmark's closed scope can be retired. No more writers, manual

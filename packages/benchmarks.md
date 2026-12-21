@@ -139,7 +139,12 @@ It does not accept a baseline module in this mode.
 node contract/outbox-benchmark.ts --backlog
 ```
 
-Each of two cycles uses a new scope and 16 no-op consumers. The driver
+The default is two cycles. Add `--cycles=N` to `--backlog`, `--shared` or
+`--split` to repeat on the same database. Use a positive integer. For
+example, run `node contract/outbox-benchmark.ts --split --cycles=8` to
+compare index allocation after successive retirements.
+
+Each cycle uses a new scope and 16 no-op consumers. The driver
 creates and cancels 320 bookings, including eight warmups. It checks for
 5,120 due jobs and 5,120 blocked successors before polling in batches of
 up to 100. The drain timer and query count include transaction control,
@@ -158,6 +163,9 @@ This assumes a closed test scope with no future dispatch. See the
 before setting a policy for live data.
 
 Each snapshot records live row counts and relation sizes in bytes.
+The `indexes` array reports each delivery index separately using
+`pg_total_relation_size`. Compare the same phase across cycles and
+keep the growing command journal separate from delivery storage.
 `pg_table_size` includes auxiliary storage such as TOAST. `pg_indexes_size`
 covers the indexes on each table. These values include allocated space
 that PostgreSQL may reuse. Compare the second cycle with the first at
