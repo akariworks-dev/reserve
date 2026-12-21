@@ -164,6 +164,26 @@ that PostgreSQL may reuse. Compare the second cycle with the first at
 the same phase. Table-wide sizes cannot be attributed to an individual
 scope when other data exists.
 
+### Concurrent outbox workers
+
+Run each command on a **separate fresh database** with the same setup as
+the backlog benchmark. Both modes use the full two-cycle retention check.
+
+```sh
+node contract/outbox-benchmark.ts --shared
+node contract/outbox-benchmark.ts --split
+```
+
+Four Reserve instances run in one Node process with independent single-client
+pools. Each polls up to 100 candidates at a time until its first empty poll.
+With `--shared` all four register all 16 consumers. With `--split` each
+registers four distinct consumers. The writer always targets all 16.
+Compare with `--backlog` for one worker. The drain output reports successful
+deliveries per worker in `distribution` and stale candidates in `skipped`.
+A batch consisting entirely of skips still counts as a nonempty poll.
+The benchmark checks revision order, exact delivery totals, query budgets
+and replay after drain. Worker callbacks perform no external I/O.
+
 ## Indexed allocation replacement
 
 Run from the repository root with built packages and a fresh disposable

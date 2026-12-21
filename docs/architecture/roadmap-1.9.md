@@ -210,6 +210,49 @@ development. Revisit grouping worker methods or removing root aliases only
 if host trials show a measurable benefit worth migrating existing clients.
 No new business modules, dependency or infrastructure are needed here.
 
+## Outbox workers and retention
+
+The [worker benchmark](../../packages/benchmarks.md#concurrent-outbox-workers)
+drained 10,240 jobs per cycle on Node 24.22.3 and local Docker. The
+[eight cycles](outbox-workers-1.9.csv) preserved per-consumer revision
+order, acknowledged every job and replayed the original commands after
+retiring the synthetic scope. The PostgreSQL 16.16 single-worker control
+used the same 128,312 driver calls as 19.0. The comparison below uses 19.0.
+
+| Workers | Drain seconds, cycles 1 / 2 | Skipped | Driver calls |
+| --- | ---: | ---: | ---: |
+| One | 24.63 / 25.09 | 0 / 0 | 128,312 / 128,312 |
+| Four sharing all targets | 20.18 / 21.73 | 24,020 / 25,366 | 225,130 / 230,553 |
+| Four with distinct targets | 10.72 / 10.79 | 0 / 0 | 128,336 / 128,336 |
+
+Each stale candidate cost four calls including transaction control.
+Keep the lock and fresh read. Hosts with balanced independent consumers
+can distribute them using existing plugin registration. Preserve failover
+for every consumer. These fixed-order runs used one process and no remote
+I/O. They cannot predict throughput with slow or uneven destinations.
+
+After the second vacuum the delivery indexes occupied 12.65, 14.04 and
+16.35 MiB respectively despite zero live deliveries. Two cycles are
+insufficient to attribute index growth to worker count. Check space reuse
+over longer runs before changing indexes or retention policy.
+
+### Memory storage
+
+Keep stored values private and replace them on write. Copy a map once
+when a transaction first changes it. Read-only operations share the
+committed maps. The [isolation test](../../packages/contract/outbox.test.js)
+mutates returned jobs and claims, checks visibility during a transaction
+and verifies rollback.
+
+With the fixture catalog, clock and stage, create and cancel 160 bookings
+for a single no-op mail consumer. Poll 25 jobs at a time through the first
+empty poll. Compare `80ea63e` with `cfeff8f` in two ABBA rounds using fresh
+Node processes. Median drain time for 320 jobs fell from 969 to 21 ms.
+With all 320 acknowledgments retained, the median empty transaction
+calling `dueDeliveries` fell from 1.389 to 0.008 ms (51 samples after ten
+warmups per run). Writes still copy the affected map and polls scan it.
+This adapter remains intended for tests.
+
 ## Planner time and schedule cleanup
 
 The planner now checks flexible duration bounds when validating the plan.

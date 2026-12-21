@@ -822,6 +822,13 @@ Call `poll` periodically from a trusted process or scheduler. The engine starts 
 and exposes no SDK or HTTP endpoint for this operation. Use independently committed
 transactions. For SQLite run a single serialized writer in the same process as the worker.
 
+On PostgreSQL, if many workers report high `skipped` counts, check whether
+they all poll the same consumers. For independent destinations, register
+disjoint sets of consumers on the workers and keep the writer's full target
+list. Monitor each set and arrange failover so a stopped worker cannot
+strand a destination. A single busy consumer still needs its own capacity
+plan. Compare both layouts with the [worker benchmark](./benchmarks.md#concurrent-outbox-workers).
+
 - The booking transaction writes the event and one delivery job per configured name.
   Without `outbox` only the event is written. Enabling or changing the list leaves all
   earlier events and jobs unchanged. Keep a handler available until its backlog clears.

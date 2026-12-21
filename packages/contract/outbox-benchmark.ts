@@ -13,22 +13,30 @@ assert(['postgres:', 'postgresql:'].includes(target.protocol))
 assert.equal(target.hostname, '127.0.0.1')
 assert.equal(target.pathname, '/reserve_contract')
 assert.equal(target.search, '')
-const backlog = process.argv.includes('--backlog')
+const shared = process.argv.includes('--shared')
+const split = process.argv.includes('--split')
+assert(!(shared && split), 'Choose one worker layout')
+const backlog = shared || split || process.argv.includes('--backlog')
 const wal = backlog || process.argv.includes('--wal')
-const baseline = process.argv.slice(2).find(arg => arg !== '--wal' && arg !== '--backlog')
+const baseline = process.argv.slice(2).find(arg => !['--wal', '--backlog', '--shared', '--split'].includes(arg))
 assert(!backlog || !baseline, 'Backlog measurements require one adapter on a fresh database')
 const variants: [string, typeof createPostgresStorage][] = [['current', createPostgresStorage]]
 if (baseline) variants.unshift(['baseline', (await import(baseline)).createPostgresStorage])
 let calls = 0
-const pool = new Pool({ connectionString, max: 1 })
-pool.on('connect', client => {
-  client.query = new Proxy(client.query, {
-    apply(query, receiver, args) {
-      calls++
-      return Reflect.apply(query, receiver, args)
-    },
+function connection() {
+  const pool = new Pool({ connectionString, max: 1 })
+  pool.on('connect', client => {
+    client.query = new Proxy(client.query, {
+      apply(query, receiver, args) {
+        calls++
+        return Reflect.apply(query, receiver, args)
+      },
+    })
   })
-})
+  return pool
+}
+const pools = Array.from({ length: shared || split ? 4 : 1 }, connection)
+const pool = pools[0]
 
 // Cluster-wide insert positions include concurrent and background writes.
 // Use an otherwise idle instance. Probes are outside the timed client calls.
@@ -59,7 +67,7 @@ try {
   await workload(1)
   if (backlog) await workload(2)
 } finally {
-  await pool.end()
+  await Promise.all(pools.map(db => db.end()))
 }
 
 async function workload(cycle: number) {
@@ -147,29 +155,39 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
       revisions.set(key, event.revision)
     },
   }))
-  const worker = createReserve({
-    storage: scope => storage(pool, { scope }), clock, plugins: [{ name: 'probe', consumers }],
-  })
+  const workers = pools.map((db, i) => createReserve({
+    storage: scope => storage(db, { scope }), clock,
+    plugins: [{ name: 'probe', consumers: split ? consumers.filter((_, n) => n % pools.length === i) : consumers }],
+  }))
+  if (workers.length > 1) await Promise.all(pools.map(db => db.query('SELECT 1')))
   const before = await position()
   const start = performance.now()
   const initialCalls = calls
   let delivered = 0
+  let skipped = 0
   let batches = 0
-  for (;;) {
-    const result = await worker.drainOutbox!({ scope, limit: 100 })
-    assert.deepEqual(result.failures, [])
-    assert.equal(result.skipped, 0)
-    if (!result.delivered) break
-    batches++
-    delivered += result.delivered
-  }
+  const distribution = await Promise.all(workers.map(async worker => {
+    let count = 0
+    for (;;) {
+      const result = await worker.drainOutbox!({ scope, limit: 100 })
+      assert.deepEqual(result.failures, [])
+      if (!shared) assert.equal(result.skipped, 0)
+      if (!result.delivered && !result.skipped) return count
+      batches++
+      count += result.delivered
+      delivered += result.delivered
+      skipped += result.skipped
+    }
+  }))
+  if (split) assert(distribution.every(n => n === deliveriesPerScope / workers.length))
   const elapsedMs = performance.now() - start
   const queries = calls - initialCalls
   const bytes = Number(await position() - before)
   if (backlog) {
     // At most 12 calls per lease + acknowledgment, one extra per promotion,
-    // and three calls per poll (including the final empty poll).
-    assert(queries <= delivered * 12 + delivered / 2 + (batches + 1) * 3, 'extra outbox round trips')
+    // four per stale candidate and three per poll (one empty poll per worker).
+    const budget = delivered * 12 + delivered / 2 + skipped * 4 + (batches + workers.length) * 3
+    assert(queries <= budget, 'extra outbox round trips')
   }
   assert.equal(delivered, 2 * (rounds + warmups) * targets.length)
   assert.equal(revisions.size, delivered / 2)
@@ -194,9 +212,12 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   assert.equal(journal.commands, journal.events)
   const { rows: [event] } = await pool.query(
     'SELECT body FROM reserve_core.events WHERE scope=$1 ORDER BY event_id LIMIT 1', [scope])
-  await worker.dispatch!({ scope, event: event.body })
-  assert.deepEqual(await worker.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
+  for (const worker of workers) {
+    await worker.dispatch!({ scope, event: event.body })
+    assert.deepEqual(await worker.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
+  }
   console.log('drain', JSON.stringify({ name, consumers: targets.length, delivered, ...journal,
+    layout: shared ? 'shared' : split ? 'split' : 'single', distribution, skipped,
     batches, queries, elapsedMs, walBytes: bytes,
     walBytesPerDelivery: +(bytes / delivered).toFixed(1), retainedBodyBytes: row.body_bytes }))
 }
