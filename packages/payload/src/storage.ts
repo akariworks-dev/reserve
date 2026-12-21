@@ -4,7 +4,7 @@ import type { Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
 import type { Options } from './index.js'
 import type { waitlistJournal } from './waitlist-journal.js'
 import { seriesJournal } from './journal.js'
-import { guard, joinedStorage, session, transactions } from './request.js'
+import { type Guard, joinedStorage, session, transactions } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { ReservationError, validateCatalog } from '@akariworks/reserve'
 
@@ -77,7 +77,7 @@ function occupancySelect(config: Collection, fields: Record<string, true>) {
 }
 
 function context(payload: Payload, scope: string, req: Request, layout: Layout,
-  names: ReturnType<typeof collectionNames>, expected: TransactionID): Writer {
+  names: ReturnType<typeof collectionNames>, expected: TransactionID, checked: Guard): Writer {
   const local = { overrideAccess: true, depth: 0, req }
   async function find<Row>(collection: string, filters: Where, fields?: Record<string, true>, projectedFilters?: Where) {
     const select = fields && occupancySelect(payload.collections[collection].config, fields)
@@ -123,7 +123,6 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
   // The journal can outlive the method that created it. Check the original
   // request again on every call into the Local API.
   function journalRows(collection: string) {
-    const checked = guard(payload, req, expected)
     return {
       identity: (...parts: (string | number)[]) => identity(scope, ...parts),
       insert: checked((data: object) => create(collection, data)),
@@ -189,7 +188,6 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     async waitlist(): Promise<WaitlistRows> {
       await advisoryLock(names.claims, 'waitlist', 'journal')
       const collection = names.waitlist
-      const checked = guard(payload, req, expected)
       return {
         ...journalRows(collection),
         one: checked((key: string) => one<WaitlistRow>(collection, key)),
@@ -201,7 +199,6 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       }
     },
     async series(actor, store) {
-      const checked = guard(payload, req, expected)
       return seriesJournal({
         ...journalRows(names.series), store, actor,
         find: checked(async filters => (await find<SeriesRow>(names.series, filters))[0]),
@@ -374,10 +371,9 @@ export function createPayloadStorage(payload: Payload, {
   const names = collectionNames(collectionPrefix)
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
-  const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, expected) => {
-    const api = context(payload, scope, req, layout, names, expected)
+  const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, expected, checked) => {
+    const api = context(payload, scope, req, layout, names, expected, checked)
     if (req === undefined) return api
-    const checked = guard(payload, req, expected)
     // Every method on this object returns a promise. The guard preserves
     // each signature, but Object.entries erases the key-to-method mapping.
     return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)])) as unknown as Writer

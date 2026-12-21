@@ -61,6 +61,7 @@ export function memoryStorage(seed: Catalog & {
           return (changes ??= copy(catalog))[kind]
         }
         let active = true
+        let pendingEnqueues = 0
         function checkActive() {
           if (!active) throw new ReservationError('transaction_lost', 503)
         }
@@ -129,7 +130,12 @@ export function memoryStorage(seed: Catalog & {
             append(draft.commands, JSON.stringify([actor, key]), row)
           },
           async enqueue(event) {
-            await beforeEnqueue?.(event)
+            pendingEnqueues++
+            try {
+              await beforeEnqueue?.(event)
+            } finally {
+              pendingEnqueues--
+            }
             checkActive()
             if (draft.events === state.events) draft.events = new Map(state.events)
             append(draft.events, event.eventId, event)
@@ -165,6 +171,8 @@ export function memoryStorage(seed: Catalog & {
         }
         try {
           const result = await work(tx)
+          // A suspended hook must not leave a receipt without its event.
+          if (pendingEnqueues) throw new ReservationError('transaction_lost', 503)
           state = draft
           if (changes) catalog = changes
           return result

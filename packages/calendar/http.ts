@@ -40,3 +40,12 @@ export async function readJSON(response: Response) {
     valid(false)
   }
 }
+
+// Cleanup cannot override a final status, including a revoked binding.
+export async function discard(response: Response) {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // The provider already answered. No response data is needed here.
+  }
+}

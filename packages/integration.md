@@ -117,8 +117,19 @@ session and reject late access. The marker alone cannot verify either.
 Keep both the binding and the returned API inside the callback, propagate
 errors and await every operation. Use an idempotent order write for retries.
 Starting with 1.8.1, the native PostgreSQL helper rolls back with `transaction_lost` if a joined
-storage transaction is still running when the host callback returns. It cannot
-track detached host queries or work that has not entered storage yet.
+storage transaction is still running when the host callback returns.
+Reserve 1.9.1 also rejects a storage callback that returns
+with writer SQL or a bulk delivery append in flight. Its writer expires when
+that callback ends, even if the host keeps the session open. Start a new
+storage callback on the same host binding for the next command. These checks
+cannot track detached host queries or work that has not entered storage yet.
+
+With Payload, use the writer only inside its storage callback, even when
+the host request remains active. Await all writes and propagate errors to
+the owner of the transaction. If the host opened the session, it must roll
+back on failure. Keep collection hooks bounded and independent of commit
+or rollback. Waiting for the enclosing transaction in a hook can deadlock
+the checkout.
 
 If the connection drops during `COMMIT`, PostgreSQL may have saved the
 entire checkout even though the helper rejected. Retry the whole checkout
@@ -828,6 +839,14 @@ disjoint sets of consumers on the workers and keep the writer's full target
 list. Monitor each set and arrange failover so a stopped worker cannot
 strand a destination. A single busy consumer still needs its own capacity
 plan. Compare both layouts with the [worker benchmark](./benchmarks.md#concurrent-outbox-workers).
+
+When stopping a group of workers, stop scheduling new polls, signal the
+active polls and await every started poll before closing the database pool.
+For a finite group, `Promise.allSettled` lets the host wait for in-flight
+acknowledgments even if a peer rejects. Preserve the first failure if
+cancellation causes further errors. Check each successful poll's `failures`
+as well. Set deadlines on receiver I/O so shutdown can finish even when a
+remote service is unavailable.
 
 - The booking transaction writes the event and one delivery job per configured name.
   Without `outbox` only the event is written. Enabling or changing the list leaves all

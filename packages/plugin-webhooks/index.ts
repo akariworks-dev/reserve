@@ -52,11 +52,8 @@ export function createWebhookSender({
       },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
-    try {
-      await response.body?.cancel()
-    } catch {
-      // The receiver already returned a status. Cleanup cannot change that result.
-    }
+    // A stalled cancellation must not delay acknowledgment past the lease.
+    void discard(response)
     if (!response.ok) {
       const status = response.status
       const message = 'Webhook delivery failed with HTTP ' + status
@@ -64,6 +61,14 @@ export function createWebhookSender({
         throw new PermanentDeliveryError(message)
       throw new Error(message)
     }
+  }
+}
+
+async function discard(response: Response) {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // Cleanup cannot change the receiver's HTTP status.
   }
 }
 

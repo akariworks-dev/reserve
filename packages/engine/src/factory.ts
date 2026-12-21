@@ -51,7 +51,7 @@ function requestOptions(
     actor: id(actor),
     clock,
     timezone,
-    newId,
+    newId: () => id(newId()),
     principal: id(principal),
     providers: calendarFacts(providers),
   }

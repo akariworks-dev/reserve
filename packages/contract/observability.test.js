@@ -367,3 +367,15 @@ test('planner reports budget exhaustion separately from errors and never returns
   assert.equal(failed.events[0].reason, 'policy_failure')
   assert.doesNotMatch(JSON.stringify(failed.events), /private-detail/)
 })
+
+test('opaque writer failures preserve rejection identity and roll back the command', async () => {
+  const opaque = new Proxy({}, { getPrototypeOf() { throw Error('private-detail') } })
+  for (const reason of [null, undefined, opaque]) {
+    const store = memoryStorage({ ...catalog(), beforeEnqueue() { throw reason } })
+    const before = store.inspect()
+    const { api, events } = setup({ storage: () => store })
+    await assert.rejects(api.bookings.create(booking), error => error === reason)
+    assert.deepEqual(store.inspect(), before)
+    assert.deepEqual(events.map(event => event.reason), ['internal_error'])
+  }
+})

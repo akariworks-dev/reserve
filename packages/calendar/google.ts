@@ -1,4 +1,4 @@
-import { bearer, readJSON, valid, retry } from './http.js'
+import { bearer, discard, readJSON, valid, retry } from './http.js'
 import type { Binding, CalendarSource } from './index.js'
 
 function timestamp(value: unknown, roundUp = false) {
@@ -35,7 +35,7 @@ export function googleFreeBusy(options: {
         timeZone: 'UTC', items: [{ id: calendarId }],
       }),
     })
-    if (response.status !== 200 && response.status !== 403) await response.body?.cancel()
+    if (response.status !== 200 && response.status !== 403) await discard(response)
     if (response.status === 403) {
       const error = await response.json().catch(() => null)
       const reason = error?.error?.errors?.[0]?.reason

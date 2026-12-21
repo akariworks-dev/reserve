@@ -153,8 +153,10 @@ const result = await withPostgresTransaction(pool, async tx => {
 
 Derive the owner and scope from a trusted request. Pass the same rules and
 per-owner context used by the queue. The bound object exposes only `get`
-and `accept` and is valid inside the callback. A failed operation aborts
-the transaction even if the callback catches the error. Make host writes
+and `accept` and is valid inside the callback. Await each call before
+returning, including retries. An acceptance replay still needs the host
+connection to lock the command and read its receipt. A failed operation
+aborts the transaction even if the callback catches the error. Make host writes
 idempotent too, since an acceptance replay returns its original receipt.
 Read current booking status before further work. Keep external calls outside
 this transaction. For paid offers, restrict all alternate acceptance and

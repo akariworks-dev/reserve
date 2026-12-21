@@ -1,7 +1,7 @@
 import type { Storage } from '@akariworks/reserve/storage'
 import { PermanentDeliveryError, type ReservePlugin } from '@akariworks/reserve/extensions'
 import type { Binding } from './index.js'
-import { bearer, readJSON, valid } from './http.js'
+import { bearer, discard, readJSON, valid } from './http.js'
 
 export type CalendarExportOptions = {
   name: string
@@ -103,7 +103,7 @@ export function calendarExport(options: CalendarExportOptions): ReservePlugin {
         body: body === undefined ? undefined : JSON.stringify(body),
       })
       if (method === 'GET' && response.status === 200) return readJSON(response)
-      await response.body?.cancel()
+      await discard(response)
       if (method === 'DELETE' && [200, 204, 404, 410].includes(response.status)) return
       if (method === 'POST' && [200, 201].includes(response.status)) return
       if (method === 'PATCH' && [200, 204].includes(response.status)) return

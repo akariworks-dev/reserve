@@ -165,3 +165,20 @@ test('no schedules cannot be bypassed via a direct command', async () => {
   assert.deepEqual(await e.availability.search(query), [])
   await assert.rejects(e.bookings.create({ key: 'x', plan: visits([stage]) }), { code: 'outside_schedule' })
 })
+
+test('invalid generated claim and event IDs leave the command key available for retry', async () => {
+  for (const invalid of ['', 'bad\0id', 'x'.repeat(129)]) {
+    for (const sequence of [[invalid], ['claim', invalid]]) {
+      const ids = [...sequence, 'retry', 'event']
+      const { storage, bookings } = setup(catalog(), { newId: () => ids.shift() })
+      const input = { key: 'create', plan: visits([stage]) }
+      const before = storage.inspect()
+      await assert.rejects(bookings.create(input), { code: 'invalid_input' })
+      assert.deepEqual(storage.inspect(), before)
+      const receipt = await bookings.create(input)
+      assert.equal(receipt.id, 'retry')
+      assert.equal(storage.inspect().events[0].eventId, 'event')
+      assert.deepEqual(await bookings.create(input), receipt)
+    }
+  }
+})

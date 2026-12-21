@@ -151,3 +151,38 @@ test('discarding the webhook body cannot override the HTTP delivery result', asy
     else assert.match(result.failures[0].error.message, new RegExp('HTTP ' + status))
   }
 })
+
+test('a stalled webhook body cancellation cannot hold a successful delivery past its lease', async () => {
+  const started = Promise.withResolvers()
+  const cleanup = Promise.withResolvers()
+  let sends = 0
+  const plugin = webhooks({
+    name: consumer,
+    endpoint: 'https://example.test/events',
+    secret: 'private-secret-key',
+    fetch: async () => {
+      if (++sends > 1) return new Response(null)
+      return new Response(new ReadableStream({
+        cancel() {
+          started.resolve()
+          return cleanup.promise
+        },
+      }))
+    },
+  })
+  const { poll, advance, current } = await setup(undefined, { leaseMs: 100 }, plugin)
+  const first = poll()
+  try {
+    await Promise.race([started.promise, first.then(() => assert.fail('body was not cancelled'))])
+    await new Promise(resolve => setImmediate(resolve))
+    advance(101)
+    const second = await poll()
+    assert.equal(sends, 1)
+    assert.equal(second.delivered, 0)
+    assert.equal(current().status, 'delivered')
+  } finally {
+    cleanup.reject(Error('late cleanup failure'))
+    await first
+  }
+  assert.equal((await first).delivered, 1)
+})

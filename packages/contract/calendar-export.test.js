@@ -1,8 +1,9 @@
+import { brokenBody } from './calendar-cleanup.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { calendarExport } from '@akariworks/reserve-calendar/export'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { createReserve } from '@akariworks/reserve'
+import { createReserve, PermanentDeliveryError } from '@akariworks/reserve'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const scope = 'clinic'
@@ -78,6 +79,17 @@ for (const provider of ['google', 'microsoft']) {
     await deliver(receipt, { scope })
     assert.equal(rows.size, 0)
     assert.equal(calls.filter(c => c.method === 'POST').length, 1)
+  })
+
+  test(provider + ' keeps the export status when response cleanup fails', async () => {
+    for (const status of [201, 400]) {
+      const { create, drain, calls } = setup(provider, method => method === 'POST' && brokenBody(status))
+      await create()
+      if (status === 400) await assert.rejects(drain(), PermanentDeliveryError)
+      else await drain()
+      await drain()
+      assert.deepEqual(calls.map(c => c.method), ['GET', 'POST'])
+    }
   })
 
   test(provider + ' retries an interrupted multistep export with the same creation key', async () => {

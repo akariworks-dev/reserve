@@ -1,21 +1,8 @@
 import type { Action } from './lifecycle.js'
-import type { BookingWriter } from './capabilities.js'
-import {
-  id,
-  mapOperations,
-  requireThat,
-  type Engine,
-  type Operation,
-  type Receipt,
-} from '@akariworks/reserve-contracts'
-import {
-  getBooking,
-  previewReschedule,
-  parseCommand,
-  applyCommand,
-} from './commands.js'
+import { mapOperations, type Engine, type Operation, type Receipt } from '@akariworks/reserve-contracts'
+import { getBooking, previewReschedule, parseCommand } from './commands.js'
 import { observeOperation, type OperationDetails, type ReserveObserver } from './observability.js'
-import { scheduleDeliveries } from './outbox.js'
+import { executeCommand } from './write.js'
 import { findPlans } from './planner.js'
 import { check, evaluate, search } from './search.js'
 import type { Options, Reader, Storage } from './types.js'
@@ -49,32 +36,6 @@ const handlers = {
   'holds.convert': 'convert',
   'holds.release': 'release',
 } satisfies Registry
-
-async function executeCommand(
-  tx: BookingWriter,
-  options: Options,
-  command: ReturnType<typeof parseCommand>,
-  details?: OperationDetails,
-): Promise<Receipt> {
-  const { actor, principal } = options
-  const { action, key, intent } = command
-  await tx.lockCommand(principal, key)
-  const prior = await tx.command(principal, key)
-  if (prior) {
-    requireThat(prior.intent === intent, 'key_reused', 409)
-    if (details) details.replayed = true
-    return prior.receipt
-  }
-
-  if (options.maxActivePerOwner) await tx.lockKey('owner', actor)
-  const { claim, receipt, now } = await applyCommand(tx, options, command)
-  await tx.save(claim)
-  await tx.record(principal, key, { intent, receipt })
-  const event = { ...receipt, principal, eventId: id(options.newId()), action, occurredAt: now }
-  await tx.enqueue(event)
-  if (options.outbox) await scheduleDeliveries(tx, options.outbox, event)
-  return receipt
-}
 
 export function bindOperations(
   storage: Storage,

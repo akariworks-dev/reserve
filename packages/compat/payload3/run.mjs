@@ -17,8 +17,8 @@ await mkdir('dist/payload', { recursive: true })
 for (const file of ['visit.ts', 'payload.ts']) {
   await cp('../../examples/checkout/' + file, 'dist/examples/checkout/' + file)
 }
-await cp('../../payload/request.js', 'dist/payload/request.js')
-for (const file of ['payload.test.js','payload-series.js','payload-waitlist.js','payload.js','payload-consumer.ts','tsconfig.json','tsconfig.payload.json',
+for (const file of ['request.js', 'request.d.ts', 'owned.js', 'owned.d.ts']) await cp('../../payload/' + file, 'dist/payload/' + file)
+for (const file of ['payload.test.js','payload-series.js','payload-waitlist.js','payload.js','payload-consumer.ts','payload-transport.ts','tsconfig.json','tsconfig.payload.json',
   'fixtures.js','transaction-lifetime.ts','series-occupancy.ts','outbox-recovery.ts','intent-payload.js','loopback.js','command-lock.js','postgres-lock.ts']) {
   await cp('../../contract/' + file, 'dist/contract/' + file)
 }

@@ -1,4 +1,4 @@
-import type { MoveInput, BookingPlan, Receipt } from '@akariworks/reserve-contracts'
+import type { MoveInput, Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesShift } from '@akariworks/reserve-contracts/series'
 import type { Reader, Transaction } from '@akariworks/reserve/storage'
 import type { prepareSeriesRequest } from '@akariworks/reserve/series-support'
@@ -21,14 +21,13 @@ export function normalizeShift(input: SeriesShift): Required<SeriesShift> {
 
 export function moveResolver(timeZone: string, shift: Required<SeriesShift>, now: number) {
   const resolve = localStartResolver(timeZone, shift.time, shift.fold)
-  return (plan: BookingPlan, index: number) => {
-    const start = Math.min(...plan.steps.map(step => Date.parse(step.startTime)))
+  return (start: number, index: number) => {
     const day = getDayKeyInTimezone(new Date(start), timeZone)
     const startTime = resolve(addDaysToDayKey(day, shift.days), index)
     const destination = Date.parse(startTime)
     if (destination === start) return
     requireThat(destination > now, 'past_start', 409)
-    return { start, startTime }
+    return { start, startTime, destination }
   }
 }
 

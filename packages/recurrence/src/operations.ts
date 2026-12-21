@@ -4,6 +4,7 @@ import type {
 } from '@akariworks/reserve-contracts/series'
 import type { Edit, executeSeries, SeriesJournal } from './adapter.js'
 import { randomUUID } from 'node:crypto'
+import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import { effectiveStatus } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { prepareSeriesRequest, shiftPlan } from '@akariworks/reserve/series-support'
@@ -16,8 +17,12 @@ type Request = ReturnType<typeof seriesContext>
 type Input<K extends keyof SeriesApi> = Parameters<SeriesApi[K]>[0]
 type Result<K extends keyof SeriesApi> = Awaited<ReturnType<SeriesApi[K]>>
 type Target = CancellationPreview['command']['targets'][number]
-type Move = SeriesMovePreview['command']['targets'][number] & { id: string; start: number }
+type Move = SeriesMovePreview['command']['targets'][number] & { id: string; start: number; destination: number }
 type Loaded = Awaited<ReturnType<typeof loadSeries>>
+
+function validateEdit<K extends 'changeOccurrence' | 'cancel' | 'reschedule' | 'previewMove'>(name: K, input: Input<K>) {
+  seriesOperations.find(route => route.name === name)!.validate(input)
+}
 
 function seriesContext(options: Context) {
   id(options.scope)
@@ -27,6 +32,7 @@ function seriesContext(options: Context) {
 export async function createSeries(options: Context, input: Input<'create'>): ReturnType<SeriesApi['create']> {
   const ctx = seriesContext(options)
   const { transaction, timezone, offering, api, clock } = ctx
+  // Native creation checks the key before nested rule fields. HTTP checks both field sets first.
   fields(input, ['key', 'rule', 'plan', 'autoAssign', 'sameAssignee'])
   const key = id(input.key)
   fields(input.rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
@@ -119,7 +125,7 @@ async function seriesView({ intent, receipt, revision, baseline }: Loaded, booki
 }
 
 export async function changeOccurrence(options: Context, input: Input<'changeOccurrence'>): ReturnType<SeriesApi['changeOccurrence']> {
-  fields(input, ['seriesId', 'key', 'index', 'revision', 'bookingRevision', 'action', 'startTime'])
+  validateEdit('changeOccurrence', input)
   const { seriesId, index, revision, bookingRevision, action } = input
   const key = id(input.key)
   requireThat(Number.isInteger(index) && index >= 0 && index < 100, 'invalid_index')
@@ -183,13 +189,16 @@ function isException(original: Receipt, booking: BookingView) {
   return booking.revision > original.revision + confirmation
 }
 
-function eligiblePlan(booking: BookingView, exception: boolean, now: number) {
+function eligibleStart(booking: BookingView, exception: boolean, now: number) {
   requireThat(Number.isSafeInteger(now), 'invalid_clock')
   if (booking.status === 'cancelled' || booking.status === 'expired') return booking.status
   if (exception) return 'exception'
   requireThat(booking.plan?.steps.length, 'plan_required', 409)
-  if (booking.plan.steps.some(step => Date.parse(step.startTime) <= now)) return 'started'
-  return booking.plan
+  // Step order is part of the command intent, not necessarily chronological.
+  let start = Infinity
+  for (const step of booking.plan.steps) start = Math.min(start, Date.parse(step.startTime))
+  requireThat(Number.isFinite(start), 'plan_required', 409)
+  return start <= now ? 'started' : start
 }
 
 export async function previewCancellation(options: Context, { seriesId, fromIndex = 0 }: Input<'previewCancellation'>): ReturnType<SeriesApi['previewCancellation']> {
@@ -207,15 +216,15 @@ function selectRange(series: SeriesView, fromIndex: number, now: number, shift?:
   const moves: Move[] = []
   for (const { index, booking, exception } of series.occurrences) {
     if (index < fromIndex) continue
-    const plan = eligiblePlan(booking, exception, now)
-    if (typeof plan === 'string') {
-      skipped.push({ index, reason: plan })
+    const start = eligibleStart(booking, exception, now)
+    if (typeof start === 'string') {
+      skipped.push({ index, reason: start })
       continue
     }
     const target = { index, revision: booking.revision }
     if (!resolve) targets.push(target)
     else {
-      const move = resolve(plan, index)
+      const move = resolve(start, index)
       if (move) moves.push({ ...target, id: booking.id, ...move })
       else skipped.push({ index, reason: 'unchanged' })
     }
@@ -224,8 +233,7 @@ function selectRange(series: SeriesView, fromIndex: number, now: number, shift?:
 }
 
 function batchCommand(input: Input<'cancel' | 'reschedule'>, moving: boolean) {
-  const keys = ['seriesId', 'key', 'revision', 'fromIndex', 'targets']
-  fields(input, moving ? [...keys, 'shift'] : keys)
+  validateEdit(moving ? 'reschedule' : 'cancel', input)
   const { seriesId, revision, fromIndex = 0 } = input
   const key = id(input.key)
   requireThat(Number.isSafeInteger(revision) && revision > 0, 'invalid_revision')
@@ -281,14 +289,14 @@ export async function cancelSeries(options: Context, input: Input<'cancel'>): Re
       try {
         const booking = await bookings.get({ id: original.id })
         const target = targets[occurrences.length]
-        const plan = eligiblePlan(booking, isException(series.baseline.get(index) ?? original, booking), ctx.clock())
-        if (typeof plan === 'string') {
+        const start = eligibleStart(booking, isException(series.baseline.get(index) ?? original, booking), ctx.clock())
+        if (typeof start === 'string') {
           requireThat(target?.index !== index, 'stale_revision', 409)
           continue
         }
         requireThat(target?.index === index && target.revision === booking.revision, 'stale_revision', 409)
         const receipt = await bookings.cancel({ id: booking.id, revision: booking.revision, key: randomUUID() })
-        for (const step of plan.steps) earliest = Math.min(earliest, Date.parse(step.startTime))
+        earliest = Math.min(earliest, start)
         occurrences.push({ index, receipt })
       } catch (error) {
         if (error instanceof ReservationError) Object.assign(error, { occurrence: index })
@@ -302,7 +310,7 @@ export async function cancelSeries(options: Context, input: Input<'cancel'>): Re
 }
 
 export async function previewSeriesMove(options: Context, input: Input<'previewMove'>): ReturnType<SeriesApi['previewMove']> {
-  fields(input, ['seriesId', 'fromIndex', 'shift'])
+  validateEdit('previewMove', input)
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
   const ctx = seriesContext(options)
@@ -328,9 +336,9 @@ export async function previewSeriesMove(options: Context, input: Input<'previewM
     // Preserve earlier conflicts when later waits cross a deadline.
     const finished = ctx.clock()
     const occurrences: SeriesMovePreview['occurrences'] = proposals.map((proposal, i) => {
-      const { index, startTime, start } = moves[i]
+      const { index, startTime, start, destination } = moves[i]
       const reason = typeof proposal === 'string' ? proposal :
-        deadlineIssue(finished, settings.rescheduleNoticeMinutes, start, Date.parse(startTime)) ??
+        deadlineIssue(finished, settings.rescheduleNoticeMinutes, start, destination) ??
         (effectiveStatus(proposal, finished) === 'expired' ? 'pending_expired' : undefined)
       return reason ? { index, startTime, available: false, reason } : { index, startTime, available: true }
     })
@@ -366,7 +374,7 @@ export async function rescheduleSeries(options: Context, input: Input<'reschedul
       }
     }
     const earliest = Math.min(...moves.map(move => move.start))
-    const destination = Math.min(...moves.map(move => Date.parse(move.startTime)))
+    const destination = Math.min(...moves.map(move => move.destination))
     return { result: { ...next, occurrences }, verify: batchDeadline(ctx, 'reschedule', earliest, destination, occurrences) }
   })
 }

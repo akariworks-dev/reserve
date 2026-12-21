@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { initTransaction, killTransaction } from 'payload'
+import { payloadTransport } from './payload-transport.ts'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
-import { localRequest } from '../payload/request.js'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const collectionPrefix = 'calendar-v2'
@@ -24,23 +23,13 @@ export async function testWaitlist(payload, layout) {
       fetch: async (_, { body }) => { sent.push(JSON.parse(body).event); return new Response(null, { status: 204 }) } } })
   await createPayloadStorage(payload, options).seed(catalog())
   const owner = { scope, principal: 'customer' }
-  const client = (user, req = {}) => createWaitlistClient({
-    fetch: (url, init) => endpoints.find(e => '/api' + e.path === url).handler(Object.assign(req,
-      { payload, user, headers: new Headers(init.headers), json: async () => JSON.parse(init.body) })),
-  })
+  const client = (user, rollback) => createWaitlistClient(payloadTransport(payload, endpoints, user, rollback))
   const sdk = client(owner)
   const input = { key: 'join', window: { from: '2032-01-05T09:00Z', to: '2032-01-05T11:00Z',
     serviceId: 'visit', resourceIds: ['staff0'] } }
   await assert.rejects(client(null).join(input), { status: 401 })
   await assert.rejects(sdk.join({ ...input, priority: 1 }), { status: 400 })
-  const req = await localRequest(payload)
-  await initTransaction(req)
-  let rolledBack
-  try {
-    rolledBack = await client(owner, req).join(input)
-  } finally {
-    await killTransaction(req)
-  }
+  const rolledBack = await client(owner, true).join(input)
   await assert.rejects(sdk.get({ entryId: rolledBack.entryId }), { status: 404 })
   const joined = await sdk.join(input)
   assert.deepEqual(await sdk.join(input), joined)
@@ -52,16 +41,11 @@ export async function testWaitlist(payload, layout) {
   const second = await worker.poll({ after: first.after })
   assert.deepEqual([...first.errors, ...second.errors], [])
   assert.equal(first.offers.length + second.offers.length, 2)
-  const offer = await sdk.get({ entryId })
+  const [offer, other] = await Promise.all([sdk.get({ entryId }), sdk.get({ entryId: later.entryId })])
+  assert.deepEqual([offer.entryId, other.entryId], [entryId, later.entryId])
   assert.equal(offer.status, 'offered')
   const accept = { entryId, revision: offer.revision, key: 'accept' }
-  const checkout = await localRequest(payload)
-  await initTransaction(checkout)
-  try {
-    await client(owner, checkout).accept(accept)
-  } finally {
-    await killTransaction(checkout)
-  }
+  await client(owner, true).accept(accept)
   assert.equal((await sdk.get({ entryId })).status, 'offered')
   const [a,b] = await Promise.all([sdk.accept(accept), sdk.accept(accept)])
   assert.deepEqual(a, b)
