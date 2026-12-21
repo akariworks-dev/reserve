@@ -3,10 +3,9 @@ import { ReservationError } from '@akariworks/reserve/storage'
 
 export type Work<T> = (client: PoolClient, usable: () => boolean, fail: (error: unknown) => void) => Promise<T>
 
-export async function checkout<T>(pool: Pool, work: Work<T>): Promise<T> {
-  const client = await pool.connect()
-  let active = false
-  let discard = false
+export function session(client: PoolClient) {
+  let state: 'unknown' | 'active' | 'done' = 'unknown'
+  let broken = false
   let failure: { error: unknown } | undefined
   function fail(error: unknown) {
     failure ??= { error }
@@ -18,35 +17,49 @@ export async function checkout<T>(pool: Pool, work: Work<T>): Promise<T> {
   // out, the client can also emit an error between two awaited statements.
   function disconnected(error: Error) {
     fail(error)
-    discard = true
+    broken = true
   }
   client.on('error', disconnected)
-  try {
-    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
-    checkFailure()
-    active = true
-    const usable = () => active && !failure
-    const result = await work(client, usable, fail)
-    checkFailure()
-    active = false
-    const end = await client.query('COMMIT')
-    if (end.command !== 'COMMIT') throw new ReservationError('transaction_lost', 503)
-    return result
-  } catch (error) {
-    // A failed BEGIN or ambiguous COMMIT leaves the session unsafe to reuse.
-    // Only attempt rollback for a live transaction, preserving the first error.
-    if (!active) discard = true
-    active = false
-    if (!discard) {
-      try {
-        await client.query('ROLLBACK')
-      } catch {
-        discard = true
+  return {
+    client, fail, checkFailure,
+    usable: () => state === 'active' && !failure,
+    async begin() {
+      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
+      state = 'active'
+    },
+    async commit() {
+      checkFailure()
+      // Never roll back or reuse a client after an ambiguous COMMIT.
+      state = 'unknown'
+      const end = await client.query('COMMIT')
+      if (end.command !== 'COMMIT') throw new ReservationError('transaction_lost', 503)
+      state = 'done'
+    },
+    async close() {
+      if (state === 'active' && !broken) {
+        state = 'unknown'
+        try {
+          const end = await client.query('ROLLBACK')
+          if (end.command === 'ROLLBACK') state = 'done'
+        } catch {
+          // Preserve the original failure and evict this session.
+        }
       }
-    }
-    throw error
+      client.removeListener('error', disconnected)
+      client.release(broken || state !== 'done')
+    },
+  }
+}
+
+export async function checkout<T>(pool: Pool, work: Work<T>): Promise<T> {
+  const tx = session(await pool.connect())
+  try {
+    await tx.begin()
+    tx.checkFailure()
+    const result = await work(tx.client, tx.usable, tx.fail)
+    await tx.commit()
+    return result
   } finally {
-    client.removeListener('error', disconnected)
-    client.release(discard)
+    await tx.close()
   }
 }

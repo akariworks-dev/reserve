@@ -38,7 +38,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - name: Pack standalone archives with npm 12
-        run: npm exec --yes --package=npm@12.2.3 -- npm run pack:local
+        run: npm exec --yes --package=npm@12.2.3 -- npm run pack:checked
       - name: Verify the standalone archive checksums
         run: cd dist && sha256sum --check SHA256SUMS
       - name: Restore PostgreSQL and verify series, checkout and delivery
@@ -50,7 +50,7 @@ jobs:
         run: npm run test:postgres -- contract/payload.test.js
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
-      - run: npm run benchmark
+      - run: node contract/benchmark.js
       - name: Prepare a new release candidate on main
         id: candidate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

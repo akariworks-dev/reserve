@@ -75,6 +75,21 @@ type Entry = {
   binding: Readonly<Binding>
   published: number
   snapshot?: CalendarSnapshot
+  retryController?: AbortController
+}
+
+function waitForRetry(entry: Entry, delay: number) {
+  entry.retryController ??= new AbortController()
+  const { signal } = entry.retryController
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(finish, delay)
+    function finish() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    signal.addEventListener('abort', finish)
+  })
 }
 
 function available(condition: unknown): asserts condition {
@@ -102,6 +117,13 @@ export function createCalendarStore(options: {
       return entry
   }
 
+  function revoke(binding: Binding) {
+    const entry = lookup(binding)
+    if (!entry) return
+    entries.delete(key(binding))
+    entry.retryController?.abort()
+  }
+
   return {
     bind(input) {
       const { scope, bindingId, code, resource, maxAgeMs } = input
@@ -110,12 +132,12 @@ export function createCalendarStore(options: {
         available(typeof id === 'string' && id.trim())
       available(Number.isSafeInteger(maxAgeMs) && maxAgeMs >= 0)
       if (lookup(binding)) return
-      available(entries.get(key(binding))?.binding.bindingId !== bindingId)
+      const previous = entries.get(key(binding))
+      available(previous?.binding.bindingId !== bindingId)
       entries.set(key(binding), { binding, published: 0 })
+      previous?.retryController?.abort()
     },
-    revoke(binding) {
-      if (lookup(binding)) entries.delete(key(binding))
-    },
+    revoke,
     read(binding) {
       const snapshot = lookup(binding)?.snapshot
       if (!snapshot) return
@@ -151,14 +173,15 @@ export function createCalendarStore(options: {
         available(page && typeof page === 'object')
         if ('revoked' in page) {
           available(page.revoked === true)
-          entries.delete(key(binding))
+          if (current()) revoke(binding)
           return false
         }
         if ('retryAfterMs' in page) {
           const delay = page.retryAfterMs
           available(remaining-- > 0 && Number.isSafeInteger(delay) && delay >= 0 && delay <= 2147483647)
           available(clock() + delay <= asOf + binding.maxAgeMs)
-          await new Promise(resolve => setTimeout(resolve, delay))
+          if (!current()) return false
+          await waitForRetry(entry, delay)
           continue
         }
         available(page.coverage?.from === from && page.coverage.to === to)

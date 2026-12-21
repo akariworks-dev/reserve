@@ -165,7 +165,7 @@ function trial(tmp) {
   const checks = join(cwd, 'contract')
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
-  for (const file of ['postgres-lock.ts', 'extension-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
+  for (const file of ['postgres-setup.ts', 'postgres-lock.ts', 'extension-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
   copy(join(root, 'contract/transaction-lifetime.ts'), join(checks, 'transaction-lifetime.ts'))
   write(join(checks, 'outbox-recovery.ts'), migrate(read(join(root, 'contract/outbox-recovery.ts'))
     .replace('.drainOutbox!(', '.drainOutbox(')))
@@ -176,7 +176,7 @@ function trial(tmp) {
     const adapted = file === 'integrations.test.js' ? migrate(source) : source
     write(join(host, file), adapted.replaceAll("'./host.ts'", "'@akariworks/reserve'"))
   }
-  for (const file of ['fixtures', 'operation-scenario', 'postgres-setup', 'recurrence-postgres.test',
+  for (const file of ['fixtures', 'operation-scenario', 'recurrence-postgres.test',
     'recurrence-availability.test', 'recurrence-preview.test', 'recurrence-http.test', 'waitlist.test',
     'payload.test', 'payload', 'payload-series', 'payload-waitlist', 'command-lock', 'intent-payload',
     'loopback']) {

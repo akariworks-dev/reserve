@@ -1,13 +1,12 @@
 import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
-import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
+import { storageChecks } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
 import { localRequest, transactions } from '../payload/request.js'
-import { verifyStorage } from '@akariworks/reserve-testing'
 import { visits } from './fixtures.js'
-import { commitTransaction, initTransaction, killTransaction } from 'payload'
+import { commitTransaction, initTransaction, killTransaction, ValidationError } from 'payload'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReservationEngine, createReserve } from '@akariworks/reserve'
@@ -82,6 +81,26 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       }
     } finally {
       if (pg && payload.db.sessions[other]) await payload.db.rollbackTransaction(other)
+    }
+  })
+  await t.test('catalog inserts preserve unrelated Payload validation errors', async t => {
+    const storage = createPayloadStorage(payload, { scope: randomUUID() })
+    const collection = 'reserve-services'
+    const hooks = payload.collections[collection].config.hooks
+    const original = hooks.beforeChange
+    t.after(() => { hooks.beforeChange = original })
+    const field = { path: 'identity', message: 'invalid' }
+    const constraint = { ...field, tableName: 'reserve_services' }
+    for (const data of [
+      { collection, errors: [field] },
+      { collection, errors: [{ ...constraint, path: 'ref' }] },
+      { collection, errors: [constraint, field] },
+      { collection: 'other', errors: [constraint] },
+    ]) {
+      const error = new ValidationError(data)
+      hooks.beforeChange = [() => { throw error }]
+      await assert.rejects(storage.transaction(tx => tx.insertCatalog('services', catalog().services[0])),
+        reason => reason === error)
     }
   })
   await t.test('unfinished writes fail the callback before Payload or the host can commit', async t => {
@@ -366,17 +385,14 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       const open = () => createPayloadStorage(payload, { scope, layout, serialize: !pg })
       await verifyOutboxRecovery(scope, open(), open())
     })
-    await t.test(layout + ' transaction lifetime', () =>
-      verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
-    await t.test(layout + ' journal conflicts', () =>
-      verifyJournalConflicts(createPayloadStorage(payload, { scope: randomUUID(), layout })))
+    for (const [name, check] of storageChecks) {
+      await t.test(layout + ' ' + name, () =>
+        check(createPayloadStorage(payload, { scope: randomUUID(), serialize: !pg, layout })))
+    }
     await t.test(layout + ' series occupancy', () => {
       const store = createPayloadStorage(payload, { scope: randomUUID(), layout, serialize: !pg })
       return verifySeriesOccupancy(store, work => store.seriesTransaction('owner', true, work))
     })
-    await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
-      scope: scope + '-contract', serialize: !pg, layout,
-    })))
     await t.test(layout + ' locks only scoped catalog rows and rejects incompatible layouts', async () => {
       const isolated = createPayloadStorage(payload, { scope: scope + '-isolated', layout })
       const other = catalog()

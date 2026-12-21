@@ -1,5 +1,5 @@
 import { behindLegacyLock } from './extension-lock.ts'
-import { installTestPostgres } from './postgres-setup.js'
+import { installTestPostgres } from './postgres-setup.ts'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

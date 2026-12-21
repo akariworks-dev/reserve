@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage } from '../../contract/fixtures.js'
-import { installTestPostgres } from '../../contract/postgres-setup.js'
+import { installTestPostgres } from '../../contract/postgres-setup.ts'
 import { checkout } from './example.ts'
 
 const url = process.env.RESERVE_TEST_PG

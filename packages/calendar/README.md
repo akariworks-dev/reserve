@@ -56,6 +56,8 @@ An external busy interval blocks the full resource quantity.
   adapter. Thrown errors propagate and preserve the original expiry.
 - Return { revoked: true } or call revoke(binding) to invalidate access. Rotate
   bindingId and bind the replacement when a calendar, account or mapping changes.
+  The in-memory store cancels pending retry timers on revocation or replacement.
+  A provider call already in progress still needs its own timeout.
 - refresh resolves true on publication and false after revocation or supersession.
   A partial import never replaces the previous snapshot. For a complete batch
   from an existing sync job, use toSnapshot(binding, batch) with its original asOf.

@@ -14,6 +14,8 @@
     "../examples/checkout/native.ts",
     "../examples/clinic/series-memory.ts",
     "transaction-lifetime.ts",
+    "*.test.ts",
+    "postgres-setup.ts",
     "postgres-lock.ts",
     "postgres-boundary.ts",
     "postgres-faults.ts",

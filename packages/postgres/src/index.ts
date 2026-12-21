@@ -61,13 +61,13 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
       return await work({
         client,
         storage(scope) {
-          const query = scoped(client, scope, usable)
+          const query = scoped(client, scope)
           return {
             joined: true,
-            ...joinedReader(query, pending),
+            ...joinedReader(query, usable, pending),
             async transaction(run) {
               if (!usable()) throw new ReservationError('transaction_lost', 503)
-              const writer = openWriter(query, pending)
+              const writer = openWriter(query, usable, pending)
               writers++
               try {
                 const result = await run(writer.tx)

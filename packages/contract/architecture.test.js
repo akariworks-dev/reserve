@@ -1,12 +1,12 @@
 import { verifySeriesOccupancy } from './series-occupancy.ts'
-import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
+import { storageChecks } from './transaction-lifetime.ts'
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { capacityConflicts, createEventDispatcher, createReserve } from '@akariworks/reserve'
 import { operations } from '@akariworks/reserve-contracts'
 import { createReserveClient } from '@akariworks/reserve-sdk'
-import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
+import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
 const identity = { scope: 'alpha', principal: 'customer' }
@@ -162,25 +162,12 @@ test('SDK and engine expose exactly the operations in the browser contract', () 
   }
 })
 
-test('in-memory transaction lifetime', () => verifyTransactionLifetime(memoryStorage({ services: [], resources: [] })))
-test('in-memory journal conflicts', () => verifyJournalConflicts(memoryStorage({ services: [], resources: [] })))
+for (const [name, check] of storageChecks) {
+  test('in-memory ' + name, () => check(memoryStorage({ services: [], resources: [] })))
+}
 test('memory series occupancy', () => {
   const store = memoryStorage({ resources: [], services: [] })
   return verifySeriesOccupancy(store, work => store.transaction(work))
-})
-test('in-memory storage contract', () => verifyStorage(memoryStorage({ services: [], resources: [] })))
-
-test('memory rejects duplicate inserts and updates to missing catalog rows', async () => {
-  const seed = catalog()
-  const store = memoryStorage(seed)
-  for (const kind of ['services', 'resources']) {
-    const row = seed[kind][0]
-    const before = await store[kind]([row.id])
-    await assert.rejects(store.transaction(tx => tx.insertCatalog(kind, row)), { code: 'catalog_changed' })
-    await assert.rejects(store.transaction(tx => tx.updateCatalog(kind, { ...row, id: 'absent' })),
-      { code: 'catalog_changed' })
-    assert.deepEqual(await store[kind]([row.id, 'absent']), before)
-  }
 })
 
 test('a suspended enqueue prevents the entire memory transaction from committing', async () => {

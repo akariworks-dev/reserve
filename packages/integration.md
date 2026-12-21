@@ -214,7 +214,10 @@ initializes them on insert and leaves existing schedules unchanged. Use
 For optimistic catalog writes, read `catalogRevision` from the row and
 include it on update. Missing revisions on old seed rows count as zero.
 Omit the revision only for an authoritative, serialized catalog source.
-Conflicts must roll back. Refresh state before retrying concurrent updates.
+An outdated revision returns `stale_catalog` (409). A duplicate catalog
+insert or an update targeting a missing row returns `catalog_changed` (409)
+in the built-in adapters. Roll back the host transaction on either conflict.
+Refresh state before retrying concurrent updates.
 Use the host transaction for multi-step sync when needed.
 
 ### Resource rules

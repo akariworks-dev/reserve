@@ -42,6 +42,20 @@ export async function testPostgresFaults(t: TestContext, pool: Pool, url: string
     }
   }
 
+  await t.test('a caught host SQL failure cannot turn a rolled-back booking into success', async () => {
+    const request = await setup()
+    const book = input('aborted')
+    await assert.rejects(withPostgresTransaction(pool, async tx => {
+      const receipt = await reserve.inTransaction(tx).forRequest(request).bookings.create(book)
+      // The host catches the statement error. PostgreSQL answers COMMIT with ROLLBACK.
+      await assert.rejects(tx.client.query('SELECT 1 / 0'), { code: '22012' })
+      return receipt
+    }), { code: 'transaction_lost', status: 503 })
+    await counts(request.scope, 0)
+    await reserve.forRequest(request).bookings.create(book)
+    await counts(request.scope, 1)
+  })
+
   await t.test(
     'a dropped connection rolls back the complete checkout and its key can be retried',
     async () => {
