@@ -1103,6 +1103,24 @@ promotion updates the deadline. Watch sustained retries and blocked revisions al
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
 
+## Moving to 1.9.0
+
+The 1.9 development branch keeps the 1.8.1 schema and all 26 HTTP operations.
+Upgrade the Reserve packages together, including workers. No index rebuild
+or data backfill is required.
+
+- Custom adapters should return only requested resources from `busy()` with
+  positive integer units, valid half-open millisecond intervals and an optional
+  integer or null expiry. Invalid active rows fail with `invalid_occupancy` (503).
+  Read visit details from the claim. Memory and embedded Payload now return
+  only the five occupancy fields.
+- The generic storage reader still accepts one excluded ID. TypeScript mocks
+  of the native `withPostgresTransaction` context must also support a
+  `Set<string>` of excluded IDs for series moves.
+- Keep the original Payload session through JSON parsing, authorization and
+  checkout. A session switch can raise `transaction_lost`. The host remains
+  responsible for rolling back a transaction it opened.
+
 ## Moving to 1.8.1
 
 Upgrade all Reserve packages together. No schema or HTTP changes are required.

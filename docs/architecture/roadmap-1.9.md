@@ -5,6 +5,31 @@ and memory journal fixes shipped in [1.8.1](../../CHANGELOG.md#181).
 The [series changes](#series-occupancy) are under
 review for 1.9. The database schema and dependency graph are unchanged.
 
+## 1.9 release rehearsal
+
+We compared an isolated 1.9.0 build with an independent installation of
+1.8.1. All 27 entry points, 108 runtime exports and 26 routes were preserved.
+The planner matched in 480 cases (272 nonempty). The old SDK exercised 13
+HTTP operations and eight cross-client replays. PostgreSQL 16 and 19 covered
+upgrade and rollback, including conversion one millisecond before expiry.
+We also restored a PostgreSQL 16 dump on 19. See the
+[migration guide](../../packages/integration.md#moving-to-190) for custom
+storage and transaction requirements.
+
+Two issues were visible only outside the usual engine tests.
+
+- The demo imports capacity arithmetic directly from TypeScript. Keep that
+  module independent of installed Reserve packages. Validate adapter rows in
+  the claim status module instead. A website-only install passed the build,
+  local link checks and all 12 browser tests.
+- Ten of the eleven archives still advertised 1.8.1 after versioning.
+  Stable versioning now updates package README labels and installation
+  examples. Release candidates retain the stable instructions.
+
+The rehearsal passed 335 default tests and checksum checks for all eleven
+archives. The five skipped database checks ran separately. Measurements
+below refer to the individual changes at the time they were made.
+
 ## Inventory
 
 Count tracked files under packages at the tag, including comments and blank
