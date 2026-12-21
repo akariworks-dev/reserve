@@ -1,5 +1,12 @@
 # @akariworks/reserve-postgres
 
+## 1.9.2
+
+### Patch Changes
+
+- f6d3918: Wait for pending Reserve SQL before rolling back a host transaction that returns early. Reject unfinished joined reads as well as writes.
+  - @akariworks/reserve@1.9.2
+
 ## 1.9.1
 
 ### Patch Changes

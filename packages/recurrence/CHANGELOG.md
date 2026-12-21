@@ -1,5 +1,14 @@
 # @akariworks/reserve-recurrence
 
+## 1.9.2
+
+### Patch Changes
+
+- Updated dependencies [f6d3918]
+  - @akariworks/reserve-postgres@1.9.2
+  - @akariworks/reserve-contracts@1.9.2
+  - @akariworks/reserve@1.9.2
+
 ## 1.9.1
 
 ### Patch Changes
