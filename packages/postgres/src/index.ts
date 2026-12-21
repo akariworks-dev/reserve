@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { ReservationError, type Storage } from '@akariworks/reserve/storage'
 import { checkout } from './checkout.js'
-import { openWriter, reader, scoped, type SeriesReader } from './queries.js'
+import { joinedReader, openWriter, reader, scoped, type SeriesReader } from './queries.js'
 
 // Run explicitly during provisioning. These tables are independent of Payload.
 export async function installPostgres(pool: Pool | PoolClient): Promise<void> {
@@ -54,7 +54,8 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
 }) => Promise<T>): Promise<T> {
   return checkout(pool, async (client, connected, fail) => {
     let open = true
-    let pending = 0
+    let writers = 0
+    const pending = new Set<Promise<unknown>>()
     const usable = () => open && connected()
     try {
       return await work({
@@ -63,11 +64,11 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
           const query = scoped(client, scope, usable)
           return {
             joined: true,
-            ...reader(query),
+            ...joinedReader(query, pending),
             async transaction(run) {
               if (!usable()) throw new ReservationError('transaction_lost', 503)
-              const writer = openWriter(query)
-              pending++
+              const writer = openWriter(query, pending)
+              writers++
               try {
                 const result = await run(writer.tx)
                 writer.check()
@@ -79,7 +80,7 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
               } finally {
                 const draining = writer.close()
                 if (draining) await draining
-                pending--
+                writers--
               }
             },
           }
@@ -89,7 +90,9 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
       open = false
       // A host returning while a joined callback is suspended can otherwise
       // commit a claim or receipt before its event and deliveries are written.
-      if (pending) fail(new ReservationError('transaction_lost', 503))
+      if (writers || pending.size) fail(new ReservationError('transaction_lost', 503))
+      // Drain issued SQL, never an arbitrary host callback suspended between queries.
+      if (pending.size) await Promise.allSettled(pending)
     }
   })
 }

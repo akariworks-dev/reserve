@@ -124,6 +124,12 @@ that callback ends, even if the host keeps the session open. Start a new
 storage callback on the same host binding for the next command. These checks
 cannot track detached host queries or work that has not entered storage yet.
 
+On the development branch, a PostgreSQL host callback that returns while
+Reserve SQL is pending also rolls back with `transaction_lost`. This includes
+reads through joined storage. The adapter closes access to new queries and
+waits for issued operations to settle before rollback. Await your own
+`tx.client.query` calls separately. The adapter cannot track raw client use.
+
 With Payload, use the writer only inside its storage callback, even when
 the host request remains active. Await all writes and propagate errors to
 the owner of the transaction. If the host opened the session, it must roll
