@@ -137,6 +137,13 @@ back on failure. Keep collection hooks bounded and independent of commit
 or rollback. Waiting for the enclosing transaction in a hook can deadlock
 the checkout.
 
+Keep `req.payload` and `req.transactionID` intact throughout Local API
+calls. On the development branch the adapter rechecks the original
+session before each Local API mutation, including consecutive indexed
+allocation writes. A session change can fail a command with
+`transaction_lost`. If the host owns the transaction, roll back the
+original session before retrying with the same command key.
+
 If the connection drops during `COMMIT`, PostgreSQL may have saved the
 entire checkout even though the helper rejected. Retry the whole checkout
 in a fresh transaction with the same scope, principal, command key and

@@ -89,7 +89,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     // Dynamic prefixed slugs have no generated host collection type.
     return docs as Row[]
   }
-  async function removeAllocations(ref: string, count: number) {
+  const removeAllocations = checked(async (ref: string, count: number) => {
     const collection = names.allocations
     const inconsistent = () => new ReservationError('inconsistent_allocations', 503)
     // Keep host collection hooks on the Local API. Payload 3 fans bulk deletes
@@ -97,7 +97,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     if (hasHooks(payload.collections[collection].config)) {
       const rows = await find<{ id: string | number }>(collection, { claimRef: equals(ref) })
       if (rows.length !== count) throw inconsistent()
-      for (const { id } of rows) await payload.delete({ ...local, collection, id })
+      for (const { id } of rows) await remove(collection, id)
       return
     }
     // The default derived index needs one scoped statement on the locked session.
@@ -113,20 +113,25 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       ? tx.delete(table).where(where).returning(columns)
       : tx.delete(table).where(where).returning(columns))
     if (removed.length !== count) throw inconsistent()
-  }
+  })
   async function one<Row>(collection: string, key: string): Promise<Row | undefined> {
     return (await find<Row>(collection, { identity: equals(key) }))[0]
   }
-  function create(collection: string, data: object) {
-    return payload.create({ ...local, collection, data: { ...data, scope } })
-  }
+  // A preceding Local API call can run hooks that replace or clear the
+  // request session. Recheck at each mutation, including each allocation.
+  const create = checked((collection: string, data: object) =>
+    payload.create({ ...local, collection, data: { ...data, scope } }))
+  const update = checked((collection: string, id: string | number, data: object) =>
+    payload.update({ ...local, collection, id, data }))
+  const remove = checked((collection: string, id: string | number) =>
+    payload.delete({ ...local, collection, id }))
   // The journal can outlive the method that created it. Check the original
   // request again on every call into the Local API.
   function journalRows(collection: string) {
     return {
       identity: (...parts: (string | number)[]) => identity(scope, ...parts),
-      insert: checked((data: object) => create(collection, data)),
-      update: checked((id: string | number, data: object) => payload.update({ ...local, collection, id, data })),
+      insert: (data: object) => create(collection, data),
+      update: (id: string | number, data: object) => update(collection, id, data),
     }
   }
   async function catalog<K extends keyof Catalog>(kind: K, ids: string[]) {
@@ -286,7 +291,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
         jobRevision: job?.revision ?? null,
         dueAt: job?.dueAt ?? null,
       }
-      if (row) await payload.update({ ...local, collection: names.deliveries, id: row.id, data })
+      if (row) await update(names.deliveries, row.id, data)
       else await create(names.deliveries, { identity: hash, ...data })
     },
     async lock(resources, services, editing = false) {
@@ -314,7 +319,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       } else {
         const previous = await getClaim(ref)
         if (previous?.body.revision !== body.revision - 1) throw new ReservationError('stale_revision', 409)
-        await payload.update({ ...local, collection: names.claims, id: previous.id, data })
+        await update(names.claims, previous.id, data)
         if (layout === 'indexed') {
           await removeAllocations(ref, previous.body.lines.length)
         }
@@ -340,13 +345,13 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
         throw new ReservationError('stale_schedule', 409)
       }
       const body = { ...row.body, schedules, scheduleRevision: revision + 1 }
-      await payload.update({ ...local, collection: names.resources, id: row.id, data: { body } })
+      await update(names.resources, row.id, { body })
       return body.scheduleRevision
     },
     async updateCatalog(kind, body) {
       const row = await one<CatalogDoc<typeof kind>>(names[kind], identity(scope, body.id))
       if (!row || row.layout !== layout) throw new ReservationError('catalog_changed', 409)
-      await payload.update({ ...local, collection: names[kind], id: row.id, data: { body } })
+      await update(names[kind], row.id, { body })
     },
     async insertCatalog(kind, body) {
       await create(names[kind], { identity: identity(scope, body.id), ref: body.id, layout, body })
