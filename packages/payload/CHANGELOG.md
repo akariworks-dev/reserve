@@ -1,5 +1,24 @@
 # @akariworks/reserve-payload
 
+## 1.9.0
+
+### Patch Changes
+
+- b70da18: Return only the five occupancy fields from memory, embedded Payload and proposed series allocations. Consumers that used undocumented visit details from `busy()` should read the claim instead.
+- 67cf86b: Keep rollback bound to the transaction opened by Reserve if a Payload hook clears or replaces the request transaction ID. Leave the replacement transaction untouched.
+
+  Bind booking, series and waitlist routes to the host session present at handler entry. Reject a session switch during JSON parsing or authorization with `transaction_lost`.
+
+- Updated dependencies [b70da18]
+- Updated dependencies [80ea63e]
+- Updated dependencies [767553d]
+- Updated dependencies [1d7fba0]
+- Updated dependencies [add6fb5]
+  - @akariworks/reserve-recurrence@1.9.0
+  - @akariworks/reserve@1.9.0
+  - @akariworks/reserve-waitlist@1.9.0
+  - @akariworks/reserve-contracts@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes

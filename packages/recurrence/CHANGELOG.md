@@ -1,5 +1,19 @@
 # @akariworks/reserve-recurrence
 
+## 1.9.0
+
+### Patch Changes
+
+- b70da18: Return only the five occupancy fields from memory, embedded Payload and proposed series allocations. Consumers that used undocumented visit details from `busy()` should read the claim instead.
+- 1d7fba0: Allow the scoped reader returned by `withPostgresTransaction` to exclude a set of visit IDs in `busy`. Series moves now reuse the native reader for occupancy and expiry checks. Custom storage adapters retain the single-ID contract.
+- add6fb5: Share proposed occupancy between the series creation and move preview implementations. Count each allocation once when a resource ID occurs more than once in a lookup.
+- Updated dependencies [80ea63e]
+- Updated dependencies [767553d]
+- Updated dependencies [1d7fba0]
+  - @akariworks/reserve@1.9.0
+  - @akariworks/reserve-postgres@1.9.0
+  - @akariworks/reserve-contracts@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes

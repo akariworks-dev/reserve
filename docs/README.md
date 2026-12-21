@@ -4,13 +4,13 @@ Reserve is a headless TypeScript booking engine. Your application supplies ident
 
 | Channel | Use it for |
 | --- | --- |
-| Stable · 1.8.1 | [Install from npm](../packages/integration.md#install-the-reserve-packages) and build a booking flow |
-| Experimental · 1.8.1 | [Google Calendar and Outlook](../packages/integration.md#calendar-preview) |
-| Experimental · 1.8.1 | [Payload 3 support](./payload.md) in the shared adapter |
-| Stable · 1.8.1 | [Waitlists](../packages/waitlist/README.md) with timed offers and signed webhooks |
-| Stable · 1.8.1 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
+| Stable · 1.9.0 | [Install from npm](../packages/integration.md#install-the-reserve-packages) and build a booking flow |
+| Experimental · 1.9.0 | [Google Calendar and Outlook](../packages/integration.md#calendar-preview) |
+| Experimental · 1.9.0 | [Payload 3 support](./payload.md) in the shared adapter |
+| Stable · 1.9.0 | [Waitlists](../packages/waitlist/README.md) with timed offers and signed webhooks |
+| Stable · 1.9.0 | [Recurring bookings](./recurrence.md) with PostgreSQL or Payload, including individual exceptions |
 
-The [1.8.1 upgrade guide](../packages/integration.md#moving-to-181) covers joined PostgreSQL transactions and memory journal uniqueness.
+The [1.9.0 upgrade guide](../packages/integration.md#moving-to-190) covers custom occupancy readers, PostgreSQL transaction mocks and Payload sessions.
 
 ## Build a booking flow
 
@@ -20,4 +20,4 @@ The [1.8.1 upgrade guide](../packages/integration.md#moving-to-181) covers joine
 4. Connect the [SDK](./rest-api.md) and [deliver committed events](../packages/integration.md#consume-committed-events).
 5. Review [Metrics](../packages/integration.md#observe-decisions-and-deliveries) and the [production checklist](./production.md).
 
-Moving an existing installation? Read the [upgrade notes](../packages/integration.md#moving-to-181) or the [legacy migration guide](./legacy.md).
+Moving an existing installation? Read the [upgrade notes](../packages/integration.md#moving-to-190) or the [legacy migration guide](./legacy.md).

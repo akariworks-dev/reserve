@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md).
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.8.1`.
+The stable engine and its ten companion packages share version `1.9.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.8.1 @akariworks/reserve-postgres@1.8.1 pg@8
+npm install @akariworks/reserve@1.9.0 @akariworks/reserve-postgres@1.9.0 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.8.1
+npm install @akariworks/reserve-sdk@1.9.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ Use one of the [supported versions](./payload/README.md) with a matching databas
 
 ### Build from source
 
-For the 1.8.1 source, use the [reserve-v1.8.1 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.8.1).
+For the 1.9.0 source, use the [reserve-v1.9.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.0).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.1.tgz ./vendor/akariworks-reserve-1.8.1.tgz ./vendor/akariworks-reserve-postgres-1.8.1.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.0.tgz ./vendor/akariworks-reserve-1.9.0.tgz ./vendor/akariworks-reserve-postgres-1.9.0.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.1.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.8.1 @akariworks/reserve-calendar@1.8.1 @akariworks/reserve-postgres@1.8.1
+npm install pg@8 @akariworks/reserve@1.9.0 @akariworks/reserve-calendar@1.9.0 @akariworks/reserve-postgres@1.9.0
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -1105,7 +1105,7 @@ the booking path. Aggregation cost grows with the pending queue.
 
 ## Moving to 1.9.0
 
-The 1.9 development branch keeps the 1.8.1 schema and all 26 HTTP operations.
+Reserve 1.9.0 keeps the 1.8.1 schema and all 26 HTTP operations.
 Upgrade the Reserve packages together, including workers. No index rebuild
 or data backfill is required.
 

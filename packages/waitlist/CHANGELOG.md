@@ -1,5 +1,17 @@
 # @akariworks/reserve-waitlist
 
+## 1.9.0
+
+### Patch Changes
+
+- Updated dependencies [80ea63e]
+- Updated dependencies [767553d]
+- Updated dependencies [1d7fba0]
+  - @akariworks/reserve@1.9.0
+  - @akariworks/reserve-postgres@1.9.0
+  - @akariworks/reserve-webhooks@1.9.0
+  - @akariworks/reserve-contracts@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes
