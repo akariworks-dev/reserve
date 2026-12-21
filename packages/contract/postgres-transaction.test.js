@@ -10,7 +10,7 @@ function fixture(run) {
     async query(sql) {
       commands.push(sql)
       await run?.(sql)
-      return { command: sql.split(' ')[0] }
+      return { command: sql.split(' ')[0], rows: [] }
     },
     release(discard) {
       releases.push(Boolean(discard))
@@ -120,3 +120,37 @@ test('finishing a second scope cannot hide an unfinished joined callback', async
     await unfinished
   }
 })
+
+for (const kind of ['read', 'write']) {
+  test(`an abandoned joined ${kind} drains SQL before rollback and release`, async () => {
+    const started = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const { pool, commands, releases } = fixture(async sql => {
+      if (sql.startsWith('SELECT')) {
+        started.resolve()
+        await resume.promise
+      }
+    })
+    let operation
+    const host = withPostgresTransaction(pool, async ({ storage }) => {
+      const store = storage('pending')
+      operation = kind === 'read'
+        ? store.claim('one')
+        : store.transaction(tx => tx.lockCommand('owner', 'checkout'))
+      await started.promise
+    })
+    host.catch(() => {})
+    try {
+      await started.promise
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(commands.length, 2)
+      assert.deepEqual(releases, [])
+    } finally {
+      resume.resolve()
+      await operation
+      await assert.rejects(host, { code: 'transaction_lost', status: 503 })
+    }
+    assert.equal(commands.at(-1), 'ROLLBACK')
+    assert.deepEqual(releases, [false])
+  })
+}

@@ -54,21 +54,34 @@ export function reader(query: Query): SeriesReader & Reader {
   }
 }
 
-export function openWriter(query: Query) {
-  let closed = false
-  const pending = new Set<Promise<unknown>>()
-  function track<R>(operation: Promise<R>) {
-    pending.add(operation)
-    const done = () => pending.delete(operation)
-    operation.then(done, done)
-    return operation
+type Pending = Set<Promise<unknown>>
+
+function track<R>(operation: Promise<R>, pending: Pending, host?: Pending) {
+  pending.add(operation)
+  host?.add(operation)
+  const done = () => {
+    pending.delete(operation)
+    host?.delete(operation)
   }
+  operation.then(done, done)
+  return operation
+}
+
+export function joinedReader(query: Query, pending: Pending) {
+  return reader(<Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) =>
+    track(query<Row>(sql, ...args), pending))
+}
+
+export function openWriter(query: Query, host?: Pending) {
+  let closed = false
+  const pending: Pending = new Set()
+  const watch = <R>(operation: Promise<R>) => track(operation, pending, host)
   const checked: Query = <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
     if (closed) return Promise.reject(new ReservationError('transaction_lost', 503))
-    return track(query<Row>(sql, ...args))
+    return watch(query<Row>(sql, ...args))
   }
   return {
-    tx: writer(checked, track),
+    tx: writer(checked, watch),
     check() {
       if (pending.size) throw new ReservationError('transaction_lost', 503)
     },

@@ -195,6 +195,55 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     assert.equal(calls, 2)
     assert.equal(await docs(), 2)
   })
+  await t.test('indexed writes stop if the request loses its session between inserts', async t => {
+    const storage = createPayloadStorage(payload, { scope: randomUUID(), layout: 'indexed' })
+    await storage.seed(catalog())
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const input = { key: 'book', plan: visits([stage]) }
+    const create = payload.create.bind(payload)
+    let id
+    const fault = t.mock.method(payload, 'create', async args => {
+      if (args.collection === 'reserve-allocations') assert.fail('insert outside the original transaction')
+      const row = await create(args)
+      if (args.collection === 'reserve-claims') {
+        id = row.ref
+        args.req.transactionID = undefined
+      }
+      return row
+    })
+    await assert.rejects(api.bookings.create(input), { code: 'transaction_lost', status: 503 })
+    fault.mock.restore()
+    assert.ok(id)
+    assert.equal(await storage.claim(id), undefined)
+    const receipt = await api.bookings.create(input)
+    assert.ok(await storage.claim(receipt.id))
+  })
+  await t.test('a replacement host session cannot update a delivery after lookup', async t => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope })
+    const initial = { status: 'delivered', deliveredAt: clock() }
+    await storage.transaction(tx => tx.setDelivery('key', initial))
+    const req = await localRequest(payload)
+    await initTransaction(req)
+    const original = req.transactionID
+    try {
+      const joined = createPayloadStorage(payload, { scope, req })
+      const find = payload.find.bind(payload)
+      t.mock.method(payload, 'find', async args => {
+        const rows = await find(args)
+        if (args.collection === 'reserve-deliveries') req.transactionID = randomUUID()
+        return rows
+      })
+      const update = t.mock.method(payload, 'update', () => assert.fail('update on replacement session'))
+      await assert.rejects(joined.transaction(tx => tx.setDelivery('key', initial)),
+        { code: 'transaction_lost', status: 503 })
+      assert.equal(update.mock.callCount(), 0)
+      assert.ok(payload.db.sessions[original])
+    } finally {
+      req.transactionID = original
+      await killTransaction(req)
+    }
+  })
   await t.test('a failure during indexed allocation replacement rolls back the claim and every allocation', async t => {
     const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, layout: 'indexed' })

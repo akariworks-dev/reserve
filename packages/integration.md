@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md).
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.9.1`.
+The stable engine and its ten companion packages share version `1.9.2`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.9.1 @akariworks/reserve-postgres@1.9.1 pg@8
+npm install @akariworks/reserve@1.9.2 @akariworks/reserve-postgres@1.9.2 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.9.1
+npm install @akariworks/reserve-sdk@1.9.2
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ Use one of the [supported versions](./payload/README.md) with a matching databas
 
 ### Build from source
 
-For the 1.9.1 source, use the [reserve-v1.9.1 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.1).
+For the 1.9.2 source, use the [reserve-v1.9.2 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.2).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.1.tgz ./vendor/akariworks-reserve-1.9.1.tgz ./vendor/akariworks-reserve-postgres-1.9.1.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.2.tgz ./vendor/akariworks-reserve-1.9.2.tgz ./vendor/akariworks-reserve-postgres-1.9.2.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.1.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.9.1 @akariworks/reserve-calendar@1.9.1 @akariworks/reserve-postgres@1.9.1
+npm install pg@8 @akariworks/reserve@1.9.2 @akariworks/reserve-calendar@1.9.2 @akariworks/reserve-postgres@1.9.2
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -124,12 +124,25 @@ that callback ends, even if the host keeps the session open. Start a new
 storage callback on the same host binding for the next command. These checks
 cannot track detached host queries or work that has not entered storage yet.
 
+Starting with 1.9.2, a PostgreSQL host callback that returns while
+Reserve SQL is pending also rolls back with `transaction_lost`. This includes
+reads through joined storage. The adapter closes access to new queries and
+waits for issued operations to settle before rollback. Await your own
+`tx.client.query` calls separately. The adapter cannot track raw client use.
+
 With Payload, use the writer only inside its storage callback, even when
 the host request remains active. Await all writes and propagate errors to
 the owner of the transaction. If the host opened the session, it must roll
 back on failure. Keep collection hooks bounded and independent of commit
 or rollback. Waiting for the enclosing transaction in a hook can deadlock
 the checkout.
+
+Keep `req.payload` and `req.transactionID` intact throughout Local API
+calls. In 1.9.2 the adapter rechecks the original
+session before each Local API mutation, including consecutive indexed
+allocation writes. A session change can fail a command with
+`transaction_lost`. If the host owns the transaction, roll back the
+original session before retrying with the same command key.
 
 If the connection drops during `COMMIT`, PostgreSQL may have saved the
 entire checkout even though the helper rejected. Retry the whole checkout
@@ -1121,6 +1134,23 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.9.2
+
+Upgrade all eleven packages together. No schema migration is required.
+Public exports and all 26 HTTP operations are unchanged.
+
+- Await every operation inside a PostgreSQL host callback, including
+  reads. If Reserve SQL is still pending when the callback returns, the
+  adapter waits for it to settle and rolls back with `transaction_lost`.
+  The host remains responsible for raw client queries.
+- Keep the original Payload session throughout the request. Hooks that
+  replace or clear it can now prevent the next Local API write. Roll back
+  host-owned transactions on failure before retrying with the same key.
+
+To roll back, drain active requests and workers and restore all 1.9.1
+packages together. Keep the existing database. The older adapters lack
+these safeguards.
 
 ## Moving to 1.9.1
 

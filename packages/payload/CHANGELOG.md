@@ -1,5 +1,15 @@
 # @akariworks/reserve-payload
 
+## 1.9.2
+
+### Patch Changes
+
+- f6d3918: Check the original Payload session before each Local API mutation so a hook cannot redirect a subsequent write to a different transaction.
+  - @akariworks/reserve-recurrence@1.9.2
+  - @akariworks/reserve-waitlist@1.9.2
+  - @akariworks/reserve-contracts@1.9.2
+  - @akariworks/reserve@1.9.2
+
 ## 1.9.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @akariworks/reserve-calendar
 
+## 1.9.2
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.9.2
+- @akariworks/reserve@1.9.2
+
 ## 1.9.1
 
 ### Patch Changes

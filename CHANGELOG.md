@@ -1,5 +1,12 @@
 # Reserve changelog
 
+## 1.9.2
+
+- Wait for pending PostgreSQL operations before rollback when a host callback returns early. Include joined reads in the check.
+- Recheck the original Payload session before each Local API write, including successive allocation inserts and deletes.
+
+[Upgrade all eleven packages together](./packages/integration.md#moving-to-192). The database schema, public exports and all 26 HTTP operations are unchanged.
+
 ## 1.9.1
 
 - Reject unfinished PostgreSQL and Payload operations and protect joined waitlist queries after the host releases the connection. Roll back unfinished memory enqueues.
