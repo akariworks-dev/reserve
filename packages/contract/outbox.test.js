@@ -175,6 +175,35 @@ test('a target disabled for one revision has no gap to fill when re-enabled', as
   assert.deepEqual(sent, [1, 3])
 })
 
+test('memory isolates changed maps and nested job data until commit', async () => {
+  const { writer, store } = setup()
+  const { id } = await writer().bookings.create(first)
+  const before = store.inspect()
+  const [key] = before.deliveries.keys()
+  await assert.rejects(store.transaction(async tx => {
+    const claim = await tx.claim(id)
+    claim.lines[0].units++
+    claim.revision++
+    await tx.save(claim)
+    const delivery = await tx.delivery(key)
+    delivery.job.dueAt = null
+    await tx.setDelivery(key, delivery)
+    delivery.job.dueAt = clock()
+    assert.deepEqual(await tx.dueDeliveries(['mail'], clock(), 1), [])
+    assert.deepEqual(store.inspect(), before)
+    throw Error('abort')
+  }), /abort/)
+  assert.deepEqual(store.inspect(), before)
+  await store.transaction(async tx => {
+    const [job] = await tx.dueDeliveries(['mail'], clock(), 1)
+    job.dueAt = null
+    const head = await tx.queueHead('mail', id)
+    assert.equal(head.dueAt, clock())
+    head.revision++
+  })
+  assert.deepEqual(store.inspect(), before)
+})
+
 test('memory outbox recovers across rollback, takeover and lost commit response', async () => {
   const store = memoryStorage({ resources: [], services: [] })
   await verifyOutboxRecovery(scope, store, store)

@@ -53,12 +53,13 @@ export function memoryStorage(seed: Catalog & {
     inspect: () => copy({ ...state, events: [...state.events.values()] }),
     transaction(work) {
       const job = tail.then(async () => {
-        const draft = copy(state)
+        // Stored rows are replaced, never edited in place. Clone each map
+        // on its first write and keep copying values at the storage boundary.
+        const draft = { ...state }
         let changes: Catalog | undefined
         function edit<K extends keyof Catalog>(kind: K): Catalog[K][number][] {
           return (changes ??= copy(catalog))[kind]
         }
-        const jobs = () => [...draft.deliveries.values()].flatMap(row => 'job' in row && row.job ? [row.job] : [])
         let active = true
         function checkActive() {
           if (!active) throw new ReservationError('transaction_lost', 503)
@@ -69,13 +70,22 @@ export function memoryStorage(seed: Catalog & {
           lock: async () => {},
           lockCommand: async () => {},
           lockKey: async () => {},
-          queueHead: async (consumer, claimId) => copy(jobs()
-            .filter(job => job.consumer === consumer && job.claimId === claimId)
-            .sort((a,b) => a.revision - b.revision)[0]),
-          dueDeliveries: async (names, now, limit) => copy(jobs()
-            .filter((job): job is DeliveryJob & { dueAt: number } => names.includes(job.consumer) && job.dueAt !== null && job.dueAt <= now)
-            .sort((a,b) => a.dueAt - b.dueAt)
-            .slice(0,limit)),
+          async queueHead(consumer, claimId) {
+            let head: DeliveryJob | undefined
+            for (const row of draft.deliveries.values()) {
+              if (!('job' in row) || row.job?.consumer !== consumer || row.job.claimId !== claimId) continue
+              if (!head || row.job.revision < head.revision) head = row.job
+            }
+            return copy(head)
+          },
+          async dueDeliveries(names, now, limit) {
+            const due: DeliveryJob[] = []
+            for (const row of draft.deliveries.values()) {
+              if (!('job' in row) || row.job?.dueAt == null || row.job.dueAt > now) continue
+              if (names.includes(row.job.consumer)) due.push(row.job)
+            }
+            return copy(due.sort((a, b) => a.dueAt! - b.dueAt!).slice(0, limit))
+          },
           deadLetters: async (consumer,limit) => copy([...draft.deliveries.values()]
             .flatMap(row => row.status === 'dead' && row.job.consumer === consumer ? [row.job.dead] : [])
             .sort((a, b) => a.stoppedAt - b.stoppedAt)
@@ -102,18 +112,26 @@ export function memoryStorage(seed: Catalog & {
           },
           event: async id => copy(draft.events.get(id)),
           delivery: async key => copy(draft.deliveries.get(key)),
-          setDelivery: async (key, state) => { draft.deliveries.set(key, copy(state)) },
+          async setDelivery(key, value) {
+            if (draft.deliveries === state.deliveries) draft.deliveries = new Map(state.deliveries)
+            draft.deliveries.set(key, copy(value))
+          },
           command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
           async save(claim) {
             const previous = draft.claims.get(claim.id)
             if (claim.revision !== (previous?.revision ?? 0) + 1)
               throw new ReservationError('stale_revision', 409)
+            if (draft.claims === state.claims) draft.claims = new Map(state.claims)
             draft.claims.set(claim.id, copy(claim))
           },
-          record: async (actor, key, row) => { append(draft.commands, JSON.stringify([actor, key]), row) },
+          async record(actor, key, row) {
+            if (draft.commands === state.commands) draft.commands = new Map(state.commands)
+            append(draft.commands, JSON.stringify([actor, key]), row)
+          },
           async enqueue(event) {
             await beforeEnqueue?.(event)
             checkActive()
+            if (draft.events === state.events) draft.events = new Map(state.events)
             append(draft.events, event.eventId, event)
           },
           async insertCatalog(kind, row) {
