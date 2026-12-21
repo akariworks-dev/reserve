@@ -1,5 +1,15 @@
 # @akariworks/reserve-recurrence
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Use the earliest valid visit start consistently for series moves and cancellations. Share field validation with the series contract.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve@1.9.1
+  - @akariworks/reserve-postgres@1.9.1
+  - @akariworks/reserve-contracts@1.9.1
+
 ## 1.9.0
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # Reserve changelog
 
+## 1.9.1
+
+- Reject unfinished PostgreSQL and Payload operations and protect joined waitlist queries after the host releases the connection. Roll back unfinished memory enqueues.
+- Check the Payload session again before a callback starts when its transaction ID was pending.
+- Validate generated claim and event IDs consistently. Failed writes leave the command key available for retry.
+- Record webhook outcomes without waiting for response cleanup. Preserve calendar HTTP outcomes when cleanup fails and keep transient waitlist delivery failures retryable.
+- Use the earliest valid visit start for series moves and cancellations.
+
+[Upgrade all eleven packages together](./packages/integration.md#moving-to-191). The database schema, public exports and all 26 HTTP operations are unchanged.
+
 ## 1.9.0
 
 - Reuse the native PostgreSQL occupancy reader for series moves and count each allocation once in previews.

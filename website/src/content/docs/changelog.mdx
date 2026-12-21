@@ -7,6 +7,10 @@ import { engineVersion } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Reserve 1.9.1 rejects unfinished writes, protects Payload session ownership and validates generated IDs. Webhook acknowledgment can proceed while response cleanup finishes. [Upgrade all eleven packages together](/engine-migrations/#moving-to-191). No schema migration is required.
+
+## Standalone engine 1.9.0
+
 Reserve 1.9.0 shares occupancy checks across series previews, validates imported allocations and protects Payload transactions when a request changes sessions. Review [custom adapters and transaction mocks](/engine-migrations/#moving-to-190) before upgrading.
 
 ## Standalone engine 1.8.1

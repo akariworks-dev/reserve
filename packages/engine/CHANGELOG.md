@@ -1,5 +1,13 @@
 # @akariworks/reserve
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Validate generated claim and event IDs before commit. An invalid ID rolls back the command so callers can retry with the same key.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve-contracts@1.9.1
+
 ## 1.9.0
 
 ### Patch Changes

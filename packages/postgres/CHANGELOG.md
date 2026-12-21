@@ -1,5 +1,13 @@
 # @akariworks/reserve-postgres
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Expire writers when their callback ends. Reject unfinished SQL and bulk outbox writes, drain pending queries and roll back the checkout.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve@1.9.1
+
 ## 1.9.0
 
 ### Minor Changes

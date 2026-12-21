@@ -1,5 +1,14 @@
 # @akariworks/reserve-calendar
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Preserve the provider HTTP result when discarding a response body fails.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve@1.9.1
+  - @akariworks/reserve-contracts@1.9.1
+
 ## 1.9.0
 
 ### Patch Changes

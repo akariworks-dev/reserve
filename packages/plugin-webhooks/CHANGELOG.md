@@ -1,5 +1,13 @@
 # @akariworks/reserve-webhooks
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Record the HTTP result without waiting for response body cancellation. A stalled cleanup could allow another worker to send an accepted webhook again.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve@1.9.1
+
 ## 1.9.0
 
 ### Patch Changes

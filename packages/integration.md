@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md).
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.9.0`.
+The stable engine and its ten companion packages share version `1.9.1`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.9.0 @akariworks/reserve-postgres@1.9.0 pg@8
+npm install @akariworks/reserve@1.9.1 @akariworks/reserve-postgres@1.9.1 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.9.0
+npm install @akariworks/reserve-sdk@1.9.1
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ Use one of the [supported versions](./payload/README.md) with a matching databas
 
 ### Build from source
 
-For the 1.9.0 source, use the [reserve-v1.9.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.0).
+For the 1.9.1 source, use the [reserve-v1.9.1 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.1).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.0.tgz ./vendor/akariworks-reserve-1.9.0.tgz ./vendor/akariworks-reserve-postgres-1.9.0.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.1.tgz ./vendor/akariworks-reserve-1.9.1.tgz ./vendor/akariworks-reserve-postgres-1.9.1.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.0.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.9.0 @akariworks/reserve-calendar@1.9.0 @akariworks/reserve-postgres@1.9.0
+npm install pg@8 @akariworks/reserve@1.9.1 @akariworks/reserve-calendar@1.9.1 @akariworks/reserve-postgres@1.9.1
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -1121,6 +1121,28 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.9.1
+
+Upgrade all eleven packages together. The 1.9.0 database schema, public
+exports and 26 HTTP operations are unchanged. No data migration is required.
+
+- Await each storage operation before its callback returns. PostgreSQL
+  and Payload reject unfinished work with `transaction_lost`. Never reuse
+  a writer after its callback ends. If your application owns the transaction,
+  propagate the failure and roll back. See [transaction binding](./integration.md#bind-an-existing-transaction).
+- Keep a Payload request on its original transaction. A replacement session
+  cannot authorize a callback that was waiting for the original ID.
+- Check custom `newId` generators. Both claim and event IDs must be nonempty
+  strings of at most 128 UTF-16 code units without a NUL character.
+  After correcting an invalid ID, retry with the same command key.
+- Webhooks record the HTTP outcome without waiting for response body
+  cancellation. Continue deduplicating by idempotency key because a process
+  can still fail after the receiver accepts a request.
+
+For rollback, stop new writes and workers, let active operations finish
+and restore matching 1.9.0 packages together. Keep the existing database.
+Older code lacks these transaction and delivery safeguards.
 
 ## Moving to 1.9.0
 
