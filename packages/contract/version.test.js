@@ -30,7 +30,13 @@ test('fixed releases retain the optional Payload peer through two RCs and promot
   }
   function check(version) {
     run(process.execPath, 'version.mjs')
-    run(process.execPath, 'tags.mjs', 'reserve-v' + version)
+    const notes = run(process.execPath, 'tags.mjs', 'reserve-v' + version).toString()
+    assert.doesNotMatch(notes, /^- Updated dependencies\n- Updated dependencies$/m)
+    if (version === '1.4.0-rc.1') {
+      assert.match(notes, /Add series\./)
+      assert.match(notes, /Fix series\./)
+      assert.ok(notes.includes('@akariworks/reserve-recurrence@' + version))
+    }
     const pkg = JSON.parse(readFileSync(join(cwd, 'payload/package.json'), 'utf8'))
     assert.equal(pkg.peerDependencies[names.recurrence], version)
     assert.equal(pkg.peerDependenciesMeta[names.recurrence].optional, true)
@@ -41,6 +47,7 @@ test('fixed releases retain the optional Payload peer through two RCs and promot
     return pkg
   }
   put('.changeset/first.md', '---\n"@akariworks/reserve-recurrence": minor\n---\n\nAdd series.\n')
+  put('.changeset/another.md', '---\n"@akariworks/reserve-recurrence": patch\n---\n\nFix series.\n')
   run('changeset', 'pre', 'enter', 'rc')
   check('1.4.0-rc.1')
   put('.changeset/second.md', '---\n"@akariworks/reserve": patch\n---\n\nFix scheduling.\n')
