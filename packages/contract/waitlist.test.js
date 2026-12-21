@@ -11,7 +11,7 @@ import { changeOccurrence, createSeries, installSeries } from '@akariworks/reser
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
 import { createWaitlistHandler, createWaitlist, installWaitlist, waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
-import { installTestPostgres } from './postgres-setup.js'
+import { installTestPostgres } from './postgres-setup.ts'
 
 const plan = visits([stage])
 const change = ({ entryId, revision }, key = 'finish') => ({ entryId, revision, key })

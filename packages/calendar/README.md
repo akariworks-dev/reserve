@@ -3,7 +3,7 @@
 **Experimental.** Import busy time and export confirmed steps with [Google Calendar](https://akariworks.dev/reserve/google/) and [Outlook](https://akariworks.dev/reserve/outlook/). Verify both operations on a test account before production use. Provider tests use simulated responses.
 
 ```sh
-npm install @akariworks/reserve@1.9.2 @akariworks/reserve-calendar@1.9.2
+npm install @akariworks/reserve@1.10.0 @akariworks/reserve-calendar@1.10.0
 ```
 
 ## Refresh outside checkout
@@ -56,6 +56,8 @@ An external busy interval blocks the full resource quantity.
   adapter. Thrown errors propagate and preserve the original expiry.
 - Return { revoked: true } or call revoke(binding) to invalidate access. Rotate
   bindingId and bind the replacement when a calendar, account or mapping changes.
+  The in-memory store cancels pending retry timers on revocation or replacement.
+  A provider call already in progress still needs its own timeout.
 - refresh resolves true on publication and false after revocation or supersession.
   A partial import never replaces the previous snapshot. For a complete batch
   from an existing sync job, use toSnapshot(binding, batch) with its original asOf.

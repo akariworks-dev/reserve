@@ -2,9 +2,8 @@ import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyPostgresBoundary } from './postgres-boundary.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { raceSharedPool } from './planning-race.ts'
-import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
-import { installTestPostgres } from './postgres-setup.js'
-import { verifyStorage } from '@akariworks/reserve-testing'
+import { storageChecks } from './transaction-lifetime.ts'
+import { installTestPostgres } from './postgres-setup.ts'
 import { testPostgresFaults } from './postgres-faults.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -29,8 +28,9 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   const storage = scope => createPostgresStorage(pool, { scope })
   await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
   await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
-  await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
-  await t.test('journal conflicts', () => verifyJournalConflicts(storage(randomUUID())))
+  for (const [name, check] of storageChecks) {
+    await t.test(name, () => check(storage(randomUUID())))
+  }
   await t.test('joined series occupancy', async () => {
     const id = randomUUID()
     let retained
@@ -40,7 +40,6 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     }))
     await assert.rejects(retained(['pool'], 0, 100, 0, new Set()), { code: 'transaction_lost' })
   })
-  await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
     const scopes = [randomUUID(), randomUUID()]
     const observed = []

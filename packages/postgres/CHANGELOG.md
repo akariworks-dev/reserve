@@ -1,5 +1,13 @@
 # @akariworks/reserve-postgres
 
+## 1.10.0
+
+### Patch Changes
+
+- 8a49a13: Discard clients after unconfirmed rollback and reject empty lock requests on expired transactions.
+- Updated dependencies [8a49a13]
+  - @akariworks/reserve@1.10.0
+
 ## 1.9.2
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # Reserve changelog
 
+## 1.10.0
+
+- Cancel pending in-memory calendar retries when a binding is revoked or replaced.
+- Discard PostgreSQL connections after unconfirmed rollback and reject empty lock requests on expired transactions.
+- Report duplicate Payload catalog identities as `catalog_changed` (409) and preserve the original validation error as the cause.
+
+[Upgrade all eleven packages together](./packages/integration.md#moving-to-1100). The database schema, public exports and all 26 HTTP operations are unchanged.
+
 ## 1.9.2
 
 - Wait for pending PostgreSQL operations before rollback when a host callback returns early. Include joined reads in the check.

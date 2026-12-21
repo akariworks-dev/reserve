@@ -56,32 +56,36 @@ export function reader(query: Query): SeriesReader & Reader {
 
 type Pending = Set<Promise<unknown>>
 
-function track<R>(operation: Promise<R>, pending: Pending, host?: Pending) {
-  pending.add(operation)
-  host?.add(operation)
-  const done = () => {
-    pending.delete(operation)
-    host?.delete(operation)
+function guarded(query: Query, active: () => boolean, pending: Pending, host?: Pending) {
+  function check() {
+    if (!active()) throw new ReservationError('transaction_lost', 503)
   }
-  operation.then(done, done)
-  return operation
-}
-
-export function joinedReader(query: Query, pending: Pending) {
-  return reader(<Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) =>
-    track(query<Row>(sql, ...args), pending))
-}
-
-export function openWriter(query: Query, host?: Pending) {
-  let closed = false
-  const pending: Pending = new Set()
-  const watch = <R>(operation: Promise<R>) => track(operation, pending, host)
+  function watch<R>(operation: Promise<R>) {
+    pending.add(operation)
+    host?.add(operation)
+    const done = () => {
+      pending.delete(operation)
+      host?.delete(operation)
+    }
+    operation.then(done, done)
+    return operation
+  }
   const checked: Query = <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
-    if (closed) return Promise.reject(new ReservationError('transaction_lost', 503))
+    check()
     return watch(query<Row>(sql, ...args))
   }
+  return { query: checked, check, watch }
+}
+
+export function joinedReader(query: Query, active: () => boolean, pending: Pending) {
+  return reader(guarded(query, active, pending).query)
+}
+
+export function openWriter(query: Query, active: () => boolean, host?: Pending) {
+  let closed = false
+  const pending: Pending = new Set()
   return {
-    tx: writer(checked, watch),
+    tx: writer(guarded(query, () => !closed && active(), pending, host)),
     check() {
       if (pending.size) throw new ReservationError('transaction_lost', 503)
     },
@@ -92,7 +96,7 @@ export function openWriter(query: Query, host?: Pending) {
   }
 }
 
-function writer(query: Query, track: <R>(operation: Promise<R>) => Promise<R>): Transaction {
+function writer({ query, check, watch }: ReturnType<typeof guarded>): Transaction {
   const tx: Transaction = {
     ...reader(query),
     async lockKey(kind, key) {
@@ -153,6 +157,7 @@ function writer(query: Query, track: <R>(operation: Promise<R>) => Promise<R>): 
         json_build_array('reserve_core.commands', $1::text, $2::text, $3::text)::text, 0))`, principal, key)
     },
     async lock(resources, services, editing = false) {
+      if (!resources.length && !services.length) return check()
       if (!editing && resources.length && services.length) {
         // The count dependency forces every resource lock before the first
         // service lock, regardless of the order in which UNION ALL is read.
@@ -273,15 +278,14 @@ function writer(query: Query, track: <R>(operation: Promise<R>) => Promise<R>): 
   }
   return Object.defineProperties(tx, {
     // Cover the gaps between the lock, head read and insert as well as each query.
-    appendDeliveries: { value: (...args: Parameters<typeof appendDeliveries>) => track(appendDeliveries(...args)) },
+    appendDeliveries: { value: (...args: Parameters<typeof appendDeliveries>) => watch(appendDeliveries(...args)) },
     deliveryWithEvent: { value: deliveryWithEvent },
   })
 }
 
-export function scoped(db: Pool | PoolClient, scope: string, active?: () => boolean) {
+export function scoped(db: Pool | PoolClient, scope: string) {
   if (typeof scope !== 'string' || !scope.length || scope.length > 128) throw new TypeError('Invalid scope')
   return async <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
-    if (active && !active()) throw new ReservationError('transaction_lost', 503)
     return db.query<Row>(sql, [scope, ...args])
   }
 }

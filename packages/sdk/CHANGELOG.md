@@ -1,5 +1,11 @@
 # @akariworks/reserve-sdk
 
+## 1.10.0
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@1.10.0
+
 ## 1.9.2
 
 ### Patch Changes

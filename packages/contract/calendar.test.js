@@ -102,6 +102,29 @@ test('incomplete or inconsistent imports preserve the original expiry', async ()
   assert.equal(store.read(binding), undefined)
 })
 
+test('invalidating a binding wakes all retry waits without another provider call', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const action of ['revoke', 'replace', 'provider']) {
+    const store = setup()
+    let calls = 0
+    const pending = Array.from({ length: 3 }, () => store.refresh(binding, coverage, async () => {
+      calls++
+      return { retryAfterMs: 100 }
+    }))
+    await new Promise(resolve => setImmediate(resolve))
+    if (action === 'replace') store.bind({ ...binding, bindingId: 'v2' })
+    else if (action === 'provider') await store.refresh(binding, coverage, async () => ({ revoked: true }))
+    else store.revoke(binding)
+    store.bind(binding)
+    await store.refresh(binding, coverage, async () => batch)
+    const result = await Promise.race([Promise.all(pending), new Promise(resolve => setImmediate(resolve))])
+    assert.deepEqual(result, [false, false, false], action)
+    t.mock.timers.tick(100)
+    assert.equal(calls, 3)
+    assert.equal(store.read(binding).version, batch.version)
+  }
+})
+
 test('later publication wins and a replacement fences old responses', async () => {
   const store = setup()
   const slow = Promise.withResolvers()

@@ -42,6 +42,23 @@ export function bindOperations(
   options: Options,
   observe?: ReserveObserver,
 ): Engine {
+  return dispatch(storage, options, observe, (prepare, details) => {
+    // A joined transaction must see even pre-SQL failures. Standalone calls
+    // can reject malformed input before checking out a connection.
+    if (storage.joined) {
+      return storage.transaction(async (tx) => executeCommand(tx, options, prepare(), details))
+    }
+    const command = prepare()
+    return storage.transaction((tx) => executeCommand(tx, options, command, details))
+  })
+}
+
+export function dispatch(
+  storage: Reader & Pick<Storage, 'joined'>,
+  options: Options,
+  observe: ReserveObserver | undefined,
+  write: (prepare: () => ReturnType<typeof parseCommand>, details?: OperationDetails) => Promise<Receipt>,
+): Engine {
   const diagnostics = observe ? [...options.policies, ...options.transitionPolicies] : []
   // The registry checks each signature before we bind the heterogeneous method table.
   return mapOperations(({ operation, validate }) => {
@@ -56,13 +73,7 @@ export function bindOperations(
         validate(input)
         return parseCommand(handler, input, options)
       }
-      // A joined transaction must see even pre-SQL failures. Standalone calls
-      // can reject malformed input before checking out a connection.
-      if (storage.joined) {
-        return storage.transaction(async (tx) => executeCommand(tx, options, prepare(), details))
-      }
-      const command = prepare()
-      return storage.transaction((tx) => executeCommand(tx, options, command, details))
+      return write(prepare, details)
     }
     return observe
       ? observeOperation(observe, operation, storage.joined === true, diagnostics, run)

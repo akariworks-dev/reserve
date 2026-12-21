@@ -2,11 +2,11 @@
 
 Use this guide with the [standalone engine](./README.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-180) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-1100) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.9.2`.
+The stable engine and its ten companion packages share version `1.10.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.9.2 @akariworks/reserve-postgres@1.9.2 pg@8
+npm install @akariworks/reserve@1.10.0 @akariworks/reserve-postgres@1.10.0 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.9.2
+npm install @akariworks/reserve-sdk@1.10.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ Use one of the [supported versions](./payload/README.md) with a matching databas
 
 ### Build from source
 
-For the 1.9.2 source, use the [reserve-v1.9.2 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.2).
+For the 1.10.0 source, use the [reserve-v1.10.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.10.0).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.2.tgz ./vendor/akariworks-reserve-1.9.2.tgz ./vendor/akariworks-reserve-postgres-1.9.2.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.10.0.tgz ./vendor/akariworks-reserve-1.10.0.tgz ./vendor/akariworks-reserve-postgres-1.10.0.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.2.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.9.2 @akariworks/reserve-calendar@1.9.2 @akariworks/reserve-postgres@1.9.2
+npm install pg@8 @akariworks/reserve@1.10.0 @akariworks/reserve-calendar@1.10.0 @akariworks/reserve-postgres@1.10.0
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -214,7 +214,10 @@ initializes them on insert and leaves existing schedules unchanged. Use
 For optimistic catalog writes, read `catalogRevision` from the row and
 include it on update. Missing revisions on old seed rows count as zero.
 Omit the revision only for an authoritative, serialized catalog source.
-Conflicts must roll back. Refresh state before retrying concurrent updates.
+An outdated revision returns `stale_catalog` (409). A duplicate catalog
+insert or an update targeting a missing row returns `catalog_changed` (409)
+in the built-in adapters. Roll back the host transaction on either conflict.
+Refresh state before retrying concurrent updates.
 Use the host transaction for multi-step sync when needed.
 
 ### Resource rules
@@ -1134,6 +1137,23 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.10.0
+
+Upgrade all eleven packages together. No schema, public export or HTTP
+route changes are required when upgrading from 1.9.2.
+
+- PostgreSQL discards connections when rollback cannot be confirmed.
+  Even an empty lock request rejects an expired writer with `transaction_lost`.
+- Payload reports duplicate catalog identities as `catalog_changed` (409).
+  Update handlers that previously caught Payload validation errors for
+  these duplicates. The original error is available through `cause`.
+- Revoking or replacing a calendar binding cancels pending in-memory
+  retry timers. Keep provider timeouts for requests already in progress.
+
+To roll back, drain active requests and workers, restore the 1.9.2
+packages and lockfile together, and restart the host. Keep code that
+handles both catalog error forms during a rolling deployment.
 
 ## Moving to 1.9.2
 

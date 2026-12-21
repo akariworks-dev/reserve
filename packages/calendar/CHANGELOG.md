@@ -1,5 +1,17 @@
 # @akariworks/reserve-calendar
 
+## 1.10.0
+
+### Minor Changes
+
+- 8a49a13: Wake pending in-memory calendar retries as soon as a binding is revoked or replaced. Providers still own timeouts for requests already in progress.
+
+### Patch Changes
+
+- Updated dependencies [8a49a13]
+  - @akariworks/reserve@1.10.0
+  - @akariworks/reserve-contracts@1.10.0
+
 ## 1.9.2
 
 ### Patch Changes

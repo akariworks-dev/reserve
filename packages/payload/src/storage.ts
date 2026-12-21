@@ -1,4 +1,4 @@
-import type { Payload, PayloadRequest, Where } from 'payload'
+import { ValidationError, type Payload, type PayloadRequest, type Where } from 'payload'
 import type { Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
   Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
 import type { Options } from './index.js'
@@ -354,7 +354,17 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       await update(names[kind], row.id, { body })
     },
     async insertCatalog(kind, body) {
-      await create(names[kind], { identity: identity(scope, body.id), ref: body.id, layout, body })
+      const collection = names[kind]
+      try {
+        await create(collection, { identity: identity(scope, body.id), ref: body.id, layout, body })
+      } catch (error) {
+        // Both SQL adapters identify unique violations by table and field.
+        // Keep hook validation and errors from nested collections intact.
+        if (!(error instanceof ValidationError) || error.data.collection !== collection) throw error
+        const [field, ...others] = error.data.errors
+        if (!field?.tableName || field.path !== 'identity' || others.length) throw error
+        throw Object.defineProperty(new ReservationError('catalog_changed', 409), 'cause', { value: error })
+      }
     },
   }
 }

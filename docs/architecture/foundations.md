@@ -91,8 +91,8 @@ decision. The decision itself can only read and lock. Catalog sync cannot
 write claims. Imports have no event producer. A delivery worker cannot edit
 the catalog. Each view is a TypeScript constraint over the same transaction.
 
-[Strict JavaScript checks](../../packages/contract/tsconfig.adapters.json) now
-cover the native waitlist journal and bindings, HTTP and delivery paths,
+At the time of this audit, strict JavaScript checks covered the native
+waitlist journal and bindings, HTTP and delivery paths,
 series proposal storage and PostgreSQL batch cache. The series cache now
 returns promises for cache hits as well as misses. SQL result shapes still
 require runtime integration tests. Extension lock namespaces such as series
