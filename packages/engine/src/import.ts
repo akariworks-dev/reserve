@@ -1,9 +1,9 @@
 import type { ImportWriter } from './capabilities.js'
 import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
 import { activeVisits } from './quota.js'
-import { occupiesCapacity } from './domain/claimStatus.js'
+import { activeOccupancy, occupiesCapacity } from './domain/claimStatus.js'
 import type { Claim } from './lifecycle.js'
-import { activeOccupancy, capacityProfile, exceedsCapacity, type Occupancy } from './domain/capacity.js'
+import { capacityProfile, exceedsCapacity, type Occupancy } from './domain/capacity.js'
 import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
 

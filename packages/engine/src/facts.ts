@@ -4,7 +4,7 @@ import type { Claim } from './lifecycle.js'
 import { transitionIssue } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'
 import { activeVisits } from './quota.js'
-import { activeOccupancy } from './domain/capacity.js'
+import { activeOccupancy } from './domain/claimStatus.js'
 import { decision } from './decision.js'
 
 // The host synchronizes calendars outside checkout. Capture plain data only,

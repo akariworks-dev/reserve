@@ -1,24 +1,7 @@
-import { requireThat } from '@akariworks/reserve-contracts'
-import type { Busy } from '../types.js'
 import type { CapacityMode } from './model.js'
 
 /** Half-open epoch millisecond interval including buffers. */
 export type Occupancy = { blockedEnd: number; blockedStart: number; units: number }
-
-// Recheck storage rows at decision time, including cached or custom readers.
-export function activeOccupancy(row: Busy, now: number) {
-  requireThat(row && (row.expiresAt == null || Number.isSafeInteger(row.expiresAt)), 'invalid_occupancy', 503)
-  if (row.expiresAt != null && row.expiresAt <= now) return false
-  requireThat(
-    Number.isSafeInteger(row.units) && row.units > 0 &&
-      Number.isFinite(row.blockedStart) && Number.isFinite(row.blockedEnd) &&
-      row.blockedStart >= -8_640_000_000_000_000 && row.blockedEnd <= 8_640_000_000_000_000 &&
-      Math.trunc(row.blockedStart) < Math.trunc(row.blockedEnd),
-    'invalid_occupancy',
-    503,
-  )
-  return true
-}
 
 export function unitsFor(mode: CapacityMode, guests: number): number {
   return mode === 'per-guest' ? guests : 1

@@ -1,4 +1,5 @@
-import { activeOccupancy, capacityProfile, type Occupancy } from './domain/capacity.js'
+import { activeOccupancy } from './domain/claimStatus.js'
+import { capacityProfile, type Occupancy } from './domain/capacity.js'
 import type { Busy } from './types.js'
 
 export type CapacityConflict = { resource: string; quantity: number; peak: number }
