@@ -29,12 +29,14 @@ const base = resolve(previous, 'node_modules')
 const legacy = !existsSync(resolve(base, '@akariworks/reserve/package.json'))
 const installed = name => legacy ? '@reserve/' + name : manifest(name).name
 const version = manifest(resolve(base, installed('engine'))).version
+const [major, minor] = version.split('.').map(Number)
+const since = firstMinor => major > 1 || (major === 1 && minor >= firstMinor)
 const modules = new Map()
 let exportsChecked = 0
 for (const name of manifest('.').workspaces) {
-  if (name === 'waitlist' && /^(0\.|1\.[01234]\.)/.test(version)) continue
-  if (name === 'recurrence' && /^(0\.|1\.[0123]\.)/.test(version)) continue
-  if (name === 'calendar' && /^(0\.|1\.[012]\.)/.test(version)) continue
+  if (name === 'waitlist' && !since(5)) continue
+  if (name === 'recurrence' && !since(4)) continue
+  if (name === 'calendar' && !since(3)) continue
   const dir = resolve(base, installed(name))
   const pkg = manifest(dir)
   assert.equal(pkg.name, installed(name))
@@ -152,8 +154,8 @@ try {
   await before.installPostgres(pool)
   const prior = { createReserve: oldEngine.createReserve, createPostgresStorage: before.createPostgresStorage }
   const current = { createReserve, createPostgresStorage }
-  const deadlines = /^1\.[56]\./.test(version)
-  const verifyConversion = /^1\.6\./.test(version) && await seedDeadline(pool, prior, true)
+  const deadlines = since(5)
+  const verifyConversion = since(6) && await seedDeadline(pool, prior, true)
   const old = bind(oldEngine.createReserve, before.createPostgresStorage)
   await old.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog(4))
   const api = old.forRequest(request)

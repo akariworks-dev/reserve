@@ -110,9 +110,9 @@ This checks runtime export names and kinds, operation names, paths and success
 codes for the core, series and waitlist routes present in the previous release,
 receipt replay, planner results, delivery of existing jobs and a return to
 the older code after a new write. The data checks exercise native PostgreSQL.
-For 1.5.x and 1.6.x it also checks a booking created before enabling the
+For 1.5.0 and later it also checks a booking created before enabling the
 confirmation window and a timed booking read by the old adapter on each
-side of its deadline. With 1.6.x the [deadline fixture](./contract/upgrade-deadline.ts)
+side of its deadline. From 1.6.0 onward the [deadline fixture](./contract/upgrade-deadline.ts)
 also converts a hold one millisecond before expiry on the original release.
 After upgrade the new reader checks the stored confirmation window, replay,
 capacity release and rejection of late confirmation with the rule omitted.
