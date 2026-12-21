@@ -58,5 +58,14 @@ if (version !== payload.version) {
     if (sections[1].trim() === target)
       sections[1] = target + '\n\n- Align the package version with the Reserve workspace.\n\n'
     writeFileSync(log, sections.join('## '))
+    // RC archives still point to the last stable installation.
+    if (!target.includes('-')) {
+      const file = dir + '/README.md'
+      const readme = read(file)
+        .replace(/^(Stable |\*\*Stable · )\d+\.\d+\.\d+/gm, (_, prefix) => prefix + target)
+        .replace(/^(?:npm install |Install `@akariworks\/reserve).*$/gm, line =>
+          line.replace(/(@akariworks\/reserve[\w-]*@)\d+\.\d+\.\d+(?![\d-])/g, (_, prefix) => prefix + target))
+      writeFileSync(file, readme)
+    }
   }
 }
