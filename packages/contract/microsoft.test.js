@@ -1,3 +1,4 @@
+import { brokenBody } from './calendar-cleanup.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCalendarStore } from '@akariworks/reserve-calendar'
@@ -82,7 +83,7 @@ test('Graph authorization failure removes previously cached time', async () => {
   const store = createCalendarStore()
   store.bind(binding)
   await store.refresh(binding, coverage, reply({ value: [schedule] }))
-  const denied = adapter(async () => new Response(null, { status: 403 }))
+  const denied = adapter(async () => brokenBody(403))
   assert.equal(await store.refresh(binding, coverage, denied), false)
   assert.equal(store.read(binding), undefined)
 })

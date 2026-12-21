@@ -183,17 +183,23 @@ test('memory rejects duplicate inserts and updates to missing catalog rows', asy
   }
 })
 
-test('an enqueue waiting on a hook cannot mutate committed memory after its transaction ends', async () => {
+test('a suspended enqueue prevents the entire memory transaction from committing', async () => {
   const gate = Promise.withResolvers()
-  const store = memoryStorage({ ...catalog(), beforeEnqueue: () => gate.promise })
-  let pending
-  await store.transaction(async tx => {
-    pending = tx.enqueue({
-      id: 'visit', eventId: 'late', revision: 1, principal: 'customer',
-      status: 'pending', expiresAt: null, action: 'create', occurredAt: clock(),
-    })
+  const store = memoryStorage({
+    ...catalog(), beforeEnqueue: event => event.eventId === 'late' ? gate.promise : undefined,
   })
+  const lost = { code: 'transaction_lost', status: 503 }
+  const receipt = { id: 'visit', revision: 1, status: 'pending', expiresAt: null }
+  const event = { ...receipt, principal: 'customer', action: 'create', occurredAt: clock() }
+  let pending
+  const work = store.transaction(async tx => {
+    await tx.record('customer', 'key', { intent: 'create', receipt })
+    pending = tx.enqueue({ ...event, eventId: 'late' })
+    await tx.enqueue({ ...event, eventId: 'ready' })
+  })
+  await assert.rejects(work, lost)
+  assert.equal(store.inspect().commands.size, 0)
   gate.resolve()
-  await assert.rejects(pending, { code: 'transaction_lost', status: 503 })
+  await assert.rejects(pending, lost)
   assert.deepEqual(store.inspect().events, [])
 })

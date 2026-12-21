@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { initTransaction, killTransaction } from 'payload'
+import { payloadTransport } from './payload-transport.ts'
 import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
 import { createSeriesClient } from '@akariworks/reserve-sdk/series'
 import { createReserveClient } from '@akariworks/reserve-sdk'
-import { localRequest } from '../payload/request.js'
 import { catalog, stage, visits } from './fixtures.js'
 
 const collectionPrefix = 'calendar-v2'
@@ -26,15 +25,7 @@ export async function testSeries(payload, layout, t) {
   const owner = { scope, principal: 'customer' }
   const store = createPayloadStorage(payload, { scope, layout, collectionPrefix })
   await store.seed(catalog())
-  const transport = (user, req = {}, routes = endpoints) => ({
-    fetch: async (url, init) => {
-      const endpoint = routes.find(e => '/api' + e.path === url)
-      assert.equal(endpoint.method, 'post')
-      const response = await endpoint.handler(Object.assign(req, { payload, user, headers: new Headers(init.headers), json: async () => JSON.parse(init.body) }))
-      assert.equal(response.headers.get('cache-control'), 'no-store')
-      return response
-    },
-  })
+  const transport = (user, rollback) => payloadTransport(payload, endpoints, user, rollback)
   const preview = endpoints.find(e => e.path === '/reserve/series/preview')
   const malformed = type => preview.handler(new Request('https://clinic.test/api' + preview.path,
     { method: 'POST', headers: { 'Content-Type': type }, body: '{' }))
@@ -73,30 +64,15 @@ export async function testSeries(payload, layout, t) {
   for (const call of [() => sdk.preview(gap), () => sdk.create({ ...gap, key: 'gap' })]) {
     await assert.rejects(call, { status: 400, code: 'invalid_rule', occurrence: 2 })
   }
-  const req = await localRequest(payload)
-  await initTransaction(req)
-  try {
-    await createSeriesClient(transport(owner, req)).create(command)
-  } finally {
-    await killTransaction(req)
-  }
+  const checkout = createSeriesClient(transport(owner, true))
+  await checkout.create(command)
   assert.deepEqual(await counts(), [0,0,0,0,0,0])
   const blocker = await single.bookings.create({ key: 'single',
     plan: visits([{ ...stage, startTime: '2032-01-07T09:00Z' }]) })
   const before = await counts()
   // The host must receive a thrown error even after earlier visits have been
   // written. Returning an HTTP response here could allow a partial commit.
-  const checkout = await localRequest(payload)
-  await initTransaction(checkout)
-  try {
-    const route = endpoints.find(e => e.path === '/reserve/series/create')
-    const joined = Object.assign(checkout, {
-      user: owner, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => command,
-    })
-    await assert.rejects(route.handler(joined), { code: 'slot_taken', occurrence: 2 })
-  } finally {
-    await killTransaction(checkout)
-  }
+  await assert.rejects(checkout.create(command), { code: 'slot_taken', occurrence: 2 })
   assert.deepEqual(await counts(), before)
   await assert.rejects(sdk.create(command), { code: 'slot_taken', occurrence: 2 })
   assert.deepEqual(await counts(), before)
@@ -129,7 +105,7 @@ export async function testSeries(payload, layout, t) {
   assert.deepEqual(final.occurrences.map(row => row.booking.status), ['pending','cancelled','cancelled'])
   assert.equal(final.revision, 4)
 
-  const assigned = createSeriesClient(transport({ ...owner, offering: definition.id }, {}, configureSeries(layout, true).endpoints))
+  const assigned = createSeriesClient(payloadTransport(payload, configureSeries(layout, true).endpoints, { ...owner, offering: definition.id }))
   const team = await assigned.create({
     key: 'team', rule, sameAssignee: true, autoAssign: 'doctor',
     plan: { ...visits([{ ...stage, service: 'other' }]), definition },

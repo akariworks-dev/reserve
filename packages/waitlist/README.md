@@ -1,9 +1,9 @@
 # @akariworks/reserve-waitlist
 
-**Stable · 1.9.0.** Use the same version for every Reserve package.
+**Stable · 1.9.1.** Use the same version for every Reserve package.
 
 ```sh
-npm install --save-exact @akariworks/reserve@1.9.0 @akariworks/reserve-postgres@1.9.0 @akariworks/reserve-waitlist@1.9.0 @akariworks/reserve-sdk@1.9.0 pg@8
+npm install --save-exact @akariworks/reserve@1.9.1 @akariworks/reserve-postgres@1.9.1 @akariworks/reserve-waitlist@1.9.1 @akariworks/reserve-sdk@1.9.1 pg@8
 ```
 
 The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) covers matching, expiry and series integration.
@@ -106,7 +106,7 @@ const entry = await client.get({ entryId })
 
 ## Payload 3 and 4
 
-Install `@akariworks/reserve-payload@1.9.0` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
+Install `@akariworks/reserve-payload@1.9.1` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
 
 ```js
 import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
@@ -153,8 +153,10 @@ const result = await withPostgresTransaction(pool, async tx => {
 
 Derive the owner and scope from a trusted request. Pass the same rules and
 per-owner context used by the queue. The bound object exposes only `get`
-and `accept` and is valid inside the callback. A failed operation aborts
-the transaction even if the callback catches the error. Make host writes
+and `accept` and is valid inside the callback. Await each call before
+returning, including retries. An acceptance replay still needs the host
+connection to lock the command and read its receipt. A failed operation
+aborts the transaction even if the callback catches the error. Make host writes
 idempotent too, since an acceptance replay returns its original receipt.
 Read current booking status before further work. Keep external calls outside
 this transaction. For paid offers, restrict all alternate acceptance and

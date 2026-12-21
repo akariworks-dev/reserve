@@ -1,3 +1,4 @@
+import { brokenBody } from './calendar-cleanup.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { googleFreeBusy } from '@akariworks/reserve-calendar/google'
@@ -22,7 +23,7 @@ test('Google FreeBusy retries a quota response and stores only normalized busy t
     assert.equal(init.method, 'POST')
     assert.equal(init.headers.Authorization, 'Bearer secret')
     assert.deepEqual(JSON.parse(init.body), { timeMin, timeMax, timeZone: 'UTC', items: [{ id: calendarId }] })
-    if (!calls++) return new Response(null, { status: 429, headers: { 'Retry-After': '0' } })
+    if (!calls++) return brokenBody(429)
     return Response.json(data)
   })
   assert.ok(await store.refresh(binding, coverage, adapter))

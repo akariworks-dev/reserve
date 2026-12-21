@@ -1,5 +1,14 @@
 # @akariworks/reserve-testing
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Roll back the memory transaction when an outbox enqueue is still waiting for a hook at callback return.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve@1.9.1
+  - @akariworks/reserve-contracts@1.9.1
+
 ## 1.9.0
 
 ### Patch Changes

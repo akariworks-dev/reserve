@@ -16,6 +16,7 @@ import { historical } from './fixtures.js'
 import { createPayloadStorage, reservationCollections, reservationPlugin } from '@akariworks/reserve-payload'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { catalog, clock, query, stage } from './fixtures.js'
+import { payloadTransport } from './payload-transport.ts'
 import { pg, start } from './payload.js'
 import { loopback } from './loopback.js'
 import { testCommandLock } from './command-lock.js'
@@ -28,7 +29,35 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const alpha = randomUUID()
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
-  t.after(() => payload.destroy())
+  // libSQL detaches its connection on each transaction. Keep one idle
+  // handle alive so GC cannot drop the shared in-memory database between
+  // requests. A deferred transaction takes no lock until its first query.
+  let anchor
+  t.after(async () => {
+    try { await anchor?.rollback() } finally { await payload.destroy() }
+  })
+  if (!pg) anchor = await payload.db.client.transaction('deferred')
+  await t.test('a pending session check cannot authorize a replacement transaction', async () => {
+    const req = await localRequest(payload)
+    await initTransaction(req)
+    const id = req.transactionID
+    try {
+      const { transaction } = transactions(payload, req, false, () => ({}))
+      const pending = Promise.withResolvers()
+      req.transactionID = pending.promise
+      let entered = false
+      const result = transaction(async () => { entered = true })
+      await Promise.resolve()
+      req.transactionID = 'replacement'
+      pending.resolve(id)
+      await assert.rejects(result, { code: 'transaction_lost', status: 503 })
+      assert.equal(entered, false)
+      assert.ok(payload.db.sessions[id])
+    } finally {
+      req.transactionID = id
+      await killTransaction(req)
+    }
+  })
   await t.test('rollback stays with the original session when a hook clears or replaces the ID', async () => {
     const { transaction } = transactions(payload, undefined, false, req => req)
     // SQLite only supports one writer. PostgreSQL keeps a second real session open.
@@ -53,6 +82,53 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       }
     } finally {
       if (pg && payload.db.sessions[other]) await payload.db.rollbackTransaction(other)
+    }
+  })
+  await t.test('unfinished writes fail the callback before Payload or the host can commit', async t => {
+    const hooks = payload.collections['reserve-events'].config.hooks
+    const original = hooks.beforeChange
+    t.after(() => { hooks.beforeChange = original })
+    for (const joined of [false, true]) {
+      const scope = randomUUID()
+      const req = joined ? await localRequest(payload) : undefined
+      if (req) assert.ok(await initTransaction(req))
+      const storage = createPayloadStorage(payload, { scope, req })
+      const entered = Promise.withResolvers()
+      const release = Promise.withResolvers()
+      hooks.beforeChange = [async ({ data }) => {
+        entered.resolve()
+        await release.promise
+        return data
+      }]
+      const receipt = { id: 'visit', revision: 1, status: 'pending', expiresAt: null }
+      let pending, retained
+      try {
+        const result = storage.transaction(async tx => {
+          retained = tx.command
+          await tx.record('owner', 'key', { intent: 'create', receipt })
+          pending = tx.enqueue({ ...receipt, principal: 'owner', eventId: 'late', action: 'create', occurredAt: clock() })
+          await Promise.race([entered.promise, pending])
+          setImmediate(release.resolve)
+        })
+        await assert.rejects(result, { code: 'transaction_lost', status: 503 })
+        await assert.rejects(retained('owner', 'key'), { code: 'transaction_lost' })
+        if (req) {
+          assert.ok(payload.db.sessions[req.transactionID])
+          assert.ok(await storage.transaction(tx => tx.command('owner', 'key')))
+        }
+      } finally {
+        release.resolve()
+        try {
+          await pending
+        } finally {
+          if (req) await killTransaction(req)
+        }
+      }
+      const reader = createPayloadStorage(payload, { scope })
+      await reader.transaction(async tx => {
+        assert.equal(await tx.command('owner', 'key'), undefined)
+        assert.equal(await tx.event('late'), undefined)
+      })
     }
   })
   await t.test('retained journal methods cannot start a new transaction after commit or rollback', async () => {
@@ -533,13 +609,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     assert.equal((await worker.inspectOutbox(inspect)).pending,0)
     assert.deepEqual(sent,['create'])
   })
-  const client = user => createReserveClient({
-    fetch: async (url, init) => {
-      const endpoint = payload.config.endpoints.find(e => '/api' + e.path === url)
-      assert.equal(init.method.toLowerCase(), endpoint.method)
-      return endpoint.handler({ payload, user, json: async () => JSON.parse(init.body) })
-    },
-  })
+  const client = user => createReserveClient(payloadTransport(payload, payload.config.endpoints, user))
   const exact = { serviceId: 'visit', startTime: stage.startTime, resourceIds: ['staff0'] }
   await t.test('routes keep the original transaction across JSON parsing and authorization', async () => {
     const req = await localRequest(payload)

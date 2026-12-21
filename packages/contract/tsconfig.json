@@ -34,6 +34,7 @@
     "waitlist-workers.ts",
     "capabilities.ts",
     "calendar-example.ts",
+    "calendar-cleanup.ts",
     "series-consumer.ts",
     "waitlist-consumer.ts"
   ]

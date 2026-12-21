@@ -5,10 +5,11 @@ import { createWebhookSender } from '@akariworks/reserve-webhooks'
 
 // Resolve the marker across engine copies. A hostile thrown object must never
 // prevent finishing the lease or turn a retryable failure into a permanent one.
-function permanent(error: unknown) {
+const permanent = Symbol.for('@akariworks/reserve/PermanentDeliveryError')
+
+function isPermanentDeliveryError(error: unknown): boolean {
   try {
-    return error instanceof Error &&
-      Reflect.get(error, Symbol.for('@akariworks/reserve/PermanentDeliveryError')) === true
+    return error instanceof Error && permanent in error && error[permanent] === true
   } catch {
     return false
   }
@@ -43,7 +44,7 @@ export function delivery(
         try {
           await send({ ...event, type: 'waitlist.' + event.status }, { scope, deliveryId: event.eventId })
         } catch (error) {
-          if (attempts >= 8 || permanent(error)) {
+          if (attempts >= 8 || isPermanentDeliveryError(error)) {
             outcome = 'stopped'
           } else {
             outcome = 'retry'

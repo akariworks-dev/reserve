@@ -128,6 +128,38 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await events(), ['waiting', 'offered', 'accepted'])
   })
 
+  await t.test('an unfinished acceptance cannot replay a receipt on a released connection', async () => {
+    const { scope, reserve, a, match } = await setup()
+    await a.join({ key: 'join', plan })
+    const request = change(await match('offer'))
+    const accepted = await a.accept(request)
+    const locked = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    let replay, released = false
+    try {
+      await assert.rejects(withPostgresTransaction(pool, async tx => {
+        // Delay delivery of the lock result until the host has rolled back.
+        const client = {
+          async query(...args) {
+            assert.equal(released, false, 'query on a released connection')
+            const result = await tx.client.query(...args)
+            locked.resolve()
+            await resume.promise
+            return result
+          },
+        }
+        const owner = waitlistOwnerInTransaction({ ...tx, client }, { scope, owner: 'a', reserve })
+        replay = owner.accept(request)
+        await Promise.race([locked.promise, replay])
+      }), { code: 'transaction_lost' })
+    } finally {
+      released = true
+      resume.resolve()
+    }
+    await assert.rejects(replay, { code: 'transaction_lost' })
+    assert.deepEqual(await a.accept(request), accepted)
+  })
+
   await t.test('inconsistent offer receipts abort acceptance and roll back host writes', async () => {
     const { scope, reserve, a, match, events } = await setup()
     await a.join({ key: 'join', plan })
@@ -466,10 +498,20 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   })
 
   await t.test('core and waitlist classify webhook failures consistently', async () => {
-    for (const status of [400, 408, 410, 425, 429, 503]) {
+    const other = await import('../engine/dist/retry.js?waitlist')
+    const fallback = new Proxy(Error('network'), {
+      get: (target, key) => typeof key === 'symbol' ? true : Reflect.get(target, key),
+    })
+    for (const [failure, stopped] of [
+      [400, 1], [408, 0], [410, 1], [425, 0], [429, 0], [503, 0],
+      [new other.PermanentDeliveryError('stop'), 1], [fallback, 0],
+    ]) {
       const { scope } = await setup()
       const webhook = { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
-        fetch: async () => new Response(null, { status }) }
+        fetch: async () => {
+          if (typeof failure !== 'number') throw failure
+          return new Response(null, { status: failure })
+        } }
       const core = createReserve({ clock, storage: () => createPostgresStorage(pool, { scope }),
         outbox: ['webhooks'], plugins: [webhooks(webhook)] })
       const queue = createWaitlist({ pool, scope, reserve: { clock }, webhook })
@@ -478,6 +520,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       assert.equal((await core.drainOutbox({ scope })).failures.length, 1)
       const health = await core.inspectOutbox({ scope, consumer: 'webhooks' })
       const report = await queue.drain()
+      assert.equal(health.dead, stopped)
       assert.equal(report.stopped, health.dead)
       assert.equal(report.retry, health.retrying)
       assert.equal(report.stopped + report.retry, 1)
@@ -491,6 +534,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key', fetch: async (_, init) => {
         ids.push(init.headers['Idempotency-Key'])
         if (ids.length === 1) throw new Proxy(Error('network'), {
+          has: (target, key) => typeof key === 'symbol' || Reflect.has(target, key),
           get(target, key) {
             if (typeof key === 'symbol') throw Error('unreadable marker')
             return Reflect.get(target, key)

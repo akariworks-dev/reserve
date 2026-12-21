@@ -12,6 +12,17 @@ const context = (seed = catalog()) => ({ storage: memoryStorage(seed), clock, ac
 const reasons = result => result.occurrences.map(row => row.reason ?? 'ok')
 const next = { ...stage, resource: 'staff1', startTime: '2032-01-06T09:00:00Z' }
 
+test('native series commands reject fields from other operations before storage access', async () => {
+  const ctx = { scope: 'series', actor: 'owner', clock, transaction: () => assert.fail('unexpected storage access') }
+  for (const [name, input] of [
+    ['changeOccurrence', { shift: {} }], ['previewMove', { key: 'client' }],
+    ['cancel', { shift: {} }], ['reschedule', { action: 'cancel' }],
+  ]) {
+    await assert.rejects(executeSeries(ctx, name, input), { code: 'unknown_field', status: 400 })
+  }
+  await assert.rejects(executeSeries(ctx, 'create', { key: '', rule: { owner: 'other' } }), { code: 'invalid_input' })
+})
+
 test('a different worker shares the booked pool, preview never writes or mutates the template', async () => {
   const ctx = context()
   await createReservationEngine(ctx).bookings.create({ key: 'existing', plan: visits([next]) })
@@ -290,6 +301,28 @@ test('one preview reuses catalog reads while each occurrence checks live occupan
   const fresh = await previewAvailability(ctx, { rule, plan })
   assert.deepEqual(reasons(fresh), Array(3).fill('resource_unavailable'))
   assert.deepEqual(reads, { services: 2, resources: 2, busy: 103 })
+})
+
+test('batch edits use the earliest step and reject an unreadable stored start', async () => {
+  const seriesId = crypto.randomUUID()
+  const receipt = { id: 'visit', revision: 1, status: 'confirmed', expiresAt: null }
+  const plan = visits([{ ...stage, startTime: '2032-01-05T11:00Z' }, stage])
+  const journal = {
+    store: { claim: async () => ({ ...receipt, actor: 'owner', plan }) },
+    load: async () => ({
+      intent: { rule: { ...rule, count: 1 } }, revision: 1, baseline: new Map(),
+      receipt: { seriesId, occurrences: [{ index: 0, receipt, startTime: stage.startTime, day: rule.first }] },
+    }),
+  }
+  const ctx = { scope: 'series', actor: 'owner', clock: () => Date.parse(stage.startTime),
+    transaction: async (_, work) => work(journal) }
+  const move = () => executeSeries(ctx, 'previewMove', { seriesId, shift: { time: '12:00' } })
+  const cancel = () => executeSeries(ctx, 'previewCancellation', { seriesId })
+  for (const preview of [move, cancel]) {
+    assert.deepEqual((await preview()).skipped, [{ index: 0, reason: 'started' }])
+  }
+  plan.steps[1].startTime = 'invalid'
+  for (const preview of [move, cancel]) await assert.rejects(preview(), { code: 'plan_required', status: 409 })
 })
 
 test('series preview, creation and replay keep the journal transaction receiver', async () => {

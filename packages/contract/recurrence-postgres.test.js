@@ -458,7 +458,8 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('earliest visit starting while the final cancellation runs rolls back the batch', async () => {
     const { ctx, counts } = await setup()
-    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const plan = visits([{ ...stage, startTime: '2032-01-05T11:00Z' }, stage])
+    const { seriesId, occurrences } = await createSeries(ctx, { ...input, plan })
     const { command } = await previewCancellation(ctx, { seriesId })
     const before = await counts()
     let now = clock()

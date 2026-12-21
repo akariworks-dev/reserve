@@ -57,8 +57,10 @@ export function waitlistOwnerInTransaction(
   const { owner, ...config } = options
   const { scope } = config
   const store = tx.storage(scope)
-  const customer = bindWaitlist(config, work =>
-    work(journal(tx.client, store, scope))).forOwner(owner)
+  // A detached acceptance can resume after the host releases the client.
+  // Recheck the joined session before every statement, including after a lock wait.
+  const joined = journal(tx.client, store, scope, query => store.transaction(query))
+  const customer = bindWaitlist(config, work => work(joined)).forOwner(owner)
   return {
     get: entryId => store.transaction(() => customer.get(entryId)),
     accept: input => store.transaction(() => customer.accept(input)),
@@ -76,9 +78,12 @@ type Claimed = Omit<EntryEvent, 'expiresAt'> & {
   current: string
 }
 
-function journal(client: PoolClient, store: Storage, scope: string): NativeJournal {
+function journal(client: PoolClient, store: Storage, scope: string,
+  run: <T>(query: () => Promise<T>) => Promise<T> = query => query()): NativeJournal {
+  const query = <Row extends QueryResultRow = never>(sql: string, params: unknown[]) =>
+    run(() => client.query<Row>(sql, params))
   const rows = async <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) =>
-    (await client.query<Row>(sql, [scope, ...args])).rows
+    (await query<Row>(sql, [scope, ...args])).rows
   const one = async <Row extends QueryResultRow>(sql: string, ...args: unknown[]): Promise<Row | undefined> =>
     (await rows<Row>(sql, ...args))[0]
   async function write({ eventId, entryId, revision, status, expiresAt }: EntryEvent, sql: string, ...args: unknown[]) {
@@ -91,7 +96,7 @@ function journal(client: PoolClient, store: Storage, scope: string): NativeJourn
   return {
     store,
     async replay(actor, key) {
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      await query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [JSON.stringify(['reserve_waitlist.commands', scope, actor, key])])
       return one<Single<'replay'>>(`SELECT intent, receipt FROM reserve_waitlist.commands
         WHERE scope=$1 AND actor=$2 AND command_key=$3`, actor, key)

@@ -1,5 +1,16 @@
 # @akariworks/reserve-payload
 
+## 1.9.1
+
+### Patch Changes
+
+- fddd8be: Recheck the request after resolving a pending transaction ID. Reject switched sessions before invoking host code and drain unfinished writes before returning control.
+- Updated dependencies [fddd8be]
+  - @akariworks/reserve@1.9.1
+  - @akariworks/reserve-recurrence@1.9.1
+  - @akariworks/reserve-waitlist@1.9.1
+  - @akariworks/reserve-contracts@1.9.1
+
 ## 1.9.0
 
 ### Patch Changes

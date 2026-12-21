@@ -1,4 +1,4 @@
-import { bearer, readJSON, valid, retry } from './http.js'
+import { bearer, discard, readJSON, valid, retry } from './http.js'
 import type { Binding, CalendarSource } from './index.js'
 
 // Graph returns dateTimeTimeZone with up to seven fractional digits.
@@ -41,7 +41,7 @@ export function microsoftSchedule(options: {
         schedules: [mailbox], startTime: instant(coverage.from), endTime: instant(coverage.to),
       }),
     })
-    if (response.status !== 200) await response.body?.cancel()
+    if (response.status !== 200) await discard(response)
     if (response.status === 429 || response.status >= 500) return retry(response)
     if ([401, 403, 404].includes(response.status)) return { revoked: true }
     valid(response.status === 200)
