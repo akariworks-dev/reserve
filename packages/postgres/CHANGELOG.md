@@ -1,5 +1,17 @@
 # @akariworks/reserve-postgres
 
+## 1.9.0
+
+### Minor Changes
+
+- 1d7fba0: Allow the scoped reader returned by `withPostgresTransaction` to exclude a set of visit IDs in `busy`. Series moves now reuse the native reader for occupancy and expiry checks. Custom storage adapters retain the single-ID contract.
+
+### Patch Changes
+
+- Updated dependencies [80ea63e]
+- Updated dependencies [767553d]
+  - @akariworks/reserve@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes

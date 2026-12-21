@@ -1,4 +1,4 @@
-import type { Schedule } from './utilities/scheduleUtils.js'
+import type { Schedule } from './domain/schedule.js'
 import type { Catalog } from './types.js'
 import { isValidDayKey } from './utilities/timezoneUtils.js'
 import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'

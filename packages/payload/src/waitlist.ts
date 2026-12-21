@@ -7,14 +7,13 @@ import { joinedStorage, readJson } from './request.js'
 import { bindWaitlist, respond } from '@akariworks/reserve-waitlist/adapter'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 import { waitlistCollection } from './collections.js'
-import { createPayloadStorage } from './storage.js'
+import { createPayloadStorage, routeStorage } from './storage.js'
 import { waitlistJournal } from './waitlist-journal.js'
 
 type Actor = { scope: string; principal: string; priority?: number }
 export type { Actor }
 
-function bind(payload: Payload, options: Options & WaitlistOptions, req?: PayloadRequest) {
-  const storage = createPayloadStorage(payload, { ...options, req })
+function bind(storage: ReturnType<typeof createPayloadStorage>, options: WaitlistOptions) {
   return bindWaitlist(options, work => storage.transaction(async tx => {
     const rows = await tx.waitlist()
     return work(waitlistJournal(joinedStorage(tx), rows))
@@ -22,7 +21,7 @@ function bind(payload: Payload, options: Options & WaitlistOptions, req?: Payloa
 }
 
 export function createPayloadWaitlist(payload: Payload, options: Options & WaitlistOptions): Waitlist {
-  return bind(payload, options)
+  return bind(createPayloadStorage(payload, options), options)
 }
 
 // Apply once alongside the existing booking or series plugin.
@@ -37,11 +36,12 @@ export function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'>
     endpoints: [...(config.endpoints ?? []), ...waitlistOperations.map(route => ({
       method: 'post' as const, path: route.path,
       handler(req: PayloadRequest) {
-        const joined = req.transactionID != null
+        const { joined, storage } = routeStorage(req)
         return respond({ headers: req.headers, json: () => readJson(req) }, route, async () => {
           const actor = await authorizeWaitlist(req, route.name)
           if (!actor || ('owner' in actor && actor.owner !== undefined && actor.owner !== actor.principal)) return null
-          return bind(req.payload, { ...settings, scope: actor.scope }, joined ? req : undefined)
+          const options = { ...settings, scope: actor.scope }
+          return bind(storage(options), options)
             .forOwner(actor.principal, actor.priority)
         }, joined)
       },

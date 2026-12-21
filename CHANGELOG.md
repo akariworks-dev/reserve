@@ -1,5 +1,14 @@
 # Reserve changelog
 
+## 1.9.0
+
+- Reuse the native PostgreSQL occupancy reader for series moves and count each allocation once in previews.
+- Validate active occupancy consistently during planning, catalog checks and imports.
+- Reject Payload session switches during request handling and roll back the original Reserve transaction.
+- Copy memory storage maps on first write to avoid cloning booking history during outbox reads.
+
+[Upgrade all eleven packages together](./packages/integration.md#moving-to-190). Review custom occupancy readers and transaction mocks. The database schema and all 26 HTTP operations are unchanged.
+
 ## 1.8.1
 
 - Roll back native PostgreSQL transactions when the host returns with a joined storage callback still running. Continue to await every operation.

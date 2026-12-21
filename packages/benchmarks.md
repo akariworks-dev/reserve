@@ -139,7 +139,12 @@ It does not accept a baseline module in this mode.
 node contract/outbox-benchmark.ts --backlog
 ```
 
-Each of two cycles uses a new scope and 16 no-op consumers. The driver
+The default is two cycles. Add `--cycles=N` to `--backlog`, `--shared` or
+`--split` to repeat on the same database. Use a positive integer. For
+example, run `node contract/outbox-benchmark.ts --split --cycles=8` to
+compare index allocation after successive retirements.
+
+Each cycle uses a new scope and 16 no-op consumers. The driver
 creates and cancels 320 bookings, including eight warmups. It checks for
 5,120 due jobs and 5,120 blocked successors before polling in batches of
 up to 100. The drain timer and query count include transaction control,
@@ -158,11 +163,34 @@ This assumes a closed test scope with no future dispatch. See the
 before setting a policy for live data.
 
 Each snapshot records live row counts and relation sizes in bytes.
+The `indexes` array reports each delivery index separately using
+`pg_total_relation_size`. Compare the same phase across cycles and
+keep the growing command journal separate from delivery storage.
 `pg_table_size` includes auxiliary storage such as TOAST. `pg_indexes_size`
 covers the indexes on each table. These values include allocated space
 that PostgreSQL may reuse. Compare the second cycle with the first at
 the same phase. Table-wide sizes cannot be attributed to an individual
 scope when other data exists.
+
+### Concurrent outbox workers
+
+Run each command on a **separate fresh database** with the same setup as
+the backlog benchmark. Both modes use the full two-cycle retention check.
+
+```sh
+node contract/outbox-benchmark.ts --shared
+node contract/outbox-benchmark.ts --split
+```
+
+Four Reserve instances run in one Node process with independent single-client
+pools. Each polls up to 100 candidates at a time until its first empty poll.
+With `--shared` all four register all 16 consumers. With `--split` each
+registers four distinct consumers. The writer always targets all 16.
+Compare with `--backlog` for one worker. The drain output reports successful
+deliveries per worker in `distribution` and stale candidates in `skipped`.
+A batch consisting entirely of skips still counts as a nonempty poll.
+The benchmark checks revision order, exact delivery totals, query budgets
+and replay after drain. Worker callbacks perform no external I/O.
 
 ## Indexed allocation replacement
 

@@ -23,16 +23,7 @@ export function decision(
 ) {
   const grouped = new Map<string, Occupancy[]>()
   for (const row of rows) {
-    requireThat(
-      resources.has(row.resource) &&
-        Number.isSafeInteger(row.units) &&
-        row.units > 0 &&
-        Number.isFinite(row.blockedStart) &&
-        row.blockedStart < row.blockedEnd &&
-        Number.isFinite(row.blockedEnd),
-      'invalid_occupancy',
-      503,
-    )
+    requireThat(resources.has(row.resource), 'invalid_occupancy', 503)
     // Assignment reads a whole day for ranking. Only overlapping rows
     // contribute to capacity, including simultaneous steps and buffers.
     if (planWindow && (row.blockedEnd <= planWindow.from || row.blockedStart >= planWindow.to))

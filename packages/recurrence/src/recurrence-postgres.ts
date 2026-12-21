@@ -29,7 +29,8 @@ export async function installSeries(pool: Pool): Promise<void> {
 function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
   return (readOnly, work) => withPostgresTransaction(pool, async ({ client, storage }) => {
     if (readOnly) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-    const batch = postgresBatch(client, scope, storage(scope))
+    const scoped = storage(scope)
+    const batch = postgresBatch(client, scope, scoped)
     const { store } = batch
     return work({
       store,
@@ -88,19 +89,7 @@ function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
           WHERE scope=$1 AND claim=ANY($2::text[])`, [scope, ids])
         return rows.map(row => row.resource)
       },
-      async busy(ids, from, to, now, pending) {
-        const { rows } = await client.query<{
-          resource: string; low: string; high: string; units: string; expires: string | null
-        }>(`
-          SELECT resource, low, high, units, expires FROM reserve_core.allocations
-          WHERE scope=$1 AND resource=ANY($2) AND high>$3 AND low<$4
-          AND (expires IS NULL OR expires>$5) AND claim <> ALL($6::text[])`,
-        [scope, ids, from, to, now, [...pending]])
-        return rows.map(row => ({
-          resource: row.resource, blockedStart: Number(row.low), blockedEnd: Number(row.high),
-          units: Number(row.units), expiresAt: row.expires === null ? null : Number(row.expires),
-        }))
-      },
+      busy: scoped.busy,
     })
   })
 }

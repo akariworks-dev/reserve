@@ -52,9 +52,20 @@ if (version !== payload.version) {
     const log = dir + '/CHANGELOG.md'
     const sections = read(log).split(/^## /m)
     if (sections[1]?.split('\n')[0].trim() !== version) throw Error('Missing entry in ' + log)
+    // Changesets can repeat the same heading for each change to one dependency.
     sections[1] = sections[1].replaceAll(version, target)
+      .replace(/^(?:- Updated dependencies\n){2,}/gm, '- Updated dependencies\n')
     if (sections[1].trim() === target)
       sections[1] = target + '\n\n- Align the package version with the Reserve workspace.\n\n'
     writeFileSync(log, sections.join('## '))
+    // RC archives still point to the last stable installation.
+    if (!target.includes('-')) {
+      const file = dir + '/README.md'
+      const readme = read(file)
+        .replace(/^(Stable |\*\*Stable · )\d+\.\d+\.\d+/gm, (_, prefix) => prefix + target)
+        .replace(/^(?:npm install |Install `@akariworks\/reserve).*$/gm, line =>
+          line.replace(/(@akariworks\/reserve[\w-]*@)\d+\.\d+\.\d+(?![\d-])/g, (_, prefix) => prefix + target))
+      writeFileSync(file, readme)
+    }
   }
 }

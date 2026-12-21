@@ -92,7 +92,7 @@ async function evaluatePass(storage: Reader, options: Options, slots: SeriesSlot
       return [...await storage.ownerClaims(owner, now), ...accepted]
     },
     async busy(ids, from, to, now) {
-      return [...await storage.busy(ids, from, to, now), ...await overlay.busy(ids, from, to, now)]
+      return overlay.merge(await storage.busy(ids, from, to, now), ids, from, to, now)
     },
   }
 

@@ -1,3 +1,3 @@
 import engine from "../../../packages/engine/package.json" with { type: "json" };
 export const engineVersion = engine.version;
-export const version = "1.8.1";
+export const version = "1.9.0";

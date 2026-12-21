@@ -1,7 +1,10 @@
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
-import { createReservationEngine, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
+import { capacityConflicts, createReservationEngine, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 const storage = memoryStorage({ resources: [], services: [] })
+capacityConflicts([{ id: 'room', quantity: 1 }], [
+  { resource: 'room', blockedStart: 10, blockedEnd: 20, units: 1, expiresAt: 5 },
+], 5)
 const observe: ReserveObserver = createReserveMetrics({
   createCounter() { return { add(count, labels) { void count; void labels } } },
   createHistogram() { return { record(ms, labels) { void ms; void labels } } },
@@ -98,6 +101,12 @@ const compatible: typeof legacy = reserve
 // @ts-expect-error a preselected store cannot resolve the host's scope
 reserve.inTransaction(postgres)
 await withPostgresTransaction(pool, async tx => {
+  const scoped = tx.storage('contract')
+  const read: Parameters<typeof scoped.busy> = [['staff'], 0, 100, 0, 'single']
+  await scoped.busy(...read)
+  await scoped.busy(['staff'], 0, 100, 0, new Set(['one', 'two']))
+  // @ts-expect-error ordinary storage only promises single-visit exclusion
+  await postgres.busy(['staff'], 0, 100, 0, new Set(['one', 'two']))
   const joined = reserve.inTransaction(tx)
   const bound: typeof session = joined.forRequest({ scope: 'contract', principal: 'customer' })
   const receipt: Receipt = await bound.bookings.create({ key: 'checkout', plan })

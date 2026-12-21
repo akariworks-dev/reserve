@@ -1,5 +1,4 @@
 import { computeEndTime } from './domain/time.js'
-import { flexibleWindowProblem } from './utilities/flexibleWindow.js'
 import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
 
 export interface Service {
@@ -47,18 +46,12 @@ function window(row: NormalizedStep, service: Service, options: Options) {
   const start = new Date(row.startTime)
   const end = row.endTime ? new Date(row.endTime) : undefined
   if (service.durationType === 'flexible') {
-    requireThat(
-      end && !flexibleWindowProblem({ config: options, end, service, start }),
-      'invalid_plan',
-    )
+    requireThat(end, 'invalid_plan')
+    const minutes = (end.getTime() - start.getTime()) / 60000
+    requireThat(minutes >= service.duration && minutes <= options.maxFlexibleDuration, 'invalid_plan')
   }
-  const { endTime } = computeEndTime({
-    startTime: start,
-    endTime: end,
-    serviceDuration: durationFor(service, row.durationMinutes, options),
-    durationType: service.durationType,
-    timeZone: options.timezone,
-  })
+  const duration = durationFor(service, row.durationMinutes, options)
+  const endTime = computeEndTime(start, service.durationType, duration, options.timezone, end)
   requireThat(start < endTime, 'invalid_plan')
   requireThat(!end || endTime.getTime() === end.getTime(), 'end_time_mismatch')
   return {

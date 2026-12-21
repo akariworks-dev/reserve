@@ -9,8 +9,8 @@ import { catalog, clock, stage, visits } from './fixtures.js'
 
 const collectionPrefix = 'calendar-v2'
 const reserve = { clock, rules: { holdMs: 300000, pendingMs: 120000 } }
-export function configureWaitlist(layout) {
-  return waitlistPlugin({ collectionPrefix, layout, reserve, authorizeWaitlist: req => req.user })({})
+export function configureWaitlist(layout, authorizeWaitlist = req => req.user) {
+  return waitlistPlugin({ collectionPrefix, layout, reserve, authorizeWaitlist })({})
 }
 
 export async function testWaitlist(payload, layout) {

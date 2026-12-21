@@ -1,3 +1,4 @@
+import type { Busy } from '../types.js'
 import { requireThat, type Receipt } from '@akariworks/reserve-contracts'
 
 export function effectiveStatus(claim: Receipt, nowMs: number) {
@@ -14,4 +15,19 @@ export function effectiveStatus(claim: Receipt, nowMs: number) {
 export function occupiesCapacity(claim: Receipt, now: number) {
   const status = effectiveStatus(claim, now)
   return status === 'held' || status === 'pending' || status === 'confirmed'
+}
+
+// Recheck storage rows at decision time, including cached or custom readers.
+export function activeOccupancy(row: Busy, now: number) {
+  requireThat(row && (row.expiresAt == null || Number.isSafeInteger(row.expiresAt)), 'invalid_occupancy', 503)
+  if (row.expiresAt != null && row.expiresAt <= now) return false
+  requireThat(
+    Number.isSafeInteger(row.units) && row.units > 0 &&
+      Number.isFinite(row.blockedStart) && Number.isFinite(row.blockedEnd) &&
+      row.blockedStart >= -8_640_000_000_000_000 && row.blockedEnd <= 8_640_000_000_000_000 &&
+      Math.trunc(row.blockedStart) < Math.trunc(row.blockedEnd),
+    'invalid_occupancy',
+    503,
+  )
+  return true
 }

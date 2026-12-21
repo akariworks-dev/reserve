@@ -6,7 +6,7 @@ Use this guide with the [standalone engine](./README.md).
 
 ## Install the Reserve packages
 
-The stable engine and its ten companion packages share version `1.8.1`.
+The stable engine and its ten companion packages share version `1.9.0`.
 The engine was previously called `@reserve/engine`. Update imports to
 `@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
 Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
@@ -21,13 +21,13 @@ Use `latest` for the stable channel. The `next` tag can point to an older releas
 For a PostgreSQL server, install the engine, adapter and database driver together.
 
 ```sh
-npm install @akariworks/reserve@1.8.1 @akariworks/reserve-postgres@1.8.1 pg@8
+npm install @akariworks/reserve@1.9.0 @akariworks/reserve-postgres@1.9.0 pg@8
 ```
 
 For a browser application, install just the SDK. It pulls in the matching contracts.
 
 ```sh
-npm install @akariworks/reserve-sdk@1.8.1
+npm install @akariworks/reserve-sdk@1.9.0
 ```
 
 The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
@@ -36,13 +36,13 @@ Use one of the [supported versions](./payload/README.md) with a matching databas
 
 ### Build from source
 
-For the 1.8.1 source, use the [reserve-v1.8.1 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.8.1).
+For the 1.9.0 source, use the [reserve-v1.9.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.9.0).
 In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
 Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
 Copy the matching archives into the application's `vendor/` directory.
 
 ```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.1.tgz ./vendor/akariworks-reserve-1.8.1.tgz ./vendor/akariworks-reserve-postgres-1.8.1.tgz
+npm install pg@8 ./vendor/akariworks-reserve-contracts-1.9.0.tgz ./vendor/akariworks-reserve-1.9.0.tgz ./vendor/akariworks-reserve-postgres-1.9.0.tgz
 ```
 
 ## Calendar preview
@@ -50,7 +50,7 @@ npm install pg@8 ./vendor/akariworks-reserve-contracts-1.8.1.tgz ./vendor/akariw
 **Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
 
 ```sh
-npm install pg@8 @akariworks/reserve@1.8.1 @akariworks/reserve-calendar@1.8.1 @akariworks/reserve-postgres@1.8.1
+npm install pg@8 @akariworks/reserve@1.9.0 @akariworks/reserve-calendar@1.9.0 @akariworks/reserve-postgres@1.9.0
 ```
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
@@ -822,6 +822,13 @@ Call `poll` periodically from a trusted process or scheduler. The engine starts 
 and exposes no SDK or HTTP endpoint for this operation. Use independently committed
 transactions. For SQLite run a single serialized writer in the same process as the worker.
 
+On PostgreSQL, if many workers report high `skipped` counts, check whether
+they all poll the same consumers. For independent destinations, register
+disjoint sets of consumers on the workers and keep the writer's full target
+list. Monitor each set and arrange failover so a stopped worker cannot
+strand a destination. A single busy consumer still needs its own capacity
+plan. Compare both layouts with the [worker benchmark](./benchmarks.md#concurrent-outbox-workers).
+
 - The booking transaction writes the event and one delivery job per configured name.
   Without `outbox` only the event is written. Enabling or changing the list leaves all
   earlier events and jobs unchanged. Keep a handler available until its backlog clears.
@@ -1095,6 +1102,24 @@ The counts overlap. A failed job can be both retrying and due. A lease, retry or
 promotion updates the deadline. Watch sustained retries and blocked revisions alongside
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
+
+## Moving to 1.9.0
+
+Reserve 1.9.0 keeps the 1.8.1 schema and all 26 HTTP operations.
+Upgrade the Reserve packages together, including workers. No index rebuild
+or data backfill is required.
+
+- Custom adapters should return only requested resources from `busy()` with
+  positive integer units, valid half-open millisecond intervals and an optional
+  integer or null expiry. Invalid active rows fail with `invalid_occupancy` (503).
+  Read visit details from the claim. Memory and embedded Payload now return
+  only the five occupancy fields.
+- The generic storage reader still accepts one excluded ID. TypeScript mocks
+  of the native `withPostgresTransaction` context must also support a
+  `Set<string>` of excluded IDs for series moves.
+- Keep the original Payload session through JSON parsing, authorization and
+  checkout. A session switch can raise `transaction_lost`. The host remains
+  responsible for rolling back a transaction it opened.
 
 ## Moving to 1.8.1
 
@@ -1528,7 +1553,13 @@ confirmed and cancelled. Drain transient holds separately. Imports do not
 generate notifications, command receipts or outbox events.
 
 The importer checks references, intervals and remaining capacity against
-stored and incoming allocations from now onward. It preserves historical
+stored and incoming allocations from now onward. Custom storage must return
+only requested resources from `busy()`. Use positive integer units and
+half-open millisecond intervals including buffers. An optional `expiresAt`
+releases capacity at that exact millisecond. Invalid active occupancy
+rejects the batch with `invalid_occupancy` (503).
+
+The importer preserves historical
 exceptions and does not replay current schedules, requirements or external
 calendars. Reconcile those against source data separately. Dry runs of
 separate batches cannot detect conflicts between batches until applied.

@@ -1,9 +1,10 @@
+import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
-import { localRequest } from '../payload/request.js'
+import { localRequest, transactions } from '../payload/request.js'
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { visits } from './fixtures.js'
 import { commitTransaction, initTransaction, killTransaction } from 'payload'
@@ -28,6 +29,32 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   const beta = randomUUID()
   const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   t.after(() => payload.destroy())
+  await t.test('rollback stays with the original session when a hook clears or replaces the ID', async () => {
+    const { transaction } = transactions(payload, undefined, false, req => req)
+    // SQLite only supports one writer. PostgreSQL keeps a second real session open.
+    const other = pg ? await payload.db.beginTransaction() : randomUUID()
+    try {
+      for (const replacement of [undefined, other]) {
+        let original, request
+        try {
+          const result = transaction(async req => {
+            request = req
+            original = req.transactionID
+            req.transactionID = replacement
+            if (!replacement) throw Error('hook failed')
+          })
+          await assert.rejects(result, replacement ? { code: 'transaction_lost', status: 503 } : /hook failed/)
+          assert.equal(payload.db.sessions[original], undefined)
+          assert.equal(request.transactionID, replacement)
+          if (pg) assert.ok(payload.db.sessions[other])
+        } finally {
+          if (original && payload.db.sessions[original]) await payload.db.rollbackTransaction(original)
+        }
+      }
+    } finally {
+      if (pg && payload.db.sessions[other]) await payload.db.rollbackTransaction(other)
+    }
+  })
   await t.test('retained journal methods cannot start a new transaction after commit or rollback', async () => {
     const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg })
@@ -218,6 +245,10 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       verifyTransactionLifetime(createPayloadStorage(payload, { scope: randomUUID(), layout })))
     await t.test(layout + ' journal conflicts', () =>
       verifyJournalConflicts(createPayloadStorage(payload, { scope: randomUUID(), layout })))
+    await t.test(layout + ' series occupancy', () => {
+      const store = createPayloadStorage(payload, { scope: randomUUID(), layout, serialize: !pg })
+      return verifySeriesOccupancy(store, work => store.seriesTransaction('owner', true, work))
+    })
     await t.test(layout + ' storage contract', () => verifyStorage(createPayloadStorage(payload, {
       scope: scope + '-contract', serialize: !pg, layout,
     })))
@@ -510,6 +541,47 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     },
   })
   const exact = { serviceId: 'visit', startTime: stage.startTime, resourceIds: ['staff0'] }
+  await t.test('routes keep the original transaction across JSON parsing and authorization', async () => {
+    const req = await localRequest(payload)
+    async function replaceSession() {
+      await killTransaction(req)
+      await initTransaction(req)
+      return req.user
+    }
+    const routes = configureSeries('indexed').endpoints.concat(configureWaitlist('indexed', replaceSession).endpoints)
+    const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 2 }
+    const window = { from: '2032-01-05T09:00Z', to: '2032-01-05T11:00Z', serviceId: 'visit', resourceIds: ['staff0'] }
+    req.user = { scope: alpha, principal: 'customer' }
+    req.headers = new Headers({ 'content-type': 'application/json' })
+    await initTransaction(req)
+    try {
+      // A pending host ID resolving to the same session is still valid.
+      const id = req.transactionID
+      req.transactionID = Promise.resolve(id)
+      req.json = async () => {
+        req.transactionID = id
+        return query
+      }
+      req.user.id = 1
+      const search = payload.config.endpoints.find(route => route.path === '/reserve/availability/search')
+      assert.equal((await search.handler(req)).status, 200)
+      for (const [path, body] of [
+        ['availability/search', query],
+        ['series/preview', { rule, plan: visits([stage]) }],
+        ['waitlist/join', { key: 'swapped', window }],
+      ]) {
+        const route = routes.find(route => route.path === '/reserve/' + path)
+        req.json = async () => {
+          if (path !== 'waitlist/join') await replaceSession()
+          return body
+        }
+        await assert.rejects(route.handler(req), { code: 'transaction_lost', status: 503 })
+        assert.ok(payload.db.sessions[req.transactionID])
+      }
+    } finally {
+      await killTransaction(req)
+    }
+  })
   const api = client({ id: 1 })
   assert.deepEqual(await api.availability.check(exact), { available: false, reason: 'slot_taken' })
   await assert.rejects(api.availability.check({ ...exact, durationMinutes: 45 }), { status: 403 })

@@ -1,5 +1,16 @@
 # @akariworks/reserve-testing
 
+## 1.9.0
+
+### Patch Changes
+
+- cfeff8f: Copy memory storage maps on first write. Polling and inspecting the outbox no longer clone the entire booking and delivery history.
+- b70da18: Return only the five occupancy fields from memory, embedded Payload and proposed series allocations. Consumers that used undocumented visit details from `busy()` should read the claim instead.
+- Updated dependencies [80ea63e]
+- Updated dependencies [767553d]
+  - @akariworks/reserve@1.9.0
+  - @akariworks/reserve-contracts@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes

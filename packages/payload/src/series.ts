@@ -8,7 +8,7 @@ import { ReservationError, id } from '@akariworks/reserve-contracts'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import { reservationPlugin } from './index.js'
 import { seriesCollection } from './collections.js'
-import { createPayloadStorage } from './storage.js'
+import { routeStorage } from './storage.js'
 
 type SeriesPrincipal = Omit<Principal, 'owner' | 'grants'>
 export type { SeriesPrincipal }
@@ -30,7 +30,7 @@ export function reservationSeriesPlugin(options: Parameters<typeof reservationPl
       result.endpoints.push({
         path: route.path, method: 'post',
         async handler(req) {
-          const joined = req.transactionID != null
+          const { joined, storage: bind } = routeStorage(req)
           const respond = (body: unknown, status: number) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
           try {
             if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
@@ -41,8 +41,8 @@ export function reservationSeriesPlugin(options: Parameters<typeof reservationPl
             if (!context || ('owner' in context && context.owner !== undefined && context.owner !== context.principal))
               throw new ReservationError('forbidden', 403)
             const { scope, principal, timezone, providers, offering } = context
-            const storage = createPayloadStorage(req.payload, {
-              scope: id(scope), serialize, layout, collectionPrefix, req: joined ? req : undefined,
+            const storage = bind({
+              scope: id(scope), serialize, layout, collectionPrefix,
             })
             const series: Parameters<typeof executeSeries>[0] & { observe: typeof observe } = {
               scope, actor: id(principal), timezone, providers, offering,

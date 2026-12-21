@@ -745,12 +745,6 @@ export type TransitionRule = Readonly<{
     actions?: readonly Transition[];
     allows: TransitionPolicy;
 }>;
-type Busy = {
-    resource: string;
-    blockedStart: number;
-    blockedEnd: number;
-    units: number;
-};
 type Counts = {
     candidates: number;
     evaluations: number;
@@ -1426,8 +1420,11 @@ export declare function createPostgresStorage(pool: Pool, options: {
 export declare function installPostgres(pool: Pool | PoolClient): Promise<void>;
 export declare function withPostgresTransaction<T>(pool: Pool, work: (context: {
     client: PoolClient;
-    storage(scope: string): Storage;
+    storage(scope: string): SeriesReader & Storage;
 }) => Promise<T>): Promise<T>;
+type SeriesReader = {
+    busy(ids: string[], from: number, to: number, now: number, exclude: Set<string>): Promise<Busy[]>;
+};
 
 @akariworks/reserve-recurrence
 JS cancelSeries:function changeOccurrence:function createSeries:function createSeriesHandler:function getSeries:function installSeries:function previewAvailability:function previewCancellation:function previewSeries:function previewSeriesMove:function rescheduleSeries:function

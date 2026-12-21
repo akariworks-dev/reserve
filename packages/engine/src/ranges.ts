@@ -5,7 +5,7 @@ import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
 import { validateService } from './rules.js'
 import { current, snapshot } from './facts.js'
-import { intersectIntervals } from './utilities/slotUtils.js'
+import { intersectIntervals, type Interval } from './utilities/slotUtils.js'
 import { combineDayKeyAndTime, isValidDayKey } from './utilities/timezoneUtils.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 
@@ -28,8 +28,6 @@ export function validateRange(range: Search['range']) {
   return { from, to }
 }
 
-type Slot = { start: Date; end: Date }
-
 // Search and multi-step planning share the grid and the advertised step shape.
 // A full-day end is resolved from the local date again when the offer is booked.
 export function rangeService(
@@ -43,9 +41,9 @@ export function rangeService(
   const { durationType } = service
   return {
     service,
-    slots: (ranges: Slot[]) =>
+    slots: (ranges: Interval[]) =>
       candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
-    step: (resourceIds: string[], { start, end }: Slot): NormalizedStep => ({
+    step: (resourceIds: string[], { start, end }: Interval): NormalizedStep => ({
       ...base, resourceIds, startTime: start.toISOString(),
       ...(durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
     }),

@@ -1,3 +1,4 @@
+import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyJournalConflicts, verifyTransactionLifetime } from './transaction-lifetime.ts'
 import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
 import assert from 'node:assert/strict'
@@ -23,6 +24,10 @@ test('capacityConflicts reports future peaks only for the requested resources', 
   const check = quantity => capacityConflicts([{ id: 'staff', quantity }], rows, 10)
   assert.deepEqual(check(2), [{ resource: 'staff', quantity: 2, peak: 3 }])
   assert.deepEqual(check(3), [])
+  rows[2].expiresAt = 10
+  assert.deepEqual(check(2), [])
+  rows[2].expiresAt = NaN
+  assert.throws(() => check(2), { code: 'invalid_occupancy', status: 503 })
 })
 
 test('one offer is immediately usable for evaluation, hold and conversion without disclosing the pool', async () => {
@@ -159,6 +164,10 @@ test('SDK and engine expose exactly the operations in the browser contract', () 
 
 test('in-memory transaction lifetime', () => verifyTransactionLifetime(memoryStorage({ services: [], resources: [] })))
 test('in-memory journal conflicts', () => verifyJournalConflicts(memoryStorage({ services: [], resources: [] })))
+test('memory series occupancy', () => {
+  const store = memoryStorage({ resources: [], services: [] })
+  return verifySeriesOccupancy(store, work => store.transaction(work))
+})
 test('in-memory storage contract', () => verifyStorage(memoryStorage({ services: [], resources: [] })))
 
 test('memory rejects duplicate inserts and updates to missing catalog rows', async () => {

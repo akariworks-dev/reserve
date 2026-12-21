@@ -47,15 +47,16 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
    Review the removal of `packages/.changeset/pre.json` and the consumed
    changesets. Keep `packages/.changeset/config.json`. Check the stable
    version, internal dependencies, lockfile, release notes and examples.
-3. Build from a clean install. For the 1.2.0 promotion, provide the directory
-   containing the verified 1.2.0-rc.4 tarballs as the first argument below.
+3. Build from a clean install. For a promotion, set `RC_DIR` to the directory
+   containing the verified candidate archives and `RC_VERSION` to their exact
+   version without the tag prefix.
 
    ```sh
    npm ci
    npm test
    npm run pack:local
    (cd dist && sha256sum --check SHA256SUMS)
-   node contract/compare-rc.js /path/to/rc4 1.2.0-rc.4
+   node contract/compare-rc.js "$RC_DIR" "$RC_VERSION"
    ```
 
    The [archive check](./contract/compare-rc.js) compares the file lists,
@@ -118,10 +119,14 @@ Use `npm run version:packages` for both prereleases and stable promotion.
 The wrapper treats the optional Payload recurrence and waitlist peers as fixed internal
 dependencies during version calculation to prevent a spurious major bump.
 It restores both exact optional peers and starts RC numbering at 1.
-Rehearse the version change in a disposable checkout first. For 1.6, verify
-all initial versions are 1.5.0 and run `node tags.mjs reserve-v1.6.0-rc.1`
-after versioning. Run the [upgrade and rollback checks](./README.md#check-a-postgresql-upgrade)
-against an independent installation of 1.5.0 before merging the candidate.
+Rehearse the version change in a disposable checkout first. Check that the
+initial workspace versions match the previous stable release. After versioning,
+run `node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"`.
+Run the [upgrade and rollback checks](./README.md#check-a-postgresql-upgrade)
+against an independent installation of the previous stable release before merging.
+RCs retain the stable install examples. Stable versioning updates the workspace
+package README version labels and install pins. Review the repository README, guides,
+changelog and site separately before announcing the release.
 
 1. In RC mode run `npm run version:packages` for the
    next candidate, then `npm install --package-lock-only`. Review the lock,

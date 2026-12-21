@@ -67,14 +67,15 @@ export function transactions<T extends Transaction>(
   host: PayloadRequest | undefined,
   serialize: boolean,
   bind: (req: PayloadRequest | undefined, expected: TransactionID) => T,
+  expected = host?.transactionID,
 ) {
-  const expected = host?.transactionID
   const reader = bind(host, expected)
 
   async function attempt<R>(work: (tx: T) => Promise<R>, snapshot: boolean) {
     const req = await localRequest(payload)
     if (!await cms.initTransaction(req)) throw new ReservationError('transaction_required', 503)
     const id = req.transactionID
+    const ownsRequest = () => req.payload === payload && req.transactionID === id
     try {
       if (snapshot && payload.db.name === 'postgres') {
         const { sql } = await import('@payloadcms/db-postgres/drizzle')
@@ -85,10 +86,13 @@ export function transactions<T extends Transaction>(
       }
       const result = await work(bind(req, id))
       await session(payload, req, id)
+      // Payload reads the mutable request again when finalizing the transaction.
+      if (!ownsRequest()) throw new ReservationError('transaction_lost', 503)
       await cms.commitTransaction(req)
       return result
     } catch (error) {
-      await cms.killTransaction(req)
+      // A hook may have cleared or replaced the ID. Only roll back our own session.
+      await cms.killTransaction(ownsRequest() ? req : { payload, transactionID: id })
       throw error
     }
   }

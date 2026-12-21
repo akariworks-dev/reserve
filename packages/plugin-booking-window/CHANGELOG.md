@@ -1,5 +1,13 @@
 # @akariworks/reserve-booking-window
 
+## 1.9.0
+
+### Patch Changes
+
+- Updated dependencies [80ea63e]
+- Updated dependencies [767553d]
+  - @akariworks/reserve@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes

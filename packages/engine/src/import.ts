@@ -1,9 +1,9 @@
 import type { ImportWriter } from './capabilities.js'
-import type { HistoricalClaim, Busy, Resource, Storage, Reader } from './types.js'
+import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
 import { activeVisits } from './quota.js'
-import { occupiesCapacity } from './domain/claimStatus.js'
+import { activeOccupancy, occupiesCapacity } from './domain/claimStatus.js'
 import type { Claim } from './lifecycle.js'
-import { capacityProfile } from './domain/capacity.js'
+import { capacityProfile, exceedsCapacity, type Occupancy } from './domain/capacity.js'
 import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
 
@@ -103,34 +103,28 @@ async function checkCapacity(
   additions: Claim[],
   now: number,
 ) {
-  const future = additions
-    .filter((c) => occupiesCapacity(c, now))
-    .flatMap((c) => c.lines)
-    .filter((line) => line.blockedEnd > now)
-  if (!future.length) return
-  const byResource = new Map(
-    unique(future.map((l) => l.resource)).map((k) => [k, [] as Busy[]]),
-  )
+  const groups = new Map<string, { incoming: Occupancy[]; stored: Occupancy[] }>()
   let end = now
-  for (const line of future) {
-    end = Math.max(end, line.blockedEnd)
-    byResource
-      .get(line.resource)!
-      .push({ ...line, blockedStart: Math.max(now, line.blockedStart) })
+  for (const claim of additions) {
+    if (!occupiesCapacity(claim, now)) continue
+    for (const { resource, blockedStart, blockedEnd, units } of claim.lines) {
+      if (blockedEnd <= now) continue
+      end = Math.max(end, blockedEnd)
+      const group = groups.get(resource) ?? { incoming: [], stored: [] }
+      group.incoming.push({ blockedStart: Math.max(now, blockedStart), blockedEnd, units })
+      groups.set(resource, group)
+    }
   }
-  const rows = await reader.busy([...byResource.keys()], now, end, now)
-  const occupied = new Map(
-    [...byResource.keys()].map((k) => [k, [] as Busy[]]),
-  )
-  for (const row of rows) occupied.get(row.resource)!.push(row)
-  for (const [key, incoming] of byResource) {
-    const peak = capacityProfile([...incoming, ...occupied.get(key)!])
+  if (!groups.size) return
+  for (const row of await reader.busy([...groups.keys()], now, end, now)) {
+    if (!activeOccupancy(row, now)) continue
+    const group = groups.get(row.resource)
+    requireThat(group, 'invalid_occupancy', 503)
+    group.stored.push(row)
+  }
+  for (const [key, { incoming, stored }] of groups) {
     const capacity = resources.get(key)!.quantity
-    requireThat(
-      incoming.every((l) => peak(l.blockedStart, l.blockedEnd) <= capacity),
-      'import_conflict',
-      409,
-    )
+    requireThat(!exceedsCapacity(incoming, capacity, capacityProfile(stored)), 'import_conflict', 409)
   }
 }
 

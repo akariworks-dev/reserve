@@ -1,3 +1,4 @@
+import type { Interval } from './utilities/slotUtils.js'
 import { searchWork } from './queryWork.js'
 import type { OperationDetails } from './observability.js'
 import { forPlan, bindPlan } from './definitions.js'
@@ -21,8 +22,6 @@ import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-con
 import { required, unique } from './rules.js'
 import { planIntent } from './plan.js'
 import { assess, prepare } from './planning.js'
-
-type Slot = { start: Date; end: Date }
 
 async function exact(
   reader: Reader,
@@ -104,11 +103,11 @@ export async function search(
   // A fixed search changes only the instants, never the resources or units.
   // Build its template lazily, so groups without candidates do no planning.
   const selectionsByGroup = groups.map((selection) => {
-    function planSlot(slot: Slot) {
+    function planSlot(slot: Interval) {
       return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
-    let accepts: ((slot: Slot) => boolean) | undefined
-    function available(slot: Slot, sameDay: boolean) {
+    let accepts: ((slot: Interval) => boolean) | undefined
+    function available(slot: Interval, sameDay: boolean) {
       if (data.checkMove || service.durationType !== 'fixed' || !sameDay) {
         const plan = planSlot(slot)
         return !data.evaluate(planIntent(plan, services, options), services, plan)

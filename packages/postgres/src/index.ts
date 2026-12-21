@@ -1,6 +1,6 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import type {
-  Catalog, Claim, CommandRecord, DeadLetter, DeliveryJob, DeliveryState,
+  Busy, Catalog, Claim, CommandRecord, DeadLetter, DeliveryJob, DeliveryState,
   LockedCatalog, Reader, ReservationEvent, Storage, Transaction,
 } from '@akariworks/reserve/storage'
 import { ReservationError } from '@akariworks/reserve/storage'
@@ -54,7 +54,12 @@ type CatalogRow = {
   [K in keyof Catalog]: { kind: K; ref: string; body: Catalog[K][number] }
 }[keyof Catalog]
 
-function reader(query: Query): Reader {
+// Series moves exclude all still-pending visits in one scoped read.
+type SeriesReader = {
+  busy(ids: string[], from: number, to: number, now: number, exclude: Set<string>): Promise<Busy[]>
+}
+
+function reader(query: Query): SeriesReader & Reader {
   async function catalog<K extends keyof Catalog>(kind: K, ids: string[]) {
     const { rows } = await query<{ ref: string; body: Catalog[K][number] }>('SELECT ref, body FROM reserve_core.catalog WHERE scope=$1 AND kind=$2 AND ref=ANY($3)',
       kind, ids)
@@ -76,10 +81,12 @@ function reader(query: Query): Reader {
     async claim(id) {
       return (await query<Body<Claim>>('SELECT body FROM reserve_core.claims WHERE scope=$1 AND ref=$2', id)).rows[0]?.body
     },
-    async busy(ids, from, to, now, exclude) {
+    async busy(ids, from, to, now, exclude?: string | Set<string>) {
+      const multiple = exclude instanceof Set
       const { rows } = await query<{ resource: string; low: string; high: string; units: string; expires: string | null }>(`SELECT resource, low, high, units, expires FROM reserve_core.allocations
         WHERE scope=$1 AND resource=ANY($2) AND high>$3 AND low<$4
-        AND (expires IS NULL OR expires>$5) AND claim IS DISTINCT FROM $6`, ids, from, to, now, exclude)
+        AND (expires IS NULL OR expires>$5) AND claim ${multiple ? '<> ALL($6::text[])' : 'IS DISTINCT FROM $6'}`,
+      ids, from, to, now, multiple ? [...exclude] : exclude)
       return rows.map(row => ({
         resource: row.resource, blockedStart: Number(row.low), blockedEnd: Number(row.high),
         units: Number(row.units), expiresAt: row.expires === null ? null : Number(row.expires),
@@ -285,7 +292,7 @@ function scoped(db: Pool | PoolClient, scope: string, active?: () => boolean) {
 // command marks the transaction for rollback, even if the host caught it.
 export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
   client: PoolClient
-  storage(scope: string): Storage
+  storage(scope: string): SeriesReader & Storage
 }) => Promise<T>): Promise<T> {
   const client = await pool.connect()
   let active = false

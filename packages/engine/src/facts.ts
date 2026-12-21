@@ -4,6 +4,7 @@ import type { Claim } from './lifecycle.js'
 import { transitionIssue } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'
 import { activeVisits } from './quota.js'
+import { activeOccupancy } from './domain/claimStatus.js'
 import { decision } from './decision.js'
 
 // The host synchronizes calendars outside checkout. Capture plain data only,
@@ -119,7 +120,7 @@ export async function snapshot(
       503,
     )
   }
-  const active = busy.filter((row) => row.expiresAt == null || row.expiresAt > now)
+  const active = busy.filter((row) => activeOccupancy(row, now))
   const rows = loadWindow ? [...active] : active
   for (const { asOf, maxAgeMs, intervals, coverage } of options.providers) {
     if (coverage && coverage !== 'complete') {

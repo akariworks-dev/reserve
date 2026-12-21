@@ -1,3 +1,4 @@
+import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyPostgresBoundary } from './postgres-boundary.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { raceSharedPool } from './planning-race.ts'
@@ -30,6 +31,15 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   await t.test('transaction lifetime', () => verifyTransactionLifetime(storage(randomUUID())))
   await t.test('journal conflicts', () => verifyJournalConflicts(storage(randomUUID())))
+  await t.test('joined series occupancy', async () => {
+    const id = randomUUID()
+    let retained
+    await verifySeriesOccupancy(storage(id), work => withPostgresTransaction(pool, tx => {
+      retained = tx.storage(id).busy
+      return work({ busy: retained })
+    }))
+    await assert.rejects(retained(['pool'], 0, 100, 0, new Set()), { code: 'transaction_lost' })
+  })
   await t.test('storage contract', () => verifyStorage(storage(randomUUID())))
   await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
     const scopes = [randomUUID(), randomUUID()]

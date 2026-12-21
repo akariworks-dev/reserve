@@ -7,6 +7,10 @@ import { engineVersion } from "../../data/release";
 
 ## Standalone engine {engineVersion}
 
+Reserve 1.9.0 shares occupancy checks across series previews, validates imported allocations and protects Payload transactions when a request changes sessions. Review [custom adapters and transaction mocks](/engine-migrations/#moving-to-190) before upgrading.
+
+## Standalone engine 1.8.1
+
 Reserve 1.8.1 rolls back unfinished joined PostgreSQL transactions and rejects duplicate command keys and event IDs in memory. See the [upgrade guide](/engine-migrations/#moving-to-181).
 
 ## Standalone engine 1.8.0

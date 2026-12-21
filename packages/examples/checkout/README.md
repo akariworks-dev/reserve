@@ -10,7 +10,7 @@ database. Set `RESERVE_TEST_PG` to its local URL using 127.0.0.1.
 npm init -y
 npm pkg set type=module
 npm pkg set private=true --json
-npm install --save-exact @akariworks/reserve@1.8.1
+npm install --save-exact @akariworks/reserve@1.9.0
 ```
 
 ## Node and PostgreSQL
@@ -18,7 +18,7 @@ npm install --save-exact @akariworks/reserve@1.8.1
 Copy [native.ts](native.ts) and [visit.ts](visit.ts).
 
 ```sh
-npm install --save-exact @akariworks/reserve-postgres@1.8.1 pg@8.20.0
+npm install --save-exact @akariworks/reserve-postgres@1.9.0 pg@8.20.0
 node native.ts
 ```
 
@@ -29,7 +29,7 @@ Copy [payload.ts](payload.ts) and [visit.ts](visit.ts). Use either
 
 ```sh
 version=3.97.0
-npm install --save-exact @akariworks/reserve-payload@1.8.1 @akariworks/reserve-sdk@1.8.1 "payload@$version" "@payloadcms/db-postgres@$version" graphql@16
+npm install --save-exact @akariworks/reserve-payload@1.9.0 @akariworks/reserve-sdk@1.9.0 "payload@$version" "@payloadcms/db-postgres@$version" graphql@16
 node payload.ts
 ```
 

@@ -1,3 +1,4 @@
+import type { Interval } from './utilities/slotUtils.js'
 import type { OperationDetails } from './observability.js'
 import { plannerWork } from './queryWork.js'
 import { forPlan, bindPlan } from './definitions.js'
@@ -27,7 +28,7 @@ function lowerBound(rows: Candidate[], start: number) {
   return lo
 }
 
-type Slot = { resources: string[]; start: Date; end: Date }
+type Slot = Interval & { resources: string[] }
 
 // Backtracking reuses the accepted prefix of each step. Leave the first
 // out-of-window slot in the cursor for the next dependency window.

@@ -1,5 +1,16 @@
 # @akariworks/reserve
 
+## 1.9.0
+
+### Patch Changes
+
+- 80ea63e: Apply the same occupancy validation and expiry boundary to booking decisions, catalog capacity checks and historical imports. Reject invalid storage rows with `invalid_occupancy` before importing any claims. Use the planner's capacity check for overlapping imports.
+
+  Use the existing `Busy` type for `capacityConflicts` so callers can supply optional `expiresAt` directly.
+
+- 767553d: Resolve schedule exceptions once per resource and day. Simplify end-time calculation for search, planning and checkout while preserving flexible duration limits and local calendar boundaries.
+  - @akariworks/reserve-contracts@1.9.0
+
 ## 1.8.1
 
 ### Patch Changes

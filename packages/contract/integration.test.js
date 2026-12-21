@@ -25,6 +25,22 @@ test('import releases expired pending capacity and counts visits separately from
   }), { code: 'import_conflict' })
 })
 
+test('import validates stored occupancy and ignores rows at the expiry boundary', async () => {
+  const store = memoryStorage(catalog())
+  const batch = { claims: [historical()], pendingUntil: 'start', clock }
+  const line = batch.claims[0].lines[0]
+  const run = (row, dryRun) => importClaims({
+    ...store, transaction: work => store.transaction(tx => work({ ...tx, busy: async () => [row] })),
+  }, { ...batch, dryRun })
+  for (const dryRun of [true, false]) {
+    for (const patch of [{ units: -1 }, { blockedEnd: NaN }, { resource: 'other' }, { expiresAt: NaN }])
+      await assert.rejects(run({ ...line, ...patch }, dryRun), { code: 'invalid_occupancy', status: 503 })
+    await assert.rejects(run({ ...line, expiresAt: clock() + 1 }, dryRun), { code: 'import_conflict' })
+    assert.equal(store.inspect().claims.size, 0)
+    assert.equal((await run({ ...line, expiresAt: clock() }, dryRun)).planned, 1)
+  }
+})
+
 test('grid starts at the intersection and applies to checks, holds, moves and conversion', async () => {
   const seed = catalog()
   const hours = structuredClone(seed.resources[0].schedules)

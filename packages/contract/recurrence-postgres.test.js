@@ -28,14 +28,17 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
   t.after(() => pool.end())
   await installTestPostgres(pool)
   await installSeries(pool)
+  function bookingsFor(ctx, principal = ctx.actor) {
+    return createReserve({ storage: () => ctx.storage, clock, outbox: ctx.outbox })
+      .forRequest({ scope: ctx.scope, principal }).bookings
+  }
+
   async function setup() {
     const scope = randomUUID()
     const storage = createPostgresStorage(pool, { scope })
     await createAdmin(storage).catalog.apply(catalog())
     const ctx = { pool, scope, storage, clock, actor: 'owner', outbox: ['calendar'] }
-    const api = createReserve({ storage: () => storage, clock, outbox: ctx.outbox })
-      .forRequest({ scope, principal: 'other' })
-    const single = () => api.bookings.create({ key: 'single', plan: visits([{
+    const single = () => bookingsFor(ctx, 'other').create({ key: 'single', plan: visits([{
       ...stage, resource: 'staff1', startTime: '2032-01-07T09:00:00Z',
     }]) })
     async function counts() {
@@ -110,30 +113,27 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(await rescheduleSeries(options, command), result)
   })
 
-  await t.test('short pending timeout cannot leave a partially expired series at commit', async () => {
-    const { ctx, counts } = await setup()
+  async function expireDuringCheckout(ctx, counts, rules, advance) {
     let now = clock()
-    const options = { ...ctx, rules: { pendingMs: 1000 }, clock: () => now,
-      observe: event => {
-        if (event.operation === 'bookings.create') now += 500
-      },
-    }
+    const options = { ...ctx, rules, clock: () => now, observe(event) {
+      if (event.operation === 'bookings.create') now = advance(now)
+    } }
     await assert.rejects(createSeries(options, input), { code: 'past', occurrence: 0 })
     assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
-    const created = await createSeries({ ...ctx, rules: { pendingMs: 1000 } }, input)
+    return options
+  }
+
+  await t.test('short pending timeout cannot leave a partially expired series at commit', async () => {
+    const { ctx, counts } = await setup()
+    const rules = { pendingMs: 1000 }
+    await expireDuringCheckout(ctx, counts, rules, now => now + 500)
+    const created = await createSeries({ ...ctx, rules }, input)
     assert.deepEqual(created.occurrences.map(o => o.receipt.expiresAt), Array(3).fill(clock() + 1000))
   })
 
   await t.test('a first visit expiring during checkout rolls back the entire series', async () => {
     const { ctx, counts } = await setup()
-    let now = clock()
-    const options = { ...ctx, rules: { pendingUntil: 'start' }, clock: () => now,
-      observe: event => {
-        if (event.operation === 'bookings.create') now = Date.parse(stage.startTime)
-      },
-    }
-    await assert.rejects(createSeries(options, input), { code: 'past', occurrence: 0 })
-    assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    const options = await expireDuringCheckout(ctx, counts, { pendingUntil: 'start' }, () => Date.parse(stage.startTime))
     const created = await createSeries(ctx, input)
     assert.deepEqual(await createSeries(options, input), created)
   })
@@ -270,9 +270,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const { ctx, counts } = await setup()
     const original = await createSeries(ctx, input)
     const { id, revision } = original.occurrences[1].receipt
-    const api = createReserve({ storage: () => ctx.storage, clock, outbox: ctx.outbox })
-      .forRequest({ scope: ctx.scope, principal: ctx.actor })
-    await api.bookings.cancel({ id, revision, key: 'cancel' })
+    await bookingsFor(ctx).cancel({ id, revision, key: 'cancel' })
     const before = await counts()
     assert.deepEqual(await createSeries(ctx, input), original)
     assert.equal((await ctx.storage.claim(id)).status, 'cancelled')
@@ -357,9 +355,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
   await t.test('standalone edits invalidate the booking revision even with a current series revision', async () => {
     const { ctx } = await setup()
     const { seriesId, occurrences } = await createSeries(ctx, input)
-    const api = createReserve({ storage: () => ctx.storage, clock, outbox: ctx.outbox })
-      .forRequest({ scope: ctx.scope, principal: ctx.actor })
-    await api.bookings.reschedule({ key: 'single', id: occurrences[0].receipt.id,
+    await bookingsFor(ctx).reschedule({ key: 'single', id: occurrences[0].receipt.id,
       revision: 1, startTime: '2032-01-05T11:00Z' })
     await assert.rejects(changeOccurrence(ctx, { seriesId, index: 0, key: 'cancel',
       action: 'cancel', revision: 1, bookingRevision: 1 }), { code: 'stale_revision' })
@@ -367,11 +363,6 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.equal(current.revision, 1)
     assert.equal(current.occurrences[0].booking.revision, 2)
   })
-
-  function ownerBookings(ctx) {
-    return createReserve({ storage: () => ctx.storage, clock, outbox: ctx.outbox })
-      .forRequest({ scope: ctx.scope, principal: ctx.actor }).bookings
-  }
 
   await t.test('cancel a suffix from an excluded index, preserving moves and prior cancellations', async () => {
     const { ctx, counts } = await setup()
@@ -406,7 +397,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const { ctx } = await setup()
     const { seriesId, occurrences } = await createSeries(ctx, input)
     for (const { receipt, index } of occurrences.slice(0, 2)) {
-      await ownerBookings(ctx).confirm({ id: receipt.id, revision: 1, key: 'confirm-' + index })
+      await bookingsFor(ctx).confirm({ id: receipt.id, revision: 1, key: 'confirm-' + index })
     }
     const later = { ...ctx, clock: () => Date.parse(stage.startTime) }
     const { command, skipped } = await previewCancellation(later, { seriesId })
@@ -439,7 +430,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const request = { ...command, key: 'all' }
     await assert.rejects(cancelSeries(ctx, { ...request, targets: command.targets.slice(0, 2) }),
       { code: 'stale_revision', occurrence: 2 })
-    await ownerBookings(ctx).reschedule({ id: occurrences[2].receipt.id, revision: 1,
+    await bookingsFor(ctx).reschedule({ id: occurrences[2].receipt.id, revision: 1,
       key: 'move', startTime: '2032-01-07T11:00Z' })
     const before = await counts()
     await assert.rejects(cancelSeries(ctx, request), { code: 'stale_revision', occurrence: 2 })
@@ -565,7 +556,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(command.targets.map(row => row.index), [4, 5])
     const request = { ...command, key: 'move' }
     await assert.rejects(rescheduleSeries(ctx, { ...request, targets: command.targets.slice(1) }), { code: 'stale_revision' })
-    await ownerBookings(ctx).confirm({ id: occurrences.at(-1).receipt.id, revision: 1, key: 'confirm' })
+    await bookingsFor(ctx).confirm({ id: occurrences.at(-1).receipt.id, revision: 1, key: 'confirm' })
     const before = await counts()
     await assert.rejects(rescheduleSeries(ctx, request), { code: 'stale_revision' })
     assert.deepEqual(await counts(), before)
@@ -668,7 +659,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const request = { ...input, autoAssign: 'doctor', plan: {
       ...visits([{ ...stage, service: 'other' }]), definition,
     } }
-    const block = (resource, startTime) => ownerBookings(ctx).create({
+    const block = (resource, startTime) => bookingsFor(ctx).create({
       key: 'block-' + resource, plan: visits([{ ...stage, service: 'other', resource, startTime }]),
     })
     async function people(seriesId) {
@@ -778,7 +769,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       let confirmed = false
       const observed = afterQuery(async sql => {
         if (!confirmed && sql.includes('FROM reserve_core.claims')) {
-          await ownerBookings(ctx).confirm({ id: occurrences[2].receipt.id, revision: 1, key: 'single' })
+          await bookingsFor(ctx).confirm({ id: occurrences[2].receipt.id, revision: 1, key: 'single' })
           confirmed = true
         }
       })
@@ -801,7 +792,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     await rescheduleSeries(options, { ...move.command, key: 'move' })
     const cancel = await previewCancellation(options, { seriesId })
     await cancelSeries(options, { ...cancel.command, key: 'cancel' })
-    const replay = await ownerBookings(options).create({ key: 'series-' + seriesId + '-0', plan: input.plan })
+    const replay = await bookingsFor(options).create({ key: 'series-' + seriesId + '-0', plan: input.plan })
     assert.deepEqual(replay, occurrences[0].receipt)
     assert.deepEqual(await counts(), [3, 0, 9, 9, 18, 1])
     const delivered = []
