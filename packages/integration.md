@@ -2,18 +2,27 @@
 
 Use this guide with the [standalone engine](./README.md).
 
-[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#moving-to-1100) · [Import](#import-historical-claims)
+[Setup](#install-the-reserve-packages) · [Checkout](#bind-checkout-and-policies) · [Planning](#find-a-complete-plan) · [Plugins](#register-plugins) · [Delivery](#poll-queued-deliveries) · [Monitoring](#observe-decisions-and-deliveries) · [Upgrade](#upgrade-to-reserve-20) · [Import](#import-historical-claims)
 
 ## Install the Reserve packages
 
-Configuration examples target the 2.0 workspace. The npm install commands and
-historical upgrade notes describe released versions. See the [2.0 migration guide](./integration.md#migrate-configuration-to-20)
-before using the examples with an existing application.
+Reserve 2.0 is under development. Use Node 26.13.1 or later and build all ten packages from the same checkout.
+For the published release, see [Install from npm](#install-from-npm).
 
-The stable engine and its ten companion packages share version `1.10.0`.
-The engine was previously called `@reserve/engine`. Update imports to
-`@akariworks/reserve`, including subpaths such as `@akariworks/reserve/storage`.
-Use the [package list](./README.md#package-boundaries) to update the adapters and plugins.
+## Build from source
+
+Run these commands from the repository root.
+
+```sh
+cd packages
+npm ci
+npm run pack:local
+(cd dist && sha256sum --check SHA256SUMS)
+```
+
+Install the generated archives for the engine, contracts and your adapters together in the host.
+Include the matching SDK archive in browser applications. The development builds still use
+the previous version number, so verify the resolved paths in your lockfile.
 
 ### PostgreSQL peers on the 2.0 development branch
 
@@ -39,74 +48,19 @@ A series rejects a visit in a missing local hour. Choose an explicit
 exception for that date. A repeated hour accepts either fold. Schedule
 boundaries keep the existing gap rules, including transitions at midnight.
 
-### Rehearsing a move from 1.10.0
+## Install from npm
 
-Upgrade the runtime of every process loading the engine or recurrence
-first, including workers. Exercise the existing application on Node
-26.13.1 or later before switching Reserve packages together. Keep the
-same scope, principal, command keys, consumer names and receiver
-deduplication records across deployments. Keep the existing resource
-locks during rollout. Day locks and scoped SQL can be adopted separately.
-
-If a COMMIT response is lost, the worker may already have delivered the
-event. Retry the original command with the same intent and key. Before
-rolling back, stop new polls, let active polls settle and restore the
-previous application and package set together. Preserve journal rows,
-leases and acknowledgments. Check pending work for every consumer after
-restart. Rehearse on a copy of the host data, including any custom journal.
-
-The [native upgrade probe](./experiments/outbox/README.md#upgrade-and-rollback-across-a-process-exit)
-covers a process exit between a delivery and its acknowledgment in both
-directions. Custom waitlist journals must support interrupted releases
-before enabling cancellation.
-
-For Payload, keep the CMS version, collection prefix and storage layout
-fixed while replacing Reserve. The [Payload upgrade rehearsal](./experiments/payload-upgrade/README.md)
-checks persisted receipts, occupied resources and outstanding deliveries
-across a switch back to 1.10.0 and a second upgrade. It uses separate
-processes and disables schema push after initial setup.
-
-### Install from npm
-
-All eleven packages are available on [npm](https://www.npmjs.com/package/@akariworks/reserve).
-Use the scoped name `@akariworks/reserve`. The unscoped package `reserve` belongs to another project.
-Keep the Reserve packages on the same version and commit your lockfile.
-Use `latest` for the stable channel. The `next` tag can point to an older release candidate.
-
-For a PostgreSQL server, install the engine, adapter and database driver together.
+For the **stable 1.10.0 release** use the [published API guide](https://github.com/akariworks-dev/reserve/blob/reserve-v1.10.0/packages/integration.md).
+The 2.0 examples below require the local build.
 
 ```sh
 npm install @akariworks/reserve@1.10.0 @akariworks/reserve-postgres@1.10.0 pg@8
 ```
 
-For a browser application, install just the SDK. It pulls in the matching contracts.
-
-```sh
-npm install @akariworks/reserve-sdk@1.10.0
-```
-
-The [native PostgreSQL setup](./README.md#native-postgresql) runs independently
-of Payload. The experimental `@akariworks/reserve-payload` adapter supports Payload 3 and 4 beta.
-Use one of the [supported versions](./payload/README.md) with a matching database adapter.
-
-### Build from source
-
-For the 1.10.0 source, use the [reserve-v1.10.0 tag](https://github.com/akariworks-dev/reserve/tree/reserve-v1.10.0).
-In the repository’s `packages/` directory, run `npm ci` and `npm run pack:local`.
-Verify the checksums in `dist/` with `sha256sum --check SHA256SUMS`.
-Copy the matching archives into the application's `vendor/` directory.
-
-```sh
-npm install pg@8 ./vendor/akariworks-reserve-contracts-1.10.0.tgz ./vendor/akariworks-reserve-1.10.0.tgz ./vendor/akariworks-reserve-postgres-1.10.0.tgz
-```
-
 ## Calendar preview
 
-**Experimental.** Test busy imports and booking exports on a dedicated account before production use. Local tests simulate provider responses.
-
-```sh
-npm install pg@8 @akariworks/reserve@1.10.0 @akariworks/reserve-calendar@1.10.0 @akariworks/reserve-postgres@1.10.0
-```
+**Experimental.** Install the calendar archive alongside the engine and storage adapter.
+Test busy imports and booking exports on a dedicated account before production use.
 
 Use the [calendar adapter example](./calendar/README.md) to bind a resource,
 refresh all pages outside the booking transaction and pass fresh snapshots to
@@ -279,15 +233,15 @@ A store must report `joined: true` or binding fails with
 session and reject late access. The marker alone cannot verify either.
 Keep both the binding and the returned API inside the callback, propagate
 errors and await every operation. Use an idempotent order write for retries.
-Starting with 1.8.1, the native PostgreSQL helper rolls back with `transaction_lost` if a joined
+The native PostgreSQL helper rolls back with `transaction_lost` if a joined
 storage transaction is still running when the host callback returns.
-Reserve 1.9.1 also rejects a storage callback that returns
+Reserve also rejects a storage callback that returns
 with writer SQL or a bulk delivery append in flight. Its writer expires when
 that callback ends, even if the host keeps the session open. Start a new
 storage callback on the same host binding for the next command. These checks
 cannot track detached host queries or work that has not entered storage yet.
 
-Starting with 1.9.2, a PostgreSQL host callback that returns while
+A PostgreSQL host callback that returns while
 Reserve SQL is pending also rolls back with `transaction_lost`. This includes
 reads through joined storage. The adapter closes access to new queries and
 waits for issued operations to settle before rollback. Await your own
@@ -301,7 +255,7 @@ or rollback. Waiting for the enclosing transaction in a hook can deadlock
 the checkout.
 
 Keep `req.payload` and `req.transactionID` intact throughout Local API
-calls. In 1.9.2 the adapter rechecks the original
+calls. The adapter rechecks the original
 session before each Local API mutation, including consecutive indexed
 allocation writes. A session change can fail a command with
 `transaction_lost`. If the host owns the transaction, roll back the
@@ -1405,7 +1359,7 @@ Check each consumer in each scope, including names removed from the current
 worker configuration. A consumer with zero due jobs can still have a stopped
 head and blocked successors. Use `inspectOutbox` and `listDeadLetters`
 to reconcile those streams. Account separately for manual dispatch and any
-host replay tools. The [retained column measurements](./benchmarks.md#retained-data-after-drain)
+host replay tools. The [retention checks](./benchmarks.md#retained-data-after-drain)
 include delivery keys when estimating the cost of adding consumers.
 
 Fresh native PostgreSQL installations index only jobs with a non-null
@@ -1647,477 +1601,40 @@ promotion updates the deadline. Watch sustained retries and blocked revisions al
 `oldestDueMs` to detect a repeatedly failing integration. Schedule these reads outside
 the booking path. Aggregation cost grows with the pending queue.
 
-## Moving to 1.10.0
-
-Upgrade all eleven packages together. No schema, public export or HTTP
-route changes are required when upgrading from 1.9.2.
-
-- PostgreSQL discards connections when rollback cannot be confirmed.
-  Even an empty lock request rejects an expired writer with `transaction_lost`.
-- Payload reports duplicate catalog identities as `catalog_changed` (409).
-  Update handlers that previously caught Payload validation errors for
-  these duplicates. The original error is available through `cause`.
-- Revoking or replacing a calendar binding cancels pending in-memory
-  retry timers. Keep provider timeouts for requests already in progress.
-
-To roll back, drain active requests and workers, restore the 1.9.2
-packages and lockfile together, and restart the host. Keep code that
-handles both catalog error forms during a rolling deployment.
-
-## Moving to 1.9.2
-
-Upgrade all eleven packages together. No schema migration is required.
-Public exports and all 26 HTTP operations are unchanged.
-
-- Await every operation inside a PostgreSQL host callback, including
-  reads. If Reserve SQL is still pending when the callback returns, the
-  adapter waits for it to settle and rolls back with `transaction_lost`.
-  The host remains responsible for raw client queries.
-- Keep the original Payload session throughout the request. Hooks that
-  replace or clear it can now prevent the next Local API write. Roll back
-  host-owned transactions on failure before retrying with the same key.
-
-To roll back, drain active requests and workers and restore all 1.9.1
-packages together. Keep the existing database. The older adapters lack
-these safeguards.
-
-## Moving to 1.9.1
-
-Upgrade all eleven packages together. The 1.9.0 database schema, public
-exports and 26 HTTP operations are unchanged. No data migration is required.
-
-- Await each storage operation before its callback returns. PostgreSQL
-  and Payload reject unfinished work with `transaction_lost`. Never reuse
-  a writer after its callback ends. If your application owns the transaction,
-  propagate the failure and roll back. See [transaction binding](./integration.md#bind-an-existing-transaction).
-- Keep a Payload request on its original transaction. A replacement session
-  cannot authorize a callback that was waiting for the original ID.
-- Check custom `newId` generators. Both claim and event IDs must be nonempty
-  strings of at most 128 UTF-16 code units without a NUL character.
-  After correcting an invalid ID, retry with the same command key.
-- Webhooks record the HTTP outcome without waiting for response body
-  cancellation. Continue deduplicating by idempotency key because a process
-  can still fail after the receiver accepts a request.
-
-For rollback, stop new writes and workers, let active operations finish
-and restore matching 1.9.0 packages together. Keep the existing database.
-Older code lacks these transaction and delivery safeguards.
-
-## Moving to 1.9.0
-
-Reserve 1.9.0 keeps the 1.8.1 schema and all 26 HTTP operations.
-Upgrade the Reserve packages together, including workers. No index rebuild
-or data backfill is required.
-
-- Custom adapters should return only requested resources from `busy()` with
-  positive integer units, valid half-open millisecond intervals and an optional
-  integer or null expiry. Invalid active rows fail with `invalid_occupancy` (503).
-  Read visit details from the claim. Memory and embedded Payload now return
-  only the five occupancy fields.
-- The generic storage reader still accepts one excluded ID. TypeScript mocks
-  of the native `withPostgresTransaction` context must also support a
-  `Set<string>` of excluded IDs for series moves.
-- Keep the original Payload session through JSON parsing, authorization and
-  checkout. A session switch can raise `transaction_lost`. The host remains
-  responsible for rolling back a transaction it opened.
-
-## Moving to 1.8.1
-
-Upgrade all Reserve packages together. No schema or HTTP changes are required.
-Await every joined command inside the [host transaction](./integration.md#bind-an-existing-transaction).
-The native PostgreSQL helper now rolls back if a joined storage callback is
-still running on return. The memory adapter rejects duplicate command keys
-and event IDs. Store mutable application state separately from command receipts.
-For upgrades from earlier versions, also follow the [1.8.0 instructions](#moving-to-180).
-
-## Moving to 1.8.0
-
-Upgrade the Reserve packages you use together, including workers. Existing
-1.7 databases need no schema migration. All 26 HTTP operations are unchanged.
-
-- The experimental [Payload adapter](../docs/payload.md) requires exactly
-  Payload 3.97.0 or 4.0.0-beta.15. Install the SQL adapter at the same
-  version as the CMS. Check these peers before changing your lockfile.
-- Native PostgreSQL polling reads the job and event together after the
-  delivery lock. Custom adapters can keep separate reads. See the
-  [optional storage method](./integration.md#optional-combined-delivery-read).
-- The SDK preserves cancellation during an HTTP error body read. Handle
-  aborts separately from HTTP errors. Retry writes with the original key
-  and intent if their outcome is unknown.
-- The waitlist checks the stored hold before conversion or release. Check
-  inconsistent records before retrying instead of creating another hold.
-
-## Moving to 1.7.0
-
-Upgrade the Reserve packages you use together, including workers. The
-26 HTTP operations and stored receipt formats remain compatible with
-1.6.0. Existing databases require no migration.
-
-- Use [explicit transaction binding](./integration.md#bind-an-existing-transaction) when
-  checkout and host writes share a transaction. Keep workers outside it.
-  Existing `createReserveFactory` callers can keep their current bindings.
-- PostgreSQL installations can keep the existing due index. Review
-  [index maintenance](./integration.md#delivery-retention-and-native-index-maintenance)
-  before replacing it on a busy installation. Retain acknowledgments,
-  unfinished jobs and their events across upgrades and rollback.
-- Custom adapters can continue using individual delivery writes. The
-  optional `appendDeliveries` method batches multiple consumers.
-- When upgrading from 1.5.x, follow the [confirmation deadline rollout](#moving-to-160)
-  before enabling `pendingMs`.
-
-## Moving to 1.6.0
-
-Upgrade the Reserve packages you use together, including the dependencies of
-background workers. Existing 1.5 routes and database schemas stay unchanged.
-Check the following in a staging environment before enabling either addition.
-
-1. Deploy the new code with `pendingMs` omitted. Once every writer runs the
-   matching version, enable the [confirmation window](./integration.md#limit-the-time-to-confirm-a-booking)
-   consistently across the scope. New deadlines are stored as `expiresAt`.
-   Inspect older pending bookings separately, since enabling the rule leaves
-   their existing deadlines unchanged. Moving a pending booking that had no
-   deadline starts a window at the time of the move. If an active deadline
-   already exists, changing the rule to a longer duration cannot extend it
-   during a move.
-2. For native PostgreSQL, use [transactional offer acceptance](./waitlist/README.md#accept-an-offer-in-the-host-transaction)
-   when host data must commit with a booking. Keep the existing acceptance
-   path for ordinary requests. The helper requires a live transaction from
-   the matching PostgreSQL adapter. It adds no Payload or HTTP endpoint.
-3. Before rolling back, pause writers and remove the new rule and helper
-   from the host configuration and code. Version 1.5 reads the stored
-   deadline and rejects late confirmation, but cannot apply the new rule to
-   fresh bookings or preserve its time limit on reschedule. Drain or isolate
-   affected pending bookings before allowing moves on older workers.
-
-The [checkout experiment](./experiments/payments/README.md) runs separately.
-Neither addition installs a payment adapter or authorizes a client to confirm
-a paid booking.
-
-## Moving to 1.5.0
-
-Upgrade the Reserve packages together. Existing booking and series clients can keep their routes. [Waitlists](./waitlist/README.md) are optional. For native PostgreSQL, run `installWaitlist(pool)` after the engine migration and include `reserve_waitlist` in backups. For Payload, add `waitlistPlugin` and migrate the private collection before starting workers.
-
-Run `poll` periodically to expire entries and match available capacity. Run `drain` separately when using signed webhooks. Persist command keys and deduplicate deliveries by event ID. A waiting entry alone does not reserve capacity.
-
-## Moving to 1.4.0
-
-Upgrade the Reserve packages together. Existing single-visit routes and SDK calls are unchanged.
-To enable [recurring bookings](../docs/recurrence.md), install `@akariworks/reserve-recurrence`.
-On native PostgreSQL, run `installSeries(pool)` before mounting the series handler and include
-`reserve_series` in the same backup as `reserve_core`. On Payload, register
-`reservationSeriesPlugin` in place of the standard plugin and migrate the series collection.
-Provide a separate series authorizer and use the SDK entry point `@akariworks/reserve-sdk/series`.
-
-## Moving to 1.3.0
-
-Upgrade installed Reserve packages together and refresh your lockfile. Calendar integration is opt-in. Configure snapshot refresh before requiring fresh coverage at checkout. Enable the outbox worker separately for exports. Reserve remains the source of truth for bookings.
-
-The experimental Payload adapter supports Payload 3 and 4 beta. Follow the [migration guide](https://akariworks.dev/reserve/legacy/) if you use the archived plugin.
-
-## Moving to 1.2.0
-
-The stable release preserves the public API, HTTP operation set, receipt format
-and native PostgreSQL schema from RC4. Replace the RC4 archives with the
-matching 1.2.0 set and refresh the host lockfile. No database migration or
-offering version change is needed just to upgrade from RC4. Keep sending the
-same key and original request when retrying a previous command.
-
-RC4 keeps the RC3 API, receipt format and storage schema. Update readers and writers
-together so that searches and daily assignment totals agree in time zones that
-skip midnight. Native PostgreSQL now locks the same resources and services in
-one statement, then reads occupancy in a separate statement. Keep the existing
-transaction boundaries. No new configuration is needed.
-
-RC3 adds `best-fit` to server definitions. Install RC3 or later on all writers before enabling
-the strategy in a new offering version. Keep old versions available for existing
-bookings. The RC2 HTTP fields, receipt shape and storage schema are unchanged.
-
-RC2 adds optional [assignment at checkout](./integration.md#define-an-offering-on-the-server)
-to RC1's [multi-step planning](./integration.md#find-a-complete-plan). Deploy the upgraded
-engine and versioned definitions on all writers before sending `autoAssign` from the SDK.
-Upgrade pre-RC1 servers before sending `projection` to `findPlans`. Older servers reject
-unknown fields. Existing requests keep the default plan ordering. The clinic now asks
-for distinct starts. Existing policies keep their full-plan behavior unless you add
-`allowsSelection`. No database or receipt migration is required.
-
-For installations using `@reserve/*`, follow the [package rename and installation
-instructions](./integration.md#install-the-reserve-packages) and update all installed Reserve packages together.
-
-## Moving to 1.1.0
-
-Upgrade the private archives together. The 1.0 public API, HTTP operations,
-receipts and native schema are unchanged. The PostgreSQL adapter now saves
-the claim and replaces its allocations in a single SQL statement. Keep the
-same transaction boundaries, locks and retry keys in custom integrations.
-
-The [clinic demo](./README.md#clinic-with-postgresql) now moves both steps
-of a visit together. Existing 1.0 booking offers and session cookies remain
-usable. A stale cancellation form returns 409 after a move. Reload the visit
-to see the current time. Run the [database check](./README.md#monitor-the-clinic)
-before serving traffic. The optional monitoring port is separate from the
-booking API.
-
-## Moving to 1.0.0
-
-The stable API covers `@akariworks/reserve-contracts`, `@akariworks/reserve-sdk`, `@akariworks/reserve`
-(including `/admin`, `/storage` and `/extensions`) and `@akariworks/reserve-postgres`.
-Use the [public entry points](./integration.md#choose-an-entry-point). Internal modules under
-`dist` may move. Keep all eight packages on the same release. The Payload 4 adapter
-continues to use beta CMS APIs and remains experimental.
-
-From RC2, replace the installed archives together and regenerate the host
-lockfile. No native schema migration or receipt conversion is required.
-Keep the same scope, principal and idempotency keys for retries.
-The 13 HTTP operations, plan format, extension contracts and storage
-interfaces are unchanged. Upgrade the server before clients start sending
-new fields. Existing handlers reject unknown request fields.
-
-For a staged rollout, keep the old archives and lockfile, rehearse a
-[PostgreSQL restore](./README.md#rehearse-a-postgresql-restore) and
-[run the upgrade checks](./README.md#check-a-postgresql-upgrade) against
-the original installation. Verify the host's authorization and delivery
-deduplication with production-like traffic in an isolated environment.
-The [RC1 notes](#moving-to-100-rc1) cover older adapters and `Transaction.lock`.
-
-## Moving to 1.0.0-rc.2
-
-Upgrade the matching private archives together. The public operations,
-receipt format and native engine schema are unchanged from RC1. The
-[PostgreSQL clinic](./README.md#clinic-with-postgresql) uses its own
-`clinic` schema for sessions, orders and a durable inbox. Only the example
-needs this schema. Keep it separate from application data.
-
-When the host joins multiple commands, write its order in the same
-transaction. Treat the response as final only after commit. Retain the
-original keys when a response is lost, and compare revisions before
-updating an existing order. Back up engine and host data in one consistent
-snapshot. Restore into an isolated database with workers stopped and
-check the queue before resuming delivery. Preserve the receiver's
-deduplication records across restores.
-
-## Moving to 1.0.0-rc.1
-
-Upgrade all installed `@akariworks/reserve*` packages together. From 0.19.0 the database
-schema, receipt format and 13 HTTP operations are unchanged. Keep your existing
-scope, principal and idempotency keys during cutover. The SDK now uses the
-string `request_failed` for malformed error bodies and preserves the HTTP status.
-
-The candidate covers the engine, contracts, SDK and native PostgreSQL adapter.
-Use the package entry points and the engine subpaths `/admin`, `/storage` and
-`/extensions`. Imports from internal files under `dist` are unsupported.
-Before deploying a new client, upgrade the server first. Existing servers
-reject unknown input fields. Retain the previous archives for rollback.
-
-Custom adapters may keep implementing `Transaction.lock` with `Promise<void>`.
-A wrapper promising `Promise<void>` should use `await tx.lock(resources, services)`
-and discard the optional catalog. A wrapper forwarding the result must allow
-`Promise<void | LockedCatalog>`. Recheck every adapter with `verifyStorage`
-in an isolated scope.
-
-The Payload 4 adapter remains experimental and depends on beta session APIs.
-Rehearse upgrades in a separate CMS installation. Test the host's migrations
-and restore procedure alongside the [native rehearsal](./README.md#rehearse-a-postgresql-restore).
-
-## Moving to 0.19.0
-
-Upgrade the private packages together. The schema, receipts and plugin contracts are unchanged.
-
-The native PostgreSQL adapter listens for connection errors while a transaction owns a client. It invalidates joined storage on disconnect, preserves the original exception if rollback fails and discards clients after a failed transaction start, rollback or commit. Keep a pool error listener in your application for idle connections.
-
-- After PostgreSQL aborts a deadlock victim (`40P01`), retry the entire host transaction on a fresh checkout with bounded backoff. Acquire locks in a consistent order across commands.
-- If the connection drops during `COMMIT`, the result may already be durable. Reissue the reservation command with the same scope, principal, idempotency key and input to recover its receipt. Reconcile any separate host writes before retrying them. The adapter never reruns your callback automatically.
-- A worker can deliver an event and stop before saving its acknowledgment. Deduplicate by `deliveryId` at the receiver. Once the lease expires, the same revision can be delivered again before the next one becomes eligible.
-
-## Moving to 0.18.0
-
-Upgrade the eight private packages together. Keep the existing schema, receipts
-and outbox. The HTTP API, SDK and plugin callbacks are unchanged.
-
-The native PostgreSQL adapter and Payload 4 adapters now return catalog data
-from the statements that lock the rows. PostgreSQL still takes resource locks
-before shared service locks. Payload on SQLite updates the lock marker for
-each group in one statement with `RETURNING`. Keep SQLite writers serialized.
-Payload uses the request's Drizzle session for this step. Store the complete
-catalog body in the internal collections and keep transformations out of
-collection read hooks.
-
-Custom adapters can keep returning `Promise<void>` from `Transaction.lock`.
-The engine then reads services and resources under lock as in 0.17.0.
-To opt in, return a `LockedCatalog` from `@akariworks/reserve/storage` with
-`resources` and `services` maps keyed by ID. Include every requested row from
-the current scope, read while acquiring or holding its lock. Hold the locks
-until commit or rollback. Never reuse rows captured before a lock wait or
-share the maps across commands. Wrappers that explicitly return `Promise<void>`
-can await the lock and discard its result.
-
-The engine still checks the claim revision, rebuilds the plan and verifies
-the allocation fingerprint before reading occupancy. A concurrent service
-edit that changes the intervals aborts the command with `catalog_changed`.
-A receipt replay skips the catalog entirely.
-
-## Moving to 0.17.0
-
-Upgrade the eight private packages together. Keep the database schema, receipts
-and queued deliveries. The SDK and HTTP operations are unchanged.
-
-1. Existing plain plugin objects, anonymous transition callbacks and root exports
-   remain available. Use [the extension API](./integration.md#write-a-plugin) for new plugins.
-   TypeScript now checks nested transition data as read-only. Copy arrays before
-   sorting them in place.
-2. Remove extra keys from declarations, including individual policies, calendar
-   requirements and consumers. For example, `holdUntill` fails at registration with
-   `unknown_field` and path `plugins[0].policies[0].holdUntill`.
-3. Return synchronous values from `allows` and `holdUntil`. A thrown exception,
-   promise or invalid deadline from `holdUntil` rolls back the hold with
-   `invalid_hold_cutoff` (503). The observer reports `policy_failure` and the policy code.
-4. Import `PermanentDeliveryError` from the extension API in workers. Separate
-   installations of 0.17.0 in the same process recognize the same permanent failure.
-   Upgrade the plugin's copy too. A matching error name alone has no effect.
-
-## Moving to 0.16.0
-
-Upgrade the private archives together. The engine and SDK now use
-`mapOperations` from `@akariworks/reserve-contracts` 0.16.0. Existing method signatures,
-HTTP paths, request bodies, response codes and storage schema are unchanged.
-Keep existing receipts and outbox jobs. Their identities and ordering are
-preserved. A successful preview still requires a separate reschedule command
-with a key and the expected revision. See [how operations run](./integration.md#how-operations-run).
-
-## Moving to 0.15.0
-
-Upgrade the eight private packages together. No database migration is needed.
-
-1. Pass plain configuration objects. Remove unrelated fields from factory options,
-   `rules`, plugin constraints and `delivery`. Unknown keys now fail at setup.
-   For example, `maxActivePerOwneR` raises `ConfigurationError` with code
-   `unknown_field` and path `rules.maxActivePerOwneR`. The Payload 4 plugin takes
-   the rule fields directly. Keep request permissions and timezone in the request context.
-2. Handle setup errors when creating the factory. Invalid grid steps, lifecycle
-   settings, retry options and duplicate delivery handlers now fail before binding
-   a storage factory. Keep the delivery configuration valid even on writer-only nodes.
-3. [Check the catalog](./integration.md#check-the-catalog) in each scope before switching
-   writers. Plan operations using an incompatible flexible service now report
-   `flexible_duration_conflict` (409) before reading occupancy. Account for this
-   conflict in HTTP clients and observers that enumerate reason codes.
-
-## Moving to 0.14.0
-
-Upgrade the private archives together. No schema or HTTP changes are required.
-Observers that validate exact event keys should allow the optional
-[`query` summary](./integration.md#measure-query-work). Custom meters should accept unit `1`
-for count histograms. When a dependent step has no candidate in its time window,
-the planner now retries its parent directly. Previously expensive queries may
-finish within the same budget.
-
-## Moving to 0.13.0
-
-Upgrade the private archives together. The public API and database schema are unchanged.
-`findPlans` now expands candidates in daily batches from one snapshot. A broad query
-may return the requested number of offers where earlier versions hit the work budget.
-Keep handling `narrow_range` for searches that still exceed the budget.
-
-`first` skips alternatives that cannot improve the earliest result. `summary` skips
-identical shifts when every start has already been counted. Keep policy callbacks
-free of side effects because the number of evaluations depends on the query.
-
-## Moving to 0.12.0
-
-Upgrade the private archives together. No database changes are required.
-The 0.12.0 release retained host rules and anonymous transition callbacks. For 2.0, [migrate configuration](./integration.md#migrate-configuration-to-20).
-With `excludeReservationId`, availability now runs reschedule rules on each
-complete candidate. Review callback cost and remove any I/O before upgrading.
-Callbacks that throw or return a promise abort the operation. Preview and write
-still evaluate the current proposal independently.
-
-## Moving to 0.11.0
-
-Upgrade the matching packages together. Stop older workers and writers before
-activating the new ones. Older writers cannot append behind a stopped head.
-Existing 0.10.0 SQL schemas need no DDL. Existing retries keep their deadline
-and start counting failures on the next failed send. Review the new default
-retry delay and alert on `dead > 0` before enabling workers.
-
-Custom adapters implement `Transaction.deadLetters(consumer, limit)` and return
-`dead` and `firstFailedAt` (minimum failure timestamp or null) in `outboxStats`.
-Preserve the full job in the journal. Keep a dead head visible to `queueHead`
-with a null deadline and exclude it from `dueDeliveries` and `blocked`.
-Run `verifyStorage` to check recovery and fencing across sessions.
-
-## Moving to 0.10.0
-
-Install matching workspace packages together. From 0.9.0 the database schema is
-unchanged. From 0.8.0 also apply the [queue migration](#moving-to-090). The Payload
-adapter uses the Drizzle exports of the selected Payload SQL adapter for health
-queries. Install the matching `@payloadcms/db-sqlite` or `@payloadcms/db-postgres`
-peer in the host.
-
-Custom adapters implement `Transaction.outboxStats(consumer, now)` returning
-`OutboxStats` from `@akariworks/reserve/storage`. Compute the five counts above and
-`earliestDueAt`, the minimum non-null deadline in epoch milliseconds, or null if
-there is none. The engine calculates the overdue interval. Run `verifyStorage`
-in an empty scope to check retries, leases, ordering and isolation. The observer
-is optional and the engine has no runtime dependency on OpenTelemetry.
-
-## Moving to 0.9.0
-
-Upgrade the matching packages together and apply storage changes before enabling any queue.
-Existing 0.8.0 delivery records remain valid. There is no automatic replay of old events.
-
-- Native PostgreSQL users run `installPostgres(pool)` to install partial indexes on pending
-  jobs in the existing deliveries table. Schedule index creation during a maintenance
-  window on a large installation.
-- Generate and apply the Payload migration for the nullable indexed fields `consumerRef`,
-  `queueRef`, `jobRevision` and `dueAt` in each deliveries collection.
-- Custom adapters implement `queueHead`, `dueDeliveries` and the `outbox` namespace for
-  `lockKey`. Store the entire `DeliveryState` on replacement and clear secondary indexes
-  when a job is acknowledged. A null `dueAt` blocks a later revision. Include blocked
-  revisions in `queueHead` and exclude them from `dueDeliveries`. Run `verifyStorage` against
-  a fresh scope before switching writers.
-- Deploy consumers first. Enable the target names consistently on every writer, and keep
-  the existing worker for any outstanding pre-cutover events. Switching back requires
-  draining active jobs or reconciling them explicitly.
-
-## Moving to 0.8.0
-
-Upgrade the eight private workspaces together. Rehearse on an isolated database first.
-
-- Run `installPostgres(pool)` before switching native writers. It adds the deliveries table
-  and owner index. Generate and apply a Payload migration with the new deliveries collection
-  and nullable indexed `ownerRef` on claims for every collection prefix. Existing claims with
-  no owner index are read from their stored body. No old events are marked delivered
-  automatically. Reconcile already processed rows before enabling the worker.
-- Custom adapters need `ownerClaims`, `lockKey`, `event`, `delivery` and `setDelivery`.
-  Mark transaction-bound storage with `joined: true`. Test with `verifyStorage` on a fresh scope.
-  Lock order is command key, owner key if enabled, resources, then services. Imports lock owner
-  keys in sorted order before the catalog rows. Never mix writers using different lock protocols.
-- Definitions are opt-in. Existing unbound claims and receipts remain unbound. Retain a restricted
-  path for their lifecycle and retries or finish them before enabling product-bound access.
-  Changing to a new offering does not automatically migrate existing claims. Keep current
-  definitions and their historical versions synchronized across the deployment.
-- A new hold may be shorter than the configured TTL. Finish or reconcile outstanding holds
-  and check the new owner limit against existing visits before enabling it.
-
-## Moving to 0.7.0
-
-Upgrade the matching packages together. From 0.4.0 the database format is unchanged.
-Replace the engine's `bookingWindow` import with `bookingWindowPolicy` from
-`@akariworks/reserve-booking-window` when using `policies`, or use the plugin above.
-Add `availability.findPlans` to the host's HTTP authorization policy and verify access
-to all step resources. Use package exports for server imports. Internal file paths changed.
-
-### Migrating legacy writers before 0.4.0
-
-The 0.4.0 transition changed the request and receipt formats. Replace top-level `stages` and `steps`
-with `plan.steps`. Map `service` to `serviceId` and select `resourceIds`. Roles come from the catalog.
-Use `principal` in HTTP authorization, move staff permissions under `grants` and replace
-`externalBusy` with preloaded snapshots. Preview responses expose the plan instead of internal allocations.
-
-Before switching writers, finish or expire outstanding holds, reconcile ambiguous checkout attempts
-with their original receipt store, and retain the old namespace for audit. Use a fresh storage
-namespace for the new engine. Preserve original allocation windows and capacity consumed when importing
-bookings. Never infer step grouping from coincident start times. When step IDs are known, supply `stepId` on all lines of a claim.
-Each resource can occur once per step. Without step IDs the importer accepts only one
-allocation per resource and start per booking. Imported claims retain no editable plan or definition. The importer does not migrate old receipt keys or holds.
+## Upgrade to Reserve 2.0
+
+1. [Rehearse the cutover and rollback](#rehearsing-a-move-from-1100) with a copy of the database.
+2. [Migrate configuration](./integration.md#migrate-configuration-to-20) and replace the separate booking window package with `bookingWindowPolicy` from `@akariworks/reserve/extensions`.
+3. Install matching archives in the application and workers. Check replay with existing command keys, pending deliveries and resource occupancy before reopening writes.
+
+For earlier releases, see the [archived upgrade instructions](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-1100).
+
+### Rehearsing a move from 1.10.0
+
+Upgrade the runtime of every process loading the engine or recurrence
+first, including workers. Exercise the existing application on Node
+26.13.1 or later before switching Reserve packages together. Keep the
+same scope, principal, command keys, consumer names and receiver
+deduplication records across deployments. Keep the existing resource
+locks during rollout. Day locks and scoped SQL can be adopted separately.
+
+If a COMMIT response is lost, the worker may already have delivered the
+event. Retry the original command with the same intent and key. Before
+rolling back, stop new polls, let active polls settle and restore the
+previous application and package set together. Preserve journal rows,
+leases and acknowledgments. Check pending work for every consumer after
+restart. Rehearse on a copy of the host data, including any custom journal.
+
+The [native upgrade probe](./experiments/outbox/README.md#upgrade-and-rollback-across-a-process-exit)
+covers a process exit between a delivery and its acknowledgment in both
+directions. Custom waitlist journals must support interrupted releases
+before enabling cancellation.
+
+For Payload, keep the CMS version, collection prefix and storage layout
+fixed while replacing Reserve. The [Payload upgrade rehearsal](./experiments/payload-upgrade/README.md)
+checks persisted receipts, occupied resources and outstanding deliveries
+across a switch back to 1.10.0 and a second upgrade. It uses separate
+processes and disables schema push after initial setup.
 
 ## Import historical claims
 

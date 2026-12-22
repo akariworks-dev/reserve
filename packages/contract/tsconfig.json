@@ -22,7 +22,6 @@
     "postgres-interruption.ts",
     "series-lock.ts",
     "series-occupancy.ts",
-    "extension-lock.ts",
     "upgrade-deadline.ts",
     "outbox-recovery.ts",
     "configuration-benchmark.ts",

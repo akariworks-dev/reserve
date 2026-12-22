@@ -6,14 +6,14 @@
 - Discard PostgreSQL connections after unconfirmed rollback and reject empty lock requests on expired transactions.
 - Report duplicate Payload catalog identities as `catalog_changed` (409) and preserve the original validation error as the cause.
 
-[Upgrade all eleven packages together](./packages/integration.md#moving-to-1100). The database schema, public exports and all 26 HTTP operations are unchanged.
+[Upgrade all eleven packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-1100). The database schema, public exports and all 26 HTTP operations are unchanged.
 
 ## 1.9.2
 
 - Wait for pending PostgreSQL operations before rollback when a host callback returns early. Include joined reads in the check.
 - Recheck the original Payload session before each Local API write, including successive allocation inserts and deletes.
 
-[Upgrade all eleven packages together](./packages/integration.md#moving-to-192). The database schema, public exports and all 26 HTTP operations are unchanged.
+[Upgrade all eleven packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-192). The database schema, public exports and all 26 HTTP operations are unchanged.
 
 ## 1.9.1
 
@@ -23,7 +23,7 @@
 - Record webhook outcomes without waiting for response cleanup. Preserve calendar HTTP outcomes when cleanup fails and keep transient waitlist delivery failures retryable.
 - Use the earliest valid visit start for series moves and cancellations.
 
-[Upgrade all eleven packages together](./packages/integration.md#moving-to-191). The database schema, public exports and all 26 HTTP operations are unchanged.
+[Upgrade all eleven packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-191). The database schema, public exports and all 26 HTTP operations are unchanged.
 
 ## 1.9.0
 
@@ -32,14 +32,14 @@
 - Reject Payload session switches during request handling and roll back the original Reserve transaction.
 - Copy memory storage maps on first write to avoid cloning booking history during outbox reads.
 
-[Upgrade all eleven packages together](./packages/integration.md#moving-to-190). Review custom occupancy readers and transaction mocks. The database schema and all 26 HTTP operations are unchanged.
+[Upgrade all eleven packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-190). Review custom occupancy readers and transaction mocks. The database schema and all 26 HTTP operations are unchanged.
 
 ## 1.8.1
 
 - Roll back native PostgreSQL transactions when the host returns with a joined storage callback still running. Continue to await every operation.
 - Reject duplicate command keys and event IDs in the memory adapter.
 
-[Upgrade all eleven packages together](./packages/integration.md#moving-to-181). The schema and public API are unchanged.
+[Upgrade all eleven packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-181). The schema and public API are unchanged.
 
 ## 1.8.0
 
@@ -48,7 +48,7 @@
 - Preserve the original abort reason when the SDK is interrupted while reading an HTTP error response.
 - Generate runtime package declarations from TypeScript and accept a checked-out PostgreSQL client for schema installation.
 
-[Upgrade the packages together](./packages/integration.md#moving-to-180). The experimental Payload adapter now requires 3.97.0 or 4.0.0-beta.15 with the matching database adapter. The schema and 26 HTTP operations are unchanged.
+[Upgrade the packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-180). The experimental Payload adapter now requires 3.97.0 or 4.0.0-beta.15 with the matching database adapter. The schema and 26 HTTP operations are unchanged.
 
 ## 1.7.0
 
@@ -57,7 +57,7 @@
 - Batch PostgreSQL outbox writes for multiple consumers. Fresh installations use a smaller due index for blocked backlogs.
 - Reduce Payload allocation reads and writes while preserving hooks. Save waitlist changes and their events in one PostgreSQL statement.
 
-[Upgrade the packages together](./packages/integration.md#moving-to-170). Existing databases require no migration. The 26 HTTP operations are unchanged.
+[Upgrade the packages together](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-170). Existing databases require no migration. The 26 HTTP operations are unchanged.
 
 ## 1.6.0
 
@@ -66,7 +66,7 @@
 - Share configuration and planning across bookings and series. Series move previews use read-only storage. A move that crosses the confirmation deadline rolls back.
 - Protect joined PostgreSQL transactions after failed commands and reject stale transaction handles in Payload and memory storage. Waitlist polling can progress on independent queues while preserving priority.
 
-Upgrade the Reserve packages you use together, including workers. [Deploy every writer](./packages/integration.md#moving-to-160) before enabling `pendingMs`. No schema migration is required. The 26 HTTP operations are unchanged.
+Upgrade the Reserve packages you use together, including workers. [Deploy every writer](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-160) before enabling `pendingMs`. No schema migration is required. The 26 HTTP operations are unchanged.
 
 ## 1.5.0
 

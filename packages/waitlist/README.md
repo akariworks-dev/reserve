@@ -6,11 +6,10 @@
 npm install --save-exact @akariworks/reserve@1.10.0 @akariworks/reserve-postgres@1.10.0 @akariworks/reserve-waitlist@1.10.0 @akariworks/reserve-sdk@1.10.0 pg@8
 ```
 
-The examples below use the 2.0 development branch. Set the hold duration
-under `reserve.settings.holdMs` in 2.0. For the released 1.10.0 packages
-use `reserve.rules.holdMs` in both the native and Payload configurations.
+## Reserve 2.0 configuration
 
-On the 2.0 development branch, `pg` and `@types/pg` are optional peers.
+Use matching local archives for the examples below. Set the hold duration under
+`reserve.settings.holdMs`. The `pg` and `@types/pg` packages are optional peers.
 Native PostgreSQL hosts install `pg@8` directly. TypeScript hosts also
 install `@types/pg@^8.20.0` as a development dependency.
 
@@ -18,7 +17,7 @@ The [release archive](https://github.com/akariworks-dev/reserve/blob/main/docs/a
 
 ## Connect a host
 
-On the 2.0 branch, put booking settings, constraints, policies and plugins
+Put booking settings, constraints, policies and plugins
 under `reserve`. For example, use `reserve.constraints.maxActivePerOwner`
 to apply the same owner quota as other writers. The queue rejects unknown
 top-level options. The Payload waitlist plugin validates these options at
@@ -127,7 +126,7 @@ const entry = await client.get({ entryId })
 
 ## Payload 3 and 4
 
-Install `@akariworks/reserve-payload@1.10.0` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
+Install the matching `@akariworks/reserve-payload` archive with the Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
 
 ```ts
 import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
@@ -175,7 +174,7 @@ From `packages/`, run `npm run check` and then `node --test contract/waitlist.te
 
 ## Accept an offer in the host transaction
 
-Reserve 1.6.0 adds `waitlistOwnerInTransaction`. Use it when
+Use `waitlistOwnerInTransaction` when
 the application needs to save a booking reference or schedule work atomically
 with acceptance. For ordinary acceptance use `worker.forOwner(owner).accept`.
 

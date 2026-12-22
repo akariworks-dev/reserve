@@ -1,35 +1,18 @@
 # Reserve architecture
 
-- [Reserve 2.0 target architecture](./reserve-2.0.md) covers the domain model, transaction ownership, adapters and migration gates.
-
-- [Reserve 1.9 audit and roadmap](./roadmap-1.9.md) records the 1.8 baseline, failure tests and compatibility decisions.
-- [Reserve 1.8 engineering roadmap](./roadmap-1.8.md) covers the 1.7 baseline, JavaScript inventory and verification order.
-- [Reserve 1.7 roadmap and planner audit](./planner-1.7.md) records the release baseline, capacity measurements and follow-up checks.
-- [Architecture review before wider adoption](./foundations.md) covers transaction ownership, adapter contracts and proposed refactors.
-- [Public API review](./public-api.md) inventories all entry points, shared exports and compatibility candidates.
-- [Host API and Core experiments](./api-core.md) evaluates a narrower server API and four optional libraries.
-- [Integrated 2.0 trial](../../packages/experiments/api-v2/README.md) compares private archives, host migration and adapter compatibility.
-
-Use the [integration guide](../../packages/integration.md) for current setup instructions. The first rehearsal and early readiness review document earlier builds.
-
-## Reserve 1.6
-
-- [Oracle Cloud RC1 soak](./oracle-rc1.md) covers eight hours of waitlist contention, worker memory and WAL activity.
-- [1.6.0 pre-publication review](./final-review-1.6.md) records the stable build, upgrade and rollback checks.
-- [RC1 after Foundations](./rc-1.6-foundations.md) covers the new archive builds, compatibility, rollback and release decision.
-- [RC1 readiness review](./readiness-1.6.md) covers transaction rollback, contention and remaining deployment risks.
-- [Local RC1 rehearsal](./rc-1.6-rehearsal.md) covers npm archives, compatibility with 1.5.0 and rollback.
-- [Payment experiments](./payment-experiment.md) compare Stripe, PayFanout and Prism and report recovery tests.
-- [Library survey](./ecosystem.md) reviews payment integrations and related tools.
-- [Domain boundaries](./domain-boundaries.md) explains which decisions belong to Reserve and which belong to the host.
-- [External workflows](./external-workflows.md) covers permissions, retries and recovery.
-- [Payment design](./payments-1.6.md) covers deposits, two payment flows and cancellations.
+Read the [2.0 architecture](./reserve-2.0.md) for transaction boundaries, storage contracts and migration gates.
+The [host guide](../../packages/integration.md) covers implementation and the [benchmark guide](../../packages/benchmarks.md) covers verification.
 
 ## Release archive
 
-The links below point to the original Polish records at a fixed revision.
-They describe older releases. Use the [2.0 architecture](./reserve-2.0.md)
-and [integration guide](../../packages/integration.md) for current behavior.
+Earlier design decisions and measurements refer to their original builds.
+
+- [1.6–1.9 reviews, proposals and raw measurements](https://github.com/akariworks-dev/reserve/tree/c3292c49f55bd622a84f551c702ba935a34b6520/docs/architecture/)
+- [Pre-2.0 API experiments](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/docs/architecture/api-core.md)
+- [Benchmark reports](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/benchmarks.md)
+- [Upgrade instructions through 1.10.0](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/integration.md#moving-to-1100)
+
+The following records are in Polish.
 
 ### Versions 1.0 through 1.5
 

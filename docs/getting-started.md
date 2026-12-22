@@ -1,10 +1,7 @@
 # Getting started
 
-Install the stable engine and its disposable memory store with Node 24.22.3 or later in the 24.x line.
-
-```sh
-npm install @akariworks/reserve@1.10.0 @akariworks/reserve-testing@1.10.0
-```
+From the repository root, run `npm run setup` with Node 26.13.1 or later.
+Change into `packages/` and run `npm run build` so Node can resolve the engine and memory store from this workspace.
 
 Save this as `visit.mjs` and run `node visit.mjs`. The time is fixed so the example can be replayed. Each run starts with an empty store.
 

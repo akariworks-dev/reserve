@@ -1,10 +1,10 @@
 # Recurring bookings
 
-**Stable · 1.10.0.** Use the same version for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
+**Reserve 2.0.** Use the same version for every Reserve package. Keep the existing 13 [booking operations](./rest-api.md) for individual visits.
 
 ## Try the clinic
 
-Run these commands from the repository root with Node 24.22.3 or later on the 24.x line.
+Run these commands from the repository root with Node 26.13.1 or later.
 
 ```sh
 npm run setup
@@ -17,13 +17,8 @@ Choose **Moje serie** to move one visit, then change the hour for the rest. The 
 
 ## Connect a server
 
-For a native PostgreSQL host, install matching Reserve packages with the PostgreSQL driver.
-
-```sh
-npm install --save-exact @akariworks/reserve@1.10.0 @akariworks/reserve-contracts@1.10.0 @akariworks/reserve-sdk@1.10.0 @akariworks/reserve-postgres@1.10.0 @akariworks/reserve-recurrence@1.10.0 pg@8
-```
-
-For local builds, run `npm run pack:local` from the repository root and install matching archives from `packages/dist`.
+For a native PostgreSQL host, [build matching archives](../packages/integration.md#install-the-reserve-packages)
+for the engine, contracts, SDK, PostgreSQL and recurrence. Install them together with `pg@8`.
 
 ### Native PostgreSQL
 
@@ -49,7 +44,7 @@ Resolve tenant, owner, offering definitions, policies and outbox consumers on th
 
 ### Payload 3 and 4
 
-Install the matching [Payload adapter](./payload.md) (`@akariworks/reserve-payload@1.10.0`) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
+Install the matching [Payload adapter](./payload.md) and recurrence package. Register the series plugin once in place of the standard plugin. Supply the existing booking authorizer and a separate series authorizer.
 
 ```ts
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'

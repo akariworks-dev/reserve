@@ -2,7 +2,7 @@
 
 **Decision for 2.0.** Give checkout a request-only binding. Keep catalog
 administration and the outbox on the trusted host. The private distribution
-is a design pilot. The measurements below the pilot describe earlier trials.
+is a design pilot.
 
 The [builder](./trial.mjs) creates private local archives from a built
 checkout. It uses the engine's own host, admin, storage, extensions,
@@ -119,43 +119,9 @@ The trial uses the workspace preview entry, declarations and optional
 peers directly. Installing recurrence alone brings four Reserve packages,
 including the PostgreSQL adapter, with no external packages.
 
-## Historical comparison
-
-| Measure | Research branch 1.x at ef49b7b | Integrated trial |
-| --- | ---: | ---: |
-| Packages | 11 | 10 |
-| Import paths | 27 | 30 |
-| Root runtime names | 24 | 3 |
-| Root type-only names | 67 | 8 |
-| Runtime names across paths | 108 | 98 |
-| Distinct runtime values in one installation | 90 | 90 |
-| Type-only names across paths | 261 | 211 |
-
-The extra paths group worker and adapter APIs and isolate preview imports.
-Moving Booking Window trades its independent installation for one engine
-subpath. The smaller root does not imply less engine code or faster startup.
-
-The [paired scenario](./compare.mjs) runs on the built 1.x checkout and
-the isolated candidate using a fixed clock, deterministic IDs and separate
-memory stores. It compares all 13 operations, keyed replays, eight delivered
-events and final journals. The two paths share domain logic. The comparison
-detects packaging and binding regressions and cannot establish compatibility
-with historical persisted data.
-
-| Verification | Result |
-| --- | ---: |
-| Runtime imports and first-party declaration checks | 30/30 paths |
-| Selected series, waitlist, host, checkout and Core tests | 113/113 |
-| Payload 4.0.0-beta.14 PostgreSQL / SQLite | 34/34 and 24/24 |
-| Payload 3.86.0 PostgreSQL / SQLite | 34/34 and 24/24 |
-
-These are selected suites with overlapping cases. The tests use adapted
-copies of the fixtures. Payload tests also access the installed internal
-request helper for setup. The Payload consumer uses the workspace's
-`skipLibCheck` convention. The comparison independently checks first-party
-declarations. The migration rules handle only the selected source patterns.
-A general migration tool and a rehearsal with an external application
-remain open. No Core dependency was added to a Reserve package.
+The [paired scenario](./compare.mjs) compares the built workspace with its isolated archives.
+Use `--clinic` to apply the [host migration patch](./clinic.patch) to a temporary copy of the demo.
+The [earlier measurements](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/packages/experiments/api-v2/README.md#historical-comparison) use an older API.
 
 ## Reproduce
 
@@ -178,62 +144,3 @@ repeats installation, comparison and Payload checks using the Payload 3
 compatibility lockfile. SQLite runs in memory. Without `RESERVE_TEST_PG`
 the database-specific PostgreSQL checks are skipped. npm runs offline by
 default. Add `--prefer-offline` to allow missing dependencies to download.
-
-## Historical clinic migration
-
-[The migration patch](clinic.patch) applies only to a temporary copy of the
-clinic. The baseline uses the workspace 1.x API. The candidate installs six
-private archives and uses the same underlying engine. Across eight JavaScript
-files the patch adds 14 lines and removes 15 in three files.
-
-| Metric | Baseline | Candidate |
-| --- | ---: | ---: |
-| Lines | 1,151 | 1,150 |
-| Bytes | 48,980 | 48,971 |
-| Reserve import statements | 11 | 11 |
-| Distinct Reserve import paths | 9 | 9 |
-| In-memory tests | 7/7 | 7/7 |
-
-The clinic can replace the curried factory with a single constructor.
-`reserve.inTransaction(tx).forRequest(context)` makes the transaction
-explicit where the host also writes orders through `tx.client`. The host
-still owns the transaction and supplies configuration to the series handler.
-Moving the booking window into the engine saves one package dependency.
-Grouping worker methods adds repetition such as `reserve.outbox.drainOutbox`.
-The series UI still consumes `series-support`. Keep the 1.x API for now and
-evaluate explicit transaction binding independently before removing factories.
-
-On PostgreSQL 17 both sources passed recovery into both targets (4/4).
-Each source exercised rollback, concurrent duplicate submissions and a lost
-delivery acknowledgement. Each target started from a separate database
-cloned from that source with one retry and two blocked deliveries. Checks
-covered receipt replay, ownership, moving and cancelling the visit, five
-ordered inbox revisions, released capacity, HTTPS patient sessions and
-recurring visits. This tests application changes on cloned data within one
-cluster. Live mixed writers and historical npm versions remain untested.
-The ordinary 1.x logical backup and restore rehearsal also passed separately.
-
-A short local HTTP run used four concurrent clients, five seconds of warmup
-and two eight-second windows per installation on separate fresh clusters.
-
-| Metric | Baseline | Candidate |
-| --- | ---: | ---: |
-| Measured search/book/view/cancel cycles | 688 | 696 |
-| Booking p95 by window (ms) | 35.50, 34.55 | 35.50, 34.63 |
-| Verified cycles including warmup | 868 | 904 |
-| Failed writes | 0 | 0 |
-
-Both runs verified final row counts, cancelled orders, zero allocations and
-four delivered revisions per cycle. One run per variant cannot establish a
-performance improvement.
-
-Run from `packages` after building. Use an isolated local instance as above
-with permission to create databases. Without PostgreSQL only the in-memory
-checks and source measurements run. Omit `--soak` to skip HTTP load.
-
-```sh
-export RESERVE_WINDOWS=2 RESERVE_WINDOW_SECONDS=8
-node experiments/api-v2/trial.mjs --clinic --soak
-# Point RESERVE_TEST_PG at another fresh instance for the baseline.
-node contract/clinic-soak.js
-```

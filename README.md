@@ -4,13 +4,10 @@ Headless TypeScript booking engine for multi-step visits, shared resources and t
 
 [Documentation](https://akariworks.dev/reserve/) · [Playground](https://akariworks.dev/reserve/playground/) · [AI & Agents](https://akariworks.dev/ai/#reserve-booking)
 
-```sh
-npm install @akariworks/reserve@1.10.0
-```
+This branch contains **Reserve 2.0 in development**. [Build from source](./packages/integration.md#build-from-source) with Node 26.13.1 or later and review the [upgrade guide](./packages/integration.md#upgrade-to-reserve-20).
+For the published 1.10.0 release, use the [stable documentation](https://github.com/akariworks-dev/reserve/tree/reserve-v1.10.0).
 
 [Quick start](./docs/getting-started.md) · [Guides](./docs/README.md) · [Packages](./packages/README.md) · [HTTP and SDK](./docs/rest-api.md) · [Changelog](./CHANGELOG.md)
-
-Reserve 1.10.0 cancels obsolete calendar retries, strengthens PostgreSQL transaction checks and aligns Payload catalog conflicts with the other adapters. The experimental Payload adapter requires Payload 3.97.0 or 4.0.0-beta.15. See the [upgrade guide](./packages/integration.md#moving-to-1100).
 
 Reserve includes two experimental integrations. The [calendar package](./packages/calendar/README.md) connects Google Calendar and Outlook. The [shared Payload adapter](./docs/payload.md) supports Payload 3 and 4 beta. Existing plugin users should review the [migration guide](./docs/legacy.md).
 

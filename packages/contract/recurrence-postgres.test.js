@@ -1,4 +1,3 @@
-import { behindLegacyLock } from './extension-lock.ts'
 import { installTestPostgres } from './postgres-setup.ts'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
@@ -50,20 +49,6 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     }
     return { ctx, counts, single }
   }
-
-  await t.test('creation replay waits for a 1.7 series writer', async () => {
-    const { ctx, counts } = await setup()
-    const command = { ...input, key: 'series "a", 01' }
-    const receipt = await createSeries(ctx, command)
-    const before = await counts()
-    const replay = await behindLegacyLock(pool, url, client => client.query(`
-      SELECT pg_advisory_xact_lock(hashtextextended(
-        json_build_array('reserve_core.keys', $1::text, $2::text, $3::text)::text, 0))`,
-      [ctx.scope, 'series', JSON.stringify([ctx.actor, command.key])]),
-    worker => createSeries({ ...ctx, pool: worker }, command))
-    assert.deepEqual(replay, receipt)
-    assert.deepEqual(await counts(), before)
-  })
 
   await t.test('single occurrence moves recheck pending expiry after the booking write', async () => {
     const { ctx, counts } = await setup()
@@ -224,7 +209,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('parallel retries return the same visits and preserve original indices', async () => {
     const { ctx, counts } = await setup()
-    const request = { ...input, rule: { ...rule, exclude: ['2032-01-06'] } }
+    const request = { ...input, key: 'series "a", 01', rule: { ...rule, exclude: ['2032-01-06'] } }
     const [a, b] = await Promise.all([createSeries(ctx, request), createSeries(ctx, request)])
     assert.deepEqual(a, b)
     assert.deepEqual(a.occurrences.map(row => row.index), [0, 2])
@@ -233,7 +218,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       assert.equal(claim.lines[0].startTime, row.startTime)
     }
     assert.deepEqual(await createSeries(ctx, { ...request, rule: { ...request.rule, interval: 1 } }), a)
-    await assert.rejects(createSeries(ctx, input), { code: 'key_reused' })
+    await assert.rejects(createSeries(ctx, { ...input, key: request.key }), { code: 'key_reused' })
     await assert.rejects(createSeries({ ...ctx, actor: 'other' }, request), { code: 'slot_taken' })
     assert.deepEqual(await counts(), [2, 4, 2, 2, 2, 1])
     const other = await setup()

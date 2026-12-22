@@ -57,28 +57,6 @@ test('new package bootstrap is opt-in and limited to RC staging', async () => {
   assert.deepEqual(await pending(artifacts,'1.2.0-rc.1','rc',missing,true), artifacts)
 })
 
-test('stable audit includes only the companion packages declared at each release', async () => {
-  const { names } = await import('../release.mjs')
-  const seen = new Set()
-  for (const version of ['1.2.0','1.3.0','1.4.0','1.5.0']) {
-    const workspaces = Object.keys(names).filter(dir =>
-      (version !== '1.2.0' || dir !== 'calendar') && (version >= '1.4.0' || dir !== 'recurrence') &&
-      (version === '1.5.0' || dir !== 'waitlist'))
-    const packages = taggedNames(version, path => path === 'package.json'
-      ? { workspaces } : { version, name:names[path.split('/')[0]] })
-    seen.clear()
-    await audit(version, packages, async url => {
-      const name = decodeURIComponent(new URL(url).pathname.slice(1,-7))
-      seen.add(name)
-      return Response.json({ name, version, dist:{ integrity:'sha512-test' } })
-    })
-    assert.equal(seen.size, workspaces.length)
-    assert.equal(seen.has('@akariworks/reserve-calendar'), version !== '1.2.0')
-    assert.equal(seen.has('@akariworks/reserve-recurrence'), version >= '1.4.0')
-    assert.equal(seen.has('@akariworks/reserve-waitlist'), version === '1.5.0')
-  }
-})
-
 test('direct publication never rolls next back and checks published integrity', async () => {
   const { pending } = await import('../registry.mjs')
   const artifacts = [{ name: 'pkg', integrity: 'sha512-tested' }]

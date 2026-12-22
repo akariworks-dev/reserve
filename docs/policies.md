@@ -1,9 +1,5 @@
 # Booking policies
 
-On the 2.0 branch the engine includes
-`bookingWindowPolicy` under `@akariworks/reserve/extensions`. For 1.10.0,
-install and import from `@akariworks/reserve-booking-window`.
-
 Register the booking window on the server to apply a lead time to every proposed step.
 
 ```js

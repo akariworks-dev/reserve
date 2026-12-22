@@ -1,5 +1,4 @@
 import { verifyWaitlistShutdown } from './waitlist-shutdown.ts'
-import { behindLegacyLock } from './extension-lock.ts'
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -146,18 +145,6 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await events(), ['waiting', 'offered', 'expired'])
   })
 
-  await t.test('join replay waits for a 1.7 waitlist writer', async () => {
-    const { scope, reserve, a, events } = await setup()
-    const command = { key: 'join "a", 01', plan }
-    const receipt = await a.join(command)
-    const replay = await behindLegacyLock(pool, url, client => client.query(
-      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-      [JSON.stringify(['reserve_waitlist.commands', scope, 'a', command.key])]),
-    worker => createWaitlist({ pool: worker, scope, reserve }).forOwner('a').join(command))
-    assert.deepEqual(replay, receipt)
-    assert.deepEqual(await events(), ['waiting'])
-  })
-
   await t.test('a stored plan without an optional guest count produces a normalized offer', async () => {
     const { scope, a, match } = await setup()
     const { entryId } = await a.join({ key: 'join', plan })
@@ -272,10 +259,11 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   })
 
   await t.test('priority, scope, command identity and replay after conversion', async () => {
-    const { queue, a, b, match, api, scope, set } = await setup()
-    const request = { key: 'join', plan }
+    const { queue, a, b, match, api, scope, set, events } = await setup()
+    const request = { key: 'join "a", 01', plan }
     const [first, retry] = await Promise.all([a.join(request), a.join(request)])
     assert.deepEqual(first, retry)
+    assert.deepEqual(await events(), ['waiting'])
     await assert.rejects(a.join({ ...request, plan: visits([{ ...stage, service: 'other' }]) }), { code: 'key_reused' })
     const second = await queue.forOwner('b', 5).join(request)
     await assert.rejects(a.get(second.entryId), { code: 'not_found' })

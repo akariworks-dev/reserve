@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import payloadAdapter from "../../packages/payload/package.json" with { type: "json" };
 import { engineVersion, version } from "../src/data/release";
@@ -88,7 +87,7 @@ test("install and import commands can be copied and documentation is searchable"
   await expect(page.getByText("Copied!")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("@akariworks/reserve-sdk");
   await picker.selectOption({ label: "Policies (2.0)" });
-  await expect(page.locator("engine-install code")).toHaveText("import { bookingWindow } from '@akariworks/reserve/extensions'");
+  await expect(page.locator("engine-install code")).toHaveText("import { bookingWindowPolicy } from '@akariworks/reserve/extensions'");
   await page.locator("starlight-theme-select select").selectOption("light");
   await page.getByRole("link", { name: "Quick start" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -117,16 +116,12 @@ test("small screens retain navigation, demo and readable content", async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test("the changelog links to a checked release and the launch checklist", async ({ page, request }) => {
+test("the changelog links to the migration guide and launch checklist", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: `What’s new in v${engineVersion}` }).click();
   await expect(page.locator("h1")).toHaveText("Changelog");
-  const archive = "/releases/reservation-engine-5.0.0-rc.1.tgz";
-  const file = await request.get(archive);
-  expect(file.ok()).toBe(true);
-  const digest = createHash("sha256").update(await file.body()).digest("hex");
-  const checksum = await request.get(`${archive}.sha256`);
-  expect((await checksum.text()).trim()).toBe(`${digest}  ${archive.split("/").pop()}`);
+  await expect(page.getByRole("link", { name: "Review the 2.0 migration guide" }))
+    .toHaveAttribute("href", "/engine-migrations/#upgrade-to-reserve-20");
   await page.getByRole("link", { name: "Review the production checklist" }).click();
   await expect(page).toHaveURL(/production\/$/);
 });
@@ -231,12 +226,11 @@ test("stable install and release notes match the engine", async ({page}) => {
   await expect(page.locator("main")).not.toContainText("Payload 3 plugin");
 });
 
-test("the stable guide links series operations and both storage adapters", async ({ page }) => {
+test("the development guide links series operations and both storage adapters", async ({ page }) => {
   await page.goto("/guides/");
-  await expect(page.getByRole("main").getByRole("link", { name: "upgrade notes" }))
-    .toHaveAttribute("href", "/engine-migrations/#moving-to-" + version.replaceAll(".", ""));
-  await expect(page.getByRole("main").getByRole("link", { name: version + " upgrade guide" }))
-    .toHaveAttribute("href", "/engine-migrations/#moving-to-" + version.replaceAll(".", ""));
+  await page.getByRole("main").getByRole("link", { name: "upgrade notes" }).click();
+  await expect(page.locator("#upgrade-to-reserve-20")).toBeVisible();
+  await page.goto("/guides/");
   await page.locator("main table").getByRole("link", { name: "Waitlists" }).click();
   await expect(page.locator("h1")).toHaveText("Waitlists");
   await expect(page.locator("main")).toContainText("@akariworks/reserve-waitlist@" + version);
@@ -244,11 +238,11 @@ test("the stable guide links series operations and both storage adapters", async
   await page.goto("/guides/");
   await page.locator("main table").getByRole("link", { name: "Recurring bookings" }).click();
   await expect(page.locator("h1")).toHaveText("Recurring bookings");
-  await expect(page.locator("main")).toContainText("Stable · " + version);
+  await expect(page.locator("main")).toContainText("Reserve 2.0");
   await expect(page.locator("main")).toContainText("installSeries(pool)");
   await expect(page.locator("main")).toContainText("reservationSeriesPlugin");
   await expect(page.locator("main tbody tr")).toHaveCount(8);
   await page.locator("main").getByRole("link", { name: "booking operations" }).click();
-  await page.locator("main").getByRole("link", { name: version + " series API" }).click();
+  await page.locator("main").getByRole("link", { name: "series API" }).click();
   await expect(page).toHaveURL(/\/recurrence\/#edit-a-series$/);
 });

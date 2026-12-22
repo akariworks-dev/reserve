@@ -115,7 +115,7 @@ function trial(tmp) {
   copy(join(root, 'examples/payload3-import.js'), join(cwd, 'examples/payload3-import.js'))
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
-  for (const file of ['postgres-setup.ts', 'postgres-lock.ts', 'extension-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
+  for (const file of ['postgres-setup.ts', 'postgres-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
   for (const file of ['transaction-lifetime.ts', 'series-occupancy.ts', 'payload-transport.ts',
     'waitlist-shutdown.ts', 'loopback.ts', 'fixtures.ts', 'intent-payload.ts', 'payload.ts']) {
     write(join(checks, file), read(join(root, 'contract', file))

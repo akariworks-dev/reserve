@@ -2,11 +2,8 @@
 
 The TypeScript engine runs independently of the storage adapter. Choose native PostgreSQL, the shared experimental adapter for Payload 3 and 4 beta, or an in-memory test store. See the [Payload guide](https://akariworks.dev/reserve/payload/).
 
-Install the [engine from npm](https://www.npmjs.com/package/@akariworks/reserve) in your application.
-
-```sh
-npm install @akariworks/reserve@1.10.0
-```
+For Reserve 2.0, [build matching archives](./integration.md#build-from-source) with Node 26.13.1 or later.
+The [npm installation](./integration.md#install-from-npm) covers the stable 1.10.0 release.
 
 See [Host integration](./integration.md) for adapter installation, local builds, catalog updates, claim import and cutover.
 
@@ -20,9 +17,7 @@ Reserve supports [waitlists](./waitlist/README.md) for individual visits, includ
 The 2.0 development branch has ten packages. Its configuration examples use
 [settings, constraints and grouped policies](./integration.md#migrate-configuration-to-20). Import
 `bookingWindowPolicy` from `@akariworks/reserve/extensions`. The policy
-is opt-in. The package list below describes the released 1.10.0 line.
-
-The 1.10.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-1100) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
+is opt-in. See the [upgrade guide](./integration.md#upgrade-to-reserve-20) and [plugin guide](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
 | --- | --- |
@@ -32,11 +27,10 @@ The 1.10.0 distribution covers the engine, shared contracts, SDK and native Post
 | [`@akariworks/reserve-payload`](https://www.npmjs.com/package/@akariworks/reserve-payload) | Experimental Payload 3 and 4 beta storage and HTTP |
 | [`@akariworks/reserve-postgres`](https://www.npmjs.com/package/@akariworks/reserve-postgres) | Direct PostgreSQL storage and transaction integration |
 | [`@akariworks/reserve-testing`](https://www.npmjs.com/package/@akariworks/reserve-testing) | Memory adapter and shared storage contract |
-| [`@akariworks/reserve-booking-window`](https://www.npmjs.com/package/@akariworks/reserve-booking-window) | Minimum notice and rolling booking horizon |
 | [`@akariworks/reserve-webhooks`](https://www.npmjs.com/package/@akariworks/reserve-webhooks) | Signed HTTPS delivery of committed events |
 | [`@akariworks/reserve-calendar`](./calendar/README.md) | Experimental busy imports and booking exports |
-| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP for 1.10.0 |
-| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows in 1.10.0 |
+| [`@akariworks/reserve-recurrence`](./recurrence/README.md) | Recurring bookings, PostgreSQL and HTTP |
+| [`@akariworks/reserve-waitlist`](./waitlist/README.md) | Timed offers and flexible start windows |
 
 ## Running the workspace
 
@@ -44,9 +38,11 @@ Use Node 26.13.1 or later and npm. From this directory run
 
 ```sh
 npm ci
+npm run build
 npm test
-npm run benchmark
 ```
+
+Run [benchmarks](./benchmarks.md) separately on a dedicated worker.
 
 The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs ten local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite.
 
