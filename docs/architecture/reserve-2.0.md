@@ -218,8 +218,8 @@ See [shutdown](../../packages/experiments/worker-shutdown/README.md) and
    Its install includes four Reserve packages and no external modules.
    Native PostgreSQL hosts provide the driver and its TypeScript declarations.
    Booking Window is an opt-in policy under `reserve/extensions`.
-   Both factories share the domain implementation. The policy checks
-   every proposed start and supplies an exclusive hold cutoff. The engine
+   The public factory validates options before the domain policy checks
+   every proposed start. The policy supplies an exclusive hold cutoff. The engine
    owns expiry and transactions. The ten-package release set drops the
    standalone plugin because it shared the engine release cycle and had
    no independent dependencies. See [migration](../../packages/integration.md#register-plugins).

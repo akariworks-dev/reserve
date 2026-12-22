@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { ClientBase, Pool } from 'pg'
+
+type LockObserver = {
+  query(sql: string, parameters: (string | number | boolean | undefined)[]): Promise<{ rows: { started: number }[] }>
+}
 
 // A separate process identifies its single connection by a unique application name.
 type Target = { waiter: number; blocker?: number } | { application: string; blocker: number }
 
 export async function waitForLock(
-  observer: ClientBase | Pool,
+  observer: LockObserver,
   pending: Promise<unknown>,
   target: Target & { operation: string; advisory?: boolean; measure?: boolean },
 ) {
@@ -20,7 +23,7 @@ export async function waitForLock(
     if (performance.now() >= deadline) {
       assert.fail(`${operation} on backend ${waiter} did not wait for ${blocker ?? 'the observer'} within 5 seconds`)
     }
-    const { rows } = await observer.query<{ started: number }>(`
+    const { rows } = await observer.query(`
       SELECT (extract(epoch FROM waitstart) * 1000)::float8 AS started FROM pg_locks
       WHERE pid = ${pid} AND NOT granted AND waitstart IS NOT NULL
         AND (NOT $3::boolean OR locktype = 'advisory')

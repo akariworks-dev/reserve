@@ -4,14 +4,16 @@ import { clinicServer } from '../examples/clinic/server.js'
 
 export const clinicClock = () => Date.parse('2032-01-02T09:00Z')
 
-export async function listen(app, clock = clinicClock) {
+export async function listen(app?: Parameters<typeof clinicServer>[1], clock = clinicClock) {
   const server = clinicServer(clock, app)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const base = 'http://127.0.0.1:' + server.address().port
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const base = 'http://127.0.0.1:' + address.port
   return {
-    close: () => new Promise((resolve) => server.close(resolve)),
-    async request(path, cookie, method = 'GET') {
+    close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+    async request(path: string, cookie?: string, method = 'GET') {
       const response = await fetch(base + path, {
         method,
         headers: cookie ? { cookie } : {},
@@ -28,7 +30,7 @@ export async function listen(app, clock = clinicClock) {
   }
 }
 
-export function offer(html, time = '09:00', action = 'book') {
+export function offer(html: string, time = '09:00', action = 'book') {
   const offers = html.matchAll(/action="(\/(?:book|move)\/[^"]+)"><button><b>(\d\d:\d\d)/g)
   const match = Array.from(offers).find(
     (row) => row[2] === time && row[1].startsWith('/' + action + '/'),

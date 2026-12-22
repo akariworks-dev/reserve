@@ -14,7 +14,7 @@ import {
 } from '../examples/clinic/patients.js'
 import { postgresClinic } from '../examples/clinic/postgres.js'
 import { clinicServer } from '../examples/clinic/server.js'
-import { clinicClock, offer } from './clinic-http.js'
+import { clinicClock, offer } from './clinic-http.ts'
 
 function certificate() {
   const dir = mkdtempSync(join(tmpdir(), 'clinic-tls-'))

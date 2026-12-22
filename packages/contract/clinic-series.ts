@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { listen } from './clinic-http.js'
+import { listen } from './clinic-http.ts'
 
 // Run the same HTTP journey against the default clinic and the restored PG clinic.
-export async function checkClinicSeries(app) {
+export async function checkClinicSeries(app?: (clock: () => number) => Parameters<typeof listen>[0]) {
   let now = Date.parse('2032-03-18T09:00Z')
   const server = await listen(
     app?.(() => now),
@@ -11,12 +11,14 @@ export async function checkClinicSeries(app) {
   try {
     const calendar = await server.request('/?mode=series')
     const other = await server.request('/?mode=series')
-    const request = (path, method) => server.request(path, calendar.cookie, method)
-    const preview = (session) => {
-      const slot = session.html.match(/name="slot" value="([^"]+)"><b>09:00/)[1]
+    const request = (path: string, method?: string) => server.request(path, calendar.cookie, method)
+    type Page = Awaited<ReturnType<typeof request>>
+    const preview = (session: Page) => {
+      const slot = session.html.match(/name="slot" value="([^"]+)"><b>09:00/)?.[1]
+      assert.ok(slot, 'Missing 09:00 slot')
       return '/series/preview?count=4&interval=1&slot=' + slot
     }
-    function command(response) {
+    function command(response: Page) {
       assert.equal(response.status, 200)
       const action = response.html.match(/action="(\/series\/apply\/[^"]+)"/)
       assert.ok(action, response.html.match(/<h1>(.*?)<\/h1>/)?.[1])
@@ -32,6 +34,7 @@ export async function checkClinicSeries(app) {
     const book = () => request(create, 'POST')
     const [a, b] = await Promise.all([book(), book()])
     assert.equal(a.status, 303)
+    assert.ok(a.location)
     assert.match(a.location, /^\/series\/[a-f0-9-]{36}$/)
     assert.equal(b.location, a.location)
     const path = a.location
@@ -46,7 +49,7 @@ export async function checkClinicSeries(app) {
     assert.doesNotMatch(conflict.html, /series\/apply/)
     assert.doesNotMatch((await server.request('/', other.cookie)).html, /09:00 – 10:00/)
 
-    const apply = async (query) => {
+    const apply = async (query: string) => {
       const target = command(await request(path + query))
       const result = await request(target, 'POST')
       assert.equal(result.location, path)

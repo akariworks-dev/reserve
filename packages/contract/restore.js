@@ -8,7 +8,7 @@ import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { prepareSeries } from './series-recovery.js'
 import { prepareClinic } from './clinic-recovery.js'
-import { checkClinicSeries } from './clinic-series.js'
+import { checkClinicSeries } from './clinic-series.ts'
 import { postgresClinic } from '../examples/clinic/postgres.js'
 import { catalog, clock, stage, visits } from './fixtures.ts'
 

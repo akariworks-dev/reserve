@@ -72,10 +72,10 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
    npm test
    npm run pack:local
    (cd dist && sha256sum --check SHA256SUMS)
-   node contract/compare-rc.js "$RC_DIR" "$RC_VERSION"
+   node contract/compare-rc.ts "$RC_DIR" "$RC_VERSION"
    ```
 
-   The [archive check](./contract/compare-rc.js) compares the file lists,
+   The [archive check](./contract/compare-rc.ts) compares the file lists,
    manifests, runtime, declarations and licenses of both sets. Only the
    README files and release versions in the manifests may differ. Investigate
    any mismatch before promotion. `npm test` also checks the reviewed

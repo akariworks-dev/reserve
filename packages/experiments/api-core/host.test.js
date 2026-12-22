@@ -4,7 +4,7 @@ import { ReservationError } from '@akariworks/reserve-contracts'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from '../../contract/fixtures.ts'
 import { exerciseOperations } from '../../contract/operation-scenario.js'
-import * as host from './host.ts'
+import * as host from '@akariworks/reserve'
 import { measureTransaction } from './integrations.ts'
 
 const context = { scope: 'clinic', principal: 'customer', timezone: 'UTC' }

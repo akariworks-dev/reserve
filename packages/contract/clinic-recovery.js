@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { postgresClinic, provisionClinic } from '../examples/clinic/postgres.js'
 import { checkClinic } from '../examples/clinic/operations.js'
 import { scope } from '../examples/clinic/model.js'
-import { clinicClock, listen, offer } from './clinic-http.js'
+import { clinicClock, listen, offer } from './clinic-http.ts'
 import { preparePatients } from './clinic-patients.js'
 
 async function counts(pool) {

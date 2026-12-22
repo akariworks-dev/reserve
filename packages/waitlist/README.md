@@ -117,11 +117,15 @@ export const handle = createWaitlistHandler({
 
 The SDK sends JSON POST requests to `/api/reserve/waitlist/` followed by `join`, `get`, `accept`, `decline` or `leave`. Only `join` returns 201. The other successful operations return 200. No worker routes are mounted.
 
-```js
+Pass the entry ID returned by `join` to the same owner's client.
+
+```ts
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
 
 const client = createWaitlistClient()
-const entry = await client.get({ entryId })
+export function readEntry(entryId: string, signal?: AbortSignal) {
+  return client.get({ entryId }, signal)
+}
 ```
 
 ## Payload 3 and 4

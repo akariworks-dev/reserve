@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { names } from '../release.mjs'
-import { assertPromotion } from './promotion.js'
+import { assertPromotion } from './promotion.ts'
 
 test('fixed releases retain the optional Payload peer through two RCs and promotion', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'reserve-versions-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const put = (path, text) => writeFileSync(join(cwd, path), text)
-  const copy = path => copyFileSync(path, join(cwd, path))
-  const run = (command, ...args) => execFileSync(command, args, {
+  const put = (path: string, text: string) => writeFileSync(join(cwd, path), text)
+  const copy = (path: string) => copyFileSync(path, join(cwd, path))
+  const run = (command: string, ...args: string[]) => execFileSync(command, args, {
     cwd, env: { ...process.env, PATH: resolve('node_modules/.bin') + ':' + process.env.PATH },
   })
   mkdirSync(join(cwd, '.changeset'))
@@ -29,7 +29,7 @@ test('fixed releases retain the optional Payload peer through two RCs and promot
     put(dir + '/CHANGELOG.md', '# ' + name + '\n')
     put(dir + '/README.md', readmeExample(name, '1.3.0'))
   }
-  function readmeExample(name, version) {
+  function readmeExample(name: string, version: string) {
     return `**Stable · ${version}.**
 Stable ${version} is available.
 npm install ${name}@${version} @akariworks/reserve@12.0.0-rc.2 pg@8
@@ -37,7 +37,7 @@ Install \`@akariworks/reserve-payload@${version}\` with the matching adapter.
 Previous ${name}@1.2.0
 `
   }
-  function check(version) {
+  function check(version: string) {
     run(process.execPath, 'version.mjs')
     const notes = run(process.execPath, 'tags.mjs', 'reserve-v' + version).toString()
     assert.doesNotMatch(notes, /^- Updated dependencies\n- Updated dependencies$/m)

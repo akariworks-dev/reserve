@@ -67,11 +67,11 @@ plan. Verify outstanding deliveries before enabling workers against real service
 
 ## Client
 
-```js
-import { createSeriesClient } from '@akariworks/reserve-sdk/series'
+```ts
+import { createSeriesClient, type SeriesInput } from '@akariworks/reserve-sdk/series'
 
 const series = createSeriesClient()
-const input = {
+const input: SeriesInput = {
   rule: { first: '2032-03-21', time: '09:00', timeZone: 'Europe/Warsaw', frequency: 'weekly', count: 3 },
   plan: { steps: [{ id: 'checkup', serviceId: 'visit', resourceIds: ['staff0'], startTime: '2032-03-21T08:00Z' }] },
 }

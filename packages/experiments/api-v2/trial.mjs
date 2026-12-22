@@ -125,8 +125,7 @@ function trial(tmp) {
   mkdirSync(host, { recursive: true })
   for (const file of ['consumer.ts', 'first-booking.ts', 'host.test.js', 'integrations.ts',
     'integrations.test.js', 'tsconfig.json']) {
-    const source = read(join(root, 'experiments/api-core', file))
-    write(join(host, file), source.replaceAll("'./host.ts'", "'@akariworks/reserve'"))
+    copy(join(root, 'experiments/api-core', file), join(host, file))
   }
   for (const file of ['operation-scenario', 'recurrence-postgres.test',
     'recurrence-availability.test', 'recurrence-preview.test', 'recurrence-http.test', 'waitlist.test',

@@ -20,6 +20,8 @@ npm run pack:local
 (cd dist && sha256sum --check SHA256SUMS)
 ```
 
+On macOS, use `shasum -a 256 -c SHA256SUMS` inside `dist/` if `sha256sum` is unavailable.
+
 Install the generated archives for the engine, contracts and your adapters together in the host.
 Include the matching SDK archive in browser applications. The development builds still use
 the previous version number, so verify the resolved paths in your lockfile.

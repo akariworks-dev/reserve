@@ -47,7 +47,7 @@ The [series API](./recurrence.md#edit-a-series) adds eight JSON POST operations 
 
 ## TypeScript SDK
 
-The first table uses the method groups on `api`. The optional tables use separate clients named `waitlist` and `series`. All three use the default base URL `/api` in this example.
+The first table uses the method groups on `api`. The optional tables use separate clients named `waitlist` and `series`. All three accept the same optional `baseURL` and `fetch` settings. The default `/api` works in a browser on the same origin. On a server, pass an absolute base URL such as `https://clinic.example/api`. Each method accepts an optional `AbortSignal` as its second argument.
 
 ```ts
 import { createReserveClient } from '@akariworks/reserve-sdk'

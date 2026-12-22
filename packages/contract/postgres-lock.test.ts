@@ -1,3 +1,4 @@
+/// <reference lib="es2024.promise" />
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { waitForLock } from './postgres-lock.ts'
@@ -7,7 +8,7 @@ const target = { waiter: 42, operation: 'checkout' }
 test('a waiter failure during the last observation takes precedence over a timeout', async t => {
   let now = 0
   t.mock.method(performance, 'now', () => now)
-  const pending = Promise.withResolvers()
+  const pending = Promise.withResolvers<void>()
   const reason = new Error('transaction cancelled')
   const observer = {
     async query() {
@@ -20,7 +21,7 @@ test('a waiter failure during the last observation takes precedence over a timeo
 })
 
 test('an operation that finished during observation cannot prove a pending lock', async () => {
-  const pending = Promise.withResolvers()
+  const pending = Promise.withResolvers<void>()
   const observer = {
     async query() {
       pending.resolve()

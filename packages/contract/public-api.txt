@@ -1600,27 +1600,22 @@ export declare class ReserveApiError extends Error {
     occurrence?: number;
     constructor(status: number, code: string);
 }
-export declare function createReserveClient(options?: {
+export declare function createReserveClient(options?: ClientOptions): Client;
+export declare function createSeriesClient(options?: ClientOptions): SeriesClient;
+export declare function createWaitlistClient(options?: ClientOptions): WaitlistClient;
+export type ClientMethod<Method> = Method extends (input: infer Input) => infer Result ? (input: Input, signal?: AbortSignal) => Result : never;
+export type ClientOptions = {
     baseURL?: string;
     fetch?: typeof fetch;
-}): Client;
-export declare function createSeriesClient(options?: {
-    baseURL?: string;
-    fetch?: typeof fetch;
-}): SeriesClient;
-export declare function createWaitlistClient(options?: {
-    baseURL?: string;
-    fetch?: typeof fetch;
-}): WaitlistClient;
-export type SeriesClient = {
-    [K in keyof SeriesApi]: (input: Parameters<SeriesApi[K]>[0], signal?: AbortSignal) => ReturnType<SeriesApi[K]>;
 };
-export type WaitlistClient = {
-    [K in keyof WaitlistApi]: (input: Parameters<WaitlistApi[K]>[0], signal?: AbortSignal) => ReturnType<WaitlistApi[K]>;
+export type OperationClient<Api> = {
+    [K in keyof Api]: ClientMethod<Api[K]>;
 };
+export type SeriesClient = OperationClient<SeriesApi>;
+export type WaitlistClient = OperationClient<WaitlistApi>;
 type Client = {
     [G in keyof Engine]: {
-        [M in keyof Engine[G]]: M extends 'search' ? <T extends Search>(input: T, signal?: AbortSignal) => Promise<SearchResult<T>> : Engine[G][M] extends (input: infer Input) => infer Result ? (input: Input, signal?: AbortSignal) => Result : never;
+        [M in keyof Engine[G]]: M extends 'search' ? <T extends Search>(input: T, signal?: AbortSignal) => Promise<SearchResult<T>> : ClientMethod<Engine[G][M]>;
     };
 };
 

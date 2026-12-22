@@ -6,25 +6,25 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { archiveName, names } from '../release.mjs'
-import { assertPromotion } from './promotion.js'
+import { assertPromotion, type ReleaseManifest } from './promotion.ts'
 
 const [directory, candidate] = process.argv.slice(2)
-assert(directory && candidate, 'Usage: node contract/compare-rc.js <archive-directory> <rc-version>')
-const manifest = dir => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+assert(directory && candidate, 'Usage: node contract/compare-rc.ts <archive-directory> <rc-version>')
+const manifest = (dir: string): ReleaseManifest => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
 const { version } = manifest('engine')
 assert.match(version, /^\d+\.\d+\.\d+$/)
 assert.match(candidate, /^\d+\.\d+\.\d+-rc\.\d+$/)
 assert.equal(candidate.split('-')[0], version)
 
-function open(dir, name, version) {
+function open(dir: string, name: string, version: string) {
   const file = archiveName({ name, version })
   const archive = join(dir, file)
   const hash = createHash('sha256').update(readFileSync(archive)).digest('hex')
   const sums = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').trim().split(/\r?\n/)
   assert(sums.includes(hash + '  ' + file), 'Checksum mismatch for ' + file)
   const files = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n').sort()
-  const read = path => execFileSync('tar', ['-xOzf', archive, path])
-  const pkg = JSON.parse(read('package/package.json'))
+  const read = (path: string) => execFileSync('tar', ['-xOzf', archive, path])
+  const pkg: ReleaseManifest = JSON.parse(read('package/package.json').toString('utf8'))
   assert.equal(pkg.name, name)
   assert.equal(pkg.version, version)
   return { files, read, pkg }

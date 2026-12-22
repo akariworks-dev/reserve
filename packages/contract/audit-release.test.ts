@@ -10,7 +10,7 @@ import { taggedNames } from '../registry.mjs'
 
 test('RC audit requires the exact tagged set and both checksum files', t => {
   const version = '1.4.0-rc.3'
-  const names = taggedNames(version, path => path === 'package.json'
+  const names = taggedNames(version, (path: string) => path === 'package.json'
     ? { workspaces: ['engine'] } : { name: '@akariworks/reserve', version })
   const dir = mkdtempSync(join(tmpdir(), 'audit-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

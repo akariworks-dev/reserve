@@ -1,13 +1,11 @@
 import { seriesOperations, type SeriesApi } from '@akariworks/reserve-contracts/series'
-import { bindOperations } from './transport.js'
+import { bindOperations, type ClientOptions, type OperationClient } from './transport.js'
 
 export { ReserveApiError } from './transport.js'
 export type * from '@akariworks/reserve-contracts/series'
 
-export type SeriesClient = {
-  [K in keyof SeriesApi]: (input: Parameters<SeriesApi[K]>[0], signal?: AbortSignal) => ReturnType<SeriesApi[K]>
-}
+export type SeriesClient = OperationClient<SeriesApi>
 
-export function createSeriesClient(options: { baseURL?: string; fetch?: typeof fetch } = {}): SeriesClient {
+export function createSeriesClient(options: ClientOptions = {}): SeriesClient {
   return bindOperations(seriesOperations, options) as SeriesClient
 }
