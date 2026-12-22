@@ -8,7 +8,7 @@ import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import {
   createWaitlist, waitlistOwnerInTransaction, type Preference, type Offer, type Accepted, type Waiting,
 } from '@akariworks/reserve-waitlist'
-import { clock } from './fixtures.js'
+import { clock } from './fixtures.ts'
 import { measureAttempt, type DiagnosticPool } from './waitlist-diagnostics.ts'
 
 export type Command =

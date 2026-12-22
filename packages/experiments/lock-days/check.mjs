@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
 import { verifyKeys } from './keys.mjs'
-import { catalog, clock, visits } from '../../contract/fixtures.js'
+import { catalog, clock, visits } from '../../contract/fixtures.ts'
 import { waitForLock } from '../../contract/postgres-lock.ts'
 
 const days = process.argv[2] === 'days'

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
-import { catalog, clock, visits } from '../../contract/fixtures.js'
+import { catalog, clock, visits } from '../../contract/fixtures.ts'
 
 const mode = process.argv[2]
 assert.ok(['row', 'standalone'].includes(mode))

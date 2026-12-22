@@ -15,13 +15,13 @@ for (const size of [0, 20, 100]) {
   }
   const input = { actor: 'customer', scope: 'clinic', offering: size ? 's0' : undefined }
   const { series } = createRequestFactories(config)
-  const modes = [
+  const modes: { name: string; run: () => ReturnType<typeof prepareSeriesRequest>; times: number[] }[] = [
     { name: 'per-call', run: () => prepareSeriesRequest({ ...config, ...input }), times: [] },
     { name: 'shared', run: () => series(input), times: [] },
   ]
   const count = size ? 200 : 2000
   for (let round = -2; round < 11; round++) {
-    for (const { run, times } of round % 2 ? modes.toReversed() : modes) {
+    for (const { run, times } of round % 2 ? [...modes].reverse() : modes) {
       const start = performance.now()
       for (let i = 0; i < count; i++) {
         const options = run().options()

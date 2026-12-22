@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, visits } from './fixtures.js'
+import { catalog, clock, query, visits } from './fixtures.ts'
 
 test('fixed alternatives match exact checks, including vetoes, buffered pools and both DST shifts', async () => {
   const seed = catalog(4)
@@ -22,14 +22,14 @@ test('fixed alternatives match exact checks, including vetoes, buffered pools an
   for (const [from, to, midnight, hours] of [
     ['2027-03-28', '2027-03-30', '2027-03-27T23:00Z', 5],
     ['2027-10-31', '2027-11-02', '2027-10-30T22:00Z', 7],
-  ]) {
+  ] as const) {
     for (const resource of seed.resources) {
       resource.schedules = [{ scheduleType: 'manual', manualSlots: [{
         date: from, startTime: resource === pool ? '00:10' : '00:00', endTime: '06:00',
       }] }]
     }
-    const at = minute => Date.parse(midnight) + minute * 60000
-    const iso = minute => new Date(at(minute)).toISOString()
+    const at = (minute: number) => Date.parse(midnight) + minute * 60000
+    const iso = (minute: number) => new Date(at(minute)).toISOString()
     const { availability } = createReservationEngine({
       storage: memoryStorage(seed), timezone: 'Europe/Warsaw', actor: 'owner',
       clock: () => at(10), settings: { pendingUntil: 'start', slotStepMinutes: 20 }, allowDurationOverride: true,
@@ -77,7 +77,7 @@ test('fixed searches never reuse booked capacity or policy decisions from anothe
   const booked = await api.bookings.create({ key: 'a', plan: visits([
     { service: 'visit', resource: 'staff0', startTime: first.startTime },
   ]) })
-  const summary = { ...query, projection: 'summary' }
+  const summary = { ...query, projection: 'summary' } as const
   assert.equal((await api.availability.search(summary))[0].firstAvailableAt, first.endTime)
   assert.equal((await api.availability.search({ ...summary, excludeReservationId: booked.id }))[0].firstAvailableAt,
     first.startTime)

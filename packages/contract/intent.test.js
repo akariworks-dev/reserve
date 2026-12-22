@@ -4,7 +4,7 @@ import { effectiveStatus } from '@akariworks/reserve/storage'
 import { importClaims, validateCatalog } from '@akariworks/reserve/admin'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const ref = ({ id, revision }) => ({ id, revision })
 const at = hhmm => '2032-01-05T' + hhmm + ':00.000Z'

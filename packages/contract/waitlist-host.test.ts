@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { hostWindows } from './waitlist-host.ts'
 
-const sample = (second, n) => `SAMPLE ${second}
+const sample = (second: number, n: number) => `SAMPLE ${second}
 usage_usec ${n * 500000}
 throttled_usec ${n * 10}
 254:1 wbytes=999

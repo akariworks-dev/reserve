@@ -1,7 +1,7 @@
 import { verifyStorage } from '@akariworks/reserve-testing'
 import { createBookingFactory } from '@akariworks/reserve/adapter'
 import { createAdmin } from '@akariworks/reserve/admin'
-import { catalog, clock, historical, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, stage, visits } from './fixtures.ts'
 import type { BookingStorage, BookingWriter, Reader, CommandRecord, Storage, Transaction } from '@akariworks/reserve/storage'
 import assert from 'node:assert/strict'
 

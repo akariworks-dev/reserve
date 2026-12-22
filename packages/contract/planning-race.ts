@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { type Storage } from '@akariworks/reserve/storage'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage } from './fixtures.js'
+import { catalog, clock, stage } from './fixtures.ts'
 import { waitForLock } from './postgres-lock.ts'
 import { parallel } from './planning-fixture.ts'
 

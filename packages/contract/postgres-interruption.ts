@@ -5,7 +5,7 @@ import { writeSync } from 'node:fs'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const [, , phase, scope, delivered] = process.argv
 const db = new URL(process.env.RESERVE_TEST_PG ?? '')

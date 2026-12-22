@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ConfigurationError, createReserve } from '@akariworks/reserve'
-import { createRequestFactories, createReservationEngine } from '@akariworks/reserve/adapter'
+import { ConfigurationError, ReservationError, createReserve } from '@akariworks/reserve'
+import { createRequestFactories, createReservationEngine, createReserveFactory } from '@akariworks/reserve/adapter'
 import { executePreparedSeries, executeSeries } from '@akariworks/reserve-recurrence/adapter'
 import { previewAvailability } from '@akariworks/reserve-recurrence/preview'
 import { createWaitlist } from '@akariworks/reserve-waitlist'
@@ -10,7 +10,7 @@ import { reservationPlugin } from '@akariworks/reserve-payload'
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
 import { waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, historical, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, stage, visits } from './fixtures.ts'
 
 const scope = 'clinic'
 const actor = 'owner'
@@ -18,7 +18,7 @@ const authorize = () => ({ scope, principal: actor, department: 'therapy' })
 const unexpected = () => assert.fail('storage must not open')
 const plan = visits([stage])
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 2 }
-const unknown = path => error => error instanceof ConfigurationError &&
+const unknown = path => error => error instanceof ConfigurationError && error instanceof ReservationError &&
   error.code === 'unknown_field' && error.path === path
 
 test('host, series and queue writers reject stale configuration from JS spreads', async () => {
@@ -26,14 +26,19 @@ test('host, series and queue writers reject stale configuration from JS spreads'
     [{ maxActivePerOwner: 1 }, 'maxActivePerOwner'],
     [{ constrants: {} }, 'constrants'],
     [{ holdMs: 1 }, 'holdMs'],
+    [{ pendingMs: 1 }, 'pendingMs'],
+    [{ plugins: [{ name: 'limit', constraints: { maxActivePerOwneR: 1 } }] }, 'plugins[0].constraints.maxActivePerOwneR'],
     [{ rules: {} }, 'rules'],
     [{ transitionPolicies: [] }, 'transitionPolicies'],
     [{ constraints: { maxActivePerOwneR: 1 } }, 'constraints.maxActivePerOwneR'],
     [{ settings: { maxActivePerOwner: 1 } }, 'settings.maxActivePerOwner'],
   ]) {
+    // The low-level engine has no plugin registry.
+    assert.throws(() => createReservationEngine({ storage: {}, actor, ...options }),
+      unknown(options.plugins ? 'plugins' : path))
     for (const run of [
       () => createReserve({ storage: unexpected, ...options }),
-      () => createReservationEngine({ storage: {}, actor, ...options }),
+      () => createReserveFactory(options),
       () => reservationPlugin({ authorize, ...options }),
       () => reservationSeriesPlugin({ authorize, authorizeSeries: authorize, ...options }),
       () => createWaitlist({ scope, reserve: options }),
@@ -56,7 +61,8 @@ test('waitlist options reject misplaced host rules outside reserve', () => {
 
 test('request metadata survives but flat settings and constraints cannot be ignored', () => {
   const reserve = createReserve({ storage: unexpected })
-  for (const path of ['holdMs', 'pendingMs', 'slotStepMinutes', 'maxActivePerOwner',
+  for (const path of ['settings', 'constraints', 'plugins', 'rules', 'transitionPolicies',
+    'holdMs', 'pendingMs', 'slotStepMinutes', 'maxActivePerOwner',
     'cancellationNoticeMinutes', 'requiredCalendars', 'bookingPolicies', 'requestPolicies']) {
     assert.throws(() => reserve.forRequest({ ...authorize(), [path]: 1 }), unknown(path))
   }

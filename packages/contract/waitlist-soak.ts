@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { installWaitlist, type Waiting, type Offer, type Accepted } from '@akariworks/reserve-waitlist'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 import { type AttemptDetail, type CommitSummary, commitTimes, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
 import { workers, type Command } from './waitlist-workers.ts'
 

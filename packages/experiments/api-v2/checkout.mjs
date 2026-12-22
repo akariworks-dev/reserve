@@ -7,7 +7,7 @@ import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
-import { catalog, clock, stage } from '../../contract/fixtures.js'
+import { catalog, clock, stage } from '../../contract/fixtures.ts'
 import { installTestPostgres } from '../../contract/postgres-setup.ts'
 import { checkout } from './example.ts'
 

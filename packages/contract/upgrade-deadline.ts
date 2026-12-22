@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
-import { createReserve, type Host, type ReserveOptions } from '@akariworks/reserve'
+import type { Host, ReserveOptions } from '@akariworks/reserve'
 import type { createPostgresStorage } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 type Release = {
   createReserve: (config: ReserveOptions) => Pick<Host, 'forAdmin' | 'forRequest'>
@@ -19,7 +19,7 @@ export async function seedDeadline(pool: Pool, writer: Release, convert: boolean
   const settings = { pendingMs: 1000, holdMs: 5000 }
   const reserve = writer.createReserve({
     clock: () => now,
-    ...(writer.createReserve === createReserve ? { settings } : { rules: settings }),
+    settings,
     storage: scope => writer.createPostgresStorage(pool, { scope }),
   })
   await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

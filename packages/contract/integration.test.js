@@ -3,7 +3,7 @@ import test from 'node:test'
 import { importClaims } from '@akariworks/reserve/admin'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const at = hhmm => '2032-01-05T' + hhmm + ':00.000Z'
 const check = startTime => ({ resourceIds: ['staff0'], serviceId: 'visit', startTime })

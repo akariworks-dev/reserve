@@ -5,7 +5,7 @@ import { calendarExport } from '@akariworks/reserve-calendar/export'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { createReserve } from '@akariworks/reserve'
 import { PermanentDeliveryError } from '@akariworks/reserve/extensions'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const scope = 'clinic'
 const binding = { scope, bindingId: 'room-map', resource: 'pool' }

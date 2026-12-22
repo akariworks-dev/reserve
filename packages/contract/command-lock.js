@@ -6,7 +6,7 @@ import { initTransaction, commitTransaction, killTransaction } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 // Force an overlap before the first receipt read, including writes to disjoint resources.
 export async function testCommandLock(t, payload, layout) {

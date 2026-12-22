@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
-import { catalog, clock } from './fixtures.js'
+import { catalog, clock } from './fixtures.ts'
 
 const connectionString = process.env.RESERVE_TEST_PG
 assert(connectionString, 'Set RESERVE_TEST_PG to a disposable local reserve_contract database')

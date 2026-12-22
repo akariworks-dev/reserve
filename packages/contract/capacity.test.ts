@@ -3,13 +3,13 @@ import test from 'node:test'
 import { capacityProfile, exceedsCapacity } from '../engine/dist/domain/capacity.js'
 
 test('reusing occupancy agrees with rebuilding the combined profile for each proposal', () => {
-  const row = (start, end, units) => ({
+  const row = (start: number, end: number, units: number) => ({
     blockedStart: start, blockedEnd: end, units,
   })
   // Include an overloaded gap, coincident edges and unequal demand.
   const occupied = [row(0, 3, 1), row(2, 4, 2), row(4, 5, 6), row(6, 8, 1)]
   const profile = capacityProfile(occupied)
-  const windows = []
+  const windows: ReturnType<typeof row>[] = []
   for (let start = 0; start < 9; start++) {
     for (let end = start + 1; end <= 9; end++) windows.push(row(start, end, 1 + start % 3))
   }

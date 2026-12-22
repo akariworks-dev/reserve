@@ -4,7 +4,7 @@ import { createHook } from 'node:async_hooks'
 import { createReserve, type ReserveObserver } from '@akariworks/reserve'
 import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const context = { scope: 'clinic', principal: 'customer' }
 const modes = ['off', 'sync', 'metrics'] as const

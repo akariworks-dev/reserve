@@ -7,7 +7,7 @@ import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { commitTimes, measureAttempt, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
-import { catalog, clock, historical, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, stage, visits } from './fixtures.ts'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
 assert(['postgres:', 'postgresql:'].includes(url.protocol) && url.hostname === '127.0.0.1' &&

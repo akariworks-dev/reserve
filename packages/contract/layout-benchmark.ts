@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import type { createReserveClient } from '@akariworks/reserve-sdk'
 import { importClaims, type HistoricalClaim } from '@akariworks/reserve/admin'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, clock } from './fixtures.js'
-import { loopback } from './loopback.js'
-import { pg, start } from './payload.js'
+import { catalog, clock } from './fixtures.ts'
+import { loopback } from './loopback.ts'
+import { pg, start } from './payload.ts'
 
 if (!pg) throw Error('A disposable RESERVE_TEST_PG database is required')
 const expiry = process.argv[2] === '--expiry'
@@ -33,7 +32,7 @@ type Layout = 'indexed' | 'embedded'
 const totals = new Map<string, { times: number[]; elapsed: number }>()
 const scopes = new Map<Layout, string>()
 async function measure(layout: Layout) {
-  await loopback(payload, scopes.get(layout), layout, false, async (client: ReturnType<typeof createReserveClient>) => {
+  await loopback(payload, scopes.get(layout)!, layout, false, async client => {
     for (const [name, day, expected] of [['overlap', 5, 26], ['empty', 6, 58]] as const) {
       const key = layout + '-' + name
       const result = totals.get(key) ?? { times: [], elapsed: 0 }

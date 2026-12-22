@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import * as current from '@akariworks/reserve-waitlist'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
 assert(['postgres:', 'postgresql:'].includes(url.protocol) && url.hostname === '127.0.0.1' &&

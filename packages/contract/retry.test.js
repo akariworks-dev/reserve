@@ -4,7 +4,7 @@ import { createReserve } from '@akariworks/reserve'
 import { PermanentDeliveryError } from '@akariworks/reserve/extensions'
 import { webhooks } from '@akariworks/reserve-webhooks'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const scope = 'clinic'
 const consumer = 'crm'

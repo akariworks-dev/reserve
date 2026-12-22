@@ -4,7 +4,7 @@ import { createReserve, ReservationError } from '@akariworks/reserve'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const plan = visits([stage])
 const booking = { plan, key: 'secret-key' }

@@ -7,8 +7,8 @@ import { type Storage } from '@akariworks/reserve/storage'
 import { type Receipt } from '@akariworks/reserve-contracts'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage, visits } from './fixtures.js'
-import { pg, start } from './payload.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
+import { pg, start } from './payload.ts'
 
 if (!pg) throw Error('A fresh disposable RESERVE_TEST_PG database is required')
 const payload = await start()

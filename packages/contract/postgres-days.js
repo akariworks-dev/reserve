@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
-import { catalog, clock, visits } from './fixtures.js'
+import { catalog, clock, visits } from './fixtures.ts'
 import { waitForLock } from './postgres-lock.ts'
 
 export async function verifyDayLocks(t, pool) {

@@ -34,7 +34,7 @@
     "benchmark:assignment:postgres": "npm run build && node contract/assignment-postgres.js",
     "benchmark:series": "npm run build && node contract/series-benchmark.js",
     "benchmark:assignment": "npm run build && node contract/assignment-benchmark.js",
-    "benchmark": "npm run build && node contract/benchmark.js",
+    "benchmark": "npm run build && node contract/benchmark.ts",
     "benchmark:layouts": "npm run build && node contract/layout-benchmark.ts",
     "benchmark:availability": "npm run build && node contract/availability-benchmark.js",
     "benchmark:writes": "npm run build && node contract/write-benchmark.js",

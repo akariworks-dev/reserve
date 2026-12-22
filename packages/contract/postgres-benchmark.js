@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, query, visits } from './fixtures.js'
-import { loopback } from './loopback.js'
-import { pg, start } from './payload.js'
+import { catalog, query, visits } from './fixtures.ts'
+import { loopback } from './loopback.ts'
+import { pg, start } from './payload.ts'
 
 if (!pg) throw Error('A disposable RESERVE_TEST_PG database is required')
 const payload = await start()

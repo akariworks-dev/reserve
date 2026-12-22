@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createReserve } from '@akariworks/reserve'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const identity = { scope: 'clinic', principal: 'patient' }
 const input = { key: 'new', plan: visits([stage]) }
@@ -328,4 +328,22 @@ test('host calendar constraints combine with plugins and are copied before reque
     await assert.rejects(api(51).holds.create(input), { code: 'calendar_unavailable' })
     assert.equal((await api(50).holds.create(input)).status, 'held')
   }
+})
+
+test('selection policies reject asynchronous results and invalid configuration', async () => {
+  const policy = { code: 'skills', allows: () => true }
+  assert.throws(() => setup([], { policies: { booking: [{ ...policy, allowsSelection: 42 }] } }), {
+    code: 'invalid_policy',
+  })
+  const events = []
+  const api = setup([], {
+    observe: event => events.push(event),
+    policies: { booking: [{ ...policy, allowsSelection: async () => false }] },
+  }).forRequest(identity)
+  await assert.rejects(
+    api.availability.findPlans({ range: query.range, steps: [{ id: 'step0', serviceId: 'other', resources: query.resources }] }),
+    /Booking policy failed/,
+  )
+  assert.equal(events[0].reason, 'policy_failure')
+  assert.equal(events[0].policy, 'skills')
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query } from './fixtures.js'
+import { catalog, clock, query } from './fixtures.ts'
 
 const ref = { id: 'consultation', version: 1 }
 const autoAssign = 'doctor'

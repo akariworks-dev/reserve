@@ -16,7 +16,7 @@ import { createReserve } from '@akariworks/reserve'
 import { createReserveFactory } from '@akariworks/reserve/adapter'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { importPayload3Export } from '../examples/payload3-import.js'
-import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const url = process.env.RESERVE_TEST_PG
 test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {

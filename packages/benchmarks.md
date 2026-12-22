@@ -4,13 +4,19 @@ Run these commands from [the standalone workspace](./README.md). Historical timi
 
 ## Series configuration
 
-After building, run `node contract/configuration-benchmark.js`. Compare
+After building, run `node contract/configuration-benchmark.ts`. Compare
 compiling a complete series context per operation with binding a new request
 to a shared configuration. Alternate order each round. Report the median
 of 11 batch averages after two warmups, in microseconds per request. Both
 paths resolve options and check the owner limit and offering. Registration
 of the shared factory is outside the timer. These timings exclude planning,
 HTTP and database access.
+
+## Historical import
+
+Run `node contract/import-benchmark.ts` after building. Each sample imports
+500 claims into a fresh memory store. The benchmark checks one owner lock
+and one active-claim read per distinct owner for 1, 50 and 500 owners.
 
 ## Observer overhead
 
@@ -1322,7 +1328,7 @@ same directory. Check disk growth before extending a run.
 
 Prepare a standalone consumer from matching local archives. Include the
 engine, contracts, postgres, webhooks and waitlist packages and pg 8.20.0.
-Use a package.json with type module and copy fixtures.js, waitlist-soak.ts,
+Use a package.json with type module and copy fixtures.ts, waitlist-soak.ts,
 waitlist-workers.ts, waitlist-diagnostics.ts, waitlist-integrity.sql and
 waitlist-isolated.sh into contract/. Keep secrets outside this directory.
 Pre-pull the two images on the VM. Start with one minute from the consumer

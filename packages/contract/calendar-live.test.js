@@ -1,6 +1,6 @@
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog } from './fixtures.js'
+import { catalog } from './fixtures.ts'
 
 import assert from 'node:assert/strict'
 import test from 'node:test'

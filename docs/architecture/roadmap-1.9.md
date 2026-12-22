@@ -139,7 +139,7 @@ It eliminated the double assertion through unknown. Dynamic rows and
 the Payload 3 session boundary still required runtime validation.
 
 [HTTP measurements](checkout-1.9.csv) use Node 24.22.3, Payload 4.0.0-beta.15,
-in-memory SQLite and local HTTP. Run `node contract/benchmark.js` in packages
+in-memory SQLite and local HTTP. Run `node contract/benchmark.ts` in packages
 after building. Each sample discards ten calls and measures 100 sequential
 calls per case. The first pair (benchmark, after) compares the original
 release to the development build with the experiment. The indexed booking

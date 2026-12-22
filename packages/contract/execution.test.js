@@ -6,7 +6,7 @@ import { createReserve } from '@akariworks/reserve'
 import { reservationPlugin } from '@akariworks/reserve-payload'
 import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 import { exerciseOperations, ref } from './operation-scenario.js'
 
 const context = { scope: 'alpha', principal: 'customer' }

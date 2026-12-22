@@ -50,7 +50,7 @@ jobs:
         run: npm run test:postgres -- contract/payload.test.js
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
-      - run: node contract/benchmark.js
+      - run: node contract/benchmark.ts
       - name: Prepare a new release candidate on main
         id: candidate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

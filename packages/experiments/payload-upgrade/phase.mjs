@@ -6,7 +6,7 @@ import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { createReserve } from '@akariworks/reserve'
 import * as storageApi from '@akariworks/reserve/storage'
 import { reservationPlugin, createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, clock, stage, visits } from './fixtures.mjs'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const phase = Number(process.argv[2])
 assert.ok(process.env.TRIAL_SECRET && [0, 1, 2, 3].includes(phase))

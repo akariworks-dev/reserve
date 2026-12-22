@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const plan = visits([stage])
 const ref = ({ id, revision }) => ({ id, revision })

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { ReservationError } from '@akariworks/reserve'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog } from './fixtures.js'
+import { catalog } from './fixtures.ts'
 
 const dates = [
   ['2032-01-05', '2032-01-06', '2032-01-04T23:00Z', 5],

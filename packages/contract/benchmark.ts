@@ -1,29 +1,29 @@
 // Real loopback HTTP, disposable Payload database. Excludes Next.js and TLS.
 import assert from 'node:assert/strict'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { loopback } from './loopback.js'
-import { catalog, query, stage, visits } from './fixtures.js'
-import { start } from './payload.js'
+import { loopback } from './loopback.ts'
+import { catalog, query, stage, visits } from './fixtures.ts'
+import { start } from './payload.ts'
 
 const payload = await start()
-async function measure(layout) {
+async function measure(layout: 'indexed' | 'embedded') {
   const storage = createPayloadStorage(payload, { scope: layout, layout, serialize: true })
   await storage.seed(catalog(10))
   await loopback(payload, layout, layout, true, async api => {
     const anyOf = Array.from({ length: 10 }, (_, n) => 'staff' + n)
-    const search = (days, projection) => api.availability.search({
+    const search = <P extends 'slots' | 'days' | 'first'>(days: number, projection: P) => api.availability.search({
       ...query, resources: { anyOf }, projection,
       range: { from: '2032-01-05', to: new Date(Date.UTC(2032, 0, 5 + days)).toISOString().slice(0, 10) },
     })
-    async function run(name, count, fn) {
-      const times = []
+    async function run(name: string, count: number, fn: (i: number) => Promise<void>) {
+      const times: number[] = []
       for (let i = 0; i < count + 10; i++) {
         const start = performance.now()
         await fn(i)
         if (i >= 10) times.push(performance.now() - start)
       }
       times.sort((a,b) => a - b)
-      const q = p => +times[Math.ceil(p * count) - 1].toFixed(2)
+      const q = (p: number) => +times[Math.ceil(p * count) - 1].toFixed(2)
       console.log('RESERVE_HTTP', JSON.stringify({
         layout, name, count, p50ms: q(.50), p95ms: q(.95), p99ms: q(.99),
         rps: +(count * 1000 / times.reduce((a,b) => a + b)).toFixed(1),

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { query } from './fixtures.js'
+import { query } from './fixtures.ts'
 
 export const ref = ({ id, revision }) => ({ id, revision })
 

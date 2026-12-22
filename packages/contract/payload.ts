@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { buildConfig, getPayload } from 'payload'
+import { buildConfig, getPayload, type CollectionConfig } from 'payload'
 import { postgresAdapter } from '@payloadcms/db-postgres'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { reservationPlugin } from '@akariworks/reserve-payload'
 
 export const pg = process.env.RESERVE_TEST_PG
-export async function start(extraCollections = [], scope = 'alpha') {
+export async function start(extraCollections: CollectionConfig[] = [], scope = 'alpha') {
   if (pg) {
     const url = new URL(pg)
     if (url.hostname !== '127.0.0.1' || url.pathname !== '/reserve_contract') {

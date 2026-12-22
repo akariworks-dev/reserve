@@ -5,7 +5,7 @@ import { proposals } from '../recurrence/proposals.js'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { moveOperation, normalizeShift } from '../recurrence/recurrence-move.js'
 import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 test('proposal occupancy matches the former memory store at exact buffer and expiry boundaries', async () => {
   const store = memoryStorage({ resources: [], services: [] })

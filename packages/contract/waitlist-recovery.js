@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 export async function prepareWaitlist(source) {
   await installWaitlist(source)

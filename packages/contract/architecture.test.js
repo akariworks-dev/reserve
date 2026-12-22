@@ -9,7 +9,7 @@ import { createEventDispatcher } from '@akariworks/reserve/worker'
 import { operations } from '@akariworks/reserve-contracts'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const identity = { scope: 'alpha', principal: 'customer' }
 const request = { ...query, resources: { allOf: ['staff0', 'staff1'] }, projection: 'first' }

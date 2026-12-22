@@ -1,13 +1,15 @@
+/// <reference lib="es2024.promise" />
+import type { Waitlist, WaitlistOptions } from '@akariworks/reserve-waitlist/adapter'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
-import { clock, stage, visits } from './fixtures.js'
+import { clock, stage, visits } from './fixtures.ts'
 
-export async function verifyWaitlistShutdown(open) {
+export async function verifyWaitlistShutdown(open: (options: WaitlistOptions) => Waitlist) {
   for (const accepted of [true, false]) {
-    const started = Promise.withResolvers()
-    const release = Promise.withResolvers()
-    const keys = []
+    const started = Promise.withResolvers<AbortSignal>()
+    const release = Promise.withResolvers<void>()
+    const keys: string[] = []
     let now = clock()
     let enabled = false
     const worker = open({
@@ -15,9 +17,13 @@ export async function verifyWaitlistShutdown(open) {
       reserve: { clock: () => now },
       webhook: {
         endpoint: 'https://receiver.test/events', secret: 'example-signing-key',
-        async fetch(_, { headers, signal }) {
+        async fetch(_, init) {
+          const { headers, signal } = init ?? {}
+          assert(signal)
           if (!enabled) throw Error('pre-aborted drain attempted delivery')
-          keys.push(new Headers(headers).get('idempotency-key'))
+          const key = new Headers(headers).get('idempotency-key')
+          assert(key)
+          keys.push(key)
           if (keys.length === 1) {
             started.resolve(signal)
             await release.promise

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, historical } from './fixtures.js'
+import { catalog, clock, historical } from './fixtures.ts'
 
 const seed = catalog()
 for (const resource of seed.resources) resource.quantity = 500

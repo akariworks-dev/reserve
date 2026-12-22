@@ -101,8 +101,8 @@ for behavior that declarations cannot describe.
 ## Check a PostgreSQL upgrade
 
 From `packages/`, build the workspace and point [the upgrade check](./contract/upgrade.js)
-at a separate trusted installation of the previous release. Install all release
-archives together under `node_modules/@akariworks` (or `node_modules/@reserve` for pre-migration builds) with their peers, including
+at a separate trusted installation of a previous **2.0 build** with the same
+host API. Install all ten archives together under `node_modules/@akariworks` with their peers, including
 Payload. The check loads code from both installations. Give each run a fresh
 local database, since the older adapter creates its schema first.
 
@@ -115,15 +115,15 @@ This checks runtime export names and kinds, operation names, paths and success
 codes for the core, series and waitlist routes present in the previous release,
 receipt replay, planner results, delivery of existing jobs and a return to
 the older code after a new write. The data checks exercise native PostgreSQL.
-For 1.5.0 and later it also checks a booking created before enabling the
+It also checks a booking created before enabling the
 confirmation window and a timed booking read by the old adapter on each
-side of its deadline. From 1.6.0 onward the [deadline fixture](./contract/upgrade-deadline.ts)
+side of its deadline. The [deadline fixture](./contract/upgrade-deadline.ts)
 also converts a hold one millisecond before expiry on the original release.
 After upgrade the new reader checks the stored confirmation window, replay,
 capacity release and rejection of late confirmation with the rule omitted.
 Test host migrations and backup restoration separately.
 
-To check an older SDK against the current experimental Payload handlers,
+To check a previous 2.0 SDK against the current experimental Payload handlers,
 run `node contract/upgrade-http.js /path/to/previous-install` from this
 directory. Pass multiple trusted installation directories to check several
 versions. The [HTTP rehearsal](./contract/upgrade-http.js) calls all 13

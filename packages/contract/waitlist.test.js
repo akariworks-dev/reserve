@@ -1,4 +1,4 @@
-import { verifyWaitlistShutdown } from './waitlist-shutdown.js'
+import { verifyWaitlistShutdown } from './waitlist-shutdown.ts'
 import { behindLegacyLock } from './extension-lock.ts'
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
@@ -12,7 +12,7 @@ import { createPostgresStorage, withPostgresScope, withPostgresTransaction } fro
 import { changeOccurrence, createSeries, installSeries } from '@akariworks/reserve-recurrence'
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
 import { createWaitlistHandler, createWaitlist, installWaitlist, waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 import { installTestPostgres } from './postgres-setup.ts'
 
 const plan = visits([stage])

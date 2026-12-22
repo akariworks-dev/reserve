@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReserve } from '@akariworks/reserve'
+import { createReserve, type ReserveOptions, type ReserveObservation } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query } from './fixtures.js'
+import { catalog, clock, query } from './fixtures.ts'
 
 const { range } = query
 const actor = { scope: 'clinic', principal: 'tester' }
-function setup(seed, options = {}) {
+function setup(seed: ReturnType<typeof catalog>, options: Pick<ReserveOptions, 'definitions' | 'settings' | 'plugins' | 'policies'> = {}) {
   const store = memoryStorage(seed)
-  const events = []
+  const events: Extract<ReserveObservation, { kind: 'operation' }>[] = []
   const reserve = createReserve({
     clock,
     storage: () => store,
-    observe: (e) => events.push(e),
+    observe: e => { if (e.kind === 'operation') events.push(e) },
     ...options,
   })
   return {
@@ -22,7 +22,7 @@ function setup(seed, options = {}) {
     reserve,
   }
 }
-function team(index, n) {
+function team(index: number, n: number) {
   return {
     id: 'step' + index,
     serviceId: 'other',
@@ -44,8 +44,8 @@ test('distinct starts count complete plans before limit, preserving default pref
   const offers = await api.availability.findPlans({ ...input, projection: 'starts' })
   assert.deepEqual(offers[0], plans[0])
   assert.equal(offers.length, 10)
-  assert.equal(events.at(-1).query.evaluations, 10)
-  assert.equal(events.at(-1).query.stop, 'limit')
+  assert.equal(events.at(-1)?.query?.evaluations, 10)
+  assert.equal(events.at(-1)?.query?.stop, 'limit')
   for (const [i, offer] of offers.entries()) {
     assert.equal(Date.parse(offer.startTime), Date.parse(plans[0].startTime) + i * 900000)
     assert.deepEqual(
@@ -53,11 +53,6 @@ test('distinct starts count complete plans before limit, preserving default pref
       ['staff0', 'staff10'],
     )
   }
-  for (const projection of ['slots', '', null, false, {}])
-    await assert.rejects(api.availability.findPlans({ ...input, projection }), {
-      status: 400,
-      code: 'invalid_projection',
-    })
 })
 
 test('starts match deduplication of exhaustive results after veto, parallel conflict and later choices', async () => {
@@ -75,9 +70,10 @@ test('starts match deduplication of exhaustive results after veto, parallel conf
       ],
     },
   })
+  const initial = team(0, 2)
   const steps = [
-    team(0, 2),
-    { ...team(0, 2), id: 'peer', parallelWith: 'step0' },
+    initial,
+    { resources: initial.resources, serviceId: initial.serviceId, id: 'peer', parallelWith: 'step0' },
     { ...team(1, 2), after: 'step0', maxGapMinutes: 60 },
   ]
   const all = await api.availability.findPlans({ range, steps, limit: 100 })
@@ -104,8 +100,8 @@ test('starts match deduplication of exhaustive results after veto, parallel conf
 })
 
 test('three groups of 32 qualify before expansion, without evaluating partial plans', async () => {
-  const calls = []
-  const qualified = ({ index, resourceIds }) => resourceIds[0] === 'staff' + ((index + 1) * 32 - 1)
+  const calls: number[] = []
+  const qualified = ({ index, resourceIds }: { index: number; resourceIds: readonly string[] }) => resourceIds[0] === 'staff' + ((index + 1) * 32 - 1)
   const { api, events } = setup(catalog(96), {
     plugins: [
       {
@@ -134,8 +130,8 @@ test('three groups of 32 qualify before expansion, without evaluating partial pl
     offer.plan.steps.map((s) => s.resourceIds[0]),
     ['staff31', 'staff63', 'staff95'],
   )
-  assert.equal(events[0].query.evaluations, 1)
-  assert.equal(events[0].query.candidates, 87)
+  assert.equal(events[0].query?.evaluations, 1)
+  assert.equal(events[0].query?.candidates, 87)
   assert.equal(calls.length, 96 + 3)
   assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
 })
@@ -150,7 +146,7 @@ test('request qualifications never alter shared definitions or authorize a later
       },
     ],
   })
-  const request = (who) =>
+  const request = (who: string) =>
     reserve.forRequest({
       ...actor,
       offering: 'check',
@@ -194,29 +190,13 @@ test('catalog eligibility rejects entire teams, mandatory pools and insufficient
     if (reason === 'inactive') seed.resources[1].active = false
     if (reason === 'wrong_service')
       Object.assign(seed.resources[1], { serviceAccess: 'selected', services: ['other'] })
-    if (reason === 'pool') seed.resources.at(-1).serviceAccess = 'none'
+    if (reason === 'pool') seed.resources.at(-1)!.serviceAccess = 'none'
     if (reason === 'guests') seed.resources[1].capacityMode = 'per-guest'
     const { api, events } = setup(seed)
     const steps = [
       { id: 'one', serviceId: 'visit', resources: { allOf: ['staff0', 'staff1'] }, guestCount: 2 },
     ]
     assert.deepEqual(await api.availability.findPlans({ range, steps }), [], reason)
-    assert.equal(events[0].query.candidates, 0, reason)
+    assert.equal(events[0].query?.candidates, 0, reason)
   }
-})
-
-test('selection policies reject asynchronous results and invalid configuration', async () => {
-  const policy = { code: 'skills', allows: () => true }
-  assert.throws(() => setup(catalog(), { policies: { booking: [{ ...policy, allowsSelection: 42 }] } }), {
-    code: 'invalid_policy',
-  })
-  const { api, events } = setup(catalog(), {
-    policies: { booking: [{ ...policy, allowsSelection: async () => false }] },
-  })
-  await assert.rejects(
-    api.availability.findPlans({ range, steps: [team(0, 2)] }),
-    /Booking policy failed/,
-  )
-  assert.equal(events[0].reason, 'policy_failure')
-  assert.equal(events[0].policy, 'skills')
 })

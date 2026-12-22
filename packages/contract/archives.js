@@ -131,7 +131,7 @@ try {
     join(modules, 'reserve-webhooks', 'node_modules', '@akariworks', 'reserve'),
     { recursive: true },
   )
-  await cp('contract/fixtures.js', join(cwd, 'fixtures.js'))
+  await cp('contract/fixtures.ts', join(cwd, 'fixtures.ts'))
   await cp('contract/pending.test.js', join(cwd, 'pending.test.js'))
   run(['--test', 'pending.test.js'])
   await writeFile(
@@ -171,7 +171,7 @@ try {
     import { PermanentDeliveryError } from '@akariworks/reserve/extensions'
     import { memoryStorage } from '@akariworks/reserve-testing'
     import { webhooks } from '@akariworks/reserve-webhooks'
-    import { catalog, clock, stage, visits } from './fixtures.js'
+    import { catalog, clock, stage, visits } from './fixtures.ts'
     import { clinic } from './extension.js'
     const scope = 'test'
     const store = memoryStorage(catalog())

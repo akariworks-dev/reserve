@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
+import type { Schedule } from '@akariworks/reserve/storage'
 import test from 'node:test'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { resolveResourceDay } from '../engine/dist/domain/schedule.js'
 import { combineDayKeyAndTime } from '../engine/dist/utilities/timezoneUtils.js'
-import { catalog, visits } from './fixtures.js'
+import { catalog, visits } from './fixtures.ts'
 
 const date = '2027-10-31'
 const zone = 'Europe/Warsaw'
 const shift = { startTime: '02:15', endTime: '02:45' }
-const schedules = [
+const schedules: Schedule[] = [
   { scheduleType: 'manual', manualSlots: [{ date, ...shift }] },
   { scheduleType: 'recurring', recurringSlots: [{ day: 'sun', ...shift }] },
 ]
@@ -19,14 +20,14 @@ for (const schedule of schedules) {
     const [window] = resolveResourceDay([schedule], date, zone).windows
     assert.equal(window.start.toISOString(), '2027-10-31T00:15:00.000Z')
     assert.equal(window.end.toISOString(), '2027-10-31T01:45:00.000Z')
-    assert.equal((window.end - window.start) / 60000, 90)
+    assert.equal((window.end.getTime() - window.start.getTime()) / 60000, 90)
   })
 }
 
 test('one active exception closes all shifts through its last UTC date', () => {
   const exception = { date: '2027-10-30T00:00:00Z', endDate: '2027-10-31T23:00:00Z' }
   const closed = { ...schedules[1], id: 'closed', exceptions: [exception] }
-  const day = (date, schedule) => resolveResourceDay([...schedules, schedule], date, zone)
+  const day = (date: string, schedule: Schedule) => resolveResourceDay([...schedules, schedule], date, zone)
   assert.deepEqual(day(date, closed), { constrained: true, scheduleId: 'closed', exception, windows: [] })
   assert.equal(day(date, { ...closed, active: false }).windows.length, 1)
   assert.equal(day('2027-11-01', closed).exception, undefined)
@@ -34,7 +35,7 @@ test('one active exception closes all shifts through its last UTC date', () => {
 
 test('turning clocks back never opens an empty or reversed shift', () => {
   for (const endTime of ['02:10', '02:15']) {
-    const schedule = { scheduleType: 'manual', manualSlots: [{ date, startTime: '02:15', endTime }] }
+    const schedule: Schedule = { scheduleType: 'manual', manualSlots: [{ date, startTime: '02:15', endTime }] }
     assert.deepEqual(resolveResourceDay([schedule], date, zone).windows, [])
   }
 })
@@ -56,8 +57,8 @@ test('spring shift still spans one real hour and gap times keep the original res
   const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '01:30', endTime: '03:30' }],
   }], day, zone).windows
-  assert.equal((window.end - window.start) / 60000, 60)
-  for (const occurrence of ['earlier', 'later']) {
+  assert.equal((window.end.getTime() - window.start.getTime()) / 60000, 60)
+  for (const occurrence of ['earlier', 'later'] as const) {
     assert.equal(combineDayKeyAndTime(day, '02:15', zone, occurrence).toISOString(), '2027-03-28T01:15:00.000Z')
   }
 })
@@ -76,13 +77,13 @@ test('search, summary and writes distinguish both 02:15 starts', async () => {
   assert.equal(slots.length, 6)
   assert.equal(slots[0].startTime, '2027-10-31T00:15:00.000Z')
   assert.equal(slots[4].startTime, '2027-10-31T01:15:00.000Z')
-  assert.equal(slots.at(-1).endTime, '2027-10-31T01:45:00.000Z')
+  assert.equal(slots.at(-1)!.endTime, '2027-10-31T01:45:00.000Z')
   const [summary] = await api.availability.search({ ...input, projection: 'summary' })
   assert.equal(summary.slotCount, slots.length)
   await api.bookings.create({ key: 'first', plan: visits([
     { service: 'visit', resource: 'staff0', startTime: date + 'T02:15:00+02:00' },
   ]) })
-  const check = offset => api.availability.check({
+  const check = (offset: string) => api.availability.check({
     serviceId: 'visit', resourceIds: ['staff0'], startTime: date + 'T02:15:00' + offset,
   })
   assert.equal((await check('+02:00')).available, false)
@@ -139,13 +140,13 @@ test('a calendar date skipped entirely produces no shifts or duplicate starts', 
 test('New York spring gap keeps the existing schedule boundary for either fold', () => {
   const day = '2027-03-14'
   const zone = 'America/New_York'
-  for (const fold of ['earlier', 'later']) {
+  for (const fold of ['earlier', 'later'] as const) {
     assert.equal(combineDayKeyAndTime(day, '02:15', zone, fold).toISOString(), '2027-03-14T06:15:00.000Z')
   }
   const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '02:15', endTime: '03:45' }],
   }], day, zone).windows
-  assert.equal((window.end - window.start) / 60000, 90)
+  assert.equal((window.end.getTime() - window.start.getTime()) / 60000, 90)
 })
 
 test('replaying the same fall visit with its UTC timestamp preserves the journal receipt', async () => {
@@ -156,7 +157,7 @@ test('replaying the same fall visit with its UTC timestamp preserves the journal
   const api = createReservationEngine({
     storage, timezone: zone, actor: 'customer', clock: () => Date.parse('2027-10-01T00:00Z'),
   })
-  const book = startTime => api.bookings.create({
+  const book = (startTime: string) => api.bookings.create({
     key: 'fall', plan: visits([{ service: 'visit', resource: 'staff0', startTime }]),
   })
   const saved = await book('2027-10-31T02:15:00+02:00')

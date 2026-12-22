@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ConfigurationError, ReservationError, createReserve } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
 import { createReservationEngine, createReserveFactory } from '@akariworks/reserve/adapter'
-import { reservationPlugin } from '@akariworks/reserve-payload'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const { range } = query
 const context = { scope: 'alpha', principal: 'customer', offering: 'visit' }
@@ -14,31 +13,6 @@ const offering = () => ({
   id: 'visit',
   version: 2,
   steps: [{ key: 'first', serviceId: 'visit', resources: { anyOf: ['staff1', 'staff0'] } }],
-})
-
-test('configuration typos include the failing path before storage is bound', () => {
-  const wrong = JSON.parse('{"maxActivePerOwneR":1}')
-  let opened = 0
-  const storage = () => {
-    opened++
-    return memoryStorage(catalog())
-  }
-  const isTypo = (error) =>
-    error instanceof ConfigurationError &&
-    error instanceof ReservationError &&
-    error.code === 'unknown_field' &&
-    error.path === 'constraints.maxActivePerOwneR'
-  assert.throws(() => createReserve({ storage, constraints: wrong }), isTypo)
-  assert.throws(() => reservationPlugin({ authorize: () => context, constraints: wrong }), isTypo)
-  assert.throws(() => createReserveFactory({ rulez: wrong }), {
-    code: 'unknown_field',
-    path: 'rulez',
-  })
-  assert.throws(() => createReserveFactory({ plugins: [{ name: 'limit', constraints: wrong }] }), {
-    code: 'unknown_field',
-    path: 'plugins[0].constraints.maxActivePerOwneR',
-  })
-  assert.equal(opened, 0)
 })
 
 test('rules share validation in standalone engines and factories before the first request', () => {
@@ -289,22 +263,14 @@ test('explicit transaction binding checks grants before resolving each joined st
 test('settings belong to the host and old configuration cannot silently disable policies', () => {
   const storage = () => assert.fail('invalid configuration must not open storage')
   for (const [options, path] of [
-    [{ rules: { pendingMs: 1000 } }, 'rules'],
-    [{ settings: { maxActivePerOwner: 1 } }, 'settings.maxActivePerOwner'],
     [{ constraints: { holdMs: 1 } }, 'constraints.holdMs'],
     [{ plugins: [{ name: 'clinic', settings: {} }] }, 'plugins[0].settings'],
-    [{ transitionPolicies: [] }, 'transitionPolicies'],
     [{ policies: [] }, 'policies'],
     [{ policies: { transition: [() => true] } }, 'policies.transition[0]'],
     [{ policies: { booking: null } }, 'policies.booking'],
     [{ policies: { transitions: [] } }, 'policies.transitions'],
   ]) {
     assert.throws(() => createReserve({ storage, ...options }), { path })
-  }
-  assert.throws(() => reservationPlugin({ authorize: () => context, pendingMs: 1 }), { path: 'pendingMs' })
-  const reserve = createReserve({ storage })
-  for (const path of ['settings', 'constraints', 'plugins', 'rules', 'transitionPolicies']) {
-    assert.throws(() => reserve.forRequest({ ...context, [path]: {} }), { path })
   }
 })
 

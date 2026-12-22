@@ -116,7 +116,8 @@ function trial(tmp) {
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
   for (const file of ['postgres-setup.ts', 'postgres-lock.ts', 'extension-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
-  for (const file of ['transaction-lifetime.ts', 'series-occupancy.ts', 'payload-transport.ts']) {
+  for (const file of ['transaction-lifetime.ts', 'series-occupancy.ts', 'payload-transport.ts',
+    'waitlist-shutdown.ts', 'loopback.ts', 'fixtures.ts', 'intent-payload.ts', 'payload.ts']) {
     write(join(checks, file), read(join(root, 'contract', file))
       .replaceAll("'../payload/request.js'", "'../node_modules/@akariworks/reserve-payload/request.js'"))
   }
@@ -127,10 +128,9 @@ function trial(tmp) {
     const source = read(join(root, 'experiments/api-core', file))
     write(join(host, file), source.replaceAll("'./host.ts'", "'@akariworks/reserve'"))
   }
-  for (const file of ['fixtures', 'operation-scenario', 'recurrence-postgres.test',
+  for (const file of ['operation-scenario', 'recurrence-postgres.test',
     'recurrence-availability.test', 'recurrence-preview.test', 'recurrence-http.test', 'waitlist.test',
-    'payload.test', 'payload', 'payload-series', 'payload-waitlist', 'waitlist-shutdown', 'command-lock', 'intent-payload',
-    'loopback']) {
+    'payload.test', 'payload-series', 'payload-waitlist', 'command-lock']) {
     let source = read(join(root, 'contract', file + '.js'))
       .replaceAll("'../payload/request.js'", "'../node_modules/@akariworks/reserve-payload/request.js'")
     if (file === 'waitlist.test')

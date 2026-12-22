@@ -8,8 +8,8 @@ import { type Storage } from '@akariworks/reserve/storage'
 import { type QueryWork } from '@akariworks/reserve/worker'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
-import { clock, stage } from './fixtures.js'
-import { pg, start } from './payload.js'
+import { clock, stage } from './fixtures.ts'
+import { pg, start } from './payload.ts'
 import { parallel, sharedPool } from './planning-fixture.ts'
 
 assert(pg, 'Set RESERVE_TEST_PG to an isolated local reserve_contract database')

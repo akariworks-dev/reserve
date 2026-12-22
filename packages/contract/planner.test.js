@@ -5,7 +5,7 @@ import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { webhooks } from '@akariworks/reserve-webhooks'
-import { catalog, clock, query, stage } from './fixtures.js'
+import { catalog, clock, query, stage } from './fixtures.ts'
 
 const { range } = query
 const first = { id: 'consultation', serviceId: 'visit', resources: { anyOf: ['staff1', 'staff0'] } }
@@ -95,6 +95,11 @@ test('planner rejects invalid graphs and work exhaustion explicitly', async () =
     [{ ...first, role: 'provider' }],
   ])
     await assert.rejects(api.availability.findPlans({ range, steps }), { status: 400 })
+  for (const projection of ['slots', '', null, false, {}])
+    await assert.rejects(api.availability.findPlans({ range, steps: [first], projection }), {
+      status: 400,
+      code: 'invalid_projection',
+    })
   const dense = setup(catalog(), {
     settings: { slotStepMinutes: 1 },
     policies: { booking: [{ code: 'closed', allows: () => false }] },

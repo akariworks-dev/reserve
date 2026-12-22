@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const exact = { serviceId: 'visit', startTime: '2032-01-05T13:00:00+01:00', resourceIds: ['staff0'] }
 const ref = ({ id, revision }) => ({ id, revision })

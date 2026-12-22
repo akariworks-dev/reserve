@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage, visits } from '../../contract/fixtures.js'
+import { catalog, clock, stage, visits } from '../../contract/fixtures.ts'
 
 const connectionString = process.env.RESERVE_TEST_PG
 const url = new URL(connectionString)

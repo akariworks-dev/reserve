@@ -5,7 +5,7 @@ import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-pay
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
 import { createSeriesClient } from '@akariworks/reserve-sdk/series'
 import { createReserveClient } from '@akariworks/reserve-sdk'
-import { catalog, stage, visits } from './fixtures.js'
+import { catalog, stage, visits } from './fixtures.ts'
 
 const collectionPrefix = 'calendar-v2'
 const authorize = req => req.user

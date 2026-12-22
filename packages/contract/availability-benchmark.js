@@ -6,9 +6,9 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { importClaims } from '@akariworks/reserve/admin'
 import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
-import { catalog, historical } from './fixtures.js'
-import { loopback } from './loopback.js'
-import { pg, start } from './payload.js'
+import { catalog, historical } from './fixtures.ts'
+import { loopback } from './loopback.ts'
+import { pg, start } from './payload.ts'
 
 const { RESERVE_BASELINE, RESERVE_CSV, RESERVE_MAX_P95_RATIO } = process.env
 if (!pg || !RESERVE_BASELINE) throw Error('Set RESERVE_TEST_PG and RESERVE_BASELINE (trusted @akariworks/reserve-payload directory)')

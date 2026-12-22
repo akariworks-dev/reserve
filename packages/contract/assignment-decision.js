@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock } from './fixtures.js'
+import { catalog, clock } from './fixtures.ts'
 
 // Isolate the part of a locked checkout between the occupancy read and save.
 // Each sample uses the same synthetic load and a fresh in-memory store.

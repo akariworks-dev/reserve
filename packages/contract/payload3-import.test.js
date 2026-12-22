@@ -4,7 +4,7 @@ import { createReserve } from '@akariworks/reserve'
 import { importClaims } from '@akariworks/reserve/admin'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { importPayload3Export, payload3Claims } from '../examples/payload3-import.js'
-import { historical, catalog, clock } from './fixtures.js'
+import { historical, catalog, clock } from './fixtures.ts'
 
 test('Payload 3 migration reconciles occupied resources, strips PII and permits replay', async () => {
   const record = historical('42')

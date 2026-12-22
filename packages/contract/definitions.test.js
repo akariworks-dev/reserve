@@ -4,7 +4,7 @@ import { createReserve } from '@akariworks/reserve'
 import { importClaims } from '@akariworks/reserve/admin'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits, historical } from './fixtures.js'
+import { catalog, clock, query, stage, visits, historical } from './fixtures.ts'
 
 const context = { scope: 'alpha', principal: 'customer', offering: 'bundle' }
 const at = (time) => '2032-01-05T' + time + 'Z'

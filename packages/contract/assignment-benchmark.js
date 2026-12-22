@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query } from './fixtures.js'
+import { catalog, clock, query } from './fixtures.ts'
 
 // Same permutations for every strategy. No concurrency or timing measurements.
 const people = Array.from({ length: 10 }, (_, i) => 'staff' + i)

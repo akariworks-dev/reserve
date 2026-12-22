@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import type { Storage } from '@akariworks/reserve/storage'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 // Both handles must see the same fresh scope. Pause only the consumer,
 // outside storage transactions, so this also exercises serialized SQLite.

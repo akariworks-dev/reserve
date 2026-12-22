@@ -7,7 +7,7 @@ import * as host from '@akariworks/reserve'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
 import { exerciseOperations } from './contract/operation-scenario.js'
-import { catalog, clock } from './contract/fixtures.js'
+import { catalog, clock } from './contract/fixtures.ts'
 
 const baseline = path => import(pathToFileURL(join(process.argv[2], path)))
 const old = await baseline('engine/dist/index.js')

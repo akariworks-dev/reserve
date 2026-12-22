@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { toSnapshot, createCalendarStore } from '@akariworks/reserve-calendar'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const binding = { scope: 'clinic', bindingId: 'room-v1', resource: 'pool', code: 'room', maxAgeMs: 100 }
 const start = Date.parse(stage.startTime)

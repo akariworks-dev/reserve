@@ -7,7 +7,7 @@ import {
   cancelSeries, changeOccurrence, createSeries, getSeries, installSeries,
   previewCancellation, previewSeriesMove, rescheduleSeries,
 } from '@akariworks/reserve-recurrence'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 export async function prepareSeries(source, coreSnapshot) {
   await installSeries(source)

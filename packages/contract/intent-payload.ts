@@ -1,10 +1,11 @@
+import type { Payload } from 'payload'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { CatalogCapacityError, createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, clock, stage } from './fixtures.js'
+import { catalog, clock, stage } from './fixtures.ts'
 
-export async function testIntentStorage(payload, layout) {
+export async function testIntentStorage(payload: Payload, layout: 'indexed' | 'embedded') {
   const store = createPayloadStorage(payload, { scope: randomUUID(), layout })
   const seed = catalog()
   const pool = seed.resources[2]
@@ -24,6 +25,7 @@ export async function testIntentStorage(payload, layout) {
   assert.equal(preview.plan.steps.length, 2)
   const moved = await api.bookings.reschedule({ ...move, key: 'move' })
   const saved = await store.claim(id)
+  assert(saved)
   assert.deepEqual(saved.plan, preview.plan)
   assert.equal(saved.lines.length, 4)
   const at = Date.parse(move.startTime)
@@ -35,7 +37,7 @@ export async function testIntentStorage(payload, layout) {
     assert.deepEqual(error.conflicts, conflicts)
     return true
   })
-  assert.equal((await store.resources(['pool'])).get('pool').quantity, 2)
+  assert.equal((await store.resources(['pool'])).get('pool')?.quantity, 2)
   const result = await store.syncCatalog(patch, { onCapacityConflict: 'preserve' })
   assert.deepEqual(result.conflicts, conflicts)
   await api.bookings.cancel({ id, revision: moved.revision, key: 'cancel' })

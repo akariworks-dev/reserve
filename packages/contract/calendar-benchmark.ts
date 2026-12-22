@@ -5,7 +5,7 @@ import { importClaims } from '@akariworks/reserve/admin'
 import { type Busy, type Storage } from '@akariworks/reserve/storage'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { createCalendarStore, toSnapshot } from '@akariworks/reserve-calendar'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 import { range } from './planning-fixture.ts'
 import { capacityProfile } from '../engine/dist/domain/capacity.js'
 

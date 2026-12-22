@@ -2,7 +2,7 @@
 import { seedDeadline } from './upgrade-deadline.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Pool } from 'pg'
@@ -11,7 +11,7 @@ import { createPostgresStorage, installPostgres } from '@akariworks/reserve-post
 import { operations } from '@akariworks/reserve-contracts'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const previous = process.argv[2]
 assert.ok(previous, 'Pass the previous release directory with the previous Reserve packages')
@@ -26,17 +26,11 @@ assert.ok(
 )
 const manifest = (dir) => JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8'))
 const base = resolve(previous, 'node_modules')
-const legacy = !existsSync(resolve(base, '@akariworks/reserve/package.json'))
-const installed = name => legacy ? '@reserve/' + name : manifest(name).name
+const installed = name => manifest(name).name
 const version = manifest(resolve(base, installed('engine'))).version
-const [major, minor] = version.split('.').map(Number)
-const since = firstMinor => major > 1 || (major === 1 && minor >= firstMinor)
 const modules = new Map()
 let exportsChecked = 0
 for (const name of manifest('.').workspaces) {
-  if (name === 'waitlist' && !since(5)) continue
-  if (name === 'recurrence' && !since(4)) continue
-  if (name === 'calendar' && !since(3)) continue
   const dir = resolve(base, installed(name))
   const pkg = manifest(dir)
   assert.equal(pkg.name, installed(name))
@@ -63,7 +57,6 @@ for (const [suffix, field, current] of [
   ['/waitlist', 'waitlistOperations', waitlistOperations],
 ]) {
   const prior = modules.get('@akariworks/reserve-contracts' + suffix)
-  if (suffix && !prior) continue // Older releases predate these optional endpoints.
   assert.deepEqual(routes(current), routes(prior[field]), field)
   routeCount += current.length
 }
@@ -90,7 +83,7 @@ function bind(factory, adapter) {
   return factory({
     clock,
     storage: (scope) => adapter(pool, { scope }),
-    policies: factory === createReserve ? { booking } : booking,
+    policies: { booking },
     outbox: ['mail'],
     plugins: [
       {
@@ -155,8 +148,7 @@ try {
   await before.installPostgres(pool)
   const prior = { createReserve: oldEngine.createReserve, createPostgresStorage: before.createPostgresStorage }
   const current = { createReserve, createPostgresStorage }
-  const deadlines = since(5)
-  const verifyConversion = since(6) && await seedDeadline(pool, prior, true)
+  const verifyConversion = await seedDeadline(pool, prior, true)
   const old = bind(oldEngine.createReserve, before.createPostgresStorage)
   await old.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog(4))
   const api = old.forRequest(request)
@@ -183,7 +175,7 @@ try {
   assert.equal(original.deliveries.length, receipts.length)
 
   await installPostgres(pool)
-  if (verifyConversion) await verifyConversion(current)
+  await verifyConversion(current)
   const upgraded = bind(createReserve, createPostgresStorage)
   const next = upgraded.forRequest(request)
   for (const { group, method, input, result } of receipts) {
@@ -191,14 +183,12 @@ try {
   }
   await comparePlans(api, next, active.id)
   assert.deepEqual(await snapshot(), original)
-  if (deadlines) {
-    const timed = createReserve({
-      clock, settings: { pendingMs: 1000 },
-      storage: (scope) => createPostgresStorage(pool, { scope }),
-    }).forRequest(request)
-    // Enabling the rule must not retroactively change an existing booking.
-    assert.deepEqual(await timed.bookings.get({ id: active.id }), await api.bookings.get({ id: active.id }))
-  }
+  const timed = createReserve({
+    clock, settings: { pendingMs: 1000 },
+    storage: (scope) => createPostgresStorage(pool, { scope }),
+  }).forRequest(request)
+  // Enabling the rule must not retroactively change an existing booking.
+  assert.deepEqual(await timed.bookings.get({ id: active.id }), await api.bookings.get({ id: active.id }))
   const change = { ...active, key: 'new-confirm' }
   const receipt = await next.bookings.confirm(change)
   // Reopen with the previous code, including its adapter, after a new write.
@@ -215,13 +205,11 @@ try {
   assert.equal(delivered.length, events.length)
   assert.deepEqual(new Set(delivered.map(([id]) => id)), new Set(events.map((row) => row.event_id)))
   assert.equal(new Set(delivered.map(([, key]) => key)).size, events.length)
-  assert.equal((await old.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
-  if (deadlines) {
-    const verifyCreation = await seedDeadline(pool, current, false)
-    await verifyCreation(prior)
-    console.log(version, 'existing booking unchanged, timed booking replay and expiry verified on rollback')
-    if (verifyConversion) console.log(version, 'timed conversion replay and expiry verified on upgrade')
-  }
+  assert.equal((await old.outbox.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+  const verifyCreation = await seedDeadline(pool, current, false)
+  await verifyCreation(prior)
+  console.log(version, 'existing booking unchanged, timed booking replay and expiry verified on rollback')
+  console.log(version, 'timed conversion replay and expiry verified on upgrade')
   console.log(
     version,
     receipts.length,

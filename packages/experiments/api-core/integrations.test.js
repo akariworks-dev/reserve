@@ -8,7 +8,7 @@ import { createKeyedQueue } from '@akariworks/queue'
 import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { googleFreeBusy } from '@akariworks/reserve-calendar/google'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from '../../contract/fixtures.js'
+import { catalog, clock, stage, visits } from '../../contract/fixtures.ts'
 import { createReserve } from './host.ts'
 import { diagnostics, shareToken } from './integrations.ts'
 

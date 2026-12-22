@@ -6,7 +6,7 @@ import { createReserve } from '@akariworks/reserve'
 import { type Engine, type Receipt } from '@akariworks/reserve-contracts'
 import { type EventConsumer } from '@akariworks/reserve/extensions'
 import { installPostgres, createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const connectionString = process.env.RESERVE_TEST_PG
 assert(connectionString, 'Set RESERVE_TEST_PG to an isolated local reserve_contract database')

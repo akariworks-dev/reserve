@@ -4,7 +4,7 @@ import { ConfigurationError, createReserve } from '@akariworks/reserve'
 import { createReserveFactory } from '@akariworks/reserve/adapter'
 import { definePlugin, PermanentDeliveryError } from '@akariworks/reserve/extensions'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const identity = { scope: 'clinic', principal: 'customer' }
 const policy = { code: 'window', allows: () => true }

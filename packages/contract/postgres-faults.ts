@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { once } from 'node:events'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresScope, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 // Only called by postgres.test.js after it checks the disposable local URL.
 export async function testPostgresFaults(t: TestContext, pool: Pool, url: string) {

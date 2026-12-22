@@ -50,7 +50,7 @@ try {
       await cp(join(source, dir), dest, { recursive: true,
         filter: file => !file.endsWith('/node_modules') })
     }
-    await cp(join(root, 'contract/fixtures.js'), join(cwd, 'fixtures.mjs'))
+    await cp(join(root, 'contract/fixtures.ts'), join(cwd, 'fixtures.ts'))
     await cp(join(root, 'experiments/payload-upgrade/phase.mjs'), join(cwd, 'phase.mjs'))
   }
   const secret = randomUUID()

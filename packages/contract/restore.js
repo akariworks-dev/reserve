@@ -10,7 +10,7 @@ import { prepareSeries } from './series-recovery.js'
 import { prepareClinic } from './clinic-recovery.js'
 import { checkClinicSeries } from './clinic-series.js'
 import { postgresClinic } from '../examples/clinic/postgres.js'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 function localSettings(value) {
   const url = new URL(value || 'about:blank')

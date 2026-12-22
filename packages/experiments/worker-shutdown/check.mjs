@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
-import { verifyWaitlistShutdown } from '../../contract/waitlist-shutdown.js'
-import { clock, stage, visits } from '../../contract/fixtures.js'
+import { verifyWaitlistShutdown } from '../../contract/waitlist-shutdown.ts'
+import { clock, stage, visits } from '../../contract/fixtures.ts'
 
 // The isolated runner uses the original three schedulers from the audit branch.
 const runner = new URL('../../../notes/worker-trial/experiments/effect/workers/', import.meta.url)

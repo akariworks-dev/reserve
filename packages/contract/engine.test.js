@@ -1,9 +1,10 @@
+import { validateCatalog, validateSchedules } from '@akariworks/reserve/admin'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 function setup(seed = catalog(), options = {}) {
   const storage = memoryStorage(seed)
@@ -181,4 +182,21 @@ test('invalid generated claim and event IDs leave the command key available for 
       assert.deepEqual(await bookings.create(input), receipt)
     }
   }
+})
+
+test('catalog and direct schedule validation reject malformed hours, dates and exceptions', () => {
+  const slot = { day: 'mon', startTime: '09:00', endTime: '10:00' }
+  for (const schedule of [
+    null, { scheduleType: 'holiday' },
+    ...[{ day: 'monx' }, { startTime: '9:00' }, { endTime: '24:00' }, { endTime: '09:00' }]
+      .map(change => ({ scheduleType: 'recurring', recurringSlots: [{ ...slot, ...change }] })),
+    { scheduleType: 'manual', manualSlots: [{ ...slot, date: '2032-02-31' }] },
+    { scheduleType: 'manual', exceptions: [{ date: '2032-01-05', endDate: '2032-01-04' }] },
+  ]) {
+    const seed = catalog()
+    seed.resources[0].schedules = [schedule]
+    assert.throws(() => validateCatalog(seed), { code: 'invalid_schedule' })
+    assert.throws(() => validateSchedules([schedule]), { code: 'invalid_schedule' })
+  }
+  validateSchedules([{ scheduleType: 'manual', manualSlots: [{ ...slot, date: '2032-01-05T12:00:00Z' }] }])
 })

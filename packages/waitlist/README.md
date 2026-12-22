@@ -14,7 +14,7 @@ On the 2.0 development branch, `pg` and `@types/pg` are optional peers.
 Native PostgreSQL hosts install `pg@8` directly. TypeScript hosts also
 install `@types/pg@^8.20.0` as a development dependency.
 
-The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) covers matching, expiry and series integration.
+The [release archive](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/README.md#release-archive) links to the original 1.5 design for matching, expiry and series integration.
 
 ## Connect a host
 
