@@ -3,7 +3,7 @@ import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {
   DeliveryJob,
   Options,
-  Reserve,
+  ReserveOutbox,
   ReserveOptions,
   OutboxHealth,
   ReservationEvent,
@@ -29,7 +29,7 @@ function queueKey(consumer: string, claimId: string) {
   return JSON.stringify([consumer, claimId])
 }
 
-function lockQueue(tx: QueueWriter, consumer: string, claimId: string) {
+function lockQueue(tx: Pick<QueueAppender, 'lockKey'>, consumer: string, claimId: string) {
   return tx.lockKey('outbox', queueKey(consumer, claimId))
 }
 
@@ -119,7 +119,7 @@ async function inspectOutbox(
 export function outboxManagement(
   storage: ReserveOptions['storage'],
   clock: () => number = Date.now,
-): Pick<Reserve, 'inspectOutbox' | 'listDeadLetters' | 'resumeDelivery'> {
+): Pick<ReserveOutbox, 'inspectOutbox' | 'listDeadLetters' | 'resumeDelivery'> {
   return {
     inspectOutbox: ({ scope, consumer }) => inspectOutbox(storage(id(scope)), consumer, clock),
     async listDeadLetters({ scope, consumer, limit = 25 }) {

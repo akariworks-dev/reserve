@@ -23,7 +23,7 @@ async function run(assignment, slotStepMinutes, requests) {
   const reserve = createReserve({
     clock,
     storage: () => store,
-    rules: { slotStepMinutes },
+    settings: { slotStepMinutes },
     definitions: [
       {
         id: 'visits',

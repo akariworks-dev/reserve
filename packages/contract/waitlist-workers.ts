@@ -70,13 +70,13 @@ if (import.meta.main && process.send) {
   delay.enable()
   const raw = new Pool({ connectionString: process.env.RESERVE_TEST_PG, max: Number(process.argv[2]),
     application_name: 'reserve-soak-' + process.ppid, statement_timeout: 30000, connectionTimeoutMillis: 10000 })
-  const reserve = { clock, rules: { pendingMs: 120000 } }
+  const reserve = { clock, settings: { pendingMs: 120000 } }
   process.on('disconnect', () => raw.end())
   process.on('message', async (task: Task & { worker: number; count: number }) => {
     const { operation } = task
     if (operation === 'stats') {
       const { rss, heapUsed } = process.memoryUsage()
-      send({ rss, heapUsed, loopP99Ms: delay.percentile(99) / 1e6,
+      send({ rss, heapUsed, loopP99Ms: delay.percentile(99) / 1e6, loopMaxMs: delay.max / 1e6,
         pool: { total: raw.totalCount, idle: raw.idleCount, waiting: raw.waitingCount } })
       delay.reset()
       return

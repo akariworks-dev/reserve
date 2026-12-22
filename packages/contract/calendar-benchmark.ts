@@ -1,6 +1,8 @@
 // Local cost of publishing and reading a rolling window, without provider I/O.
 import assert from 'node:assert/strict'
-import { createReserve, importClaims, requireCalendar, type Busy, type Storage } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { importClaims } from '@akariworks/reserve/admin'
+import { type Busy, type Storage } from '@akariworks/reserve/storage'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { createCalendarStore, toSnapshot } from '@akariworks/reserve-calendar'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
@@ -79,7 +81,7 @@ for (const source of ['stay', 'claims', 'calendar'] as const) {
     },
   }
   const api = createReserve({
-    storage: () => measured, clock, plugins: external ? [requireCalendar(binding)] : [],
+    storage: () => measured, clock, constraints: { requiredCalendars: external ? [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] : [] },
   }).forRequest({ scope, principal: 'customer', providers })
   const { availability, bookings } = api
   const [offer] = await availability.search(input)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Socket } from 'node:net'
 import { types, type Pool, type QueryArrayConfig } from 'pg'
 import type { Payload } from 'payload'
-import type { Storage } from '@akariworks/reserve'
+import type { Storage } from '@akariworks/reserve/storage'
 
 const samples = 40
 const warmups = 4

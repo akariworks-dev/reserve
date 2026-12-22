@@ -31,13 +31,15 @@ async function measure(assignment, attempts) {
       ...input.plan.definition,
       steps: [{ key: 'doctor', serviceId: 'other', resources: { anyOf: people }, assignment }],
     }],
-    policies: [{
-      code: 'qualified',
-      allows({ steps }) {
-        tried++
-        return steps[0].resourceIds[0] === people[attempts - 1]
-      },
-    }],
+    policies: {
+      booking: [{
+        code: 'qualified',
+        allows({ steps }) {
+          tried++
+          return steps[0].resourceIds[0] === people[attempts - 1]
+        },
+      }],
+    },
     storage() {
       const store = memoryStorage(seed)
       return {

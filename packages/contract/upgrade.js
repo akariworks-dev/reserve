@@ -84,12 +84,13 @@ const scope = randomUUID()
 const request = { scope, principal: 'customer' }
 const delivered = []
 function bind(factory, adapter) {
+  const booking = [
+    { code: 'size', allows: ({ steps }) => steps.every((step) => step.guestCount <= 2) },
+  ]
   return factory({
     clock,
     storage: (scope) => adapter(pool, { scope }),
-    policies: [
-      { code: 'size', allows: ({ steps }) => steps.every((step) => step.guestCount <= 2) },
-    ],
+    policies: factory === createReserve ? { booking } : booking,
     outbox: ['mail'],
     plugins: [
       {
@@ -192,7 +193,7 @@ try {
   assert.deepEqual(await snapshot(), original)
   if (deadlines) {
     const timed = createReserve({
-      clock, rules: { pendingMs: 1000 },
+      clock, settings: { pendingMs: 1000 },
       storage: (scope) => createPostgresStorage(pool, { scope }),
     }).forRequest(request)
     // Enabling the rule must not retroactively change an existing booking.
@@ -207,7 +208,7 @@ try {
   const events = (await snapshot()).events
   assert.equal(events.length, receipts.length + 1)
   for (let i = 0; i < events.length; i++) {
-    const report = await upgraded.drainOutbox({ scope })
+    const report = await upgraded.outbox.drainOutbox({ scope })
     assert.deepEqual(report.failures, [])
     if (!report.delivered) break
   }

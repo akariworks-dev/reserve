@@ -1,8 +1,9 @@
-import { owned } from './owned.js'
+import { owned, report, type Observer } from './owned.js'
 import type { SQLiteAdapter } from '@payloadcms/db-sqlite'
 import * as cms from 'payload'
 import type { Payload, PayloadRequest } from 'payload'
-import { ReservationError, type Storage, type Transaction } from '@akariworks/reserve'
+import { ReservationError } from '@akariworks/reserve'
+import { type Storage, type Transaction } from '@akariworks/reserve/storage'
 
 type TransactionID = PayloadRequest['transactionID']
 const serial = new WeakMap<Payload['db'], Promise<void>>()
@@ -23,9 +24,27 @@ export function localRequest(payload: Payload) {
   return createLocal(cms, payload)
 }
 
+export function respond(body: unknown, status: number) {
+  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
+}
+
+export function routeError(req: PayloadRequest, joined: boolean, operation: string, error: unknown) {
+  if (joined) throw error // The outer checkout must roll back on failure.
+  if (!(error instanceof ReservationError)) {
+    req.payload.logger.error({ err: error, msg: 'Reserve operation failed', operation })
+    return respond({ error: 'internal_error' }, 500)
+  }
+  const body: { error: string; occurrence?: number } = { error: error.code }
+  if ('occurrence' in error && typeof error.occurrence === 'number' && Number.isInteger(error.occurrence))
+    body.occurrence = error.occurrence
+  return respond(body, error.status)
+}
+
 // Payload local requests may have no body reader. Normalize synchronous
 // failures as well as rejected promises without losing the request receiver.
 export async function readJson(req: PayloadRequest): Promise<unknown> {
+  if (req.headers?.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+    throw new ReservationError('unsupported_media_type', 415)
   try {
     if (req.json) return await req.json()
   } catch {
@@ -60,17 +79,36 @@ export function session(payload: Payload, req: PayloadRequest | undefined, expec
 
 // Capture the original ID, including a pending host transaction. Payload's
 // local API can otherwise start a new transaction on the same request.
-type Scope = { closed: boolean; pending: Set<Promise<unknown>> }
+type Scope = {
+  db: SqlSession
+  closed: boolean
+  pending: Set<Promise<unknown>>
+  failure?: { cause: unknown }
+}
 
-function guard(payload: Payload, req: PayloadRequest | undefined, expected: TransactionID, scope?: Scope) {
+type Command = { closed: boolean; pending: number }
+
+function guard(payload: Payload, req: PayloadRequest | undefined, expected: TransactionID,
+  scope?: Scope, command?: Command) {
   return <Args extends unknown[], Result>(method: (...args: Args) => Promise<Result>) =>
     (...args: Args): Promise<Result> => {
-      if (scope?.closed) return Promise.reject(new ReservationError('transaction_lost', 503))
-      const operation = withSession(payload, req, expected, () => method(...args))
+      if (scope?.closed || command?.closed) return Promise.reject(new ReservationError('transaction_lost', 503))
+      const operation = withSession(payload, req, expected, db => {
+        if (command?.closed || (scope && (scope.closed || scope.db !== db)))
+          throw new ReservationError('transaction_lost', 503)
+        return method(...args)
+      })
       if (scope) {
         scope.pending.add(operation)
-        const done = () => scope.pending.delete(operation)
-        operation.then(done, done)
+        if (command) command.pending++
+        const done = () => {
+          scope.pending.delete(operation)
+          if (command) command.pending--
+        }
+        operation.then(done, cause => {
+          scope.failure ??= { cause }
+          done()
+        })
       }
       return operation
     }
@@ -78,10 +116,7 @@ function guard(payload: Payload, req: PayloadRequest | undefined, expected: Tran
 
 export type Guard = ReturnType<typeof guard>
 
-// Extension commands run against the same writer as their journal.
-export function joinedStorage<T extends Transaction>(tx: T): T & Storage {
-  return { ...tx, joined: true, transaction: work => work(tx) }
-}
+type Work<T extends Transaction, R> = (tx: T, join: () => T & Storage) => Promise<R>
 
 export function transactions<T extends Transaction>(
   payload: Payload,
@@ -89,27 +124,64 @@ export function transactions<T extends Transaction>(
   serialize: boolean,
   bind: (req: PayloadRequest | undefined, expected: TransactionID, checked: Guard) => T,
   expected = host?.transactionID,
+  observe?: Observer,
 ) {
   const reader = bind(host, expected, guard(payload, host, expected))
 
-  async function run<R>(req: PayloadRequest, id: TransactionID, work: (tx: T) => Promise<R>) {
-    const scope: Scope = { closed: false, pending: new Set() }
+  async function run<R>(req: PayloadRequest, id: TransactionID, work: Work<T, R>, db: SqlSession) {
+    const scope: Scope = { db, closed: false, pending: new Set() }
+    const tx = bind(req, id, guard(payload, req, id, scope))
+    let joined = 0
+    // A nested command may reject before its first SQL call, or be suspended
+    // between calls. Track its lifetime separately from in-flight Local API I/O.
+    async function transaction<U>(command: (writer: Transaction) => Promise<U>) {
+      if (scope.closed) throw new ReservationError('transaction_lost', 503)
+      joined++
+      try {
+        return await withSession(payload, req, id, async current => {
+          if (current !== db || scope.closed) throw new ReservationError('transaction_lost', 503)
+          const lifetime: Command = { closed: false, pending: 0 }
+          try {
+            const writer = bind(req, id, guard(payload, req, id, scope, lifetime))
+            const value = await command(writer)
+            if (scope.failure) throw scope.failure.cause
+            if (scope.closed || lifetime.pending) throw new ReservationError('transaction_lost', 503)
+            return value
+          } finally {
+            lifetime.closed = true
+          }
+        })
+      } catch (cause) {
+        scope.failure ??= { cause }
+        throw cause
+      } finally {
+        joined--
+      }
+    }
     let result: R
     try {
-      result = await work(bind(req, id, guard(payload, req, id, scope)))
-      if (scope.pending.size) throw new ReservationError('transaction_lost', 503)
+      result = await work(tx, () => ({ ...tx, joined: true, transaction }))
+      // A caught writer rejection cannot turn earlier writes into a successful commit.
+      if (scope.failure) throw scope.failure.cause
+      if (joined || scope.pending.size) throw new ReservationError('transaction_lost', 503)
     } finally {
       scope.closed = true
       // A Local API hook can resume inside a write. Keep its session alive
       // until that write settles, even when the callback itself failed.
       if (scope.pending.size) await Promise.allSettled(scope.pending)
     }
-    await session(payload, req, id)
+    if (await session(payload, req, id) !== db) throw new ReservationError('transaction_lost', 503)
     return result
   }
 
-  async function attempt<R>(work: (tx: T) => Promise<R>, snapshot: boolean) {
-    const req = await localRequest(payload)
+  async function attempt<R>(work: Work<T, R>, snapshot: boolean) {
+    let req: PayloadRequest
+    try {
+      req = await localRequest(payload)
+    } catch (error) {
+      report(observe, { owner: 'reserve', status: 'not_started' })
+      throw error
+    }
     return owned(req, async id => {
       if (snapshot && payload.db.name === 'postgres') {
         const { sql } = await import('@payloadcms/db-postgres/drizzle')
@@ -118,13 +190,20 @@ export function transactions<T extends Transaction>(
           throw new ReservationError('transaction_lost', 503)
         await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`)
       }
-      return run(req, id, work)
-    })
+      return withSession(payload, req, id, db => run(req, id, work, db))
+    }, observe)
   }
 
-  async function transaction<R>(work: (tx: T) => Promise<R>, snapshot = false): Promise<R> {
+  async function transaction<R>(work: Work<T, R>, snapshot = false): Promise<R> {
     if (host !== undefined) {
-      return withSession(payload, host, expected, () => run(host, expected, work))
+      try {
+        const result = await withSession(payload, host, expected, db => run(host, expected, work, db))
+        report(observe, { owner: 'host', status: 'returned' })
+        return result
+      } catch (error) {
+        report(observe, { owner: 'host', status: 'failed' })
+        throw error
+      }
     }
     if (!serialize && payload.db.name !== 'sqlite') return attempt(work, snapshot)
     // All scopes sharing one SQLite database use the same writer queue.

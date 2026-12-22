@@ -1,3 +1,4 @@
+import { indexesCapacity, type Claim } from './claim.js'
 import type { Busy } from '../types.js'
 import { requireThat, type Receipt } from '@akariworks/reserve-contracts'
 
@@ -12,9 +13,8 @@ export function effectiveStatus(claim: Receipt, nowMs: number) {
 
 // An allocation can still block a resource after the visit ends (cleanup buffer).
 // Callers apply the appropriate end boundary for capacity or owner quotas.
-export function occupiesCapacity(claim: Receipt, now: number) {
-  const status = effectiveStatus(claim, now)
-  return status === 'held' || status === 'pending' || status === 'confirmed'
+export function occupiesCapacity(claim: Claim, now: number) {
+  return indexesCapacity(claim) && effectiveStatus(claim, now) !== 'expired'
 }
 
 // Recheck storage rows at decision time, including cached or custom readers.

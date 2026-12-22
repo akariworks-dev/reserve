@@ -75,11 +75,11 @@ export async function prepareSeries(source, coreSnapshot) {
   // Four creates are acknowledged. The last visit's move and cancellation
   // must wait for its failed creation event, even after restore.
   const original = worker(source, lastId)
-  const first = await original.drainOutbox({ scope })
+  const first = await original.outbox.drainOutbox({ scope })
   assert.equal(first.delivered, 4)
   assert.equal(first.failures.length, 1)
   assert.equal(first.failures[0].error, unavailable)
-  const health = await original.inspectOutbox(queue)
+  const health = await original.outbox.inspectOutbox(queue)
   assert.deepEqual([health.pending, health.due, health.retrying, health.blocked], [7, 4, 1, 2])
   const before = await snapshot(source)
   assert.equal(before.creations.length, 1)
@@ -91,7 +91,7 @@ export async function prepareSeries(source, coreSnapshot) {
     assert.deepEqual(await snapshot(destination), before)
     assert.deepEqual(await getSeries(restored, { seriesId }), view)
     assert.deepEqual(await previewCancellation(restored, { seriesId }), remaining)
-    assert.deepEqual(await reserve.inspectOutbox(queue), health)
+    assert.deepEqual(await reserve.outbox.inspectOutbox(queue), health)
     assert.deepEqual(await createSeries(restored, create), created)
     assert.deepEqual(await changeOccurrence(restored, exception), changed)
     assert.deepEqual(await changeOccurrence(restored, remove), removed)
@@ -123,7 +123,7 @@ export async function prepareSeries(source, coreSnapshot) {
     assert.deepEqual(await check('2032-01-05T11:00Z'), { available: true })
     assert.deepEqual(await check(exception.startTime), { available: false, reason: 'slot_taken' })
     async function drain(delivered) {
-      assert.deepEqual(await reserve.drainOutbox({ scope }), { delivered, skipped: 0, failures: [] })
+      assert.deepEqual(await reserve.outbox.drainOutbox({ scope }), { delivered, skipped: 0, failures: [] })
     }
     await drain(4)
     await drain(2)
@@ -136,7 +136,7 @@ export async function prepareSeries(source, coreSnapshot) {
     await drain(1)
     await drain(1)
     await drain(0)
-    assert.equal((await reserve.inspectOutbox(queue)).pending, 0)
+    assert.equal((await reserve.outbox.inspectOutbox(queue)).pending, 0)
     const after = await snapshot(destination)
     assert.equal(after.core.events.length, 13)
     assert.equal(after.core.deliveries.length, 13)

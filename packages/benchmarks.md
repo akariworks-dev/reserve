@@ -2,6 +2,16 @@
 
 Run these commands from [the standalone workspace](./README.md). Historical timings describe the stated fixtures. Measure your own workload before selecting a layout.
 
+## Series configuration
+
+After building, run `node contract/configuration-benchmark.js`. Compare
+compiling a complete series context per operation with binding a new request
+to a shared configuration. Alternate order each round. Report the median
+of 11 batch averages after two warmups, in microseconds per request. Both
+paths resolve options and check the owner limit and offering. Registration
+of the shared factory is outside the timer. These timings exclude planning,
+HTTP and database access.
+
 ## Observer overhead
 
 From `packages/`, build once and run the [standalone benchmark](./contract/observer-benchmark.ts).
@@ -1258,6 +1268,47 @@ in Unix milliseconds and three durations in milliseconds.
 The two durations use separate clocks. Do not subtract independent
 percentiles or assign cluster-wide WAL counters to an individual call.
 
+### Diagnosing slow quota and waitlist transactions
+
+Use a fresh disposable local `reserve_contract` database with WAL timing,
+fsync and synchronous commits enabled. Finish the waitlist SQL integrity check
+before running any other workload against the same database. The
+[owner driver](./contract/owner-soak.js) uses a new scope per cycle. It runs
+the configured number of windows for each of three phases in sequence.
+
+```sh
+RESERVE_WINDOWS=2 RESERVE_WINDOW_SECONDS=8 \
+  node contract/owner-soak.js --commit-timing > owner-windows.jsonl
+```
+
+Booking cycles create, move, cancel and replay two visits. Quota cycles
+race two creates for one owner on different resources and check that a
+historical import is vetoed. Mixed cycles run both concurrently. Each cycle
+checks stored claims, allocations, receipts and events. The observer uses
+a separate connection. With `--commit-timing`, only the two competing
+creates use a dedicated pair of connections. The observer checks their
+last statements before the next race. Inspect `commits.missing` before
+interpreting the matched server durations. This adds work outside timed
+attempts and changes pooling, so keep it separate from throughput tests.
+
+Both diagnostic drivers retain every call over 500 ms in `slow`. The
+owner driver with commit timing also keeps both sides of each slow race
+in `slowRaces` and the longest pair per window in `longestRace`. These
+overlap. Count individual calls using `slow` only. Each timing contains
+a Unix start in milliseconds and spans with monotonic offsets and durations.
+No SQL, parameter values, booking data or backend IDs are written to these
+traces. For a matched COMMIT, `timing.commit.outsideMs` is the client
+minus server duration. In contrast, `timing.outsideMs` covers gaps outside
+the union of checkout and query spans across the whole attempt. It can
+include application work, garbage collection and scheduling delays.
+
+`ownerLock`, `commandLock` and `dayGate` distinguish owner keys, command
+keys and the combined resource-day catalog statement. Other advisory calls
+remain under `advisory`. Durations include round trips and execution.
+Compare both attempts on the same timeline before interpreting a lock wait.
+Window-level lock age samples, WAL counters and event loop maxima cannot
+identify the cause of an individual delay on their own.
+
 ### Isolated Linux worker with 1 GiB RAM
 
 The [small worker script](./contract/waitlist-isolated.sh) runs one Node
@@ -1279,7 +1330,7 @@ directory as a non-root user.
 
 ```sh
 sudo docker pull postgres:19-alpine
-sudo docker pull node:24-bookworm-slim
+sudo docker pull node:26-bookworm-slim
 sudo systemd-run --unit=reserve-soak --collect --uid="$(id -un)" \
   --working-directory="$PWD" /bin/bash contract/waitlist-isolated.sh 1
 sudo journalctl -u reserve-soak --no-pager -n 20

@@ -1,7 +1,7 @@
-import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
@@ -108,7 +108,7 @@ test('policies and service buffers apply on both paths', async () => {
   assert.equal((await e.availability.search(query))[0].startTime, '2032-01-05T10:30:00.000Z')
   await e.bookings.reschedule({ id: booking.id, revision: booking.revision, key: 'move', plan: visits([{ ...stage, startTime: '2032-01-05T11:00Z' }]) })
   assert.equal((await e.availability.search(query))[0].startTime, stage.startTime)
-  const denied = setup(seed, { policies: [bookingWindowPolicy({ maximumAdvanceMinutes: 60 })] })
+  const denied = setup(seed, { policies: { booking: [bookingWindowPolicy({ maximumAdvanceMinutes: 60 })] } })
   assert.deepEqual(await denied.availability.search(query), [])
   await assert.rejects(denied.holds.create({ key: 'x', plan: visits([stage]) }), { code: 'policy_denied' })
 })

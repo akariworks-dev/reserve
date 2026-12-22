@@ -1,6 +1,12 @@
+export { checkReplay } from './journal.js'
 export { ReservationError } from '@akariworks/reserve-contracts'
 export type {
+  BookingStorage,
+  BookingWriter,
   Storage,
+  CreationLine,
+  CreationLock,
+  CreationWriter,
   DeliveryState,
   DeadLetter,
   OutboxStats,
@@ -10,10 +16,12 @@ export type {
   Reader,
   Resource,
   Busy,
+  CommandJournal,
   CommandRecord,
   ReservationEvent,
   Catalog,
 } from './types.js'
-export type { Service } from './plan.js'
-export type { Claim } from './lifecycle.js'
+export { effectiveStatus } from './domain/claimStatus.js'
+export type { Service, Allocation } from './plan.js'
+export { assertClaimState, indexesCapacity, type Claim, type ClaimState } from './domain/claim.js'
 export type { Schedule } from './domain/schedule.js'

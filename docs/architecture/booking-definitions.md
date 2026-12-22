@@ -27,7 +27,7 @@ Próby wykonano osobno na `memoryStorage` z ustalonym zegarem. Kod do powtórzen
 | Priorytet | Co się wydarzyło | Skąd wynika zachowanie | Wniosek |
 | --- | --- | --- | --- |
 | Wysoki, jeśli sprzedajemy pakiety | Planer z limitem 15 min wybrał 09:00–10:00 i 10:00–11:00. Po przesunięciu drugiego etapu na 13:00 ocena oraz zapis przeszły. | [Planer](../../packages/engine/src/planner.ts) interpretuje zależności jako parametry wyszukiwania. [Create](../../packages/contracts/index.ts) zawiera klucz i plan. | Kryterium obowiązkowe powinno pochodzić z serwera. Opcjonalny filtr klienta nadal może zniknąć. |
-| Wysoki przed płatnościami | Wizytę na 09:00 zablokowano o 07:59 do 08:04. Przy 60 min wyprzedzenia konwersja o 08:01 zwróciła `policy_denied`. Zasób pozostał zajęty. | [Cykl życia](../../packages/engine/src/lifecycle.ts) wyznacza TTL, [komenda](../../packages/engine/src/commands.ts) ponownie sprawdza [okno rezerwacji](../../packages/plugin-booking-window/index.ts). | Ustalić, do kiedy można rozpocząć zakup i do kiedy można go zakończyć. |
+| Wysoki przed płatnościami | Wizytę na 09:00 zablokowano o 07:59 do 08:04. Przy 60 min wyprzedzenia konwersja o 08:01 zwróciła `policy_denied`. Zasób pozostał zajęty. | [Cykl życia](../../packages/engine/src/lifecycle.ts) wyznacza TTL, [komenda](../../packages/engine/src/commands.ts) ponownie sprawdza [okno rezerwacji](../../packages/engine/src/domain/bookingWindow.ts). | Ustalić, do kiedy można rozpocząć zakup i do kiedy można go zakończyć. |
 | Wysoki dla wymaganych kalendarzy | Z danymi kalendarza termin był zajęty. Pominięcie źródła w drugim kontekście tego samego zakresu dało dostępność. | [Dane wejściowe](../../packages/engine/src/index.ts) domyślnie zawierają pustą listę. [Kontrola świeżości](../../packages/engine/src/facts.ts) obejmuje dostarczone źródła. | Definicja musi określać wymagane źródła. Brak danych i pusty kalendarz wymagają różnych odpowiedzi. |
 | Średni, na granicy czasu | Podczas odczytu zajętości minął termin na przeniesienie wizyty. `evaluate` z wykluczeniem zwróciło dostępność, a `previewReschedule` zwróciło `notice_required`. | [Wykluczenie](../../packages/engine/src/ranges.ts) sprawdza termin przed odczytem. [Ocena](../../packages/engine/src/facts.ts) ustala czas po odczycie. | Dostępność i zgoda na przeniesienie to osobne wyniki. Reguły czasowe dotyczące tej samej decyzji powinny dostać ten sam czas. |
 | Średni przy migracji | Dwa równoległe etapy zużyły poprawnie dwie jednostki wspólnej puli. Po odwzorowaniu na format historyczny import zwrócił `duplicate_allocation`. | [Import](../../packages/engine/src/import.ts) identyfikuje duplikat przez zasób i początek. Format historyczny pomija tożsamość etapu. | Zachować ostrożność importera dla starych danych. Do przenoszenia nowych rezerwacji potrzebny jest format z ID etapów. |
@@ -106,8 +106,9 @@ Na rewizji `ac228f5` po zbudowaniu pakietów (`cd packages && npm run build`) ur
 
 ```js
 import assert from 'node:assert/strict'
-import { createReserve, importClaims } from '@akariworks/reserve'
-import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { createReserve } from '@akariworks/reserve'
+import { importClaims } from '@akariworks/reserve/admin'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './contract/fixtures.js'
 
@@ -141,7 +142,7 @@ function setup(seed = catalog(), config = {}) {
 {
   let now = at('07:59')
   const { api, store } = setup(catalog(), {
-    clock: () => now, plugins: [bookingWindow({ minimumNoticeMinutes: 60 })],
+    clock: () => now, policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })] },
   })
   const { id, revision, expiresAt } = await api.holds.create({ key: 'hold', plan: visit })
   assert.equal(expiresAt, at('08:04'))
@@ -204,7 +205,7 @@ function setup(seed = catalog(), config = {}) {
   await api.bookings.create({ plan: visit, key: 'book' })
   const event = store.inspect().events[0]
   for (let i = 0; i < 2; i++) {
-    await assert.rejects(reserve.dispatch({ scope: identity.scope, event }), /offline/)
+    await assert.rejects(reserve.outbox.dispatch({ scope: identity.scope, event }), /offline/)
   }
   assert.equal(seen.length, 2)
   assert.equal(new Set(seen).size, 1)

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createAdmin } from '@akariworks/reserve/admin'
 import type { Storage } from '@akariworks/reserve/storage'
 import type { SeriesJournal } from '@akariworks/reserve-recurrence/adapter'

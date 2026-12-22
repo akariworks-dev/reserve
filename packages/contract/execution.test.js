@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { operations } from '@akariworks/reserve-contracts'
+import { checkReplay } from '@akariworks/reserve/storage'
 import { createReserve } from '@akariworks/reserve'
 import { reservationPlugin } from '@akariworks/reserve-payload'
 import { createReserveClient, ReserveApiError } from '@akariworks/reserve-sdk'
@@ -36,7 +37,7 @@ function setup(wrap = (tx) => tx) {
   const api = createReserve({
     storage: () => storage,
     clock,
-    rules: { maxActivePerOwner: 1 },
+    constraints: { maxActivePerOwner: 1 },
     outbox: ['billing'],
     observe: (event) => observations.push(event),
   }).forRequest(context)
@@ -109,7 +110,7 @@ test('the SDK and Payload use the same routes and reject extra fields before aut
       assert.equal(init.signal, signal)
       const endpoint = endpoints.find((e) => '/custom' + e.path === url)
       assert.equal(init.method.toLowerCase(), endpoint.method)
-      return endpoint.handler({ json: async () => JSON.parse(init.body) })
+      return endpoint.handler({ headers: new Headers(init.headers), json: async () => JSON.parse(init.body) })
     },
   })
   for (const { group, name, operation, path } of operations) {
@@ -127,6 +128,48 @@ test('the SDK and Payload use the same routes and reject extra fields before aut
   assert.equal(traces.length, 0)
   await assert.rejects(client.bookings.create(input, signal), { code: 'forbidden', status: 403 })
   assert.equal(authorized, 1)
+})
+
+test('journal misses skip comparison and only a matching intent exposes the receipt', () => {
+  assert.equal(checkReplay(undefined, () => assert.fail('missing row')), undefined)
+  const row = { intent: 'original', receipt: false }
+  assert.deepEqual(checkReplay(row, saved => saved.intent === 'original'), { receipt: false })
+  for (const compare of [() => false, () => Promise.resolve(true)]) {
+    assert.throws(() => checkReplay(row, compare), { code: 'key_reused', status: 409 })
+  }
+})
+
+test('the journal reads only after the lock resolves and records the same identity', async () => {
+  const locked = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  const calls = []
+  const { api } = setup(tx => ({
+    ...tx,
+    async lockCommand(...args) {
+      calls.push(['lock', ...args])
+      entered.resolve()
+      await locked.promise
+      return tx.lockCommand(...args)
+    },
+    command(...args) {
+      calls.push(['read', ...args])
+      return tx.command(...args)
+    },
+    record(principal, key, row) {
+      calls.push(['record', principal, key, row.receipt])
+      return tx.record(principal, key, row)
+    },
+  }))
+  const pending = api.bookings.create(input)
+  await Promise.race([entered.promise, pending])
+  const identity = [context.principal, input.key]
+  try {
+    assert.deepEqual(calls, [['lock', ...identity]])
+  } finally {
+    locked.resolve()
+  }
+  const receipt = await pending
+  assert.deepEqual(calls, [['lock', ...identity], ['read', ...identity], ['record', ...identity, receipt]])
 })
 
 test('command parsing precedes locks and another action cannot reuse a receipt', async () => {

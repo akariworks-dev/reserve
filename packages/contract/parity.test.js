@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, ReservationError } from '@akariworks/reserve'
+import { ReservationError } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog } from './fixtures.js'
 
@@ -37,8 +38,10 @@ test('Same inputs | search, findPlans, check, evaluate and booking | Europe/Wars
         actor: 'owner', allowDurationOverride: true, storage: memoryStorage(seed),
         providers: [{ code: 'staff', version: 'v1', asOf: Date.parse('2026-01-01T00:00Z'), maxAgeMs: 1000,
           intervals: [{ resource: 'staff1', blockedStart: ms(75), blockedEnd: ms(106) }] }],
-        policies: [{ code: 'veto', allows: ({ allocations }) =>
-          !allocations.some(l => l.resource === 'staff0' && l.startTime === iso(30)) }],
+        policies: {
+          booking: [{ code: 'veto', allows: ({ allocations }) =>
+            !allocations.some(l => l.resource === 'staff0' && l.startTime === iso(30)) }],
+        },
       })
       const { availability } = session()
       for (const guestCount of [2, 3]) {

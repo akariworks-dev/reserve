@@ -1,9 +1,9 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import type {
-  Busy, Catalog, Claim, CommandRecord, DeadLetter, DeliveryJob, DeliveryState,
+  Busy, Catalog, Claim, CommandRecord, CreationLine, CreationLock, DeadLetter, DeliveryJob, DeliveryState,
   LockedCatalog, Reader, ReservationEvent, Transaction,
 } from '@akariworks/reserve/storage'
-import { ReservationError } from '@akariworks/reserve/storage'
+import { indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
 
 type Query = ReturnType<typeof scoped>
 type Body<T> = { body: T }
@@ -56,20 +56,25 @@ export function reader(query: Query): SeriesReader & Reader {
 
 type Pending = Set<Promise<unknown>>
 
+export function track<R>(operation: Promise<R>, pending: Pending, host?: Pending, fail?: (cause: unknown) => void) {
+  pending.add(operation)
+  host?.add(operation)
+  const done = () => {
+    pending.delete(operation)
+    host?.delete(operation)
+  }
+  operation.then(done, cause => {
+    fail?.(cause)
+    done()
+  })
+  return operation
+}
+
 function guarded(query: Query, active: () => boolean, pending: Pending, host?: Pending) {
   function check() {
     if (!active()) throw new ReservationError('transaction_lost', 503)
   }
-  function watch<R>(operation: Promise<R>) {
-    pending.add(operation)
-    host?.add(operation)
-    const done = () => {
-      pending.delete(operation)
-      host?.delete(operation)
-    }
-    operation.then(done, done)
-    return operation
-  }
+  const watch = <R>(operation: Promise<R>) => track(operation, pending, host)
   const checked: Query = <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
     check()
     return watch(query<Row>(sql, ...args))
@@ -81,11 +86,11 @@ export function joinedReader(query: Query, active: () => boolean, pending: Pendi
   return reader(guarded(query, active, pending).query)
 }
 
-export function openWriter(query: Query, active: () => boolean, host?: Pending) {
+export function openWriter(query: Query, active: () => boolean, host?: Pending, singleCreate = false) {
   let closed = false
   const pending: Pending = new Set()
   return {
-    tx: writer(guarded(query, () => !closed && active(), pending, host)),
+    tx: writer(guarded(query, () => !closed && active(), pending, host), singleCreate),
     check() {
       if (pending.size) throw new ReservationError('transaction_lost', 503)
     },
@@ -96,7 +101,75 @@ export function openWriter(query: Query, active: () => boolean, host?: Pending) 
   }
 }
 
-function writer({ query, check, watch }: ReturnType<typeof guarded>): Transaction {
+// Fixed UTC buckets, independent of the appointment's display timezone.
+// A missing plan or an excessive number of locks selects the full row path.
+export function dayKeys(lines: readonly CreationLine[]) {
+  if (!lines?.length) return
+  const keys = new Set<string>()
+  for (const { resource, blockedStart: low, blockedEnd: high } of lines) {
+    if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high) || low >= high) return
+    const last = Math.floor((high - 1) / 86_400_000)
+    for (let day = Math.floor(low / 86_400_000); day <= last; day++) {
+      keys.add(JSON.stringify([resource, day]))
+      if (keys.size > 64) return
+    }
+  }
+  return [...keys].sort()
+}
+
+// Depend on all service locks before taking day locks. The count in the final
+// SELECT forces every key to be acquired before returning the locked catalog.
+const dayGate = `, locked_days AS MATERIALIZED (
+  SELECT pg_advisory_xact_lock(hashtextextended(
+    json_build_array('reserve_core.resource_days', $1::text, k)::text, 0))
+  FROM unnest($4::text[]) WITH ORDINALITY AS d(k,n)
+  WHERE (SELECT count(*) FROM locked_services) = cardinality($3)
+  ORDER BY n
+) SELECT * FROM locked_resources WHERE (SELECT count(*) FROM locked_days) = cardinality($4)`
+
+function writer({ query, check, watch }: ReturnType<typeof guarded>, singleCreate: boolean): Transaction {
+  let acquired = false
+  async function lock(resources: string[], services: string[], editing = false, days?: string[]) {
+    if (!resources.length && !services.length) return check()
+    // Never upgrade a shared resource lock inside a single-command checkout.
+    if (singleCreate && acquired) throw new ReservationError('transaction_lost', 503)
+    acquired = true
+    if (!editing && resources.length && services.length) {
+      // The count dependency forces every resource lock before the first
+      // service lock, regardless of the order in which UNION ALL is read.
+      // Occupancy needs its own READ COMMITTED snapshot after any wait.
+      const { rows } = await query<CatalogRow>(`WITH locked_resources AS (
+          SELECT kind, ref, body FROM reserve_core.catalog
+          WHERE scope=$1 AND kind='resources' AND ref=ANY($2::text[])
+          ORDER BY ref FOR ${days ? 'SHARE' : 'UPDATE'}
+        ), locked_services AS (
+          SELECT kind, ref, body FROM reserve_core.catalog
+          WHERE scope=$1 AND kind='services' AND ref=ANY($3::text[])
+            AND (SELECT count(*) FROM locked_resources)=cardinality($2)
+          ORDER BY ref FOR SHARE
+        )
+        ${days ? dayGate : 'SELECT * FROM locked_resources'} UNION ALL SELECT * FROM locked_services`,
+        resources, services, ...(days ? [days] : []))
+      if (rows.length !== resources.length + services.length)
+        throw new ReservationError('unknown_resource_or_service', 404)
+      const catalog: LockedCatalog = { resources: new Map(), services: new Map() }
+      for (const { kind, ref, body } of rows) {
+        if (kind === 'resources') catalog.resources.set(ref, body)
+        else catalog.services.set(ref, body)
+      }
+      return catalog
+    }
+    for (const [kind, ids] of [['resources', resources], ['services', services]] as const) {
+      if (!ids.length) continue
+      const mode = editing || kind === 'resources' ? 'UPDATE' : 'SHARE'
+      const result = await query(`SELECT ref FROM reserve_core.catalog
+        WHERE scope=$1 AND kind=$2 AND ref=ANY($3) ORDER BY ref FOR ${mode}`, kind, ids)
+      if (result.rowCount !== ids.length) throw new ReservationError('unknown_resource_or_service', 404)
+    }
+  }
+  const lockCreation: CreationLock = lines => {
+    return lock([...new Set(lines.map(l => l.resource))], [...new Set(lines.map(l => l.service))], false, dayKeys(lines))
+  }
   const tx: Transaction = {
     ...reader(query),
     async lockKey(kind, key) {
@@ -156,41 +229,7 @@ function writer({ query, check, watch }: ReturnType<typeof guarded>): Transactio
       await query(`SELECT pg_advisory_xact_lock(hashtextextended(
         json_build_array('reserve_core.commands', $1::text, $2::text, $3::text)::text, 0))`, principal, key)
     },
-    async lock(resources, services, editing = false) {
-      if (!resources.length && !services.length) return check()
-      if (!editing && resources.length && services.length) {
-        // The count dependency forces every resource lock before the first
-        // service lock, regardless of the order in which UNION ALL is read.
-        // Occupancy needs its own READ COMMITTED snapshot after any wait.
-        const { rows } = await query<CatalogRow>(`WITH locked_resources AS (
-            SELECT kind, ref, body FROM reserve_core.catalog
-            WHERE scope=$1 AND kind='resources' AND ref=ANY($2::text[])
-            ORDER BY ref FOR UPDATE
-          ), locked_services AS (
-            SELECT kind, ref, body FROM reserve_core.catalog
-            WHERE scope=$1 AND kind='services' AND ref=ANY($3::text[])
-              AND (SELECT count(*) FROM locked_resources)=cardinality($2)
-            ORDER BY ref FOR SHARE
-          )
-          SELECT * FROM locked_resources UNION ALL SELECT * FROM locked_services`,
-          resources, services)
-        if (rows.length !== resources.length + services.length)
-          throw new ReservationError('unknown_resource_or_service', 404)
-        const catalog: LockedCatalog = { resources: new Map(), services: new Map() }
-        for (const { kind, ref, body } of rows) {
-          if (kind === 'resources') catalog.resources.set(ref, body)
-          else catalog.services.set(ref, body)
-        }
-        return catalog
-      }
-      for (const [kind, ids] of [['resources', resources], ['services', services]] as const) {
-        if (!ids.length) continue
-        const mode = editing || kind === 'resources' ? 'UPDATE' : 'SHARE'
-        const result = await query(`SELECT ref FROM reserve_core.catalog
-          WHERE scope=$1 AND kind=$2 AND ref=ANY($3) ORDER BY ref FOR ${mode}`, kind, ids)
-        if (result.rowCount !== ids.length) throw new ReservationError('unknown_resource_or_service', 404)
-      }
-    },
+    lock: (resources, services, editing) => lock(resources, services, editing),
     async insertCatalog(kind, row) {
       const result = await query('INSERT INTO reserve_core.catalog VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
         kind, row.id, row)
@@ -237,9 +276,9 @@ function writer({ query, check, watch }: ReturnType<typeof guarded>): Transactio
             (s.body->>'expiresAt')::bigint
           FROM saved s CROSS JOIN LATERAL jsonb_to_recordset(s.body->'lines')
             AS line(resource text, "blockedStart" bigint, "blockedEnd" bigint, units bigint)
-          WHERE s.body->>'status' NOT IN ('cancelled', 'released')
+          WHERE $5::boolean
         )
-        SELECT 1 FROM saved`, claim.id, claim.revision, claim)
+        SELECT 1 FROM saved`, claim.id, claim.revision, claim, indexesCapacity(claim))
       if (!result.rowCount) throw new ReservationError('stale_revision', 409)
     },
     async enqueue(event) {
@@ -276,6 +315,7 @@ function writer({ query, check, watch }: ReturnType<typeof guarded>): Transactio
              (SELECT body FROM reserve_core.events WHERE scope=$1 AND event_id=$3) AS event`, key, eventId)
     return { state: row.state ?? undefined, event: row.event ?? undefined }
   }
+  if (singleCreate) Object.defineProperty(tx, 'lockCreation', { value: lockCreation })
   return Object.defineProperties(tx, {
     // Cover the gaps between the lock, head read and insert as well as each query.
     appendDeliveries: { value: (...args: Parameters<typeof appendDeliveries>) => watch(appendDeliveries(...args)) },

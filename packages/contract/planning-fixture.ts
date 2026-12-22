@@ -1,4 +1,4 @@
-import type { FindPlans } from '@akariworks/reserve'
+import type { FindPlans } from '@akariworks/reserve-contracts'
 import { catalog, query } from './fixtures.js'
 
 export const range = { from: query.range.from, to: '2032-02-04' }

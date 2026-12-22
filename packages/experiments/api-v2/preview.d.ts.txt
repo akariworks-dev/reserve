@@ -1,7 +1,0 @@
-import type { Reader } from '@akariworks/reserve/storage'
-import type { SeriesApi, SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
-import type { Settings } from './context.js'
-
-export declare function previewSeries(rule: SeriesRule): SeriesSlot[]
-export declare function previewAvailability(context: Settings & { storage: Reader },
-  input: Parameters<SeriesApi['preview']>[0]): ReturnType<SeriesApi['preview']>

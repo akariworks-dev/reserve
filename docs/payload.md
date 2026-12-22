@@ -36,6 +36,10 @@ Add the plugin to the host's plugins array. Implement `authorizeClinicMember` to
 
 The standard plugin registers seven hidden collections and 13 booking routes. Direct client CRUD is denied. Build admin views against authorized commands.
 
+Forward the SDK's `Content-Type: application/json` header in custom transports.
+Missing or unsupported types return 415. An unreadable JSON body returns
+400 `invalid_json`. See [HTTP errors and authorization order](../packages/integration.md#how-operations-run).
+
 ## Optional plugins
 
 - For [recurring bookings](./recurrence.md#payload-3-and-4), replace `reservationPlugin` with `reservationSeriesPlugin`. It includes the booking routes and adds eight routes and one private series collection.

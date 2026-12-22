@@ -1,16 +1,13 @@
+import { earliestStart, meetsNotice } from './domain/time.js'
 import { effectiveStatus } from './domain/claimStatus.js'
-import { requireThat, type NormalizedPlan, type Receipt } from '@akariworks/reserve-contracts'
-import type { BookingPolicy, Transition } from './extensions.js'
+import { requireThat } from '@akariworks/reserve-contracts'
+import type { PolicySet, Transition } from './extensions.js'
 import { HoldCutoffFailure, runPolicy } from './domain/bookingPolicies.js'
 import type { Allocation } from './plan.js'
+import { assertClaimState, type Claim, type ClaimState } from './domain/claim.js'
 
-export type Claim = Receipt & {
-  actor: string
-  lines: Allocation[]
-  plan?: NormalizedPlan
-  bindings?: { key: string; stepId: string }[]
-}
-export type ProposedState = Pick<Claim, 'status' | 'expiresAt' | 'lines'>
+export type { Claim } from './domain/claim.js'
+export type ProposedState = ClaimState & { lines: Allocation[] }
 export type Action = Transition | 'create' | 'hold'
 type Settings = {
   allowExpiredReschedule: boolean
@@ -20,7 +17,7 @@ type Settings = {
   pendingUntil: 'start' | 'end'
   holdMs: number
   pendingMs?: number
-  policies: readonly BookingPolicy[]
+  policies: Required<PolicySet>
 }
 
 export function requireTransition(
@@ -51,17 +48,16 @@ export function requireTransition(
         : 0
   if (notice) {
     requireThat(
-      claim.lines.every((line) => Date.parse(line.startTime) - now >= notice * 60000),
+      meetsNotice(earliestStart(claim.lines), now, notice),
       'notice_required',
       409,
     )
   }
 }
 
-function holdExpiry(lines: Allocation[], now: number, options: Settings) {
-  const first = Math.min(...lines.map((line) => Date.parse(line.startTime)))
+function holdExpiry(first: number, now: number, options: Settings) {
   let expiry = Math.min(now + options.holdMs, first + (options.pendingUntil === 'start' ? 0 : 1))
-  for (const { code, holdUntil } of options.policies) {
+  for (const { code, holdUntil } of options.policies.booking) {
     if (!holdUntil) continue
     const until = runPolicy(
       code,
@@ -76,14 +72,10 @@ function holdExpiry(lines: Allocation[], now: number, options: Settings) {
 
 function pendingExpiry(
   old: Claim | undefined,
-  lines: Allocation[],
+  start: number | null,
   now: number,
   options: Settings,
 ) {
-  const start =
-    options.pendingUntil === 'start'
-      ? Math.min(...lines.map((line) => Date.parse(line.startTime)))
-      : null
   if (options.pendingMs === undefined) return start
 
   // Moving an active pending booking must not renew its confirmation window.
@@ -103,6 +95,7 @@ export function nextState(
   lines: Allocation[],
   now: number,
   options: Settings,
+  firstStart = () => earliestStart(lines),
 ): ProposedState {
   const status =
     action === 'hold'
@@ -118,10 +111,12 @@ export function nextState(
               : 'pending'
   const expiresAt =
     status === 'held'
-      ? holdExpiry(lines, now, options)
+      ? holdExpiry(firstStart(), now, options)
       : status === 'pending'
-        ? pendingExpiry(old, lines, now, options)
+        ? pendingExpiry(old, options.pendingUntil === 'start' ? firstStart() : null, now, options)
         : null
   requireThat(expiresAt === null || expiresAt > now, 'pending_expired', 409)
-  return { status, expiresAt, lines }
+  const state = { status, expiresAt }
+  assertClaimState(state)
+  return { ...state, lines }
 }

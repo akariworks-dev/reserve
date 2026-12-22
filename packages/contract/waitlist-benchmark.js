@@ -40,7 +40,7 @@ async function race(round, kind, choice, count, [prefix, adapter]) {
   const scope = randomUUID()
   const storage = createPostgresStorage(pool, { scope })
   await createAdmin(storage).catalog.apply(catalog())
-  const reserve = joined ? { clock, rules: { pendingMs: 120000 } } : { clock }
+  const reserve = joined ? { clock, settings: { pendingMs: 120000 } } : { clock }
   const queue = adapter.createWaitlist({ pool, scope, reserve })
   const label = prefix + kind + ',' + count + ','
   const owners = Array.from({ length: count }, (_, i) => queue.forOwner('customer-' + i, i))
@@ -68,7 +68,7 @@ async function race(round, kind, choice, count, [prefix, adapter]) {
     }))
   assert.equal(results.filter(Boolean).length, 1)
   const winner = results.findIndex(Boolean)
-  if (joined) assert.equal(results[winner].booking.expiresAt, clock() + reserve.rules.pendingMs)
+  if (joined) assert.equal(results[winner].booking.expiresAt, clock() + reserve.settings.pendingMs)
   await concurrent(count, async () => {
     const replay = await measure(round, label + 'replay', () => accept('accept-' + winner))
     assert.deepEqual(replay, results[winner])

@@ -2,10 +2,21 @@
   "name": "@akariworks/reserve",
   "version": "1.10.0",
   "type": "module",
+  "engines": {
+    "node": ">=26.13.1"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./adapter": {
+      "types": "./dist/adapter.d.ts",
+      "default": "./dist/adapter.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
     },
     "./extensions": {
       "types": "./dist/extensions.d.ts",

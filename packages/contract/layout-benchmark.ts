@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { createReserveClient } from '@akariworks/reserve-sdk'
-import { importClaims, type HistoricalClaim } from '@akariworks/reserve'
+import { importClaims, type HistoricalClaim } from '@akariworks/reserve/admin'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock } from './fixtures.js'
 import { loopback } from './loopback.js'

@@ -1,15 +1,16 @@
 import { ValidationError, type Payload, type PayloadRequest, type Where } from 'payload'
 import type { Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
   Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
+import { indexesCapacity } from '@akariworks/reserve/storage'
 import type { Options } from './index.js'
 import type { waitlistJournal } from './waitlist-journal.js'
 import { seriesJournal } from './journal.js'
-import { type Guard, joinedStorage, session, transactions } from './request.js'
+import { type Guard, session, transactions } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
-import { ReservationError, validateCatalog } from '@akariworks/reserve'
+import { ReservationError } from '@akariworks/reserve'
 
 import { collectionNames } from './collections.js'
-import { createAdmin } from '@akariworks/reserve/admin'
+import { createAdmin, validateCatalog } from '@akariworks/reserve/admin'
 
 type Request = PayloadRequest | undefined
 type TransactionID = PayloadRequest['transactionID']
@@ -28,7 +29,6 @@ type SeriesRow = NonNullable<Awaited<ReturnType<SeriesRows['find']>>>
 
 const identity = (...parts: (string | number)[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 const equals = (value: string) => ({ equals: value })
-const active = (claim: Claim) => !['cancelled', 'released'].includes(claim.status)
 
 function collectionTable(db: Payload['db'], slug: string) {
   const key = slug.replaceAll('-', '_')
@@ -171,7 +171,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     if (layout === 'embedded') {
       const claims = await find<Doc<Claim>>(names.claims, overlaps, { body: true })
       return claims.flatMap(({ body }) =>
-        !excluded(body.id) && active(body) && (body.expiresAt === null || body.expiresAt > now)
+        !excluded(body.id) && indexesCapacity(body) && (body.expiresAt === null || body.expiresAt > now)
           ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
             .map(({ resource, blockedStart, blockedEnd, units }) =>
               ({ resource, blockedStart, blockedEnd, units, expiresAt: body.expiresAt }))
@@ -308,6 +308,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       return (await one<Doc<CommandRecord>>(names.commands, identity(scope, actor, key)))?.body
     },
     async save(body) {
+      const indexed = indexesCapacity(body)
       const ref = body.id
       const data = {
         ref, body, identity: identity(scope, ref), ownerRef: identity(body.actor),
@@ -321,10 +322,10 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
         if (previous?.body.revision !== body.revision - 1) throw new ReservationError('stale_revision', 409)
         await update(names.claims, previous.id, data)
         if (layout === 'indexed') {
-          await removeAllocations(ref, previous.body.lines.length)
+          await removeAllocations(ref, indexesCapacity(previous.body) ? previous.body.lines.length : 0)
         }
       }
-      if (layout === 'indexed' && active(body)) {
+      if (layout === 'indexed' && indexed) {
         for (const line of body.lines) {
           await create(names.allocations, {
             claimRef: ref, resourceRef: line.resource, low: line.blockedStart,
@@ -381,7 +382,7 @@ export function routeStorage(req: PayloadRequest) {
 }
 
 export function createPayloadStorage(payload: Payload, {
-  scope, layout = 'embedded', serialize = false, req: host, collectionPrefix,
+  scope, layout = 'embedded', serialize = false, onTransaction, req: host, collectionPrefix,
 }: Options & { scope: string; req?: PayloadRequest }, originalID?: TransactionID) {
   const names = collectionNames(collectionPrefix)
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
@@ -392,13 +393,13 @@ export function createPayloadStorage(payload: Payload, {
     // Every method on this object returns a promise. The guard preserves
     // each signature, but Object.entries erases the key-to-method mapping.
     return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)])) as unknown as Writer
-  }, originalID)
+  }, originalID, onTransaction)
   const { services, resources, busy, claim, ownerClaims } = reader
   const admin = createAdmin({ ...reader, transaction })
   return {
     joined: host !== undefined, services, resources, busy, claim, ownerClaims, transaction,
     seriesTransaction<T>(actor: string, readOnly: boolean, work: (journal: ReturnType<typeof seriesJournal>) => Promise<T>) {
-      return transaction(async tx => work(await tx.series(actor, joinedStorage(tx))), readOnly)
+      return transaction(async (tx, join) => work(await tx.series(actor, join())), readOnly)
     },
     setSchedules: (resourceId: string, schedules: Schedule[], revision: number) => admin.schedules.replace({ resourceId, schedules, revision }),
     syncCatalog: admin.catalog.apply,

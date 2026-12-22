@@ -5,7 +5,7 @@ import { observeOperation, type OperationDetails, type ReserveObserver } from '.
 import { executeCommand } from './write.js'
 import { findPlans } from './planner.js'
 import { check, evaluate, search } from './search.js'
-import type { Options, Reader, Storage } from './types.js'
+import type { Options, Reader, BookingStorage } from './types.js'
 
 // A keyed method must enter the command path. Queries only receive a Reader.
 type Implementation<Method> = Method extends (input: infer I) => infer R
@@ -38,7 +38,7 @@ const handlers = {
 } satisfies Registry
 
 export function bindOperations(
-  storage: Storage,
+  storage: BookingStorage,
   options: Options,
   observe?: ReserveObserver,
 ): Engine {
@@ -49,17 +49,20 @@ export function bindOperations(
       return storage.transaction(async (tx) => executeCommand(tx, options, prepare(), details))
     }
     const command = prepare()
+    if (storage.singleCreate && !command.autoAssign && (command.action === 'create' || command.action === 'hold')) {
+      return storage.singleCreate(tx => executeCommand(tx, options, command, details, tx.lockCreation?.bind(tx)))
+    }
     return storage.transaction((tx) => executeCommand(tx, options, command, details))
   })
 }
 
 export function dispatch(
-  storage: Reader & Pick<Storage, 'joined'>,
+  storage: Reader & Pick<BookingStorage, 'joined'>,
   options: Options,
   observe: ReserveObserver | undefined,
   write: (prepare: () => ReturnType<typeof parseCommand>, details?: OperationDetails) => Promise<Receipt>,
 ): Engine {
-  const diagnostics = observe ? [...options.policies, ...options.transitionPolicies] : []
+  const diagnostics = observe ? [...options.policies.booking, ...options.policies.transition] : []
   // The registry checks each signature before we bind the heterogeneous method table.
   return mapOperations(({ operation, validate }) => {
     const handler = handlers[operation]

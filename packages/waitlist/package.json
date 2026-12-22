@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@akariworks/reserve": "1.10.0",
-    "@types/pg": "^8.20.0",
     "@akariworks/reserve-contracts": "1.10.0",
     "@akariworks/reserve-postgres": "1.10.0",
     "@akariworks/reserve-webhooks": "1.10.0"
@@ -25,7 +24,16 @@
     "*.d.ts"
   ],
   "peerDependencies": {
-    "pg": "^8.0.0"
+    "pg": "^8.0.0",
+    "@types/pg": "^8.20.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    },
+    "@types/pg": {
+      "optional": true
+    }
   },
   "description": "Transactional waitlists and time-limited offers for Reserve.",
   "homepage": "https://akariworks.dev/reserve/",

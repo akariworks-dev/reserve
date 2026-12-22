@@ -3,6 +3,34 @@ import type { DurationType } from './model.js'
 import { addMinutes, type Interval } from '../utilities/slotUtils.js'
 import { endOfDayInTimezone } from '../utilities/timezoneUtils.js'
 
+export function meetsNotice(start: number, now: number, minutes: number) {
+  return minutes === 0 || start - now >= minutes * 60_000
+}
+
+// Expansion emits adjacent rows for each group and its required pools.
+// Stored rows can be in any order, with or without step IDs.
+export function earliestStart(rows: readonly { startTime: string }[], epoch = Date.parse) {
+  let first = Infinity
+  let previous: string | undefined
+  for (const { startTime } of rows) {
+    if (previous === undefined || startTime !== previous) first = Math.min(first, epoch(startTime))
+    previous = startTime
+  }
+  return first
+}
+
+// Scope to one decision. Only ISO endpoints are shared, never the decision clock.
+export function visitEpoch() {
+  const times = new Map<string, number>()
+  return (iso: string) => {
+    const cached = times.get(iso)
+    if (cached !== undefined) return cached
+    const value = Date.parse(iso)
+    times.set(iso, value)
+    return value
+  }
+}
+
 // Searches advertise the minimum flexible duration. Exact visits supply their own end.
 export function computeEndTime(
   start: Date, type: DurationType, duration: number, timeZone: string, end?: Date,

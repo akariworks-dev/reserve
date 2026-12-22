@@ -135,12 +135,12 @@ async function rehearse() {
     })
     assert.deepEqual(await snapshot(destination), original)
     for (const expected of [1, 1, 0]) {
-      const report = await restored.drainOutbox({ scope })
+      const report = await restored.outbox.drainOutbox({ scope })
       assert.deepEqual(report.failures, [])
       assert.equal(report.delivered, expected)
     }
     assert.deepEqual(deliveries, [1, 2])
-    assert.equal((await restored.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+    assert.equal((await restored.outbox.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
     assert.deepEqual(await snapshot(source), original)
     console.log(
       'Restored six tables, replayed two receipts, protected capacity and delivered both revisions in order.',

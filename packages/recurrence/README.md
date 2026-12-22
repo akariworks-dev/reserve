@@ -6,6 +6,36 @@
 npm install --save-exact @akariworks/reserve@1.10.0 @akariworks/reserve-recurrence@1.10.0 @akariworks/reserve-postgres@1.10.0 pg@8
 ```
 
+## Series previews on the 2.0 branch
+
+Pass trusted `requestPolicies` to native previews and writes to run them
+after host and plugin policies. Each visit checks the booking window and
+calendar freshness at its own decision time. After saving the creation
+journal the writer checks visit starts and pending expiry again. It does
+not rerun every policy or refresh calendars at commit. Batch cancellations
+and moves recheck their notice deadlines after the last write.
+
+Use Node 26.13.1 or later with native Temporal. Move both read-only
+helpers from the package root to the preview entry point.
+
+```ts
+import { previewSeries, previewAvailability } from '@akariworks/reserve-recurrence/preview'
+
+const slots = previewSeries(input.rule)
+const result = await previewAvailability({ actor, storage }, input)
+```
+
+`previewSeries` expands a rule without storage. `previewAvailability`
+accepts a `PreviewContext` with a scoped `Reader`. It checks the proposed
+visits without reserving capacity. The host chooses the actor and storage.
+The result can become stale before the booking transaction.
+
+No PostgreSQL driver or Node declarations are needed for this import.
+The package still installs the Reserve PostgreSQL adapter for native
+operations. Those operations, including previews of changes to persisted
+series, stay at the package root. Install `pg@8` for native PostgreSQL
+and `@types/pg@^8.20.0` for TypeScript.
+
 ## Payload
 
 For Payload 3 or 4, use `reservationSeriesPlugin` from `@akariworks/reserve-payload/series` with matching package versions. It exposes the same eight operations and stores series in the CMS database. The `@akariworks/reserve-recurrence/adapter` entry point supplies the shared operations for transactional adapters. Each adapter must bind the journal and booking store to one transaction and serialize competing writes before checking for retries.

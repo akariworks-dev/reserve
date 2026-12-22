@@ -5,14 +5,15 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
-import { cancellationWindow, createReserve, requireCalendar, rescheduleWindow } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { createSeriesClient, ReserveApiError } from '@akariworks/reserve-sdk/series'
+import { previewAvailability } from '@akariworks/reserve-recurrence/preview'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import {
   cancelSeries, changeOccurrence, createSeries, getSeries, installSeries, previewCancellation,
-  previewSeriesMove, rescheduleSeries, createSeriesHandler, previewAvailability,
+  previewSeriesMove, rescheduleSeries, createSeriesHandler,
 } from '@akariworks/reserve-recurrence'
 
 const url = process.env.RESERVE_TEST_PG
@@ -66,13 +67,13 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('single occurrence moves recheck pending expiry after the booking write', async () => {
     const { ctx, counts } = await setup()
-    const rules = { pendingMs: 1000 }
-    const { seriesId } = await createSeries({ ...ctx, rules }, input)
+    const settings = { pendingMs: 1000 }
+    const { seriesId } = await createSeries({ ...ctx, settings }, input)
     const before = await counts()
     const command = { seriesId, key: 'move', index: 1, revision: 1, bookingRevision: 1,
       action: 'reschedule', startTime: '2032-01-06T11:00:00Z' }
     let now = clock()
-    const options = { ...ctx, rules, clock: () => now, observe(event) {
+    const options = { ...ctx, settings, clock: () => now, observe(event) {
       if (event.operation === 'bookings.reschedule') now = clock() + 1000
     } }
     await assert.rejects(changeOccurrence(options, command),
@@ -81,23 +82,25 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const series = await getSeries(ctx, { seriesId })
     assert.equal(series.revision, 1)
     assert.equal(series.occurrences[1].booking.revision, 1)
-    const result = await changeOccurrence({ ...ctx, rules, clock: () => clock() + 999 }, command)
+    const result = await changeOccurrence({ ...ctx, settings, clock: () => clock() + 999 }, command)
     assert.equal(result.receipt.expiresAt, clock() + 1000)
     assert.deepEqual(await changeOccurrence(options, command), result)
   })
 
   await t.test('a pending deadline crossed during a batch move invalidates preview and commit', async () => {
     const { ctx, counts } = await setup()
-    const rules = { pendingMs: 1000, maxActivePerOwner: 3 }
-    const { seriesId, occurrences } = await createSeries({ ...ctx, rules }, input)
+    const config = { settings: { pendingMs: 1000 }, constraints: { maxActivePerOwner: 3 } }
+    const { seriesId, occurrences } = await createSeries({ ...ctx, ...config }, input)
     const before = await counts()
     let now = clock()
-    const options = { ...ctx, rules, clock: () => now, transitionPolicies: [{
-      code: 'late_move', actions: ['reschedule'], allows: ({ claim }) => {
-        if (claim.id === occurrences.at(-1).receipt.id) now += 1000
-        return true
-      },
-    }] }
+    const options = { ...ctx, ...config, clock: () => now, policies: {
+      transition: [{
+        code: 'late_move', actions: ['reschedule'], allows: ({ claim }) => {
+          if (claim.id === occurrences.at(-1).receipt.id) now += 1000
+          return true
+        },
+      }],
+    } }
     const move = { seriesId, shift: { time: '11:00' } }
     const preview = await previewSeriesMove(options, move)
     assert.equal(preview.available, false)
@@ -107,15 +110,15 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     await assert.rejects(rescheduleSeries(options, command), { code: 'pending_expired', occurrence: 0 })
     assert.deepEqual(await counts(), before)
     assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
-    const timely = { ...ctx, rules, clock: () => clock() + 999 }
+    const timely = { ...ctx, ...config, clock: () => clock() + 999 }
     const result = await rescheduleSeries(timely, command)
     assert.deepEqual(result.occurrences.map(o => o.receipt.expiresAt), Array(3).fill(clock() + 1000))
     assert.deepEqual(await rescheduleSeries(options, command), result)
   })
 
-  async function expireDuringCheckout(ctx, counts, rules, advance) {
+  async function expireDuringCheckout(ctx, counts, settings, advance) {
     let now = clock()
-    const options = { ...ctx, rules, clock: () => now, observe(event) {
+    const options = { ...ctx, settings, clock: () => now, observe(event) {
       if (event.operation === 'bookings.create') now = advance(now)
     } }
     await assert.rejects(createSeries(options, input), { code: 'past', occurrence: 0 })
@@ -125,9 +128,9 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('short pending timeout cannot leave a partially expired series at commit', async () => {
     const { ctx, counts } = await setup()
-    const rules = { pendingMs: 1000 }
-    await expireDuringCheckout(ctx, counts, rules, now => now + 500)
-    const created = await createSeries({ ...ctx, rules }, input)
+    const settings = { pendingMs: 1000 }
+    await expireDuringCheckout(ctx, counts, settings, now => now + 500)
+    const created = await createSeries({ ...ctx, settings }, input)
     assert.deepEqual(created.occurrences.map(o => o.receipt.expiresAt), Array(3).fill(clock() + 1000))
   })
 
@@ -150,22 +153,25 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       const command = { ...preview.command, key: 'batch' }
       const deadline = Date.parse(stage.startTime) - 3600000
       let now = deadline
-      const window = moving ? rescheduleWindow : cancellationWindow
-      const plugins = [window({ hours: 1 }), { name: 'clinic', transitionPolicies: [{
-        code: 'advance_clock', actions: [action], allows: ({ claim }) => {
-          if (claim.id === occurrences.at(-1).receipt.id) {
-            now = deadline + 1
-            // Replacing the host configuration must not relax the in-flight deadline.
-            plugins[0] = window({ hours: 0 })
-          }
-          return true
-        },
-      }] }]
+      const field = moving ? 'rescheduleNoticeMinutes' : 'cancellationNoticeMinutes'
+      const notice = minutes => ({ name: 'notice', constraints: { [field]: minutes } })
+      const plugins = [notice(60), { name: 'clinic', policies: {
+        transition: [{
+          code: 'advance_clock', actions: [action], allows: ({ claim }) => {
+            if (claim.id === occurrences.at(-1).receipt.id) {
+              now = deadline + 1
+              // Replacing the host configuration must not relax the in-flight deadline.
+              plugins[0] = notice(0)
+            }
+            return true
+          },
+        }],
+      } }]
       const run = moving ? rescheduleSeries : cancelSeries
       await assert.rejects(run({ ...ctx, plugins, clock: () => now }, command), { code: 'notice_required' })
       assert.deepEqual(await counts(), before)
       assert.equal((await getSeries(ctx, { seriesId })).revision, 1)
-      plugins[0] = window({ hours: 1 })
+      plugins[0] = notice(60)
       const result = await run({ ...ctx, plugins, clock: () => deadline }, command)
       assert.equal(result.revision, 2)
     })
@@ -185,13 +191,15 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     ]) {
       let now = source - 2 * 86400000
       const options = { ...ctx, clock: () => now, plugins: [
-        rescheduleWindow({ hours }),
-        { name: 'clinic', transitionPolicies: [{
-          code: 'late_read', actions: ['reschedule'], allows: ({ claim }) => {
-            if (claim.id === occurrences[2].receipt.id) now = finish
-            return true
-          },
-        }] },
+        { name: 'move', constraints: { rescheduleNoticeMinutes: hours * 60 } },
+        { name: 'clinic', policies: {
+          transition: [{
+            code: 'late_read', actions: ['reschedule'], allows: ({ claim }) => {
+              if (claim.id === occurrences[2].receipt.id) now = finish
+              return true
+            },
+          }],
+        } },
       ] }
       const shift = { time: '10:00', days }
       const result = await previewSeriesMove(options, { seriesId, fromIndex: 1, shift })
@@ -245,11 +253,11 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('owner quota and missing provider coverage abort all writes', async () => {
     const { ctx, counts } = await setup()
-    await assert.rejects(createSeries({ ...ctx, rules: { maxActivePerOwner: 2 } }, input),
+    await assert.rejects(createSeries({ ...ctx, constraints: { maxActivePerOwner: 2 } }, input),
       { code: 'owner_limit', occurrence: 2 })
     const source = { code: 'calendar', version: 'v1', maxAgeMs: 1000, asOf: clock(), intervals: [],
       coverage: { from: Date.parse(rule.first), to: Date.parse('2032-01-07') } }
-    await assert.rejects(createSeries({ ...ctx, plugins: [requireCalendar(source)], providers: [source] }, input),
+    await assert.rejects(createSeries({ ...ctx, constraints: { requiredCalendars: [{ code: source.code, maxAgeMs: source.maxAgeMs }] }, providers: [source] }, input),
       { code: 'calendar_unavailable', occurrence: 2 })
     assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
   })
@@ -413,9 +421,11 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const { seriesId, occurrences } = await createSeries(ctx, input)
     const { command } = await previewCancellation(ctx, { seriesId })
     const request = { ...command, key: 'all' }
-    const plugins = [{ name: 'clinic', transitionPolicies: [{
-      code: 'protected', actions: ['cancel'], allows: ({ claim }) => claim.id !== occurrences[2].receipt.id,
-    }] }]
+    const plugins = [{ name: 'clinic', policies: {
+      transition: [{
+        code: 'protected', actions: ['cancel'], allows: ({ claim }) => claim.id !== occurrences[2].receipt.id,
+      }],
+    } }]
     const before = await counts()
     await assert.rejects(cancelSeries({ ...ctx, plugins }, request), { code: 'transition_denied', occurrence: 2 })
     assert.deepEqual(await counts(), before)
@@ -463,12 +473,14 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const { command } = await previewCancellation(ctx, { seriesId })
     const before = await counts()
     let now = clock()
-    const plugins = [{ name: 'clinic', transitionPolicies: [{
-      code: 'advance_clock', actions: ['cancel'], allows: ({ claim }) => {
-        if (claim.id === occurrences[2].receipt.id) now = Date.parse(stage.startTime)
-        return true
-      },
-    }] }]
+    const plugins = [{ name: 'clinic', policies: {
+      transition: [{
+        code: 'advance_clock', actions: ['cancel'], allows: ({ claim }) => {
+          if (claim.id === occurrences[2].receipt.id) now = Date.parse(stage.startTime)
+          return true
+        },
+      }],
+    } }]
     await assert.rejects(cancelSeries({ ...ctx, clock: () => now, plugins }, { ...command, key: 'all' }),
       { code: 'stale_revision' })
     assert.deepEqual(await counts(), before)
@@ -636,7 +648,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     const source = { code: 'calendar', version: 'v1', maxAgeMs: 1000, asOf: clock(), coverage: 'complete',
       intervals: [{ resource: 'pool', blockedStart: Date.parse('2032-01-06T11:00Z'),
         blockedEnd: Date.parse('2032-01-06T12:00Z') }] }
-    const options = { ...ctx, plugins: [requireCalendar(source)], providers: [source] }
+    const options = { ...ctx, constraints: { requiredCalendars: [{ code: source.code, maxAgeMs: source.maxAgeMs }] }, providers: [source] }
     const move = { seriesId, shift: { time: '11:00' } }
     const before = await counts()
     const blocked = await previewSeriesMove(options, move)
@@ -803,7 +815,7 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       })),
     }] })
     for (const expected of [6, 6, 6, 0]) {
-      assert.deepEqual(await worker.drainOutbox({ scope: ctx.scope }), { delivered: expected, skipped: 0, failures: [] })
+      assert.deepEqual(await worker.outbox.drainOutbox({ scope: ctx.scope }), { delivered: expected, skipped: 0, failures: [] })
     }
     for (const name of options.outbox) {
       for (const { receipt } of occurrences) {

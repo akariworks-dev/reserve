@@ -1,4 +1,5 @@
-import type { PlanRequirement, Search } from '@akariworks/reserve-contracts'
+import type { CompiledDefinition } from './definitions.js'
+import type { NormalizedPlan, PlanRequirement, Search } from '@akariworks/reserve-contracts'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
 
@@ -119,4 +120,16 @@ export function requirements(steps: PlanRequirement[]) {
       },
     }
   })
+}
+
+export function matchesSteps(
+  definition: Pick<CompiledDefinition, 'graph' | 'accepts' | 'fits'>,
+  plan: NormalizedPlan,
+  times: readonly { start: number; end: number }[],
+): boolean {
+  return plan.steps.length === definition.graph.length && times.length === plan.steps.length &&
+    plan.steps.every((step, i) =>
+      definition.accepts(i, step.serviceId, step.resourceIds) &&
+      definition.fits(i, times[i].start, times[i].end, times),
+    )
 }

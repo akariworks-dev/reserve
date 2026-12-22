@@ -56,7 +56,7 @@ try {
     assert.deepEqual(await store.busy(['staff0'], now, Date.parse('2032-01-06T00:00Z'), now), [])
     await reserve.forRequest(context).bookings.create(input)
     await counts(1)
-    await reserve.drainOutbox!({ scope })
+    await reserve.outbox.drainOutbox!({ scope })
     assert.fail('Expected a delivery')
   } else {
     assert.equal(phase, 'recover')
@@ -66,11 +66,11 @@ try {
     assert.ok(saved)
     assert.deepEqual(await reserve.forRequest(context).bookings.create(input), saved.receipt)
     now += 99
-    assert.equal((await reserve.drainOutbox!({ scope })).delivered, 0)
+    assert.equal((await reserve.outbox.drainOutbox!({ scope })).delivered, 0)
     now++
-    assert.equal((await reserve.drainOutbox!({ scope })).delivered, 1)
+    assert.equal((await reserve.outbox.drainOutbox!({ scope })).delivered, 1)
     assert.deepEqual(attempts, [delivered])
-    assert.equal((await reserve.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+    assert.equal((await reserve.outbox.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
     await counts(1)
     console.log('Rollback, receipt replay, lease boundary and stable delivery ID verified')
   }

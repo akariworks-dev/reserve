@@ -1,10 +1,10 @@
-// Copied into the isolated consumer. Resolve 1.x only through the supplied checkout.
+// Copied into the isolated consumer. Compare the archives with the supplied workspace build.
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import * as host from '@akariworks/reserve'
-import { bookingWindow } from '@akariworks/reserve/booking-window'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
 import { exerciseOperations } from './contract/operation-scenario.js'
 import { catalog, clock } from './contract/fixtures.js'
@@ -12,15 +12,16 @@ import { catalog, clock } from './contract/fixtures.js'
 const baseline = path => import(pathToFileURL(join(process.argv[2], path)))
 const old = await baseline('engine/dist/index.js')
 const oldTesting = await baseline('testing/index.js')
-const oldWindow = await baseline('plugin-booking-window/dist/index.js')
+const oldWindow = await baseline('engine/dist/extensions.js')
 async function scenario(createReserve, storage, window) {
   let seq = 0
   const store = storage(catalog())
   const delivered = []
   const reserve = createReserve({
     clock, storage: () => store, newId: () => 'id-' + ++seq,
-    rules: { pendingMs: 120000 }, outbox: ['audit'],
-    plugins: [window({ minimumNoticeMinutes: 30 }), {
+    settings: { pendingMs: 120000 }, outbox: ['audit'],
+    policies: { booking: [window({ minimumNoticeMinutes: 30 })] },
+    plugins: [{
       name: 'journal', consumers: [{ name: 'audit', deliver(event) { delivered.push(event) } }],
     }],
   })
@@ -33,7 +34,7 @@ async function scenario(createReserve, storage, window) {
     if (action) assert.deepEqual(await api[group][method](input), result)
     return result
   })
-  const worker = reserve.outbox ?? reserve
+  const worker = reserve.outbox
   for (let i = 0; i < 10; i++) {
     const report = await worker.drainOutbox({ scope: 'clinic' })
     assert.deepEqual(report.failures, [])
@@ -42,8 +43,8 @@ async function scenario(createReserve, storage, window) {
   assert.equal(delivered.length, 8)
   return { results, delivered, journal: store.inspect() }
 }
-assert.deepEqual(await scenario(host.createReserve, memoryStorage, bookingWindow),
-  await scenario(old.createReserve, oldTesting.memoryStorage, oldWindow.bookingWindow))
+assert.deepEqual(await scenario(host.createReserve, memoryStorage, bookingWindowPolicy),
+  await scenario(old.createReserve, oldTesting.memoryStorage, oldWindow.bookingWindowPolicy))
 await verifyStorage(memoryStorage({ services: [], resources: [] }))
 const scope = new URL('./node_modules/@akariworks/', import.meta.url)
 const entries = new Map()
@@ -79,7 +80,7 @@ for (const [path, { runtime, file }] of entries) {
   if (path === '@akariworks/reserve') {
     assert.deepEqual(Object.keys(runtime), ['ConfigurationError', 'ReservationError', 'createReserve'])
     assert.deepEqual(types.sort(), ['BookingDefinition', 'CalendarSnapshot', 'Host', 'RequestContext',
-      'ReserveObservation', 'ReserveObserver', 'ReserveOptions', 'Rules'])
+      'ReserveObservation', 'ReserveObserver', 'ReserveOptions', 'Settings'])
   }
   runtimeNames += Object.keys(runtime).length
   typeNames += types.length

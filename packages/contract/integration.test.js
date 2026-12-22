@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, importClaims } from '@akariworks/reserve'
+import { importClaims } from '@akariworks/reserve/admin'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
 
@@ -66,8 +67,8 @@ test('grid starts at the intersection and applies to checks, holds, moves and co
 })
 
 test('custom grid and notBefore filter before the first and summary projections', async () => {
-  const api = createReservationEngine({ storage: memoryStorage(catalog()), actor: 'a', clock, slotStepMinutes: 20,
-    policies: [{ code: 'salon', allows: ({ allocations }) => allocations.every(a => a.startTime >= at('11:00')) }] })
+  const api = createReservationEngine({ storage: memoryStorage(catalog()), actor: 'a', clock, settings: { slotStepMinutes: 20 },
+    policies: { booking: [{ code: 'salon', allows: ({ allocations }) => allocations.every(a => a.startTime >= at('11:00')) }] } })
   assert.equal((await api.availability.search({ ...query, projection: 'first' }))[0].startTime, at('11:00'))
   const range = { ...query, notBefore: at('15:21') }
   const [day] = await api.availability.search({ ...range, projection: 'summary' })
@@ -78,15 +79,17 @@ test('custom grid and notBefore filter before the first and summary projections'
 
 test('expired pending claims cannot move by default and transition vetoes see the locked claim', async () => {
   let now = clock()
-  const options = { storage: memoryStorage(catalog()), clock: () => now, actor: 'a', pendingUntil: 'start' }
+  const options = { storage: memoryStorage(catalog()), clock: () => now, actor: 'a', settings: { pendingUntil: 'start' } }
   const e = createReservationEngine(options)
   const { id, revision } = await e.bookings.create(command('new', at('09:00')))
   now = Date.parse(at('09:01'))
   const move = { id, revision, ...command('move', at('11:00')) }
   await assert.rejects(e.bookings.reschedule(move), { code: 'pending_expired' })
   const staff = createReservationEngine({ ...options, allowExpiredReschedule: true,
-    transitionPolicies: [({ claim, action, nowMs }) =>
-      action === 'reschedule' && claim.revision === revision && nowMs === now] })
+    policies: {
+      transition: [{ code: 'move_only', allows: ({ claim, action, nowMs }) =>
+        action === 'reschedule' && claim.revision === revision && nowMs === now }],
+    } })
   await assert.rejects(staff.bookings.cancel({ id, revision, key: 'x' }), { code: 'transition_denied' })
   const next = await staff.bookings.reschedule(move)
   assert.equal(next.revision, 2)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, validateCatalog, validateSchedules } from '@akariworks/reserve'
+import { validateCatalog, validateSchedules } from '@akariworks/reserve/admin'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
@@ -22,7 +23,7 @@ test('every flexible stage requires its own end and duplicates never depend on p
 test('flexible visits include both duration limits and reject a one-millisecond overrun', async () => {
   const seed = catalog()
   Object.assign(seed.services[0], { durationType: 'flexible', duration: 30 })
-  const api = createReservationEngine({ storage: memoryStorage(seed), actor: 'owner', clock, maxFlexibleDuration: 60 })
+  const api = createReservationEngine({ storage: memoryStorage(seed), actor: 'owner', clock, settings: { maxFlexibleDuration: 60 } })
   const check = (ms) => api.availability.check({
     serviceId: 'visit', resourceIds: ['staff0'], startTime: stage.startTime,
     endTime: new Date(Date.parse(stage.startTime) + ms).toISOString(),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ConfigurationError, createReserve, createReserveFactory } from '@akariworks/reserve'
+import { ConfigurationError, createReserve } from '@akariworks/reserve'
+import { createReserveFactory } from '@akariworks/reserve/adapter'
 import { definePlugin, PermanentDeliveryError } from '@akariworks/reserve/extensions'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
@@ -27,7 +28,7 @@ test('failed or asynchronous cutoffs roll back and report the policy without lea
       clock,
       storage: () => store,
       observe: (event) => observations.push(event),
-      plugins: [{ name: 'clinic', policies: [{ ...policy, holdUntil }] }],
+      plugins: [{ name: 'clinic', policies: { booking: [{ ...policy, holdUntil }] } }],
     })
     await assert.rejects(reserve.forRequest(identity).holds.create(hold), {
       code: 'invalid_hold_cutoff',
@@ -40,7 +41,7 @@ test('failed or asynchronous cutoffs roll back and report the policy without lea
     const retry = createReserve({
       clock,
       storage: () => store,
-      policies: [{ ...policy, holdUntil: () => clock() + 5 }],
+      policies: { booking: [{ ...policy, holdUntil: () => clock() + 5 }] },
     })
     assert.equal((await retry.forRequest(identity).holds.create(hold)).expiresAt, clock() + 5)
   }
@@ -49,13 +50,13 @@ test('failed or asynchronous cutoffs roll back and report the policy without lea
 test('configuration errors preserve plugin, list and field positions before binding storage', () => {
   for (const [plugin, field, code = 'unknown_field'] of [
     [{ polices: [] }, 'polices'],
-    [{ policies: [policy, { ...policy, holdUntill() {} }] }, 'policies[1].holdUntill'],
-    [{ policies: [null] }, 'policies[0]', 'invalid_input'],
-    [{ policies: [policy, policy] }, 'policies[1].code', 'non_unique_policy_code'],
-    [{ transitionPolicies: [{ ...policy, action: ['cancel'] }] }, 'transitionPolicies[0].action'],
+    [{ policies: { booking: [policy, { ...policy, holdUntill() {} }] } }, 'policies.booking[1].holdUntill'],
+    [{ policies: { booking: [null] } }, 'policies.booking[0]', 'invalid_input'],
+    [{ policies: { booking: [policy, policy] } }, 'policies.booking[1].code', 'non_unique_policy_code'],
+    [{ policies: { transition: [{ ...policy, action: ['cancel'] }] } }, 'policies.transition[0].action'],
     [
-      { transitionPolicies: [{ ...policy, actions: ['cancel', 'create'] }] },
-      'transitionPolicies[0].actions[1]',
+      { policies: { transition: [{ ...policy, actions: ['cancel', 'create'] }] } },
+      'policies.transition[0].actions[1]',
       'invalid_transition_action',
     ],
     [{ consumers: [{ name: 'crm', deliver() {}, retrys: 3 }] }, 'consumers[0].retrys'],
@@ -72,27 +73,27 @@ test('configuration errors preserve plugin, list and field positions before bind
         error.path === 'plugins[1].' + field,
     )
   }
-  const policies = [{ ...policy, holdUntill() {} }]
-  assert.throws(() => createReserveFactory({ policies }), { path: 'policies[0].holdUntill' })
+  const policies = { booking: [{ ...policy, holdUntill() {} }] }
+  assert.throws(() => createReserveFactory({ policies }), { path: 'policies.booking[0].holdUntill' })
   const reserve = createReserve({ storage: () => memoryStorage(catalog()) })
   assert.throws(() => reserve.forRequest({ ...identity, policies }), {
-    path: 'policies[0].holdUntill',
+    path: 'policies.booking[0].holdUntill',
   })
 })
 
 test('definePlugin validates a single declaration and the host checks the merged registry', () => {
   assert.throws(
-    () => definePlugin({ name: 'clinic', policies: [{ ...policy, holdUntill() {} }] }),
+    () => definePlugin({ name: 'clinic', policies: { booking: [{ ...policy, holdUntill() {} }] } }),
     {
       code: 'unknown_field',
-      path: 'plugins[0].policies[0].holdUntill',
+      path: 'plugins[0].policies.booking[0].holdUntill',
     },
   )
-  const one = definePlugin({ name: 'one', policies: [policy] })
-  const two = definePlugin({ name: 'two', transitionPolicies: [policy] })
+  const one = definePlugin({ name: 'one', policies: { booking: [policy] } })
+  const two = definePlugin({ name: 'two', policies: { transition: [policy] } })
   assert.throws(() => createReserveFactory({ plugins: [one, two] }), {
     code: 'invalid_transition_policy',
-    path: 'plugins[1].transitionPolicies[0].code',
+    path: 'plugins[1].policies.transition[0].code',
   })
   const consumer = {
     name: 'crm',
@@ -125,6 +126,7 @@ test('transition policies only receive the reservation snapshot and never adapte
             if (!claim) return
             claim.adapterPrivate = 'internal'
             claim.lines[0].adapterPrivate = 'internal'
+            claim.lines[0].startMs = claim.lines[0].endMs = -1
             claim.plan.steps[0].adapterPrivate = 'internal'
             return claim
           },
@@ -134,22 +136,28 @@ test('transition policies only receive the reservation snapshot and never adapte
   let checked = false
   const plugin = definePlugin({
     name: 'clinic',
-    transitionPolicies: [
-      {
-        code: 'cancel',
-        actions: ['cancel'],
-        allows({ claim, proposed }) {
-          for (const item of [claim, claim.lines[0], claim.plan.steps[0], proposed.lines[0]]) {
-            assert.equal('adapterPrivate' in item, false)
-          }
-          assert.equal(claim.actor, identity.principal)
-          assert.equal(claim.plan.steps[0].resourceIds[0], stage.resource)
-          assert.equal(proposed.status, 'cancelled')
-          checked = true
-          return true
+    policies: {
+      transition: [
+        {
+          code: 'cancel',
+          actions: ['cancel'],
+          allows({ claim, proposed }) {
+            for (const item of [claim, claim.lines[0], claim.plan.steps[0], proposed.lines[0]]) {
+              assert.equal('adapterPrivate' in item, false)
+            }
+            for (const line of [claim.lines[0], proposed.lines[0]]) {
+              assert.equal(line.startMs, Date.parse(line.startTime))
+              assert.equal(line.endMs, Date.parse(line.endTime))
+            }
+            assert.equal(claim.actor, identity.principal)
+            assert.equal(claim.plan.steps[0].resourceIds[0], stage.resource)
+            assert.equal(proposed.status, 'cancelled')
+            checked = true
+            return true
+          },
         },
-      },
-    ],
+      ],
+    },
   })
   const { bookings } = createReserve({ clock, storage, plugins: [plugin] }).forRequest(identity)
   const { id, revision } = await bookings.create(hold)

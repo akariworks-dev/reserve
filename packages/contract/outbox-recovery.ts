@@ -30,11 +30,11 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
         },
       }] }],
     })
-    return worker.drainOutbox!({ scope })
+    return worker.outbox.drainOutbox!({ scope })
   }
   async function check(pending: number, blocked: number, leased: number, due: number) {
     const reader = createReserve({ storage: () => second, clock: config.clock })
-    const stats = await reader.inspectOutbox({ scope, consumer: 'mail' })
+    const stats = await reader.outbox.inspectOutbox({ scope, consumer: 'mail' })
     assert.deepEqual([stats.pending, stats.blocked, stats.leased, stats.due], [pending, blocked, leased, due])
   }
 
@@ -106,16 +106,16 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
   assert.equal(attempts[2][1], attempts[3][1])
   assert.equal(new Set(attempts.map(([, key]) => key)).size, 3)
 
-  const stats = await writer.inspectOutbox(queue)
+  const stats = await writer.outbox.inspectOutbox(queue)
   assert.deepEqual([stats.pending, stats.dead, stats.blocked, stats.due], [3, 1, 2, 0])
   assert.deepEqual(await pollAudit(), empty)
-  const [letter] = await writer.listDeadLetters(queue)
+  const [letter] = await writer.outbox.listDeadLetters(queue)
   assert.equal(letter.eventId, failed.failures[0].eventId)
-  await writer.resumeDelivery({ scope, ...letter })
+  await writer.outbox.resumeDelivery({ scope, ...letter })
   for (let i = 0; i < 3; i++)
     assert.deepEqual(await pollAudit(), { ...empty, delivered: 1 })
   assert.deepEqual(audit.map(([revision]) => revision), [1, 1, 2, 3])
   assert.equal(audit[0][1], audit[1][1])
   assert.equal(new Set([...attempts, ...audit].map(([, key]) => key)).size, 6)
-  assert.equal((await writer.inspectOutbox(queue)).pending, 0)
+  assert.equal((await writer.outbox.inspectOutbox(queue)).pending, 0)
 }

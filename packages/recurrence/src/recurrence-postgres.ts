@@ -1,5 +1,5 @@
 import { postgresBatch } from './postgres-batch.js'
-import { withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { requirePostgresCommit, withPostgresScope } from '@akariworks/reserve-postgres'
 import type { Pool } from 'pg'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
@@ -27,10 +27,9 @@ export async function installSeries(pool: Pool): Promise<void> {
 }
 
 function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
-  return (readOnly, work) => withPostgresTransaction(pool, async ({ client, storage }) => {
+  return (readOnly, work) => withPostgresScope(pool, async client => {
     if (readOnly) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-    const scoped = storage(scope)
-    const batch = postgresBatch(client, scope, scoped)
+    const batch = postgresBatch(client, scope)
     const { store } = batch
     return work({
       store,
@@ -89,11 +88,11 @@ function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
           WHERE scope=$1 AND claim=ANY($2::text[])`, [scope, ids])
         return rows.map(row => row.resource)
       },
-      busy: scoped.busy,
+      busy: batch.busy,
     })
-  })
+  }).then(requirePostgresCommit)
 }
 
-export function postgresContext(options: SeriesContext) {
+export function postgresContext(options: SeriesContext): SeriesContext & { transaction: SeriesTransaction } {
   return { ...options, transaction: postgres(options) }
 }

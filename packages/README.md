@@ -17,6 +17,11 @@ Reserve supports [waitlists](./waitlist/README.md) for individual visits, includ
 
 ## Package boundaries
 
+The 2.0 development branch has ten packages. Its configuration examples use
+[settings, constraints and grouped policies](./integration.md#migrate-configuration-to-20). Import
+`bookingWindowPolicy` from `@akariworks/reserve/extensions`. The policy
+is opt-in. The package list below describes the released 1.10.0 line.
+
 The 1.10.0 distribution covers the engine, shared contracts, SDK and native PostgreSQL. All eleven packages share a version so their dependencies resolve together. See the [upgrade and compatibility notes](./integration.md#moving-to-1100) and [recovery guide](./integration.md#moving-to-0190). Plugin authors can use [`@akariworks/reserve/extensions`](./integration.md#write-a-plugin).
 
 | Package | Responsibility |
@@ -35,7 +40,7 @@ The 1.10.0 distribution covers the engine, shared contracts, SDK and native Post
 
 ## Running the workspace
 
-Use Node 24.22.3 or a later 24.x release and npm. From this directory run
+Use Node 26.13.1 or later and npm. From this directory run
 
 ```sh
 npm ci
@@ -43,7 +48,7 @@ npm test
 npm run benchmark
 ```
 
-The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs eleven local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite.
+The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs ten local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite.
 
 ### PostgreSQL development and CI
 
@@ -406,12 +411,12 @@ Use `@akariworks/reserve-postgres` with `pg` 8, `@akariworks/reserve` and `@akar
 
 ```ts
 import { Pool } from 'pg'
-import { createReserveFactory } from '@akariworks/reserve'
+import { createReserveFactory } from '@akariworks/reserve/adapter'
 import { createPostgresStorage, installPostgres, withPostgresTransaction } from '@akariworks/reserve-postgres'
 
 const pool = new Pool()
 await installPostgres(pool) // Provision the reserve_core schema once with a migration role.
-const bind = createReserveFactory({ rules: { slotStepMinutes: 15 } })
+const bind = createReserveFactory({ settings: { slotStepMinutes: 15 } })
 const reserve = bind(scope => createPostgresStorage(pool, { scope }))
 await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog)
 
@@ -449,8 +454,8 @@ const plugin = reservationPlugin({
   authorize: authorizeReservation,
   serialize: false, // true for a single SQLite instance
   layout: 'embedded',
-  cancellationNoticeMinutes: 60,
-  holdMs: 300000,
+  constraints: { cancellationNoticeMinutes: 60 },
+  settings: { holdMs: 300000 },
 })
 
 // Server-only provisioning on a new scope after booting Payload.
@@ -461,7 +466,7 @@ await store.setSchedules('anna', validatedSchedules, 0)
 
 The authorization callback receives the Payload request, operation and untrusted input. Return null to deny or return a verified `{ scope, principal, timezone }`. Enforce tenant membership, allowed resource/service IDs, staff-only confirmation, CSRF, custom quotas and guest session identity in the host. To act for another owner, staff need an explicit verified `owner` and `grants.actForOwner` from the host. All storage collections deny direct client CRUD. Internal writes use privileged Local API calls with explicit scope filtering. Trusted host code must preserve this boundary. Schedule replacements require validated schedules and the last schedule revision, initially zero. See the [integration guide](./integration.md) for delegated ownership, immutable calendar snapshots and the event dispatcher.
 
-The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@akariworks/reserve-sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host schedules `reserve.drainOutbox` for explicitly queued targets or runs a manual worker, and manages retention. The [dispatcher](./integration.md#consume-committed-events) tracks each consumer separately. Receivers deduplicate by delivery ID.
+The HTTP endpoints accept POST JSON at `/api/reserve/{group}/{operation}`. Use `createReserveClient({ baseURL: '/api' })` from `@akariworks/reserve-sdk`. The client mirrors the engine operations, accepts an optional abort signal and never retries a write. The automatically provisioned collections include an outbox. The host schedules `reserve.outbox.drainOutbox` for explicitly queued targets or runs a manual worker, and manages retention. The [dispatcher](./integration.md#consume-committed-events) tracks each consumer separately. Receivers deduplicate by delivery ID.
 
 ### Checkout in a host transaction
 
@@ -478,7 +483,7 @@ if (!await initTransaction(req)) throw Error('Checkout needs a transaction')
 try {
   const reserve = createReserve({
     storage: scope => createPayloadStorage(payload, { scope, req }),
-    rules: { pendingUntil: 'start', rescheduleStatus: 'pending' },
+    settings: { pendingUntil: 'start', rescheduleStatus: 'pending' },
   })
   const engine = reserve.forRequest({ scope, principal, timezone: 'Europe/Warsaw', providers })
   const receipt = await engine.holds.convert(command)

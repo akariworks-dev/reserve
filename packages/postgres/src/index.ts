@@ -1,7 +1,8 @@
-import type { Pool, PoolClient } from 'pg'
+import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg'
 import { ReservationError, type Storage } from '@akariworks/reserve/storage'
-import { checkout } from './checkout.js'
-import { joinedReader, openWriter, reader, scoped, type SeriesReader } from './queries.js'
+export type { PostgresOutcome } from './checkout.js'
+import { checkout, type PostgresOutcome } from './checkout.js'
+import { joinedReader, openWriter, reader, scoped, track, type SeriesReader } from './queries.js'
 
 // Run explicitly during provisioning. These tables are independent of Payload.
 export async function installPostgres(pool: Pool | PoolClient): Promise<void> {
@@ -52,14 +53,51 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
   client: PoolClient
   storage(scope: string): SeriesReader & Storage
 }) => Promise<T>): Promise<T> {
+  return requirePostgresCommit(await run(pool, (client, { storage }) => work({ client, storage })))
+}
+
+// For adapters exposing a throwing API. A lost commit response still requires
+// replay with the original command key, even though this helper throws.
+export function requirePostgresCommit<T>(result: PostgresOutcome<T>): T {
+  if (result.cleanup.some(error => error.phase === 'release')) {
+    process.emitWarning('Reserve PostgreSQL client release failed', { code: 'RESERVE_RELEASE_FAILED' })
+  }
+  if (result.status !== 'committed') throw result.cause
+  return result.value
+}
+
+export interface PostgresScope {
+  query<Row extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>
+  storage(scope: string): SeriesReader & Storage
+}
+
+export function withPostgresScope<T>(
+  pool: Pool,
+  work: (scope: PostgresScope) => Promise<T>,
+): Promise<PostgresOutcome<T>> {
+  return run(pool, (_, scope) => work(scope))
+}
+
+function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScope) => Promise<T>, singleCreate = false) {
   return checkout(pool, async (client, connected, fail) => {
     let open = true
     let writers = 0
     const pending = new Set<Promise<unknown>>()
     const usable = () => open && connected()
     try {
-      return await work({
-        client,
+      return await work(client, {
+        query<Row extends QueryResultRow>(sql: string, values?: unknown[]) {
+          if (!usable()) return Promise.reject(new ReservationError('transaction_lost', 503))
+          // Only the Promise overload has a lifetime we can track.
+          try {
+            if (typeof sql !== 'string' || (values !== undefined && !Array.isArray(values)))
+              throw new TypeError('Expected SQL text and optional parameter array')
+            return track(client.query<Row>(sql, values), pending, undefined, fail)
+          } catch (cause) {
+            fail(cause)
+            return Promise.reject(cause)
+          }
+        },
         storage(scope) {
           const query = scoped(client, scope)
           return {
@@ -67,7 +105,7 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
             ...joinedReader(query, usable, pending),
             async transaction(run) {
               if (!usable()) throw new ReservationError('transaction_lost', 503)
-              const writer = openWriter(query, usable, pending)
+              const writer = openWriter(query, usable, pending, singleCreate)
               writers++
               try {
                 const result = await run(writer.tx)
@@ -86,6 +124,9 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
           }
         },
       })
+    } catch (cause) {
+      fail(cause)
+      throw cause
     } finally {
       open = false
       // A host returning while a joined callback is suspended can otherwise
@@ -97,10 +138,24 @@ export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
   })
 }
 
-export function createPostgresStorage(pool: Pool, options: { scope: string }): Storage {
-  const { scope } = options
-  return {
+export function createPostgresStorage(pool: Pool, options: {
+  scope: string
+  locking?: 'resource' | 'resource-day'
+}): Storage {
+  const { scope, locking = 'resource' } = options
+  if (locking !== 'resource' && locking !== 'resource-day') throw new TypeError('Invalid locking mode')
+  const store: Storage = {
     ...reader(scoped(pool, scope)),
-    transaction: run => withPostgresTransaction(pool, ({ storage }) => storage(scope).transaction(run)),
+    transaction: work => withPostgresTransaction(pool, ({ storage }) => storage(scope).transaction(work)),
   }
+  if (locking === 'resource-day') {
+    // A decorator that overrides transaction must never be bypassed.
+    const original = store.transaction
+    const singleCreate: NonNullable<Storage['singleCreate']> = async function (this: Storage, work) {
+      if (this !== store || this.transaction !== original) return this.transaction(work)
+      return requirePostgresCommit(await run(pool, (_, tx) => tx.storage(scope).transaction(work), true))
+    }
+    Object.defineProperty(store, 'singleCreate', { value: singleCreate })
+  }
+  return store
 }

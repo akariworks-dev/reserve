@@ -35,7 +35,7 @@ const { kind } = Astro.props;
 
 <script>
   import { unitsFor, capacityProfile } from "../../../packages/engine/src/domain/capacity";
-  import { withinWindow } from "../../../packages/plugin-booking-window/window";
+  import { withinWindow } from "../../../packages/engine/src/domain/bookingWindow";
 
   const at = (minutes: number) => Date.UTC(2027,9,31,0,minutes);
   const time = (minutes: number) => new Date(at(minutes)).toISOString().slice(11,16);

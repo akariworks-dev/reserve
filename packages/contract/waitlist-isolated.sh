@@ -17,7 +17,7 @@ if (( EUID != 0 )); then engine=(sudo -n docker); fi
 root=$("${engine[@]}" info --format '{{.DockerRootDir}}')
 available=$(df -Pk "$root" | awk 'END {print $4}')
 (( available >= 10485760 )) || { echo "Need at least 10 GiB free" >&2; exit 1; }
-node_image=node:24-bookworm-slim
+node_image=node:26-bookworm-slim
 pg_image="postgres:$pg_version-alpine"
 "${engine[@]}" image inspect --format '{{.Id}}' "$node_image" "$pg_image" > "$run/images"
 db=

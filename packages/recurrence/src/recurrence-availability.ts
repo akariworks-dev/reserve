@@ -20,12 +20,12 @@ export function seriesAssignment({ autoAssign, sameAssignee }: SeriesInput, plan
 }
 
 export function previewAvailability(context: Settings & { storage: Reader }, input: SeriesInput) {
-  return previewWithReader(context, input, context.storage)
+  return previewWithReader(() => prepareSeriesRequest(context).options(), input, context.storage)
 }
 
-export async function previewWithReader(context: Settings, input: SeriesInput, storage: Reader): Promise<SeriesPreview> {
+export async function previewWithReader(resolve: () => Options, input: SeriesInput, storage: Reader): Promise<SeriesPreview> {
   const slots = previewSeries(input.rule)
-  const options = prepareSeriesRequest(context).options()
+  const options = resolve()
   const plan = normalizePlan(input.plan)
   const assignment = seriesAssignment(input, plan)
   if (!assignment.sameAssignee) return evaluateSeries(storage, options, slots, plan, assignment.autoAssign)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { resolveResourceDay } from '../engine/dist/domain/schedule.js'
 import { combineDayKeyAndTime } from '../engine/dist/utilities/timezoneUtils.js'
@@ -134,4 +134,33 @@ test('a calendar date skipped entirely produces no shifts or duplicate starts', 
   assert.deepEqual(resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '09:00', endTime: '17:00' }],
   }], day, zone).windows, [])
+})
+
+test('New York spring gap keeps the existing schedule boundary for either fold', () => {
+  const day = '2027-03-14'
+  const zone = 'America/New_York'
+  for (const fold of ['earlier', 'later']) {
+    assert.equal(combineDayKeyAndTime(day, '02:15', zone, fold).toISOString(), '2027-03-14T06:15:00.000Z')
+  }
+  const [window] = resolveResourceDay([{
+    scheduleType: 'manual', manualSlots: [{ date: day, startTime: '02:15', endTime: '03:45' }],
+  }], day, zone).windows
+  assert.equal((window.end - window.start) / 60000, 90)
+})
+
+test('replaying the same fall visit with its UTC timestamp preserves the journal receipt', async () => {
+  const seed = catalog(1)
+  seed.resources[0].schedules = [schedules[0]]
+  seed.services[0].duration = 15
+  const storage = memoryStorage(seed)
+  const api = createReservationEngine({
+    storage, timezone: zone, actor: 'customer', clock: () => Date.parse('2027-10-01T00:00Z'),
+  })
+  const book = startTime => api.bookings.create({
+    key: 'fall', plan: visits([{ service: 'visit', resource: 'staff0', startTime }]),
+  })
+  const saved = await book('2027-10-31T02:15:00+02:00')
+  assert.deepEqual(await book('2027-10-31T00:15:00.000Z'), saved)
+  await assert.rejects(book('2027-10-31T02:15:00+01:00'), { code: 'key_reused' })
+  assert.equal(storage.inspect().events.length, 1)
 })

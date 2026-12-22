@@ -1,7 +1,9 @@
-import type { BookingPlan, ReservationEvent, Service, Storage } from '@akariworks/reserve'
+import type { BookingPlan } from '@akariworks/reserve-contracts'
+import type { ReservationEvent, Service, Storage } from '@akariworks/reserve/storage'
 import assert from 'node:assert/strict'
 import { createAdmin } from '@akariworks/reserve/admin'
-import { createReservationEngine, createReserve } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 
 /** Runs destructive fixture operations. Supply a fresh isolated scope. */
 export async function verifyStorage(storage: Storage): Promise<void> {
@@ -71,7 +73,7 @@ export async function verifyStorage(storage: Storage): Promise<void> {
   const before = await occupied()
   assert.equal(before.length, 1)
   await assert.rejects(storage.transaction(tx => tx.save({
-    ...saved, revision: saved.revision + 2, status: 'cancelled',
+    ...saved, revision: saved.revision + 2, status: 'cancelled', expiresAt: null,
   })), { code: 'stale_revision', status: 409 })
   assert.deepEqual(await storage.claim(receipt.id), saved)
   assert.deepEqual(await occupied(), before)
@@ -84,7 +86,7 @@ export async function verifyStorage(storage: Storage): Promise<void> {
   const scope = 'contract'
   const ids: string[] = []
   const reserve = createReserve({
-    storage: () => storage, clock, rules: { maxActivePerOwner: 1 },
+    storage: () => storage, clock, constraints: { maxActivePerOwner: 1 },
     newId() { const value = globalThis.crypto.randomUUID(); ids.push(value); return value },
   })
   const inputs = ['a','b'].map(resource => {
@@ -115,7 +117,7 @@ export async function verifyStorage(storage: Storage): Promise<void> {
     ] }],
   })
   const dispatch = (event: ReservationEvent) => {
-    const { dispatch } = worker()
+    const { dispatch } = worker().outbox
     assert.ok(dispatch)
     return dispatch({ scope, event })
   }
@@ -151,14 +153,14 @@ async function verifyOutbox(storage: Storage, scope: string, clock: () => number
   const worker = () => createReserve({
     ...config, delivery:{retryMs:500,jitter:0}, plugins:[{name:'delivery',consumers}],
   })
-  function poll({ drainOutbox }: ReturnType<typeof createReserve>) {
+  function poll({ outbox: { drainOutbox } }: ReturnType<typeof createReserve>) {
     assert.ok(drainOutbox)
     return drainOutbox({ scope })
   }
   const drain = () => poll(worker())
   // Monitor without registering any handlers. Reads must leave the queue untouched.
   const monitor = createReserve(config)
-  const status = (consumer: string) => monitor.inspectOutbox({ scope, consumer })
+  const status = (consumer: string) => monitor.outbox.inspectOutbox({ scope, consumer })
   const idle = { dead:0, oldestFailureMs:0, pending: 0, blocked: 0, due: 0, leased: 0, retrying: 0, oldestDueMs: 0 }
   assert.deepEqual(await status('calendar'), idle)
   const empty = {delivered:0,skipped:0,failures:[]}
@@ -178,10 +180,17 @@ async function verifyOutbox(storage: Storage, scope: string, clock: () => number
   await assert.rejects(failed.bookings.create(input),/queue error/)
   assert.deepEqual(await drain(), empty)
   assert.equal(await storage.transaction(tx=>tx.command(context.principal,input.key)),undefined)
-  const booking = await writer.bookings.create(input)
-  assert.deepEqual(await writer.bookings.create(input),booking)
+  // Two first attempts must converge on one receipt and one outbox revision.
+  const [booking, retry] = await Promise.all([writer.bookings.create(input), writer.bookings.create(input)])
+  assert.deepEqual(retry, booking)
   await writer.bookings.confirm({id:booking.id,revision:1,key:'confirm'})
   await writer.bookings.cancel({id:booking.id,revision:2,key:'cancel'})
+  // The journal retains the original result across later edits. No new event
+  // or allocation may appear, even though the slot is available again.
+  assert.deepEqual(await writer.bookings.create(input), booking)
+  await assert.rejects(writer.holds.create(input), { code: 'key_reused', status: 409 })
+  assert.equal((await writer.bookings.get({ id: booking.id })).status, 'cancelled')
+  assert.equal((await writer.availability.evaluate({ plan })).available, true)
   now += 20
   const ready = { ...idle, pending: 3, blocked: 2, due: 1, oldestDueMs: 20 }
   assert.deepEqual(await status('calendar'), ready)
@@ -225,19 +234,19 @@ async function verifyOutbox(storage: Storage, scope: string, clock: () => number
   now += 1000
   assert.deepEqual(await run(),empty)
   assert.deepEqual(await status(consumer),{...idle,pending:2,blocked:1,dead:1,oldestFailureMs:1000})
-  assert.deepEqual(await monitor.listDeadLetters({scope,consumer:'mail'}),[])
-  const [letter] = await monitor.listDeadLetters(queue)
+  assert.deepEqual(await monitor.outbox.listDeadLetters({scope,consumer:'mail'}),[])
+  const [letter] = await monitor.outbox.listDeadLetters(queue)
   assert.equal(letter.reason,'exhausted')
   assert.doesNotMatch(JSON.stringify(letter),/private-error/)
-  const resume = () => monitor.resumeDelivery({scope,...letter})
+  const resume = () => monitor.outbox.resumeDelivery({scope,...letter})
   const race = await Promise.allSettled([resume(),resume()])
   assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
   assert.equal(race.find(r=>r.status==='rejected')?.reason.code,'stale_dead_letter')
   assert.equal((await run()).failures.length,1)
   await assert.rejects(resume(),{code:'stale_dead_letter'})
   offline=false
-  const [next] = await monitor.listDeadLetters(queue)
-  await monitor.resumeDelivery({scope,...next})
+  const [next] = await monitor.outbox.listDeadLetters(queue)
+  await monitor.outbox.resumeDelivery({scope,...next})
   assert.equal((await run()).delivered,1)
   assert.equal((await run()).delivered,1)
   assert.deepEqual(attempts.map(([revision])=>revision),[1,1,1,2])

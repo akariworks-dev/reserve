@@ -24,8 +24,9 @@ await withPostgresTransaction(pool, async tx => {
 
 This example uses the experimental host module. It compiles options once
 through the existing factory. The application authenticates callers and
-provides grants. A joined binding exposes request and admin methods only.
-The wrapper checks joined storage when resolving a scope. The host still
+provides grants. The original prototype exposed request and admin methods on a joined binding.
+The [2.0 implementation](reserve-2.0.md) exposes only `forRequest` there and
+checks joined storage when resolving a scope. The host still
 owns the lifetime of the transaction and must use the correct database.
 Grouping worker methods changes existing call sites even for hosts that
 import only `createReserve`.
@@ -36,7 +37,7 @@ import only `createReserve`.
 | --- | --- |
 | `createReserve`, `ReservationError`, `ConfigurationError` | Keep these three in the host prototype. Preserve error identities. |
 | `fields`, `id`, `instant`, `mapOperations`, `normalizePlan`, `operations`, `requireThat` | Already available from `reserve-contracts`. Start with waitlist imports. |
-| `PermanentDeliveryError`, `cancellationWindow`, `ownerQuota`, `requireCalendar`, `rescheduleWindow` | Already available from `reserve/extensions`. |
+| `PermanentDeliveryError`, `bookingWindowPolicy`, `definePlugin` | Already available from `reserve/extensions`. |
 | `createReservationEngine`, `createReserveFactory` | Retain lower-level construction for adapters. Test a dedicated entry before moving them. |
 | `capacityConflicts`, `importClaims`, `validateCatalog`, `validateSchedules` | Evaluate grouping with admin tools. Preserve direct offline analysis. |
 | `createEventDispatcher`, `createReserveMetrics` | Evaluate separate delivery and diagnostics imports using real worker code. |

@@ -1,36 +1,50 @@
-import { ownerQuota, requireCalendar, importClaims, type ReserveObserver } from '@akariworks/reserve'
+import { importClaims } from '@akariworks/reserve/admin'
+import { type ReserveObserver } from '@akariworks/reserve'
 import { reservationPlugin, reservationCollections, createPayloadStorage } from '@akariworks/reserve-payload'
 
 declare const observe: ReserveObserver
 reservationPlugin({
+  constraints: { maxActivePerOwner: 3, requiredCalendars: [{ code: 'crm', maxAgeMs: 1000 }] },
   plugins: [
-    ownerQuota({ maxActive: 3 }),
-    requireCalendar({ code: 'crm', maxAgeMs: 1000 }),
     {
       name: 'clinic',
-      transitionPolicies: [
-        {
-          code: 'move',
-          actions: ['reschedule'],
-          allows: ({ proposed }) => proposed.lines.length > 0,
-        },
-      ],
+      policies: {
+        transition: [
+          {
+            code: 'move',
+            actions: ['reschedule'],
+            allows: ({ proposed }) => proposed.lines.length > 0,
+          },
+        ],
+      },
     },
   ],
   observe,
+  onTransaction(event) {
+    if (event.status === 'unknown') {
+      const phase: 'work' | 'commit' = event.phase
+      void phase
+    }
+    // @ts-expect-error Transaction diagnostics never expose the original exception.
+    void event.cause
+  },
   collectionPrefix: 'calendar-v2',
   outbox: ['crm'],
-  slotStepMinutes: 15,
-  pendingUntil: 'start',
-  pendingMs: 120000,
-  rescheduleStatus: 'pending',
+  settings: {
+    slotStepMinutes: 15,
+    pendingUntil: 'start',
+    pendingMs: 120000,
+    rescheduleStatus: 'pending',
+  },
   authorize: () => ({
     scope: 'org',
     principal: 'customer',
-    transitionPolicies: [
-      ({ claim, action, nowMs }) =>
-        action !== 'reschedule' || claim.lines.every((l) => Date.parse(l.startTime) > nowMs),
-    ],
+    policies: {
+      transition: [
+        { code: 'future_move', allows: ({ claim, action, nowMs }) =>
+          action !== 'reschedule' || claim.lines.every((l) => l.startMs > nowMs) },
+      ],
+    },
   }),
 })
 reservationCollections({ collectionPrefix: 'calendar-v2' })
@@ -51,3 +65,6 @@ import { waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 waitlistPlugin({
   authorizeWaitlist: req => req.user ? { scope: 'org', principal: String(req.user.id), priority: 1 } : null,
 })
+
+// @ts-expect-error Payload uses the same nested settings as the host
+reservationPlugin({ authorize: () => null, holdMs: 300000 })

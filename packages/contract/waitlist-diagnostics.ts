@@ -3,14 +3,21 @@
 
 import type { Pool } from 'pg'
 
-type Phase = 'checkout' | 'begin' | 'commit' | 'rollback' | 'advisory' | 'queueLock' | 'entryLock' | 'catalogLock' | 'rowLock' | 'writeSql' | 'otherSql'
+type Phase = 'checkout' | 'begin' | 'commit' | 'rollback' | 'advisory'
+  | 'ownerLock' | 'commandLock' | 'dayGate' | 'poolQuery'
+  | 'queueLock' | 'entryLock' | 'catalogLock' | 'rowLock' | 'writeSql' | 'otherSql'
 type Stages = Partial<Record<Phase, number>>
 
-function phase(sql: string): Phase {
+function phase(sql: string, values?: unknown[]): Phase {
   if (/^BEGIN/i.test(sql)) return 'begin'
   if (sql === 'COMMIT') return 'commit'
   if (sql === 'ROLLBACK') return 'rollback'
-  if (/pg_advisory_xact_lock/i.test(sql)) return 'advisory'
+  if (/pg_advisory_xact_lock/i.test(sql)) {
+    if (sql.includes("'reserve_core.keys'") && values?.[1] === 'owner') return 'ownerLock'
+    if (sql.includes("'reserve_core.commands'")) return 'commandLock'
+    if (sql.includes("'reserve_core.resource_days'")) return 'dayGate'
+    return 'advisory'
+  }
   if (/FOR (UPDATE|SHARE)/i.test(sql)) {
     if (sql.includes('reserve_core.catalog')) return 'catalogLock'
     if (sql.includes('reserve_waitlist.entries')) {
@@ -25,9 +32,41 @@ function phase(sql: string): Phase {
 
 type Trace = { backend?: number; startedAt?: number }
 
-function measuredPool(pool: Pool, sample: Stages, trace?: Trace) {
+type Span = { phase: Phase; offsetMs: number; durationMs: number }
+export type AttemptDetail = {
+  startedAt: number
+  total: number
+  outsideMs: number
+  spans: Span[]
+  commit?: CommitSample
+}
+
+// Concurrent queries may overlap. Only count uncovered time once.
+function detail(start: number, total: number, spans: Span[]): AttemptDetail {
+  let coveredUntil = 0, gaps = 0
+  for (const span of spans.sort((a, b) => a.offsetMs - b.offsetMs)) {
+    gaps += Math.max(0, span.offsetMs - coveredUntil)
+    coveredUntil = Math.max(coveredUntil, span.offsetMs + span.durationMs)
+  }
+  return { startedAt: performance.timeOrigin + start, total,
+    outsideMs: gaps + Math.max(0, total - coveredUntil), spans }
+}
+
+function measuredPool(pool: Pool, sample: Stages, origin: number, spans: Span[], trace?: Trace) {
+  function record(phase: Phase, start: number) {
+    const durationMs = performance.now() - start
+    sample[phase] = (sample[phase] ?? 0) + durationMs
+    spans.push({ phase, offsetMs: start - origin, durationMs })
+  }
   return {
-    query: pool.query.bind(pool),
+    async query(sql: string, values?: unknown[]) {
+      const start = performance.now()
+      try {
+        return await pool.query(sql, values)
+      } finally {
+        record('poolQuery', start)
+      }
+    },
     async connect() {
       const start = performance.now()
       const client = await pool.connect()
@@ -38,13 +77,13 @@ function measuredPool(pool: Pool, sample: Stages, trace?: Trace) {
         }
         trace.backend = client.processID
       }
-      sample.checkout = (sample.checkout ?? 0) + performance.now() - start
+      record('checkout', start)
       return {
         on: client.on.bind(client),
         removeListener: client.removeListener.bind(client),
         release: client.release.bind(client),
         async query(sql: string, values?: unknown[]) {
-          const key = phase(sql)
+          const key = phase(sql, values)
           if (trace && key === 'commit') {
             if (trace.startedAt !== undefined) throw Error('Commit tracing requires a single transaction')
             trace.startedAt = Date.now()
@@ -53,7 +92,7 @@ function measuredPool(pool: Pool, sample: Stages, trace?: Trace) {
           try {
             return await client.query(sql, values)
           } finally {
-            sample[key] = (sample[key] ?? 0) + performance.now() - before
+            record(key, before)
           }
         },
       }
@@ -72,12 +111,14 @@ export async function measureAttempt<T>(
 ) {
   const trace: Trace | undefined = traceCommits ? {} : undefined
   const stages: Stages = {}
+  const spans: Span[] = []
   const start = performance.now()
-  const value = await work(diagnostic || trace ? measuredPool(pool, stages, trace) : pool)
+  const value = await work(diagnostic || trace ? measuredPool(pool, stages, start, spans, trace) : pool)
   const total = performance.now() - start
   const outcome = operation === 'accept' ? (value ? 'accepted' : 'stale_revision')
     : operation === 'match' ? (value ? 'offer' : 'empty') : 'success'
-  return { value, outcome, total, stages, trace }
+  const timing = trace || (diagnostic && total > 500) ? detail(start, total, spans) : undefined
+  return { value, outcome, total, stages, trace, timing }
 }
 
 // Per-phase percentiles describe calls that executed that phase. They do
@@ -203,7 +244,7 @@ export type CommitSummary = {
 // twice in one batch cannot identify both operations, so discard both matches.
 export async function commitTimes(
   observer: Pool, application: string, operation: string,
-  attempts: { stages: Stages; trace?: Trace; outcome: string }[],
+  attempts: { stages: Stages; trace?: Trace; outcome: string; timing?: AttemptDetail }[],
   summary: CommitSummary,
 ) {
   const counts = new Map<number, number>()
@@ -217,7 +258,7 @@ export async function commitTimes(
     WHERE application_name = $1 AND state = 'idle' AND query = 'COMMIT'
       AND state_change >= query_start`, [application])
   const server = new Map(rows.map(row => [row.pid, row.ms]))
-  for (const { stages, trace, outcome } of attempts) {
+  for (const { stages, trace, outcome, timing } of attempts) {
     const clientMs = stages.commit
     if (clientMs === undefined) continue
     const serverMs = trace?.backend && server.get(trace.backend)
@@ -226,6 +267,7 @@ export async function commitTimes(
       continue
     }
     const sample = { operation, outcome, startedAt: trace.startedAt, clientMs, serverMs, outsideMs: clientMs - serverMs }
+    if (timing) timing.commit = sample
     summary.n++
     if (!summary.maxClient || clientMs > summary.maxClient.clientMs) summary.maxClient = sample
     if (!summary.maxServer || serverMs > summary.maxServer.serverMs) summary.maxServer = sample

@@ -31,7 +31,7 @@ Two tabs try to hold the same 09:00 slot. One gets the hold and the other receiv
 
 ## Development
 
-Use Node 24.22.3 or later on the 24.x line. The private root delegates to the eleven npm workspaces under packages, the isolated Payload 3 fixture and the [site](./website/README.md).
+Use Node 26.13.1 or later. The private root delegates to the ten npm workspaces under packages, the isolated Payload 3 fixture and the [site](./website/README.md).
 
 ```sh
 npm run setup

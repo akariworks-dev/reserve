@@ -36,6 +36,43 @@ function setup() {
   }
 }
 
+test('outbox separates management, configured delivery and request capabilities', async () => {
+  const store = memoryStorage(catalog())
+  const host = createReserve({ storage: () => store, clock, outbox: ['mail'] })
+  assert.deepEqual(Object.keys(host).sort(), ['forAdmin', 'forRequest', 'importClaims', 'inTransaction', 'outbox'])
+  assert.deepEqual(Object.keys(host.outbox).sort(), ['inspectOutbox', 'listDeadLetters', 'resumeDelivery'])
+  const request = host.forRequest({ scope, principal: 'customer' })
+  assert.equal('outbox' in request, false)
+  assert.equal('outbox' in host.inTransaction({ storage: () => store }), false)
+  await request.bookings.create(first)
+  const { inspectOutbox } = host.outbox
+  assert.equal((await inspectOutbox({ scope, consumer: 'mail' })).pending, 1)
+  const sent = []
+  const { outbox } = createReserve({
+    storage: () => store, clock,
+    plugins: [{ name: 'notice', consumers: [{ name: 'mail', deliver: event => sent.push(event) }] }],
+  })
+  assert.deepEqual(Object.keys(outbox).sort(),
+    ['dispatch', 'drainOutbox', 'inspectOutbox', 'listDeadLetters', 'resumeDelivery'])
+  assert.equal((await outbox.drainOutbox({ scope })).delivered, 1)
+  assert.equal(sent.length, 1)
+  assert.equal((await inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+})
+
+test('all outbox methods reject a joined store before reading or writing it', async () => {
+  const { outbox } = createReserve({
+    storage: () => ({ joined: true, transaction: () => assert.fail('joined transaction') }),
+    clock, plugins: [{ name: 'notice', consumers: [{ name: 'mail', deliver: () => assert.fail('delivery') }] }],
+  })
+  const queue = { scope, consumer: 'mail' }
+  const error = { code: 'independent_storage_required', status: 503 }
+  await assert.rejects(outbox.inspectOutbox(queue), error)
+  await assert.rejects(outbox.listDeadLetters(queue), error)
+  await assert.rejects(outbox.resumeDelivery({ ...queue, eventId: 'event', token: 'token' }), error)
+  await assert.rejects(outbox.dispatch({ scope, event: { eventId: 'event' } }), error)
+  await assert.rejects(outbox.drainOutbox({ scope }), error)
+})
+
 test('polling targets only configured consumers and new writes, and isolates scopes and limits', async () => {
   const { writer, worker } = setup()
   assert.throws(() => writer([]), { code: 'invalid_outbox' })
@@ -53,18 +90,18 @@ test('polling targets only configured consumers and new writes, and isolates sco
   const mail = worker((event) => seen.push(event.id))
   const crm = worker((event) => seen.push(event.id), 'crm')
   for (const limit of [0, 1.5, 101])
-    await assert.rejects(mail.drainOutbox({ scope, limit }), { code: 'invalid_limit' })
-  await assert.rejects(mail.drainOutbox({ scope, signal: AbortSignal.abort() }), {
+    await assert.rejects(mail.outbox.drainOutbox({ scope, limit }), { code: 'invalid_limit' })
+  await assert.rejects(mail.outbox.drainOutbox({ scope, signal: AbortSignal.abort() }), {
     name: 'AbortError',
   })
-  assert.equal((await mail.drainOutbox({ scope, limit: 1 })).delivered, 1)
-  assert.equal((await mail.drainOutbox({ scope })).delivered, 1)
-  assert.deepEqual(await mail.drainOutbox({ scope }), empty)
-  assert.equal((await crm.drainOutbox({ scope })).delivered, 2)
+  assert.equal((await mail.outbox.drainOutbox({ scope, limit: 1 })).delivered, 1)
+  assert.equal((await mail.outbox.drainOutbox({ scope })).delivered, 1)
+  assert.deepEqual(await mail.outbox.drainOutbox({ scope }), empty)
+  assert.equal((await crm.outbox.drainOutbox({ scope })).delivered, 2)
   assert.equal(seen.filter((x) => x === created.id).length, 2)
   assert.equal(seen.includes(other.id), false)
-  assert.deepEqual(await crm.drainOutbox({ scope: 'other' }), empty)
-  assert.equal((await mail.drainOutbox({ scope: 'other' })).delivered, 1)
+  assert.deepEqual(await crm.outbox.drainOutbox({ scope: 'other' }), empty)
+  assert.equal((await mail.outbox.drainOutbox({ scope: 'other' })).delivered, 1)
   assert.equal(seen.at(-1), other.id)
 })
 
@@ -79,9 +116,9 @@ test('enabling the queue leaves earlier events and idempotent replays unschedule
   assert.deepEqual(await api.bookings.create(first), receipt)
   const sent = []
   const w = worker((event) => sent.push(event.revision))
-  assert.deepEqual(await w.drainOutbox({ scope }), empty)
+  assert.deepEqual(await w.outbox.drainOutbox({ scope }), empty)
   await api.bookings.confirm({ id: receipt.id, revision: 1, key: 'confirm' })
-  assert.equal((await w.drainOutbox({ scope })).delivered, 1)
+  assert.equal((await w.outbox.drainOutbox({ scope })).delivered, 1)
   assert.deepEqual(sent, [2])
 })
 
@@ -90,8 +127,8 @@ test('cancellation during the final send preserves a successful acknowledgment',
   await writer().bookings.create(first)
   const controller = new AbortController()
   const w = worker(() => controller.abort())
-  await assert.rejects(w.drainOutbox({ scope, signal: controller.signal }), { name: 'AbortError' })
-  assert.deepEqual(await w.drainOutbox({ scope }), empty)
+  await assert.rejects(w.outbox.drainOutbox({ scope, signal: controller.signal }), { name: 'AbortError' })
+  assert.deepEqual(await w.outbox.drainOutbox({ scope }), empty)
 })
 
 test('manual dispatch cannot bypass a queued predecessor and shares acknowledgments with polling', async () => {
@@ -102,10 +139,10 @@ test('manual dispatch cannot bypass a queued predecessor and shares acknowledgme
   const [booked, confirmed] = store.inspect().events
   const sent = []
   const w = worker((event) => sent.push(event.action))
-  await assert.rejects(w.dispatch({ scope, event: confirmed }), { code: 'prior_delivery_pending' })
-  await w.dispatch({ scope, event: booked })
-  assert.equal((await w.drainOutbox({ scope })).delivered, 1)
-  await w.dispatch({ scope, event: confirmed })
+  await assert.rejects(w.outbox.dispatch({ scope, event: confirmed }), { code: 'prior_delivery_pending' })
+  await w.outbox.dispatch({ scope, event: booked })
+  assert.equal((await w.outbox.drainOutbox({ scope })).delivered, 1)
+  await w.outbox.dispatch({ scope, event: confirmed })
   assert.deepEqual(sent, ['create', 'confirm'])
 })
 
@@ -114,7 +151,7 @@ test('a concurrent poll rechecks its candidates under the delivery lock', async 
   await writer().bookings.create(first)
   const sent = []
   const client = worker((event) => sent.push(event.eventId))
-  const results = await Promise.all([client.drainOutbox({ scope }), client.drainOutbox({ scope })])
+  const results = await Promise.all([client.outbox.drainOutbox({ scope }), client.outbox.drainOutbox({ scope })])
   assert.equal(sent.length, 1)
   assert.deepEqual(results.map((r) => r.delivered).sort(), [0, 1])
   assert.equal(
@@ -141,7 +178,7 @@ test('lease takeover fences a stale worker and releases only one successor', asy
     'mail',
     (event) => observations.push(event.outcome),
   )
-  const pending = stale.drainOutbox({ scope })
+  const pending = stale.outbox.drainOutbox({ scope })
   await started.promise
   await api.bookings.confirm({ id, revision: 1, key: 'confirm' })
   await api.bookings.cancel({ id, revision: 2, key: 'cancel' })
@@ -150,17 +187,17 @@ test('lease takeover fences a stale worker and releases only one successor', asy
     seen.push(event.revision)
     keys.push(deliveryId)
   })
-  assert.deepEqual(await next.drainOutbox({ scope }), empty)
+  assert.deepEqual(await next.outbox.drainOutbox({ scope }), empty)
   advance(100)
-  assert.equal((await next.drainOutbox({ scope })).delivered, 1)
+  assert.equal((await next.outbox.drainOutbox({ scope })).delivered, 1)
   finish.resolve()
   const result = await pending
   assert.equal(result.failures[0].error.code, 'delivery_lease_lost')
   assert.deepEqual(observations, ['lease_lost'])
   assert.equal(keys[0], keys[1])
-  for (let i = 0; i < 2; i++) assert.equal((await next.drainOutbox({ scope })).delivered, 1)
+  for (let i = 0; i < 2; i++) assert.equal((await next.outbox.drainOutbox({ scope })).delivered, 1)
   assert.deepEqual(seen, [1, 2, 3])
-  assert.deepEqual(await next.drainOutbox({ scope }), empty)
+  assert.deepEqual(await next.outbox.drainOutbox({ scope }), empty)
 })
 
 test('a target disabled for one revision has no gap to fill when re-enabled', async () => {
@@ -171,7 +208,7 @@ test('a target disabled for one revision has no gap to fill when re-enabled', as
   await api.bookings.cancel({ id, revision: 2, key: 'cancel' })
   const sent = []
   const w = worker((event) => sent.push(event.revision))
-  for (let i = 0; i < 2; i++) await w.drainOutbox({ scope })
+  for (let i = 0; i < 2; i++) await w.outbox.drainOutbox({ scope })
   assert.deepEqual(sent, [1, 3])
 })
 

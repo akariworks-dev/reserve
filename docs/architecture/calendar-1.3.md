@@ -30,7 +30,7 @@ Magazyn PostgreSQL przechowuje jedną migawkę dla pary klient i kod. Numer pró
 
 1. Zadanie aplikacji wywołuje refresh poza transakcją rezerwacji. Adapter rozwiązuje strefy czasowe, zdarzenia cykliczne i wyjątki. Dla całego dnia przelicza dwie lokalne północe. Przedziały w milisekundach Unix obejmują początek i wykluczają koniec.
 2. Magazyn składa strony o wspólnej wersji i zakresie. Publikuje wynik po ostatniej stronie. Pusta lista oznacza brak zajętości tylko po udanym odczycie. Błąd zachowuje poprzednią migawkę i jej pierwotny czas ważności. Cofnięcie dostępu usuwa powiązanie.
-3. Każde wyszukiwanie i nowa komenda pobierają aktualną migawkę. Wymagania requireCalendar pozostają aktywne nawet po utracie danych. Brak pokrycia planu wraz z buforami powoduje błąd calendar_unavailable (503).
+3. Każde wyszukiwanie i nowa komenda pobierają aktualną migawkę. Wymagania `constraints.requiredCalendars` pozostają aktywne nawet po utracie danych. Brak pokrycia planu wraz z buforami powoduje błąd calendar_unavailable (503).
 4. Przedział zajętości blokuje pełną pojemność zasobu. Nie wpływa na obciążenie używane do rankingu wykonawców.
 
 Magazyn w pamięci utrzymuje jedno okno na klienta i kod w pamięci procesu. Po restarcie wymaga ponownego odczytu. Wdrożenie wieloprocesowe wymaga wspólnego magazynu i koordynacji zapisów. Zmiany po stronie dostawcy mogą nastąpić już po odczycie. Moduł nie gwarantuje wyłączności poza Reserve.

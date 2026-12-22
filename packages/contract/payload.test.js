@@ -9,8 +9,10 @@ import { visits } from './fixtures.js'
 import { commitTransaction, initTransaction, killTransaction, ValidationError } from 'payload'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReservationEngine, createReserve } from '@akariworks/reserve'
-import { importClaims } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
+import { importClaims } from '@akariworks/reserve/admin'
+import { payload3Claims } from '../examples/payload3-import.js'
 import { historical } from './fixtures.js'
 import { createPayloadStorage, reservationCollections, reservationPlugin } from '@akariworks/reserve-payload'
 import { createReserveClient } from '@akariworks/reserve-sdk'
@@ -36,6 +38,139 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     try { await anchor?.rollback() } finally { await payload.destroy() }
   })
   if (!pg) anchor = await payload.db.client.transaction('deferred')
+  await t.test('transaction reports distinguish owned completion from borrowed work', async () => {
+    const events = []
+    const scope = randomUUID()
+    function onTransaction(event) {
+      events.push(event)
+      if (event.owner === 'host') throw Error('diagnostics')
+      return Promise.reject(Error('async diagnostics'))
+    }
+    const owned = createPayloadStorage(payload, { scope, onTransaction })
+    assert.equal(await owned.transaction(async () => 42), 42)
+    const req = await localRequest(payload)
+    assert.ok(await initTransaction(req))
+    const id = req.transactionID
+    try {
+      const joined = createPayloadStorage(payload, { scope, req, onTransaction })
+      await joined.transaction(tx => tx.setDelivery('borrowed', { status: 'delivered', deliveredAt: clock() }))
+      await assert.rejects(joined.transaction(async () => { throw null }), reason => reason === null)
+      assert.ok(payload.db.sessions[id])
+    } finally {
+      await killTransaction(req)
+    }
+    assert.deepEqual(events, [
+      { owner: 'reserve', status: 'commit_returned' },
+      { owner: 'host', status: 'returned' },
+      { owner: 'host', status: 'failed' },
+    ])
+    assert.equal(await owned.transaction(tx => tx.delivery('borrowed')), undefined)
+  })
+
+  await t.test('a caught writer failure prevents commit and a silent rollback error stays unconfirmed', async t => {
+    const events = []
+    const store = createPayloadStorage(payload, { scope: randomUUID(), onTransaction: event => events.push(event) })
+    const rollback = payload.db.rollbackTransaction.bind(payload.db)
+    const fault = t.mock.method(payload.db, 'rollbackTransaction', async id => {
+      await rollback(id)
+      throw Error('lost rollback response')
+    })
+    await assert.rejects(store.transaction(async tx => {
+      await tx.setDelivery('early', { status: 'delivered', deliveredAt: clock() })
+      await assert.rejects(tx.lock(['missing'], []), { code: 'unknown_resource_or_service' })
+    }), { code: 'unknown_resource_or_service' })
+    assert.equal(fault.mock.callCount(), 1)
+    fault.mock.restore()
+    assert.deepEqual(events, [{ owner: 'reserve', status: 'unknown', phase: 'work', rollback: 'requested' }])
+    assert.equal(await store.transaction(tx => tx.delivery('early')), undefined)
+  })
+
+  await t.test('a cleanup exception cannot replace a falsy work failure', async () => {
+    const events = []
+    const { transaction } = transactions(payload, undefined, false, req => req, undefined, e => events.push(e))
+    let id
+    await assert.rejects(transaction(async req => {
+      id = req.transactionID
+      // Simulate a host descriptor that prevents Payload clearing the ID after rollback.
+      Object.defineProperty(req, 'transactionID', { configurable: false })
+      throw undefined
+    }), reason => reason === undefined)
+    assert.equal(payload.db.sessions[id], undefined)
+    assert.deepEqual(events, [{ owner: 'reserve', status: 'unknown', phase: 'work', rollback: 'failed' }])
+  })
+
+  await t.test('failed commit with an open session requests cleanup exactly once', async t => {
+    const events = []
+    const storage = createPayloadStorage(payload, { scope: randomUUID(), onTransaction: e => events.push(e) })
+    const cause = Error('commit failed before reaching database')
+    const fault = t.mock.method(payload.db, 'commitTransaction', async () => { throw cause })
+    const rollback = t.mock.method(payload.db, 'rollbackTransaction')
+    await assert.rejects(storage.transaction(tx => tx.setDelivery('pending', {
+      status: 'delivered', deliveredAt: clock(),
+    })), error => error === cause)
+    assert.equal(rollback.mock.callCount(), 1)
+    fault.mock.restore()
+    assert.deepEqual(events, [{ owner: 'reserve', status: 'unknown', phase: 'commit', rollback: 'requested' }])
+    assert.equal(await storage.transaction(tx => tx.delivery('pending')), undefined)
+  })
+
+  await t.test('lost Payload commit response preserves the failure and replays one booking', async t => {
+    const events = []
+    const storage = createPayloadStorage(payload, { scope: randomUUID(), onTransaction: event => events.push(event) })
+    await storage.seed(catalog())
+    events.length = 0
+    const api = createReservationEngine({ storage, actor: 'owner', clock })
+    const input = { key: 'commit', plan: visits([stage]) }
+    const commit = payload.db.commitTransaction.bind(payload.db)
+    const cause = Error('lost commit response')
+    const fault = t.mock.method(payload.db, 'commitTransaction', async id => {
+      await commit(id)
+      throw cause
+    })
+    const rollback = t.mock.method(payload.db, 'rollbackTransaction')
+    await assert.rejects(api.bookings.create(input), error => error === cause)
+    assert.equal(fault.mock.callCount(), 1)
+    assert.equal(rollback.mock.callCount(), 0)
+    fault.mock.restore()
+    assert.deepEqual(events, [{ owner: 'reserve', status: 'unknown', phase: 'commit', rollback: 'skipped' }])
+    const saved = await storage.transaction(tx => tx.command('owner', input.key))
+    assert.ok(saved)
+    assert.deepEqual(await api.bookings.create(input), saved.receipt)
+    assert.ok(await storage.claim(saved.receipt.id))
+  })
+
+  await t.test('a replaced session under the same ID cannot be used or closed', async () => {
+    const events = []
+    const store = createPayloadStorage(payload, { scope: randomUUID(), onTransaction: event => events.push(event) })
+    const before = new Set(Object.keys(payload.db.sessions))
+    let id, original
+    try {
+      await assert.rejects(store.transaction(async tx => {
+        id = Object.keys(payload.db.sessions).find(key => !before.has(key))
+        original = payload.db.sessions[id]
+        payload.db.sessions[id] = { ...original, db: {} }
+        await tx.claim('never')
+      }), { code: 'transaction_lost' })
+      assert.ok(payload.db.sessions[id])
+      assert.deepEqual(events, [{ owner: 'reserve', status: 'unknown', phase: 'work', rollback: 'skipped' }])
+    } finally {
+      if (original) {
+        payload.db.sessions[id] = original
+        await payload.db.rollbackTransaction(id)
+      }
+    }
+  })
+
+  await t.test('a failed begin reports no work and never attempts rollback', async t => {
+    const events = []
+    const store = createPayloadStorage(payload, { scope: randomUUID(), onTransaction: event => events.push(event) })
+    const cause = Error('begin')
+    t.mock.method(payload.db, 'beginTransaction', async () => { throw cause })
+    const rollback = t.mock.method(payload.db, 'rollbackTransaction')
+    await assert.rejects(store.transaction(async () => assert.fail('entered')), error => error === cause)
+    assert.equal(rollback.mock.callCount(), 0)
+    assert.deepEqual(events, [{ owner: 'reserve', status: 'not_started' }])
+  })
   await t.test('a pending session check cannot authorize a replacement transaction', async () => {
     const req = await localRequest(payload)
     await initTransaction(req)
@@ -150,6 +285,46 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       })
     }
   })
+  await t.test('a nested writer expires before the outer Payload journal closes', async () => {
+    const storage = createPayloadStorage(payload, { scope: randomUUID() })
+    await storage.seriesTransaction('customer', false, async ({ store }) => {
+      const first = await store.transaction(async tx => tx)
+      await store.transaction(async next => {
+        await assert.rejects(first.setDelivery('late', { status: 'delivered', deliveredAt: clock() }),
+          { code: 'transaction_lost', status: 503 })
+        assert.equal(await next.delivery('late'), undefined)
+      })
+    })
+  })
+  await t.test('caught or detached nested commands cannot commit a partial Payload journal', async () => {
+    const scope = randomUUID()
+    const storage = createPayloadStorage(payload, { scope })
+    const failure = Error('rejected before SQL')
+    const lost = { code: 'transaction_lost', status: 503 }
+    for (const detached of [false, true]) {
+      const pending = Promise.withResolvers()
+      const resume = Promise.withResolvers()
+      let command
+      try {
+        await assert.rejects(storage.seriesTransaction('customer', false, async ({ store }) => {
+          await store.transaction(tx => tx.setDelivery('first', { status: 'delivered', deliveredAt: clock() }))
+          if (!detached) {
+            await assert.rejects(store.transaction(async () => { throw failure }), e => e === failure)
+            return
+          }
+          command = store.transaction(async () => {
+            pending.resolve()
+            await resume.promise
+          })
+          await Promise.race([pending.promise, command])
+        }), detached ? lost : e => e === failure)
+      } finally {
+        resume.resolve()
+        if (command) await assert.rejects(command, lost)
+      }
+      assert.equal(await storage.transaction(tx => tx.delivery('first')), undefined)
+    }
+  })
   await t.test('retained journal methods cannot start a new transaction after commit or rollback', async () => {
     const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg })
@@ -163,6 +338,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       if (rollback) await assert.rejects(result, /abort/)
       else await result
       const lost = { code: 'transaction_lost', status: 503 }
+      await assert.rejects(series.store.transaction(async () => assert.fail('entered late callback')), lost)
       await assert.rejects(series.load('missing', false), lost)
       await assert.rejects(series.load('missing', true), lost)
       await assert.rejects(series.busy(['staff0'], 0, 100, 0, new Set()), lost)
@@ -439,19 +615,32 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       stale.services[0].catalogRevision = 1
       await assert.rejects(modern.syncCatalog(stale), { code: 'stale_catalog' })
       assert.equal((await modern.resources(['staff0'])).get('staff0').quantity, 2)
-      const batch = { claims: [historical()], clock, pendingUntil: 'start' }
-      assert.equal((await importClaims(modern, batch)).planned, 1)
+      const host = createReserve({
+        storage: scope => createPayloadStorage(payload, { scope, layout, collectionPrefix, serialize: !pg }),
+        clock, settings: { pendingUntil: 'start' }, constraints: { maxActivePerOwner: 1 },
+      })
+      const audit = historical()
+      const rows = [{ id: audit.id, status: audit.status, items: audit.lines.map(
+        ({ service, resource, guestCount, startTime, endTime }) => ({ service, resource, guestCount, startTime, endTime }),
+      ) }]
+      const claims = payload3Claims(rows, new Map([[audit.id, audit]]))
+      const batch = { scope, grants: { importClaims: true }, claims }
+      assert.equal((await host.importClaims(batch)).planned, 1)
       assert.equal(await modern.claim('old'), undefined)
       const apply = { ...batch, dryRun: false }
-      assert.equal((await importClaims(modern, apply)).inserted, 1)
-      assert.equal((await importClaims(modern, apply)).unchanged, 1)
+      assert.equal((await host.importClaims(apply)).inserted, 1)
+      assert.equal((await host.importClaims(apply)).unchanged, 1)
+      assert.deepEqual((await modern.claim('old')).lines, audit.lines)
+      await assert.rejects(host.importClaims({ ...apply, claims: [{ ...claims[0], id: 'extra' }] }),
+        { code: 'owner_limit' })
+      assert.equal(await modern.claim('extra'), undefined)
       assert.equal((await modern.claim('old')).lines[0].endTime, '2032-01-05T09:30:00.000Z')
       assert.equal((await payload.count({ collection: collectionPrefix + '-events', overrideAccess: true,
         where: { scope: { equals: scope } } })).totalDocs, 0)
       await assert.rejects(api.bookings.create({ key: 'conflict', plan: visits([stage]) }), { code: 'slot_taken' })
       const cancelled = await api.bookings.cancel({ id: 'old', revision: 1, key: 'cancel-old' })
       assert.equal(cancelled.status, 'cancelled')
-      await assert.rejects(importClaims(modern, apply), { code: 'import_mismatch' })
+      await assert.rejects(host.importClaims(apply), { code: 'import_mismatch' })
       const receipt = await api.bookings.create({ key: 'after', plan: visits([stage]) })
       assert.equal(receipt.status, 'pending')
       patch.services[0].active = false
@@ -493,7 +682,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       await assert.rejects(checkout.bookings.create(request), { code: 'transaction_lost' })
       const bound = bind()
       const engine = createReservationEngine({
-        storage: bound, clock, actor: '1', pendingUntil: 'start', allowDurationOverride: true,
+        storage: bound, clock, actor: '1', settings: { pendingUntil: 'start' }, allowDurationOverride: true,
       })
       const committed = await engine.bookings.create({ ...request, plan: visits([{ ...stage, durationMinutes: 45 }]) })
       await commitTransaction(req)
@@ -664,14 +853,14 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       {name:'notification',consumers:[{name:'crm',deliver(event){sent.push(event.action)}}]},
     ] })
     const inspect = {scope, consumer:'crm'}
-    assert.equal((await worker.inspectOutbox(inspect)).due,1)
+    assert.equal((await worker.outbox.inspectOutbox(inspect)).due,1)
     const separate = createReserve({
       storage: scope => createPayloadStorage(payload, { scope, collectionPrefix, serialize: !pg }),
     })
-    assert.equal((await separate.inspectOutbox(inspect)).pending,0)
-    assert.equal((await separate.inspectOutbox({...inspect,scope:'other'})).pending,0)
-    assert.deepEqual(await worker.drainOutbox({scope}),{delivered:1,skipped:0,failures:[]})
-    assert.equal((await worker.inspectOutbox(inspect)).pending,0)
+    assert.equal((await separate.outbox.inspectOutbox(inspect)).pending,0)
+    assert.equal((await separate.outbox.inspectOutbox({...inspect,scope:'other'})).pending,0)
+    assert.deepEqual(await worker.outbox.drainOutbox({scope}),{delivered:1,skipped:0,failures:[]})
+    assert.equal((await worker.outbox.inspectOutbox(inspect)).pending,0)
     assert.deepEqual(sent,['create'])
   })
   const client = user => createReserveClient(payloadTransport(payload, payload.config.endpoints, user))
@@ -744,7 +933,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
 
 test('Payload routes reject missing or failing JSON readers before storage access', async () => {
   const handlers = [
-    [reservationPlugin({ authorize: () => null })({}).endpoints[0], 'invalid_input'],
+    [reservationPlugin({ authorize: () => null })({}).endpoints[0], 'invalid_json'],
     [configureSeries('indexed').endpoints.find(route => route.path.endsWith('/series/create')), 'invalid_json'],
     [configureWaitlist('indexed').endpoints.find(route => route.path.endsWith('/waitlist/join')), 'invalid_json'],
   ]

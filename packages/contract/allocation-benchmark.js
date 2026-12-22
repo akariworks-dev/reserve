@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock, stage } from './fixtures.js'
 import { pg, start } from './payload.js'

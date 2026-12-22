@@ -29,7 +29,7 @@ test('the narrow host entry keeps all 13 operations and the same errors', async 
   assert.throws(() => reserve.forRequest({ ...context, owner: 'other' }), { code: 'forbidden' })
   assert.equal('inspectOutbox' in reserve, false)
   assert.equal(typeof reserve.outbox.inspectOutbox, 'function')
-  assert.throws(() => reserve.inTransaction({ storage: () => store }).forRequest(context), /joined storage/)
+  assert.throws(() => reserve.inTransaction({ storage: () => store }).forRequest(context), { code: 'joined_storage_required' })
 })
 
 const url = process.env.RESERVE_TEST_PG
@@ -69,14 +69,14 @@ test('joined writes roll back, retry and replay without dispatching from the tra
   })
   const reserve = host.createReserve({
     observe: event => operations.push(event),
-    storage: scope => createPostgresStorage(pool, { scope }), clock, rules: { pendingMs: 120000 },
+    storage: scope => createPostgresStorage(pool, { scope }), clock, settings: { pendingMs: 120000 },
   })
   await reserve.forAdmin({ scope: ctx.scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
   const input = { plan: visits([stage]), key: 'checkout' }
   let aborted
   await assert.rejects(transact(async tx => {
     const joined = reserve.inTransaction(tx)
-    assert.equal('outbox' in joined, false)
+    assert.deepEqual(Object.keys(joined), ['forRequest'])
     aborted = await joined.forRequest(ctx).bookings.create(input)
     throw Error('host rollback')
   }), /host rollback/)
@@ -100,7 +100,7 @@ test('waitlist and host see the same booking before commit and on replay', { ski
   const { createCheckout } = await import('./consumer.ts')
   const scope = crypto.randomUUID()
   const ctx = { scope, principal: 'customer' }
-  const settings = { clock, rules: { holdMs: 300000, pendingMs: 120000 } }
+  const settings = { clock, settings: { holdMs: 300000, pendingMs: 120000 } }
   const options = { ...settings, storage: scope => createPostgresStorage(pool, { scope }) }
   await installWaitlist(pool)
   const reserve = host.createReserve(options)

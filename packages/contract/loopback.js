@@ -14,7 +14,7 @@ export async function loopback(payload, scope, layout, serialize, measure, plugi
       const parts = []
       for await (const part of req) parts.push(part)
       const response = await handlers.get(req.url)({
-        payload, json: async () => JSON.parse(Buffer.concat(parts).toString()),
+        payload, headers: new Headers(req.headers), json: async () => JSON.parse(Buffer.concat(parts).toString()),
       })
       res.writeHead(response.status, Object.fromEntries(response.headers))
       res.end(await response.text())

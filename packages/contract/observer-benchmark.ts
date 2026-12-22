@@ -1,7 +1,8 @@
 // Run standalone. Promise accounting is separate from the timing loop.
 import assert from 'node:assert/strict'
 import { createHook } from 'node:async_hooks'
-import { createReserve, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
+import { createReserve, type ReserveObserver } from '@akariworks/reserve'
+import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
 
@@ -47,7 +48,7 @@ async function prepare(operation: Operation, mode: Mode) {
   const search = { ...query, projection: 'first' as const }
   const run = operation === 'search' ? () => api.availability.search(search)
     : operation === 'findPlans' ? () => api.availability.findPlans(input)
-    : (i: number) => workers[i].drainOutbox!({ scope: context.scope })
+    : (i: number) => workers[i].outbox.drainOutbox!({ scope: context.scope })
   return {
     run,
     verify(results: unknown[]) {

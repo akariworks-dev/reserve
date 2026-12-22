@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { waitForLock } from './postgres-lock.ts'
 import { initTransaction, commitTransaction, killTransaction } from 'payload'
 import { sql } from '@payloadcms/db-postgres/drizzle'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock, stage, visits } from './fixtures.js'
 

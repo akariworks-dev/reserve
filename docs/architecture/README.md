@@ -1,5 +1,7 @@
 # Reserve architecture
 
+- [Reserve 2.0 target architecture](./reserve-2.0.md) covers the domain model, transaction ownership, adapters and migration gates.
+
 - [Reserve 1.9 audit and roadmap](./roadmap-1.9.md) records the 1.8 baseline, failure tests and compatibility decisions.
 - [Reserve 1.8 engineering roadmap](./roadmap-1.8.md) covers the 1.7 baseline, JavaScript inventory and verification order.
 - [Reserve 1.7 roadmap and planner audit](./planner-1.7.md) records the release baseline, capacity measurements and follow-up checks.

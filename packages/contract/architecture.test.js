@@ -1,9 +1,11 @@
 import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { storageChecks } from './transaction-lifetime.ts'
-import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { capacityConflicts, createEventDispatcher, createReserve } from '@akariworks/reserve'
+import { capacityConflicts } from '@akariworks/reserve/admin'
+import { createReserve } from '@akariworks/reserve'
+import { createEventDispatcher } from '@akariworks/reserve/worker'
 import { operations } from '@akariworks/reserve-contracts'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { memoryStorage } from '@akariworks/reserve-testing'
@@ -81,7 +83,7 @@ test('a clock advancing during occupancy read is observed by the policy and rece
     })),
   })
   const api = createReserve({
-    storage, clock: () => now, policies: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })],
+    storage, clock: () => now, policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })] },
   }).forRequest(identity)
   const plan = visits([stage])
   assert.equal((await api.availability.evaluate({ plan })).available, true)
@@ -98,11 +100,15 @@ test('fixed path, summary, full evaluation and mutation expose the same immutabl
   const rule = { code: 'group_size', allows({ steps, allocations }) {
     assert.ok(Object.isFrozen(steps) && Object.isFrozen(steps[0]) && Object.isFrozen(steps[0].resourceIds))
     assert.ok(allocations.every(l => l.stepId === steps[0].id))
+    for (const line of [...steps, ...allocations]) {
+      assert.equal(line.startMs, Temporal.Instant.from(line.startTime).epochMilliseconds)
+      assert.equal(line.endMs, Temporal.Instant.from(line.endTime).epochMilliseconds)
+    }
     if (steps[0].startTime === stage.startTime) seen.push(steps)
     return steps.every(s => s.guestCount <= 2)
   } }
-  const reserve = createReserve({ storage: () => store, clock, policies: [rule] })
-  assert.throws(() => reserve.forRequest({ ...identity, policies: [rule] }), /unique/)
+  const reserve = createReserve({ storage: () => store, clock, policies: { booking: [rule] } })
+  assert.throws(() => reserve.forRequest({ ...identity, policies: { booking: [rule] } }), /unique/)
   const api = reserve.forRequest(identity)
   const [offer] = await api.availability.search(request)
   await api.availability.search({ ...request, projection: 'summary' })
@@ -110,7 +116,13 @@ test('fixed path, summary, full evaluation and mutation expose the same immutabl
   await api.availability.check({ serviceId: 'visit', resourceIds: offer.resources, startTime: offer.startTime })
   await api.bookings.create({ plan: offer.plan, key: 'visit' })
   assert.equal(seen.length, 5)
-  for (const steps of seen) assert.deepEqual(steps, offer.plan.steps)
+  for (const steps of seen) {
+    assert.deepEqual(steps.map(({ startMs, endMs, ...step }) => step), offer.plan.steps)
+  }
+  const [saved] = store.inspect().claims.values()
+  for (const row of [...offer.plan.steps, ...saved.plan.steps, ...saved.lines]) {
+    assert.equal('startMs' in row || 'endMs' in row, false)
+  }
   assert.deepEqual(await api.availability.search({ ...request, guestCount: 3 }), [])
 })
 

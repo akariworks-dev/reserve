@@ -1,5 +1,6 @@
 import type { Options, Resource, Busy } from './types.js'
-import type { PlannedLine, Service } from './plan.js'
+import { matchesSteps } from './requirements.js'
+import type { PlannedLine, Service, SlotTimes } from './plan.js'
 import {
   requireThat,
   type NormalizedPlan,
@@ -8,6 +9,7 @@ import {
 import type { Occupancy } from './domain/capacity.js'
 import { slotStep } from './domain/time.js'
 import { capacityProfile, exceedsCapacity, unitsFor } from './domain/capacity.js'
+import type { PolicyAllocation } from './extensions.js'
 import { deniedBy } from './policies.js'
 import { resolveResourceDay } from './domain/schedule.js'
 import { getDayKeyInTimezone } from './utilities/timezoneUtils.js'
@@ -20,6 +22,8 @@ export function decision(
   options: Options,
   ownerLimitReached: boolean,
   planWindow?: { from: number; to: number },
+  slots?: SlotTimes,
+  checkMove?: (lines: PolicyAllocation[]) => { reason: string; policy: string } | undefined,
 ) {
   const grouped = new Map<string, Occupancy[]>()
   for (const row of rows) {
@@ -120,6 +124,16 @@ export function decision(
     return start < now || (options.pendingUntil === 'start' && start === now)
   }
 
+  const hasPolicies = options.policies.booking.length > 0 || !!checkMove
+
+  function policyIssue(allocations: PolicyAllocation[], steps: NormalizedStep[]) {
+    if (options.policies.booking.length) {
+      const policy = deniedBy(options.policies.booking, allocations, steps, options.timezone, now)
+      if (policy) return { reason: 'policy_denied', policy }
+    }
+    return checkMove?.(allocations) ?? null
+  }
+
   // Only for fixed candidates generated on the intersection of all shifts.
   // The planner has already expanded mandatory pools and deduplicated the
   // simultaneous allocations. Only occupied capacity and policies vary by time.
@@ -139,9 +153,9 @@ export function decision(
       const peak = profiles.get(line.resource)
       if (peak) occupied.push({ peak, spare })
     }
-    const before = Date.parse(lines[0].startTime) - lines[0].blockedStart
-    const after = lines[0].blockedEnd - Date.parse(lines[0].endTime)
-    const template = options.policies.length ? lines.map(allocate) : []
+    const before = (service.bufferTimeBefore ?? 0) * 60000
+    const after = (service.bufferTimeAfter ?? 0) * 60000
+    const template = hasPolicies ? lines.map(allocate) : []
     return ({ start, end }: { start: Date; end: Date }) => {
       if (past(start.getTime())) return false
       if (occupied.length) {
@@ -151,7 +165,7 @@ export function decision(
           if (peak(from, to) > spare) return false
         }
       }
-      if (!options.policies.length) return true
+      if (!hasPolicies) return true
       const startTime = start.toISOString()
       const endTime = end.toISOString()
       const blockedStart = start.getTime() - before
@@ -160,21 +174,17 @@ export function decision(
         ...line,
         startTime,
         endTime,
+        startMs: start.getTime(),
+        endMs: end.getTime(),
         blockedStart,
         blockedEnd,
       }))
-      return !deniedBy(
-        options.policies,
-        allocations,
-        [{ ...step, startTime, endTime }],
-        options.timezone,
-        now,
-      )
+      return !policyIssue(allocations, [{ ...step, startTime, endTime }])
     }
   }
 
   // Check each stage at its own boundaries, including simultaneous sibling claims.
-  function conflict(lines: PlannedLine[], services: Map<string, Service>) {
+  function inspect(lines: PlannedLine[], services: Map<string, Service>) {
     if (ownerLimitReached) return 'owner_limit'
     const demands = new Map<string, Occupancy[]>()
     const scheduled = new Map<
@@ -191,10 +201,11 @@ export function decision(
       const stage = line.stepId!
       let window = scheduled.get(stage)
       if (!window) {
-        const start = Date.parse(line.startTime)
+        const visit = slots?.get(line)
+        const start = visit?.start ?? Date.parse(line.startTime)
         if (past(start)) return 'past'
         const date = getDayKeyInTimezone(new Date(start), options.timezone)
-        window = { anchor: -Infinity, start, end: Date.parse(line.endTime), date, service }
+        window = { anchor: -Infinity, start, end: visit?.end ?? Date.parse(line.endTime), date, service }
         scheduled.set(stage, window)
       }
       const { start, end, date } = window
@@ -232,25 +243,34 @@ export function decision(
       const quantity = resources.get(key)!.quantity
       if (exceedsCapacity(entries, quantity, profiles.get(key))) return 'slot_taken'
     }
-    return null
+    return scheduled
   }
 
-  function evaluate(lines: PlannedLine[], services: Map<string, Service>, plan: NormalizedPlan) {
-    if (options.definition && !options.definition.matches(plan, lines))
-      return { reason: 'definition_mismatch' }
-    const reason = conflict(lines, services)
-    if (reason) return { reason }
-    if (options.policies.length) {
-      const policy = deniedBy(
-        options.policies,
-        lines.map(allocate),
-        plan.steps,
-        options.timezone,
-        now,
-      )
-      if (policy) return { reason: 'policy_denied', policy }
+  function conflict(lines: PlannedLine[], services: Map<string, Service>) {
+    const result = inspect(lines, services)
+    return typeof result === 'string' ? result : null
+  }
+
+  function evaluate(
+    lines: PlannedLine[],
+    services: Map<string, Service>,
+    plan: NormalizedPlan,
+  ): { reason: string; policy?: string } | null {
+    const definition = options.definition
+    if (definition) {
+      const valid = slots
+        ? matchesSteps(definition, plan, lines.flatMap(line => slots.get(line) ?? []))
+        : definition.matches(plan, lines)
+      if (!valid) return { reason: 'definition_mismatch' }
     }
-    return null
+    const scheduled = inspect(lines, services)
+    if (typeof scheduled === 'string') return { reason: scheduled }
+    if (!hasPolicies) return null
+    const allocations = lines.map((line) => {
+      const { start, end } = scheduled.get(line.stepId!)!
+      return Object.assign(allocate(line), { startMs: start, endMs: end })
+    })
+    return policyIssue(allocations, plan.steps)
   }
   return { day, conflict, evaluate, prepareFixed, allocate, eligibleGroup }
 }

@@ -87,6 +87,8 @@ test("install and import commands can be copied and documentation is searchable"
   await page.getByLabel("Copy import").click();
   await expect(page.getByText("Copied!")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("@akariworks/reserve-sdk");
+  await picker.selectOption({ label: "Policies (2.0)" });
+  await expect(page.locator("engine-install code")).toHaveText("import { bookingWindow } from '@akariworks/reserve/extensions'");
   await page.locator("starlight-theme-select select").selectOption("light");
   await page.getByRole("link", { name: "Quick start" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

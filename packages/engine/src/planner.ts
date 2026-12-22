@@ -7,7 +7,7 @@ import type { Options, Reader } from './types.js'
 import type { PlannedLine } from './plan.js'
 import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
 import { selectionDenial } from './policies.js'
-import { planIntent } from './plan.js'
+import { expandStep } from './plan.js'
 import {
   beforeCutoff, commonHours, exclusion, rangeResources, rangeService, rangeSnapshot, validateRange,
 } from './ranges.js'
@@ -96,8 +96,11 @@ export async function findPlans(
   const ids = unique(specs.flatMap((s) => s.groups.flatMap((g) => g.keys)))
   requireThat(ids.length <= maxPlannerResources, 'too_many_resources')
   const resources = await rangeResources(reader, ids)
+  // The first allocation identifies the step across candidate and joined checks.
+  // Keep the index local to this query and out of policies and persisted plans.
+  const times = new Map<PlannedLine, Candidate>()
   const data = await rangeSnapshot(
-    reader, options, { from, to }, resources, specs.map((s) => s.service), exclude,
+    reader, options, { from, to }, resources, specs.map((s) => s.service), exclude, times,
   )
 
   // Never mutate the graph shared across requests. Filter whole teams, including
@@ -106,13 +109,13 @@ export async function findPlans(
     spec.groups = spec.groups.filter(
       ({ resources, keys }) =>
         data.eligibleGroup(spec.service, keys, spec.base.guestCount) &&
-        !selectionDenial(options.policies, index, spec.base.serviceId, resources),
+        !selectionDenial(options.policies.booking, index, spec.base.serviceId, resources),
     )
     if (!spec.groups.length) return []
   }
 
   let acceptedStart: number | undefined
-  const lists = specs.map(({ slots, step: makeStep, groups }, index) => {
+  const lists = specs.map(({ slots, step: makeStep, groups, service }, index) => {
     function* orderedSlots() {
       let pending: Slot[] = []
       for (let date = from; date < to;) {
@@ -146,10 +149,16 @@ export async function findPlans(
       // reusable and must retain equal-time choices for other start instants.
       if (index === 0 && start.getTime() === acceptedStart) return
       const step = makeStep(resources, slot)
-      const lines = planIntent({ steps: [step] }, services, options)
+      const lines: PlannedLine[] = []
+      expandStep(lines, step, service, slot)
+      const candidate = { step, lines, start: start.getTime(), end: end.getTime() }
+      times.set(lines[0], candidate)
       // Full-plan policies may require multiple services.
-      if (data.conflict(lines, services)) return
-      return { step, lines, start: start.getTime(), end: end.getTime() }
+      if (data.conflict(lines, services)) {
+        times.delete(lines[0])
+        return
+      }
+      return candidate
     })
   })
 

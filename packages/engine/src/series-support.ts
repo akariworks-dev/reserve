@@ -1,4 +1,5 @@
 // Version-matched planning primitives for the optional recurrence adapter.
+export { earliestStart, meetsNotice } from './domain/time.js'
 export { prepareSeriesRequest } from './factory.js'
 export { definitions } from './definitions.js'
 export { assignmentFor, ranked } from './assignment.js'
@@ -26,12 +27,11 @@ export function createMovePreview(
 ): (input: MoveInput) => Promise<ProposedState> {
   const run = async (input: MoveInput) => {
     preview.validate(input)
-    const { status, expiresAt, lines } = await proposeMove(reader, options, input)
-    return { status, expiresAt, lines }
+    return (await proposeMove(reader, options, input)).next
   }
   if (!observe) return run
   return observeOperation(
     observe, preview.operation, reader.joined === true,
-    [...options.policies, ...options.transitionPolicies], run,
+    [...options.policies.booking, ...options.policies.transition], run,
   )
 }

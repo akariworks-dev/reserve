@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
-import { createReserve, type Engine, type EventConsumer, type Receipt } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { type Engine, type Receipt } from '@akariworks/reserve-contracts'
+import { type EventConsumer } from '@akariworks/reserve/extensions'
 import { installPostgres, createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
@@ -175,7 +177,7 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   const results = await Promise.allSettled(workers.map(async worker => {
     let count = 0
     for (;;) {
-      const result = await worker.drainOutbox!({ scope, limit: 100 })
+      const result = await worker.outbox.drainOutbox!({ scope, limit: 100 })
       assert.deepEqual(result.failures, [])
       if (!shared) assert.equal(result.skipped, 0)
       if (!result.delivered && !result.skipped) return count
@@ -223,8 +225,8 @@ async function drain({ scope, name, targets, storage, replay }: Job) {
   const { rows: [event] } = await pool.query(
     'SELECT body FROM reserve_core.events WHERE scope=$1 ORDER BY event_id LIMIT 1', [scope])
   for (const worker of workers) {
-    await worker.dispatch!({ scope, event: event.body })
-    assert.deepEqual(await worker.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
+    await worker.outbox.dispatch!({ scope, event: event.body })
+    assert.deepEqual(await worker.outbox.drainOutbox!({ scope }), { delivered: 0, skipped: 0, failures: [] })
   }
   console.log('drain', JSON.stringify({ name, consumers: targets.length, delivered, ...journal,
     layout: shared ? 'shared' : split ? 'split' : 'single', distribution, skipped,

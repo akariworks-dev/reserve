@@ -1,18 +1,18 @@
+import type { NormalizedStep } from '@akariworks/reserve-contracts'
+import { visitEpoch } from './domain/time.js'
+import type { Allocation } from './plan.js'
+import type { Options } from './types.js'
 import type { Claim, ProposedState } from './lifecycle.js'
 import type {
   PolicyAllocation,
-  PolicyStep,
   Transition,
   TransitionContext,
-  TransitionRule,
 } from './extensions.js'
 import { allowsPolicy } from './domain/bookingPolicies.js'
 
-export type CompiledTransition = Omit<TransitionRule, 'code'> & { code?: string }
-
 // Project storage rows onto the public fields, including nested data. Each rule
 // gets independent arrays even when a JavaScript callback mutates its copy.
-function allocation(line: PolicyAllocation): PolicyAllocation {
+function allocation(line: Allocation, startMs: number, endMs: number): PolicyAllocation {
   const {
     service,
     resource,
@@ -27,6 +27,8 @@ function allocation(line: PolicyAllocation): PolicyAllocation {
     required,
   } = line
   return {
+    startMs,
+    endMs,
     service,
     resource,
     startTime,
@@ -41,7 +43,7 @@ function allocation(line: PolicyAllocation): PolicyAllocation {
   }
 }
 
-function step(row: PolicyStep): PolicyStep {
+function step(row: NormalizedStep) {
   const { id, serviceId, startTime, resourceIds, guestCount, endTime, durationMinutes } = row
   return {
     id,
@@ -54,8 +56,8 @@ function step(row: PolicyStep): PolicyStep {
   }
 }
 
-function snapshot(claim: Claim): TransitionContext['claim'] {
-  const { id, revision, status, expiresAt, actor, lines, plan, bindings } = claim
+function snapshot(claim: Claim, lines: PolicyAllocation[]): TransitionContext['claim'] {
+  const { id, revision, status, expiresAt, actor, plan, bindings } = claim
   const definition = plan?.definition
   return {
     id,
@@ -63,7 +65,7 @@ function snapshot(claim: Claim): TransitionContext['claim'] {
     status,
     expiresAt,
     actor,
-    lines: lines.map(allocation),
+    lines: lines.map((line) => ({ ...line })),
     ...(plan && {
       plan: {
         steps: plan.steps.map(step),
@@ -74,27 +76,40 @@ function snapshot(claim: Claim): TransitionContext['claim'] {
   }
 }
 
-export function transitionIssue(
-  rules: readonly CompiledTransition[],
+// Storage may contain legacy rows without step IDs. Trust only the ISO fields.
+function resolve(lines: Allocation[], epoch: (iso: string) => number) {
+  return lines.map((line) => allocation(line, epoch(line.startTime), epoch(line.endTime)))
+}
+
+export function transitionCheck(
+  options: Options,
   action: Transition,
   nowMs: number,
   claim: Claim,
-  proposed: ProposedState,
 ) {
-  for (const { actions, allows, code } of rules) {
-    if (actions && !actions.includes(action)) continue
-    const accepted = allowsPolicy(code, () =>
-      allows({
-        action,
-        nowMs,
-        claim: snapshot(claim),
-        proposed: {
-          status: proposed.status,
-          expiresAt: proposed.expiresAt,
-          lines: proposed.lines.map(allocation),
-        },
-      }),
-    )
-    if (!accepted) return { reason: 'transition_denied', policy: code }
+  const rules = options.policies.transition.filter((p) => !p.actions || p.actions.includes(action))
+  if (!rules.length) return
+  const epoch = visitEpoch()
+  // Only the previous state is shared across candidates in a replacement search.
+  let previous: PolicyAllocation[] | undefined
+  return (proposed: ProposedState, inspected?: PolicyAllocation[]) => {
+    const prior = (previous ??= resolve(claim.lines, epoch))
+    const next = inspected ?? (claim.lines === proposed.lines ? prior : resolve(proposed.lines, epoch))
+    for (const { allows, code } of rules) {
+      const accepted = allowsPolicy(code, () =>
+        allows({
+          action,
+          nowMs,
+          timeZone: options.timezone,
+          claim: snapshot(claim, prior),
+          proposed: {
+            status: proposed.status,
+            expiresAt: proposed.expiresAt,
+            lines: next.map((line) => allocation(line, line.startMs, line.endMs)),
+          },
+        }),
+      )
+      if (!accepted) return { reason: 'transition_denied', policy: code }
+    }
   }
 }

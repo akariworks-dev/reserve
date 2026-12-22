@@ -1,3 +1,4 @@
+import { verifyWaitlistShutdown } from './waitlist-shutdown.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { payloadTransport } from './payload-transport.ts'
@@ -7,12 +8,13 @@ import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 const collectionPrefix = 'calendar-v2'
-const reserve = { clock, rules: { holdMs: 300000, pendingMs: 120000 } }
+const reserve = { clock, settings: { holdMs: 300000, pendingMs: 120000 } }
 export function configureWaitlist(layout, authorizeWaitlist = req => req.user) {
   return waitlistPlugin({ collectionPrefix, layout, reserve, authorizeWaitlist })({})
 }
 
 export async function testWaitlist(payload, layout) {
+  await verifyWaitlistShutdown(options => createPayloadWaitlist(payload, { ...options, collectionPrefix, layout }))
   const scope = randomUUID()
   const { endpoints } = configureWaitlist(layout)
   const options = { scope, layout, collectionPrefix }

@@ -10,7 +10,8 @@ npm install @akariworks/reserve@1.10.0 @akariworks/reserve-calendar@1.10.0
 
 ```ts
 import { createCalendarStore, type CalendarSource } from '@akariworks/reserve-calendar'
-import { createReserve, requireCalendar, type Storage } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { type Storage } from '@akariworks/reserve/storage'
 
 const binding = {
   scope: 'clinic', code: 'room', bindingId: 'room-v1',
@@ -27,7 +28,7 @@ export function refresh(source: CalendarSource, from: number, to: number) {
 export function checkout(storage: Storage, principal: string) {
   const reserve = createReserve({
     storage: () => storage,
-    plugins: [requireCalendar(binding)],
+    constraints: { requiredCalendars: [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] },
   })
   const snapshot = calendars.read(binding)
   return reserve.forRequest({
@@ -128,7 +129,7 @@ export function outlook(accessToken: () => Promise<string>) {
 ```
 
 Use the shared PostgreSQL store above for multiple processes and await bind
-and read. Register requireCalendar(account) and include each fresh snapshot
+and read. Declare the account code and maximum age in `constraints.requiredCalendars` and include each fresh snapshot
 in providers. Assign a unique bindingId for the tenant, account and mailbox.
 Rotate it whenever the mapping changes. Request less than 62 days including
 buffers. After a schedule size error, reduce the planning horizon. Each
@@ -152,6 +153,8 @@ For Google use the Calendar events scope
 not the mailbox address used for schedule queries.
 
 ```ts
+import { createReserve } from '@akariworks/reserve'
+import type { Storage } from '@akariworks/reserve/storage'
 import { calendarExport } from '@akariworks/reserve-calendar/export'
 
 export function withCalendar(storage: (scope: string) => Storage, accessToken: () => Promise<string>) {
@@ -161,7 +164,8 @@ export function withCalendar(storage: (scope: string) => Storage, accessToken: (
     provider: 'google', calendarId: 'primary',
   })
   return createReserve({
-    storage, plugins: [requireCalendar(binding), mirror], outbox: [name],
+    storage, constraints: { requiredCalendars: [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] },
+    plugins: [mirror], outbox: [name],
     delivery: { leaseMs: 60000, retryMs: 5000 },
   })
 }
@@ -170,7 +174,7 @@ export function withCalendar(storage: (scope: string) => Storage, accessToken: (
 Use the binding from the first example. Keep the existing availability refresh
 and pass fresh providers on each request. For Outlook, set provider to
 `microsoft` and use the destination calendar ID. Run
-`await reserve.drainOutbox!({ scope: binding.scope })` from a scheduled worker.
+`await reserve.outbox.drainOutbox!({ scope: binding.scope })` from a scheduled worker.
 Monitor failures and dead letters. Allow enough lease time for token renewal
 and network requests. Rotate credentials in the host, never in the event data.
 

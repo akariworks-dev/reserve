@@ -1,5 +1,10 @@
-import { withinWindow } from './window.js'
-import { definePlugin, type BookingPolicy, type ReservePlugin } from '@akariworks/reserve/extensions'
+import type { BookingPolicy } from '../extensions.js'
+
+// Both boundaries use elapsed minutes, including across time zone changes.
+export function withinWindow(startMs: number, nowMs: number, minimum: number, maximum?: number) {
+  const minutes = (startMs - nowMs) / 60_000
+  return minutes >= minimum && (maximum === undefined || minutes <= maximum)
+}
 
 /** Enforce a minimum lead time and optional rolling horizon on every stage. */
 export function bookingWindowPolicy({
@@ -20,15 +25,11 @@ export function bookingWindowPolicy({
   }
   return {
     allows: ({ allocations, nowMs }) =>
-      allocations.every(({ startTime }) => {
-        return withinWindow(Date.parse(startTime), nowMs, minimumNoticeMinutes, maximumAdvanceMinutes)
+      allocations.every(({ startMs }) => {
+        return withinWindow(startMs, nowMs, minimumNoticeMinutes, maximumAdvanceMinutes)
       }),
     // The notice comparison allows equality. Expiry is exclusive.
     holdUntil: (firstStartMs) => firstStartMs - minimumNoticeMinutes * 60000 + 1,
     code: 'booking_window',
   }
-}
-
-export function bookingWindow(options: Parameters<typeof bookingWindowPolicy>[0]): ReservePlugin {
-  return definePlugin({ name: 'booking-window', policies: [bookingWindowPolicy(options)] })
 }

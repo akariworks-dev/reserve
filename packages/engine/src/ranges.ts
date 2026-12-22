@@ -1,10 +1,10 @@
 import type { Claim } from './lifecycle.js'
-import { durationFor, type Service } from './plan.js'
+import { durationFor, type Service, type SlotTimes } from './plan.js'
 import { candidates } from './domain/time.js'
 import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
 import { validateService } from './rules.js'
-import { current, snapshot } from './facts.js'
+import { current, loadSnapshot } from './facts.js'
 import { intersectIntervals, type Interval } from './utilities/slotUtils.js'
 import { combineDayKeyAndTime, isValidDayKey } from './utilities/timezoneUtils.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
@@ -64,15 +64,17 @@ export function rangeSnapshot(
   resources: Map<string, Resource>,
   services: Service[],
   exclude?: Claim,
+  slots?: SlotTimes,
 ) {
   const midnight = (date: string) => combineDayKeyAndTime(date, '00:00', options.timezone).getTime()
-  return snapshot(
+  return loadSnapshot(
     reader,
     resources,
     midnight(from) - Math.max(...services.map((s) => s.bufferTimeBefore ?? 0)) * 60000,
     midnight(to) + Math.max(...services.map((s) => s.bufferTimeAfter ?? 0)) * 60000,
     options,
     exclude,
+    { slots },
   )
 }
 
@@ -85,7 +87,7 @@ export function beforeCutoff(date: string, timezone: string, earliest: number) {
 }
 
 export function commonHours(
-  data: Awaited<ReturnType<typeof snapshot>>,
+  data: Awaited<ReturnType<typeof loadSnapshot>>,
   keys: string[],
   date: string,
 ) {

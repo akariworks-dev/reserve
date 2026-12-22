@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReserve, requireCalendar } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { toSnapshot, createCalendarStore } from '@akariworks/reserve-calendar'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
@@ -17,7 +17,7 @@ const unavailable = { code: 'calendar_unavailable' }
 function request(data) {
   const store = memoryStorage(catalog())
   return createReserve({
-    storage: () => store, clock, plugins: [requireCalendar(binding)],
+    storage: () => store, clock, constraints: { requiredCalendars: [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] },
   }).forRequest({ scope: binding.scope, principal: 'patient', providers: [toSnapshot(binding, data)] })
 }
 
@@ -163,7 +163,7 @@ test('checkout observes new busy time from a second source after search', async 
   store.bind(second)
   const bindings = [binding, second]
   const storage = memoryStorage(catalog())
-  const reserve = createReserve({ clock, storage: () => storage, plugins: bindings.map(requireCalendar) })
+  const reserve = createReserve({ clock, storage: () => storage, constraints: { requiredCalendars: bindings.map(({ code, maxAgeMs }) => ({ code, maxAgeMs })) } })
   const api = () => reserve.forRequest({ scope: binding.scope, principal: 'patient',
     providers: bindings.map(item => store.read(item)).filter(Boolean) })
   for (const item of bindings)

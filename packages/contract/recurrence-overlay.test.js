@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { proposals } from '../recurrence/proposals.js'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { moveOperation, normalizeShift } from '../recurrence/recurrence-move.js'
 import { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import { catalog, clock, stage, visits } from './fixtures.js'
@@ -46,7 +46,7 @@ test('move previews use only reads and stage allocations only after policy appro
   const before = store.inspect()
   const journal = { busy: store.busy, store: { ...store, transaction: () => assert.fail('write') } }
   const events = []
-  const settings = prepareSeriesRequest({ ...options, transitionPolicies: [({ claim }) => claim.id !== moves[0].id] }).options()
+  const settings = prepareSeriesRequest({ ...options, policies: { transition: [{ code: 'keep_first', allows: ({ claim }) => claim.id !== moves[0].id }] } }).options()
   const preview = moveOperation({ observe: event => events.push(event.operation) }, journal, moves, settings)
   await assert.rejects(preview(moves[0]), { code: 'transition_denied' })
   assert.deepEqual(await preview(moves[1]), { status: 'pending', expiresAt: null })
@@ -80,19 +80,24 @@ test('series moves preserve the transaction receiver and inherited methods', asy
   assert.equal((await bookings.get({ id })).plan.steps[0].startTime, new Date(input.startTime).toISOString())
 })
 
-test('series move delegates optional delivery reads only when available on the session', async () => {
+test('series move forwards optional batch appends and excludes worker and admin methods', async () => {
   const session = Object.freeze({
-    async deliveryWithEvent(key, eventId) {
+    async appendDeliveries(id, queues, build) {
       assert.equal(this, session)
-      assert.deepEqual([key, eventId], ['delivery', 'event'])
-      return { state: undefined, event: undefined }
+      assert.equal(id, 'booking')
+      assert.equal(build(queues[0].consumer), 'mail')
     },
+    get deliveryWithEvent() { assert.fail('worker method accessed') },
   })
   for (const tx of [{}, session]) {
     const store = { transaction: run => run(tx) }
     const check = async writer => {
-      if (tx !== session) return assert.equal(writer.deliveryWithEvent, undefined)
-      assert.deepEqual(await writer.deliveryWithEvent('delivery', 'event'), { state: undefined, event: undefined })
+      for (const key of ['deliveryWithEvent', 'delivery', 'dueDeliveries', 'deadLetters', 'outboxStats',
+        'event', 'insertCatalog', 'updateCatalog', 'replaceSchedules']) {
+        assert.equal(key in writer, false, key)
+      }
+      if (tx !== session) return assert.equal(writer.appendDeliveries, undefined)
+      await writer.appendDeliveries('booking', [{ consumer: 'mail' }], name => name)
     }
     const ctx = { api: scoped => ({ bookings: { reschedule: () => scoped.transaction(check) } }) }
     await moveOperation(ctx, { store }, [])({})

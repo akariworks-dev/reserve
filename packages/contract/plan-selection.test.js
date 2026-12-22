@@ -62,16 +62,18 @@ test('distinct starts count complete plans before limit, preserving default pref
 
 test('starts match deduplication of exhaustive results after veto, parallel conflict and later choices', async () => {
   const { api } = setup(catalog(4), {
-    rules: { slotStepMinutes: 60 },
-    policies: [
-      {
-        code: 'pair',
-        allows: ({ steps }) =>
-          steps.length === 3 &&
-          steps[0].resourceIds[0] === 'staff1' &&
-          steps[2].resourceIds[0] === 'staff3',
-      },
-    ],
+    settings: { slotStepMinutes: 60 },
+    policies: {
+      booking: [
+        {
+          code: 'pair',
+          allows: ({ steps }) =>
+            steps.length === 3 &&
+            steps[0].resourceIds[0] === 'staff1' &&
+            steps[2].resourceIds[0] === 'staff3',
+        },
+      ],
+    },
   })
   const steps = [
     team(0, 2),
@@ -108,18 +110,20 @@ test('three groups of 32 qualify before expansion, without evaluating partial pl
     plugins: [
       {
         name: 'staffing',
-        policies: [
-          {
-            code: 'skills',
-            allowsSelection: (selection) => {
-              assert.ok(Object.isFrozen(selection) && Object.isFrozen(selection.resourceIds))
-              calls.push(selection.index)
-              return qualified(selection)
+        policies: {
+          booking: [
+            {
+              code: 'skills',
+              allowsSelection: (selection) => {
+                assert.ok(Object.isFrozen(selection) && Object.isFrozen(selection.resourceIds))
+                calls.push(selection.index)
+                return qualified(selection)
+              },
+              allows: ({ steps }) =>
+                steps.length === 3 && steps.every((step, index) => qualified({ ...step, index })),
             },
-            allows: ({ steps }) =>
-              steps.length === 3 && steps.every((step, index) => qualified({ ...step, index })),
-          },
-        ],
+          ],
+        },
       },
     ],
   })
@@ -150,14 +154,16 @@ test('request qualifications never alter shared definitions or authorize a later
     reserve.forRequest({
       ...actor,
       offering: 'check',
-      policies: [
-        {
-          code: 'skills',
-          allows: () => true,
-          allowsSelection: ({ resourceIds, serviceId }) =>
-            serviceId === 'visit' && resourceIds.includes(who),
-        },
-      ],
+      policies: {
+        booking: [
+          {
+            code: 'skills',
+            allows: () => true,
+            allowsSelection: ({ resourceIds, serviceId }) =>
+              serviceId === 'visit' && resourceIds.includes(who),
+          },
+        ],
+      },
     })
   const [one, two] = await Promise.all(
     ['staff0', 'staff1'].map((id) =>
@@ -201,11 +207,11 @@ test('catalog eligibility rejects entire teams, mandatory pools and insufficient
 
 test('selection policies reject asynchronous results and invalid configuration', async () => {
   const policy = { code: 'skills', allows: () => true }
-  assert.throws(() => setup(catalog(), { policies: [{ ...policy, allowsSelection: 42 }] }), {
+  assert.throws(() => setup(catalog(), { policies: { booking: [{ ...policy, allowsSelection: 42 }] } }), {
     code: 'invalid_policy',
   })
   const { api, events } = setup(catalog(), {
-    policies: [{ ...policy, allowsSelection: async () => false }],
+    policies: { booking: [{ ...policy, allowsSelection: async () => false }] },
   })
   await assert.rejects(
     api.availability.findPlans({ range, steps: [team(0, 2)] }),

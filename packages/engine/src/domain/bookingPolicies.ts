@@ -21,7 +21,7 @@ export class HoldCutoffFailure extends ReservationError {
 
 // Never await host code while checking a plan or holding transaction locks.
 export function runPolicy<T extends boolean | number>(
-  code: string | undefined,
+  code: string,
   run: () => T,
   valid: (value: T) => boolean,
   Failure: typeof PolicyFailure | typeof HoldCutoffFailure = PolicyFailure,
@@ -35,11 +35,10 @@ export function runPolicy<T extends boolean | number>(
     }
     throw new TypeError('Invalid synchronous policy result')
   } catch (cause) {
-    if (!code) throw cause
     throw new Failure(code, { cause })
   }
 }
 
-export function allowsPolicy(code: string | undefined, run: () => boolean) {
+export function allowsPolicy(code: string, run: () => boolean) {
   return runPolicy(code, run, (value) => typeof value === 'boolean')
 }

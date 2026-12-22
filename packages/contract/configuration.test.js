@@ -1,12 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  ConfigurationError,
-  ReservationError,
-  createReservationEngine,
-  createReserve,
-  createReserveFactory,
-} from '@akariworks/reserve'
+import { ConfigurationError, ReservationError, createReserve } from '@akariworks/reserve'
+import { createReservationEngine, createReserveFactory } from '@akariworks/reserve/adapter'
 import { reservationPlugin } from '@akariworks/reserve-payload'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.js'
@@ -32,9 +27,9 @@ test('configuration typos include the failing path before storage is bound', () 
     error instanceof ConfigurationError &&
     error instanceof ReservationError &&
     error.code === 'unknown_field' &&
-    error.path === 'rules.maxActivePerOwneR'
-  assert.throws(() => createReserve({ storage, rules: wrong }), isTypo)
-  assert.throws(() => reservationPlugin({ authorize: () => context, ...wrong }), isTypo)
+    error.path === 'constraints.maxActivePerOwneR'
+  assert.throws(() => createReserve({ storage, constraints: wrong }), isTypo)
+  assert.throws(() => reservationPlugin({ authorize: () => context, constraints: wrong }), isTypo)
   assert.throws(() => createReserveFactory({ rulez: wrong }), {
     code: 'unknown_field',
     path: 'rulez',
@@ -64,16 +59,20 @@ test('rules share validation in standalone engines and factories before the firs
     ['cancellationNoticeMinutes', -1, 'invalid_notice'],
     ['rescheduleNoticeMinutes', '20', 'invalid_notice'],
   ]) {
-    const rules = { [field]: value }
-    const error = { code, path: 'rules.' + field }
-    assert.throws(() => createReserveFactory({ rules }), error)
+    const group = ['maxActivePerOwner', 'cancellationNoticeMinutes', 'rescheduleNoticeMinutes'].includes(field)
+      ? 'constraints' : 'settings'
+    const config = { [group]: { [field]: value } }
+    const error = { code, path: group + '.' + field }
+    assert.throws(() => createReserveFactory(config), error)
     assert.throws(
-      () => createReservationEngine({ storage: memoryStorage(catalog()), actor: 'one', ...rules }),
+      () => createReservationEngine({ storage: memoryStorage(catalog()), actor: 'one', ...config }),
       error,
     )
   }
-  for (const rules of [null, [], new Map(), 'invalid'])
-    assert.throws(() => createReserveFactory({ rules }), { path: 'rules' })
+  for (const path of ['settings', 'constraints', 'policies']) {
+    for (const invalid of [null, [], new Map(), 'invalid'])
+      assert.throws(() => createReserveFactory({ [path]: invalid }), { path })
+  }
   assert.throws(() => createReserveFactory({ clock: false }), { path: 'clock' })
   assert.throws(() => createReserveFactory({ delivery: { maxAttempts: 0 } }), {
     code: 'invalid_delivery',
@@ -96,17 +95,17 @@ test('rules share validation in standalone engines and factories before the firs
 
 test('compiled rules, delivery handlers and graph stay private across independent bindings', async () => {
   const definition = offering()
-  const rules = { maxActivePerOwner: 1 }
+  const constraints = { maxActivePerOwner: 1 }
   const sent = []
   const consumer = { name: 'mail', deliver: (_, { scope }) => sent.push(scope) }
   const bind = createReserveFactory({
     clock,
     definitions: [definition],
-    rules,
+    constraints,
     plugins: [{ name: 'notify', consumers: [consumer] }],
     outbox: ['mail'],
   })
-  rules.maxActivePerOwner = 5
+  constraints.maxActivePerOwner = 5
   definition.steps[0].resources.anyOf.reverse()
   consumer.deliver = () => assert.fail('registration mutated')
   for (const scope of ['alpha', 'beta']) {
@@ -129,7 +128,7 @@ test('compiled rules, delivery handlers and graph stay private across independen
       }),
       { code: 'owner_limit' },
     )
-    assert.equal((await reserve.drainOutbox({ scope })).delivered, 1)
+    assert.equal((await reserve.outbox.drainOutbox({ scope })).delivered, 1)
   }
   assert.deepEqual(sent, ['alpha', 'beta'])
 })
@@ -148,7 +147,7 @@ test('catalog checks use live dependencies and overlay patch rows without writin
     clock,
     storage: (scope) => (scope === 'alpha' ? a : b),
     definitions: [offering(), retired],
-    rules: { maxFlexibleDuration: 30 },
+    settings: { maxFlexibleDuration: 30 },
   })
   const one = admin(reserve)
   assert.deepEqual(await one.check(), [])
@@ -188,7 +187,7 @@ test('incompatible flexible durations fail before catalog writes or occupancy re
     storage: () => store,
     clock,
     definitions: [offering()],
-    rules: { maxFlexibleDuration: 30 },
+    settings: { maxFlexibleDuration: 30 },
   })
   const service = { ...seed.services[0], durationType: 'flexible' }
   const patch = { services: [service], resources: [] }
@@ -278,12 +277,60 @@ test('explicit transaction binding checks grants before resolving each joined st
   }
   assert.throws(() => reserve.inTransaction({}), { code: 'invalid_storage_factory' })
   const joined = reserve.inTransaction(tx)
-  assert.throws(() => joined.forAdmin({ scope: 'alpha' }), { code: 'forbidden' })
+  assert.deepEqual(Object.keys(joined), ['forRequest'])
   assert.throws(() => joined.forRequest({ ...context, owner: 'other' }), { code: 'forbidden' })
   assert.deepEqual(scopes, [])
   assert.equal(typeof joined.forRequest(context).bookings.create, 'function')
   const error = { code: 'joined_storage_required', status: 503 }
   assert.throws(() => joined.forRequest({ ...context, scope: 'beta' }), error)
-  assert.throws(() => joined.forAdmin({ scope: 'beta', grants: { manageCatalog: true } }), error)
-  assert.deepEqual(scopes, ['alpha', 'beta', 'beta'])
+  assert.deepEqual(scopes, ['alpha', 'beta'])
+})
+
+test('settings belong to the host and old configuration cannot silently disable policies', () => {
+  const storage = () => assert.fail('invalid configuration must not open storage')
+  for (const [options, path] of [
+    [{ rules: { pendingMs: 1000 } }, 'rules'],
+    [{ settings: { maxActivePerOwner: 1 } }, 'settings.maxActivePerOwner'],
+    [{ constraints: { holdMs: 1 } }, 'constraints.holdMs'],
+    [{ plugins: [{ name: 'clinic', settings: {} }] }, 'plugins[0].settings'],
+    [{ transitionPolicies: [] }, 'transitionPolicies'],
+    [{ policies: [] }, 'policies'],
+    [{ policies: { transition: [() => true] } }, 'policies.transition[0]'],
+    [{ policies: { booking: null } }, 'policies.booking'],
+    [{ policies: { transitions: [] } }, 'policies.transitions'],
+  ]) {
+    assert.throws(() => createReserve({ storage, ...options }), { path })
+  }
+  assert.throws(() => reservationPlugin({ authorize: () => context, pendingMs: 1 }), { path: 'pendingMs' })
+  const reserve = createReserve({ storage })
+  for (const path of ['settings', 'constraints', 'plugins', 'rules', 'transitionPolicies']) {
+    assert.throws(() => reserve.forRequest({ ...context, [path]: {} }), { path })
+  }
+})
+
+test('host, plugin and request vetoes run in order and replay bypasses both families', async () => {
+  const calls = []
+  function policies(source) {
+    const rule = kind => ({
+      code: source + '_' + kind,
+      allows() {
+        calls.push(source + '_' + kind)
+        return true
+      },
+    })
+    return { booking: [rule('plan')], transition: [rule('move')] }
+  }
+  const store = memoryStorage(catalog())
+  const reserve = createReserve({
+    storage: () => store, clock, policies: policies('host'),
+    plugins: [{ name: 'clinic', policies: policies('plugin') }],
+  })
+  const api = reserve.forRequest({ scope: 'alpha', principal: 'customer', policies: policies('request') })
+  const { id, revision } = await api.bookings.create({ key: 'create', plan: visits([stage]) })
+  assert.deepEqual(calls, ['host_plan', 'plugin_plan', 'request_plan'])
+  calls.length = 0
+  const move = { id, revision, startTime: '2032-01-05T11:00Z', key: 'move' }
+  const receipt = await api.bookings.reschedule(move)
+  assert.deepEqual(await api.bookings.reschedule(move), receipt)
+  assert.deepEqual(calls, ['host_plan', 'plugin_plan', 'request_plan', 'host_move', 'plugin_move', 'request_move'])
 })

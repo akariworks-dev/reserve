@@ -1,5 +1,9 @@
-import { computeEndTime } from './domain/time.js'
+import type { PlannedLine, Allocation } from './domain/claim.js'
+export type { PlannedLine, Allocation } from './domain/claim.js'
+import { computeEndTime, earliestStart, visitEpoch } from './domain/time.js'
 import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
+
+export type SlotTimes = ReadonlyMap<PlannedLine, { start: number; end: number }>
 
 export interface Service {
   catalogRevision?: number
@@ -13,20 +17,6 @@ export interface Service {
   bufferTimeAfter?: number
 }
 type Options = { allowDurationOverride: boolean; timezone: string; maxFlexibleDuration: number }
-export type PlannedLine = {
-  service: string
-  resource: string
-  startTime: string
-  endTime: string
-  guestCount: number
-  blockedStart: number
-  blockedEnd: number
-  stepId?: string
-  role?: string
-  required?: boolean
-}
-export type Allocation = PlannedLine & { units: number }
-
 export function durationFor(service: Service, minutes: number | undefined, options: Options) {
   if (minutes === undefined) return service.duration
   const limits = service.durationOverride
@@ -54,14 +44,30 @@ function window(row: NormalizedStep, service: Service, options: Options) {
   const endTime = computeEndTime(start, service.durationType, duration, options.timezone, end)
   requireThat(start < endTime, 'invalid_plan')
   requireThat(!end || endTime.getTime() === end.getTime(), 'end_time_mismatch')
-  return {
+  return { start, end: endTime }
+}
+
+// Generated slots have already passed rangeService duration validation.
+export function expandStep(
+  lines: PlannedLine[],
+  row: NormalizedStep,
+  service: Service,
+  { start, end }: { start: Date; end: Date },
+) {
+  const common = {
     service: row.serviceId,
     startTime: row.startTime,
-    endTime: endTime.toISOString(),
+    endTime: row.endTime ?? end.toISOString(),
     guestCount: row.guestCount ?? 1,
     blockedStart: start.getTime() - (service.bufferTimeBefore ?? 0) * 60000,
-    blockedEnd: endTime.getTime() + (service.bufferTimeAfter ?? 0) * 60000,
+    blockedEnd: end.getTime() + (service.bufferTimeAfter ?? 0) * 60000,
+    stepId: row.id,
   }
+  const required = new Set(service.requiredResources)
+  for (const resource of row.resourceIds) {
+    if (!required.has(resource)) lines.push({ ...common, resource })
+  }
+  for (const resource of [...required].sort()) lines.push({ ...common, resource, required: true })
 }
 
 // Expand a required pool once per explicit step. Simultaneous steps stay independent.
@@ -73,12 +79,7 @@ export function planIntent(
   const lines: PlannedLine[] = []
   for (const step of plan.steps) {
     const service = services.get(step.serviceId)!
-    const common = { ...window(step, service, options), stepId: step.id }
-    const required = new Set(service.requiredResources)
-    for (const resource of step.resourceIds) {
-      if (!required.has(resource)) lines.push({ ...common, resource })
-    }
-    for (const resource of [...required].sort()) lines.push({ ...common, resource, required: true })
+    expandStep(lines, step, service, window(step, service, options))
   }
   return lines
 }
@@ -107,7 +108,7 @@ export function fingerprint(lines: (PlannedLine & { units?: number })[], withUni
 }
 
 export function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPlan {
-  const delta = Date.parse(startTime) - Math.min(...plan.steps.map((s) => Date.parse(s.startTime)))
+  const delta = Date.parse(startTime) - earliestStart(plan.steps)
   const shift = (at: string) => instant(new Date(Date.parse(at) + delta).toISOString())
   return {
     ...plan,
@@ -122,12 +123,13 @@ export function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPl
 // A time-only move must not silently change the team, duration or buffer rules.
 // Full-day endpoints follow the new local date, which need not have the same length.
 export function moveShape(lines: Allocation[], catalog: Map<string, Service>) {
-  const anchor = Math.min(...lines.map((line) => Date.parse(line.startTime)))
+  const epoch = visitEpoch()
+  const anchor = earliestStart(lines, epoch)
   return JSON.stringify(
     lines
       .map((line) => {
-        const start = Date.parse(line.startTime)
-        const end = Date.parse(line.endTime)
+        const start = epoch(line.startTime)
+        const end = epoch(line.endTime)
         return JSON.stringify([
           line.stepId,
           line.service,

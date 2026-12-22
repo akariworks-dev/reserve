@@ -6,6 +6,9 @@ w planerze bez zapisywania rezerwacji. Od wersji 1.4.0 obsługę serii udostępn
 Z katalogu packages po instalacji zależności wykonaj `npm run build`, a następnie
 `node --test contract/recurrence*.test.js`.
 
+Przykłady importów poniżej dotyczą gałęzi 2.0. W wydaniu 1.10.0 obie
+funkcje podglądu nowych wizyt są dostępne w głównym module pakietu.
+
 ## Reguła i wyjątki
 
 Przykład obejmuje trzy kolejne niedziele o 02:30 w Warszawie.
@@ -13,6 +16,8 @@ W dniu przejścia na czas letni ta godzina nie istnieje. Wyłączenie tej daty
 pozostawia dwie wizyty o indeksach 0 i 2.
 
 ```js
+import { previewSeries } from '@akariworks/reserve-recurrence/preview'
+
 previewSeries({
   first: '2027-03-21', time: '02:30', timeZone: 'Europe/Warsaw',
   frequency: 'weekly', interval: 1, count: 3, exclude: ['2027-03-28'],
@@ -37,7 +42,7 @@ Przykład do uruchomienia jako moduł ES z katalogu packages po kompilacji.
 ```js
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './contract/fixtures.js'
-import { previewAvailability } from '@akariworks/reserve-recurrence'
+import { previewAvailability } from '@akariworks/reserve-recurrence/preview'
 
 const storage = memoryStorage(catalog())
 const result = await previewAvailability(

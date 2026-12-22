@@ -1,13 +1,15 @@
-import type { PoolClient } from 'pg'
+import type { PostgresScope } from '@akariworks/reserve-postgres'
+import { ReservationError } from '@akariworks/reserve-contracts'
 import type {
-  Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, Storage,
+  Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, BookingStorage, BookingWriter,
 } from '@akariworks/reserve/storage'
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 
 import { subset } from './catalog.js'
 
 // Writers may reuse only rows locked by this transaction.
-export function postgresBatch(client: PoolClient, scope: string, base: Storage) {
+export function postgresBatch(client: PostgresScope, scope: string) {
+  const base = client.storage(scope)
   const locked = new Set<string>()
   const resources = new Map<string, Resource>()
   const services = new Map<string, Service>()
@@ -21,31 +23,46 @@ export function postgresBatch(client: PoolClient, scope: string, base: Storage) 
   // lazily so single exceptions and receipt replays need no series-wide read.
   async function claim(id: string) {
     if (!series) return base.claim(id)
-    if (!claims) {
-      const ids = series.occurrences.map(slot => slot.receipt.id)
-      const { rows } = await client.query<{ ref: string; body: Claim }>(
-        'SELECT ref, body FROM reserve_core.claims WHERE scope=$1 AND ref=ANY($2::text[])', [scope, ids])
-      claims = new Map(rows.map(row => [row.ref, row.body]))
-    }
+    // A cached read must also enter the live checkout.
+    const cached = claims
+    if (cached) return base.transaction(async () => cached.get(id))
+    const ids = series.occurrences.map(slot => slot.receipt.id)
+    const { rows } = await client.query<{ ref: string; body: Claim }>(
+      'SELECT ref, body FROM reserve_core.claims WHERE scope=$1 AND ref=ANY($2::text[])', [scope, ids])
+    claims = new Map(rows.map(row => [row.ref, row.body]))
     return claims.get(id)
   }
 
-  const transaction: Storage['transaction'] = work => {
-    return base.transaction(tx => {
+  const transaction: BookingStorage['transaction'] = work => {
+    return base.transaction(async tx => {
+      let open = true
+      function check() {
+        if (!open) throw new ReservationError('transaction_lost', 503)
+      }
       let afterLock = false
-      return work({
-        ...tx,
-        claim: async id => claims && !afterLock ? claims.get(id) : tx.claim(id),
-        services: async ids => subset(services, ids) ?? tx.services(ids),
-        async lock(ids, serviceIds, editing = false) {
+      const writer: BookingWriter = {
+        // Keep batch-local methods inside the same lifetime as the SQL writer.
+        ownerClaims: tx.ownerClaims, resources: tx.resources, busy: tx.busy,
+        lockCommand: tx.lockCommand, lockKey: tx.lockKey, command: tx.command,
+        save: tx.save, queueHead: tx.queueHead,
+        async claim(id) {
+          check()
+          return claims && !afterLock ? claims.get(id) : tx.claim(id)
+        },
+        async services(ids) {
+          check()
+          return subset(services, ids) ?? tx.services(ids)
+        },
+        async lock(ids, serviceIds) {
+          check()
           afterLock = true
-          if (!editing && ids.every(id => locked.has(id))) {
+          if (ids.every(id => locked.has(id))) {
             if (!serviceIds.length) return
             const staff = subset(resources, ids)
             const offers = subset(services, serviceIds)
             if (staff && offers) return { resources: staff, services: offers }
           }
-          const catalog = await tx.lock(ids, serviceIds, editing)
+          const catalog = await tx.lock(ids, serviceIds)
           for (const id of ids) locked.add(id)
           if (catalog) {
             for (const [id, row] of catalog.resources) resources.set(id, row)
@@ -56,14 +73,20 @@ export function postgresBatch(client: PoolClient, scope: string, base: Storage) 
         // Each series command touches each visit once. Leave the claim and
         // allocations live in SQL for later occupancy and owner quota checks.
         // Command and queue locks remain held through the final insert.
-        async record(principal, key, body) { commands.push({ principal, key, body }) },
-        async enqueue(event) { events.push(event) },
-        async setDelivery(key, body) { deliveries.push({ key, body }) },
-      })
+        async record(principal, key, body) { check(); commands.push({ principal, key, body }) },
+        async enqueue(event) { check(); events.push(event) },
+        async setDelivery(key, body) { check(); deliveries.push({ key, body }) },
+      }
+      try {
+        return await work(writer)
+      } finally {
+        open = false
+      }
     })
   }
 
   return {
+    busy: base.busy,
     store: { ...base, claim, transaction },
     setSeries(receipt: SeriesCreated) { series = receipt },
     async flush() {

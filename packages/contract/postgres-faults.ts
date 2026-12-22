@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test'
 import { Pool } from 'pg'
 import { once } from 'node:events'
 import { createReserve } from '@akariworks/reserve'
-import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { createPostgresStorage, withPostgresScope, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.js'
 
 // Only called by postgres.test.js after it checks the disposable local URL.
@@ -41,6 +41,28 @@ export async function testPostgresFaults(t: TestContext, pool: Pool, url: string
       ]),
     }
   }
+
+  await t.test('scoped SQL and booking share rollback, replay and committed state', async () => {
+    const request = await setup()
+    const book = input('scoped')
+    const attempt = (abort: boolean) => withPostgresScope(pool, async tx => {
+      const receipt = await reserve.inTransaction(tx).forRequest(request).bookings.create(book)
+      const { rows } = await tx.query<{ ref: string }>(
+        'SELECT ref FROM reserve_core.claims WHERE scope=$1', [request.scope],
+      )
+      assert.deepEqual(rows, [{ ref: receipt.id }])
+      if (abort) await assert.rejects(tx.query('SELECT 1 / 0'), { code: '22012' })
+      return receipt
+    })
+    const failed = await attempt(true)
+    assert.equal(failed.status, 'rolled_back')
+    assert.equal((failed.cause as { code: string }).code, '22012')
+    await counts(request.scope, 0)
+    const saved = await attempt(false)
+    assert.equal(saved.status, 'committed')
+    assert.deepEqual(await attempt(false), saved)
+    await counts(request.scope, 1)
+  })
 
   await t.test('a caught host SQL failure cannot turn a rolled-back booking into success', async () => {
     const request = await setup()
@@ -94,8 +116,8 @@ export async function testPostgresFaults(t: TestContext, pool: Pool, url: string
     },
   )
 
-  for (const cut of ['request', 'response'] as const) {
-    await t.test('TCP disconnect on COMMIT ' + cut, async () => {
+  for (const mode of ['legacy', 'scoped']) for (const cut of ['request', 'response'] as const) {
+    await t.test(mode + ' TCP disconnect on COMMIT ' + cut, async () => {
       const request = await setup()
       const book = input('ambiguous')
       const target = new URL(url)
@@ -133,14 +155,18 @@ export async function testPostgresFaults(t: TestContext, pool: Pool, url: string
       const api = reserve.forRequest(request)
       let receipt: Awaited<ReturnType<typeof api.bookings.create>> | undefined
       try {
-        await assert.rejects(
-          withPostgresTransaction(isolated, async tx => {
-            receipt = await reserve.inTransaction(tx).forRequest(request).bookings.create(book)
-            assert.ok(arm)
-            arm()
-          }),
-          /connection terminated|ECONNRESET/i,
-        )
+        const work = async (tx: Pick<typeof config, 'storage'>) => {
+          receipt = await reserve.inTransaction(tx).forRequest(request).bookings.create(book)
+          assert.ok(arm)
+          arm()
+        }
+        if (mode === 'legacy') {
+          await assert.rejects(withPostgresTransaction(isolated, work), /connection terminated|ECONNRESET/i)
+        } else {
+          const outcome = await withPostgresScope(isolated, work)
+          assert.equal(outcome.status, 'unknown')
+          assert.match(String(outcome.cause), /connection terminated|ECONNRESET/i)
+        }
         assert.ok(interrupted)
         assert.equal(isolated.totalCount, 0)
       } finally {
@@ -150,10 +176,29 @@ export async function testPostgresFaults(t: TestContext, pool: Pool, url: string
       await counts(request.scope, cut === 'response' ? 1 : 0)
       const saved = await storage(request.scope).transaction(tx => tx.command(request.principal, book.key))
       assert.deepEqual(saved?.receipt, cut === 'response' ? receipt : undefined)
+      // A worker can observe a committed event before the caller knows the outcome.
+      const sent: string[] = []
+      const worker = createReserve({
+        ...config,
+        plugins: [{ name: 'notice', consumers: [{
+          name: 'mail',
+          deliver(event) { sent.push(event.id) },
+        }] }],
+      })
+      async function poll(delivered: number) {
+        assert.deepEqual(await worker.outbox.drainOutbox!({ scope: request.scope }), {
+          delivered, skipped: 0, failures: [],
+        })
+      }
+      await poll(cut === 'response' ? 1 : 0)
       const retry = await api.bookings.create(book)
       if (cut === 'response') assert.deepEqual(retry, receipt)
+      await poll(cut === 'request' ? 1 : 0)
       assert.deepEqual(await api.bookings.create(book), retry)
       await assert.rejects(api.bookings.create(input(book.key, 'staff1')), { code: 'key_reused' })
+      await poll(0)
+      assert.deepEqual(sent, [retry.id])
+      assert.equal((await worker.outbox.inspectOutbox({ scope: request.scope, consumer: 'mail' })).pending, 0)
       await counts(request.scope, 1)
     })
   }

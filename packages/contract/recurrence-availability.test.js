@@ -1,16 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReservationEngine, requireCalendar } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, stage, visits } from './fixtures.js'
 import { executeSeries } from '@akariworks/reserve-recurrence/adapter'
-import { previewAvailability } from '@akariworks/reserve-recurrence'
+import { previewAvailability } from '@akariworks/reserve-recurrence/preview'
 
 const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
 const plan = visits([stage])
 const context = (seed = catalog()) => ({ storage: memoryStorage(seed), clock, actor: 'owner' })
 const reasons = result => result.occurrences.map(row => row.reason ?? 'ok')
 const next = { ...stage, resource: 'staff1', startTime: '2032-01-06T09:00:00Z' }
+
+test('a series cannot commit bookings independently of its journal', async () => {
+  const store = memoryStorage(catalog())
+  const ctx = { scope: 'series', actor: 'owner', clock,
+    transaction: (_, work) => work({
+      store, creation: () => assert.fail('journal read'), load: () => assert.fail('journal read'),
+    }) }
+  const rejected = { code: 'joined_storage_required', status: 503 }
+  await assert.rejects(executeSeries(ctx, 'create', { rule, plan, key: 'create' }), rejected)
+  await assert.rejects(executeSeries(ctx, 'cancel', {
+    seriesId: crypto.randomUUID(), revision: 1, key: 'cancel', targets: [],
+  }), rejected)
+  assert.equal(store.inspect().claims.size, 0)
+})
 
 test('native series commands reject fields from other operations before storage access', async () => {
   const ctx = { scope: 'series', actor: 'owner', clock, transaction: () => assert.fail('unexpected storage access') }
@@ -62,7 +76,7 @@ test('buffers end exclusively even across occurrences', async () => {
 })
 
 test('quota counts accepted occurrences once per visit', async () => {
-  const ctx = { ...context(), rules: { maxActivePerOwner: 2 } }
+  const ctx = { ...context(), constraints: { maxActivePerOwner: 2 } }
   assert.deepEqual(reasons(await previewAvailability(ctx, { rule, plan })), ['ok', 'ok', 'owner_limit'])
 })
 
@@ -72,7 +86,7 @@ test('external busy time blocks a visit and incomplete coverage aborts the previ
     code: 'room', version: 'v1', maxAgeMs: 1000, asOf: clock(), coverage: 'complete',
     intervals: [{ resource: 'pool', blockedStart: start, blockedEnd: start + 3600000 }],
   }
-  const ctx = { ...context(), providers: [source], plugins: [requireCalendar(source)] }
+  const ctx = { ...context(), providers: [source], constraints: { requiredCalendars: [{ code: source.code, maxAgeMs: source.maxAgeMs }] } }
   assert.deepEqual(reasons(await previewAvailability(ctx, { rule, plan })), ['ok', 'slot_taken', 'ok'])
   source.coverage = { from: start - 86400000, to: start + 3600000 }
   await assert.rejects(previewAvailability(ctx, { rule, plan }), { code: 'calendar_unavailable' })
@@ -131,16 +145,16 @@ test('same-assignee creation supports adapters that lock without returning catal
 
 test('common assignment and writes share one configuration, replay skips request facts', async () => {
   const { storage, ...settings } = assignmentContext('least-loaded')
-  const rules = { maxActivePerOwner: 3 }
+  const constraints = { maxActivePerOwner: 3 }
   const providers = []
   let saved
   const context = {
-    ...settings, scope: 'series', rules, providers,
+    ...settings, scope: 'series', constraints, providers,
     transaction: (_, run) => storage.transaction(tx => run({
       store: { ...tx, joined: true, transaction: work => work(tx) },
       creation: async () => {
         if (saved) return { matches: true, receipt: saved }
-        rules.maxActivePerOwner = 1
+        constraints.maxActivePerOwner = 1
         settings.definitions[0].steps[0].resources.anyOf = ['staff1']
       },
       saveCreation: async (_, intent, receipt) => { saved = receipt },
@@ -212,13 +226,13 @@ test('common selection shares catalog and occupancy reads across candidates', as
 test('continuity preserves quota diagnostics and calendar coverage checks after early failures', async () => {
   const ctx = assignmentContext('round-robin')
   const command = { ...delegated, sameAssignee: true }
-  const limited = await previewAvailability({ ...ctx, rules: { maxActivePerOwner: 2 } }, command)
+  const limited = await previewAvailability({ ...ctx, constraints: { maxActivePerOwner: 2 } }, command)
   assert.equal(limited.reason, 'owner_limit')
   const source = { code: 'calendar', version: 'v1', maxAgeMs: 1000, asOf: clock(),
     coverage: { from: Date.parse(rule.first), to: Date.parse('2032-01-07') },
     intervals: [{ resource: 'pool', blockedStart: Date.parse(stage.startTime),
       blockedEnd: Date.parse('2032-01-05T10:00Z') }] }
-  await assert.rejects(previewAvailability({ ...ctx, providers: [source], plugins: [requireCalendar(source)] },
+  await assert.rejects(previewAvailability({ ...ctx, providers: [source], constraints: { requiredCalendars: [{ code: source.code, maxAgeMs: source.maxAgeMs }] } },
     command), { code: 'calendar_unavailable' })
 })
 
@@ -240,7 +254,7 @@ test('a late read drops elapsed proposals before counting quota or multi-step oc
     ['end', first + 1, ['past', 'ok', 'ok']],
   ]) {
     const ctx = advanceDuringRead(context(), first, end)
-    const options = { ...ctx, rules: { pendingUntil, maxActivePerOwner: 2 } }
+    const options = { ...ctx, settings: { pendingUntil }, constraints: { maxActivePerOwner: 2 } }
     const result = await previewAvailability(options, { rule, plan })
     assert.deepEqual(reasons(result), expected)
     assert.equal(result.occurrences[0].available, expected[0] === 'ok')
@@ -279,7 +293,7 @@ test('a second elapsed start stops the preview with its original index instead o
     }
     return busy(ids, from, ...args)
   }
-  await assert.rejects(previewAvailability({ ...ctx, clock: () => now, rules: { pendingUntil: 'start' } },
+  await assert.rejects(previewAvailability({ ...ctx, clock: () => now, settings: { pendingUntil: 'start' } },
     { plan, rule: { ...rule, count: 4, exclude: ['2032-01-06'] } }),
     { status: 409, code: 'past', occurrence: 2 })
   assert.equal(passes, 2)

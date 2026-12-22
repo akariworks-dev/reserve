@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, visits } from './fixtures.js'
 
@@ -32,11 +32,13 @@ test('fixed alternatives match exact checks, including vetoes, buffered pools an
     const iso = minute => new Date(at(minute)).toISOString()
     const { availability } = createReservationEngine({
       storage: memoryStorage(seed), timezone: 'Europe/Warsaw', actor: 'owner',
-      clock: () => at(10), pendingUntil: 'start', allowDurationOverride: true, slotStepMinutes: 20,
+      clock: () => at(10), settings: { pendingUntil: 'start', slotStepMinutes: 20 }, allowDurationOverride: true,
       providers: [{ code: 'room', version: 'v1', asOf: at(10), maxAgeMs: 1000,
         intervals: [{ resource: pool.id, blockedStart: at(89), blockedEnd: at(119) }] }],
-      policies: [{ code: 'staff', allows: ({ allocations }) =>
-        allocations.length === 2 && (allocations[0].resource !== a.id || allocations[0].startTime !== iso(30)) }],
+      policies: {
+        booking: [{ code: 'staff', allows: ({ allocations }) =>
+          allocations.length === 2 && (allocations[0].resource !== a.id || allocations[0].startTime !== iso(30)) }],
+      },
     })
     const common = { serviceId: 'visit', guestCount: 2, durationMinutes: 45 }
     const input = { ...common, alternatives, range: { from, to } }
@@ -79,7 +81,7 @@ test('fixed searches never reuse booked capacity or policy decisions from anothe
   assert.equal((await api.availability.search(summary))[0].firstAvailableAt, first.endTime)
   assert.equal((await api.availability.search({ ...summary, excludeReservationId: booked.id }))[0].firstAvailableAt,
     first.startTime)
-  const veto = createReservationEngine({ ...options, policies: [{ code: 'no', allows: () => false }] })
+  const veto = createReservationEngine({ ...options, policies: { booking: [{ code: 'no', allows: () => false }] } })
   assert.equal((await veto.availability.search(summary))[0].slotCount, 0)
   assert.equal((await api.availability.search(summary))[0].slotCount, 25)
 })
@@ -89,13 +91,15 @@ test('cutoffs keep the original grid, empty summary days and alternative priorit
     storage: memoryStorage(catalog(3)),
     actor: 'user',
     clock,
-    policies: [
-      {
-        code: 'later',
-        allows: ({ steps }) =>
-          steps[0].resourceIds[0] !== 'staff0' || steps[0].startTime.slice(11, 16) !== '09:15',
-      },
-    ],
+    policies: {
+      booking: [
+        {
+          code: 'later',
+          allows: ({ steps }) =>
+            steps[0].resourceIds[0] !== 'staff0' || steps[0].startTime.slice(11, 16) !== '09:15',
+        },
+      ],
+    },
   })
   const input = {
     ...query,
