@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query } from './fixtures.js'
+import { catalog, clock, query } from './fixtures.ts'
 
 const ref = { id: 'consultation', version: 1 }
 const autoAssign = 'doctor'
@@ -113,13 +113,15 @@ test('only the delegated step can change, including after a veto and parallel co
         parallelWith: 'doctor',
       },
     ],
-    policies: [
-      {
-        code: 'skills',
-        allowsSelection: ({ index, resourceIds }) => index !== 0 || resourceIds[0] !== 'staff0',
-        allows: ({ steps }) => steps.length === 2,
-      },
-    ],
+    policies: {
+      booking: [
+        {
+          code: 'skills',
+          allowsSelection: ({ index, resourceIds }) => index !== 0 || resourceIds[0] !== 'staff0',
+          allows: ({ steps }) => steps.length === 2,
+        },
+      ],
+    },
   })
   const cmd = input(9, 'test')
   cmd.plan.steps.push({
@@ -170,14 +172,16 @@ test('assignment rejects untrusted choices and stale or missing consent', async 
 
 test('a policy failure aborts assignment and an exhausted pool cannot overbook', async () => {
   const { api, store } = setup('least-loaded', {
-    policies: [
-      {
-        code: 'error',
-        allows: () => {
-          throw Error('offline')
+    policies: {
+      booking: [
+        {
+          code: 'error',
+          allows: () => {
+            throw Error('offline')
+          },
         },
-      },
-    ],
+      ],
+    },
   })
   await assert.rejects(api.bookings.create(input(9, 'a')), /Booking policy failed/)
   assert.equal(store.inspect().claims.size, 0)
@@ -305,12 +309,14 @@ test('best-fit respects the chosen person, applies policy vetoes and restores sp
   const cmd = input(10, 'new')
   const restricted = reserve.forRequest({
     ...request,
-    policies: [
-      {
-        code: 'skill',
-        allows: ({ steps }) => steps[0].resourceIds[0] !== 'staff1',
-      },
-    ],
+    policies: {
+      booking: [
+        {
+          code: 'skill',
+          allows: ({ steps }) => steps[0].resourceIds[0] !== 'staff1',
+        },
+      ],
+    },
   })
   const held = await restricted.holds.create({ ...cmd, key: 'hold' })
   const saved = await restricted.holds.convert({ id: held.id, revision: held.revision, key: 'buy' })
@@ -407,14 +413,16 @@ test('one locked snapshot serves 100 attempts and receipt replay bypasses assign
           },
         })),
       }),
-      policies: [{
-        code: 'qualified',
-        allows({ steps }) {
-          const person = steps[0].resourceIds[0]
-          attempts.push(person)
-          return person === people.at(-1)
-        },
-      }],
+      policies: {
+        booking: [{
+          code: 'qualified',
+          allows({ steps }) {
+            const person = steps[0].resourceIds[0]
+            attempts.push(person)
+            return person === people.at(-1)
+          },
+        }],
+      },
     })
     const cmd = input(9, 'last')
     const saved = await api.bookings.create(cmd)
@@ -436,7 +444,7 @@ test('substitution matches named allocations even when a candidate is also requi
     seed.resources[2].role = 'specialist'
     const delegated = setup('least-loaded', {
       seed,
-      policies: [{ code: 'skill', allows: ({ steps }) => steps[0].resourceIds[0] === chosen }],
+      policies: { booking: [{ code: 'skill', allows: ({ steps }) => steps[0].resourceIds[0] === chosen }] },
     })
     const named = setup('least-loaded', { seed })
     const command = input(11, 'delegate', preview)
@@ -473,7 +481,7 @@ test('assignment checks occupancy inside buffers and at the end of the complete 
     id: 'scan', serviceId: 'visit', resourceIds: ['staff2'], startTime: '2032-01-05T15:00Z',
   })
   const caller = reserve.forRequest({
-    ...request, policies: [{ code: 'no_scan_staff', allows: ({ steps }) => steps[0].resourceIds[0] !== 'staff2' }],
+    ...request, policies: { booking: [{ code: 'no_scan_staff', allows: ({ steps }) => steps[0].resourceIds[0] !== 'staff2' }] },
   })
   await assert.rejects(caller.bookings.create(cmd), { code: 'policy_denied' })
   const later = await book('staff2', '15:45', 'late')

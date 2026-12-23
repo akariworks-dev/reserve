@@ -3,8 +3,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { calendarExport } from '@akariworks/reserve-calendar/export'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { createReserve, PermanentDeliveryError } from '@akariworks/reserve'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { createReserve } from '@akariworks/reserve'
+import { PermanentDeliveryError } from '@akariworks/reserve/extensions'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const scope = 'clinic'
 const binding = { scope, bindingId: 'room-map', resource: 'pool' }
@@ -44,11 +45,11 @@ function setup(provider, intercept, rescheduleStatus = 'preserve') {
   }
   const plugin = calendarExport({ name: 'mirror', binding, provider, calendarId: 'room@test',
     storage: () => store, accessToken: async () => 'token', request })
-  const reserve = createReserve({ clock, storage: () => store, delivery: { retryMs: 0 }, rules: { rescheduleStatus },
+  const reserve = createReserve({ clock, storage: () => store, delivery: { retryMs: 0 }, settings: { rescheduleStatus },
     plugins: [plugin], outbox: ['mirror'] })
   const { bookings } = reserve.forRequest({ scope, principal: 'private-patient' })
   const drain = async () => {
-    const result = await reserve.drainOutbox({ scope })
+    const result = await reserve.outbox.drainOutbox({ scope })
     if (result.failures.length) throw result.failures[0].error
   }
   const create = async (steps = [stage]) => {

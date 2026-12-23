@@ -1,4 +1,4 @@
-import type { Reserve } from '@akariworks/reserve'
+import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
 import type { Join, Preference, Waiting } from '@akariworks/reserve-contracts/waitlist'
 import { createHash } from 'node:crypto'
 import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
@@ -33,7 +33,7 @@ export function choiceOf(state: Preference): Preference {
   return state.window ? { window: state.window } : { plan: state.plan }
 }
 
-export async function selectPlan(state: Waiting, api: ReturnType<Reserve['forRequest']>, timezone: string, now: number) {
+export async function selectPlan(state: Waiting, api: BookingEngine, timezone: string, now: number) {
   if (state.plan) return normalizePlan(state.plan)
   const { from, to, serviceId, resourceIds, guestCount, durationMinutes } = state.window
   const start = Math.max(Date.parse(from), now + 1)

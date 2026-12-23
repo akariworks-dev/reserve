@@ -34,7 +34,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 24
+          node-version: 26
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - name: Pack standalone archives with npm 12
@@ -50,7 +50,7 @@ jobs:
         run: npm run test:postgres -- contract/payload.test.js
         env:
           RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
-      - run: node contract/benchmark.js
+      - run: node contract/benchmark.ts
       - name: Prepare a new release candidate on main
         id: candidate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -101,7 +101,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 24
+          node-version: 26
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - run: npm ci --prefix compat/payload3 --ignore-scripts

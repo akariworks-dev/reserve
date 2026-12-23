@@ -11,14 +11,13 @@ const allowed = {
   postgres: ['@akariworks/reserve/storage', 'pg'],
   calendar: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series', '@akariworks/reserve-contracts/waitlist'],
-  waitlist: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
+  waitlist: ['@akariworks/reserve', '@akariworks/reserve/adapter', '@akariworks/reserve/storage', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
     '@akariworks/reserve-postgres', '@akariworks/reserve-webhooks', 'node:crypto', 'node:util', 'pg'],
   recurrence: [
     '@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
     '@akariworks/reserve-contracts/series', '@akariworks/reserve-postgres',
     'node:crypto', 'pg',
   ],
-  'plugin-booking-window': ['@akariworks/reserve/extensions'],
   'plugin-webhooks': ['@akariworks/reserve/extensions', 'node:crypto'],
 }
 
@@ -73,8 +72,9 @@ test('standalone imports respect package boundaries, declared dependencies and p
   }
 })
 
-test('workflow adapter declarations resolve without PostgreSQL or ambient Node types', () => {
+test('preview, worker and adapter declarations resolve without PostgreSQL or ambient Node types', () => {
   const adapters = ['recurrence', 'waitlist'].map(dir => resolve(root, dir, 'adapter.d.ts'))
+  adapters.push(resolve(root, 'recurrence/preview.d.ts'), resolve(root, 'engine/dist/adapter.d.ts'), resolve(root, 'engine/dist/worker.d.ts'))
   const consumer = ts.createProgram(adapters, {
     module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, types: [], strict: true, noEmit: true,
   })
@@ -103,7 +103,7 @@ test('decision, definition and lifecycle runtime dependencies stay independent o
       check(dep)
     }
   }
-  for (const name of ['assignment','decision','definitions','quota','lifecycle']) check(resolve(rootDir,name+'.js'))
+  for (const name of ['assignment','decision','definitions','quota','lifecycle','domain/bookingWindow']) check(resolve(rootDir,name+'.js'))
 })
 
 test('all public entry points type-check their own declarations, including transitive types', () => {
@@ -135,6 +135,7 @@ test('public imports, runtime exports and first-party declarations match the rev
 test('public re-exports preserve error constructors, route registries and helpers', async () => {
   const reserve = await import('@akariworks/reserve')
   const contracts = await import('@akariworks/reserve-contracts')
+  assert.deepEqual(Object.keys(reserve), ['ConfigurationError', 'ReservationError', 'createReserve'])
   const extensions = await import('@akariworks/reserve/extensions')
   const storage = await import('@akariworks/reserve/storage')
   const admin = await import('@akariworks/reserve/admin')
@@ -143,11 +144,8 @@ test('public re-exports preserve error constructors, route registries and helper
   const series = await import('@akariworks/reserve-sdk/series')
   const waitlist = await import('@akariworks/reserve-sdk/waitlist')
 
-  for (const source of [contracts, extensions]) {
-    for (const name of Object.keys(source)) {
-      if (Object.hasOwn(reserve, name)) assert.equal(reserve[name], source[name], name)
-    }
-  }
+  assert.equal(reserve.ReservationError, contracts.ReservationError)
+  assert.equal(reserve.ConfigurationError, extensions.ConfigurationError)
   assert.equal(storage.ReservationError, contracts.ReservationError)
   assert.equal(payload.CatalogCapacityError, admin.CatalogCapacityError)
   assert.equal(series.ReserveApiError, sdk.ReserveApiError)
@@ -181,11 +179,21 @@ test('runtime imports stay acyclic and optional integrations stay isolated', () 
   }
   for (const [entry, file] of entries) {
     const imports = visit(file)
+    if (entry === '@akariworks/reserve-recurrence/preview') {
+      for (const dep of imports) {
+        assert.ok(['@akariworks/reserve/storage', '@akariworks/reserve/series-support',
+          '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series'].includes(dep),
+        'preview loads ' + dep)
+      }
+    }
     if (entry === '@akariworks/reserve/series-support' || entry.startsWith('@akariworks/reserve-calendar')) {
       assert.ok(!imports.has('@akariworks/reserve'), entry + ' loads the full engine')
       for (const name of imports) assert.ok(!name.startsWith('node:'), entry + ' loads ' + name)
     }
-    if (entry.endsWith('/adapter')) {
+    if (entry.startsWith('@akariworks/reserve-recurrence') || entry.startsWith('@akariworks/reserve-waitlist')) {
+      assert.ok(!imports.has('@akariworks/reserve'), entry + ' imports the host at runtime')
+    }
+    if (entry.endsWith('/adapter') || entry === '@akariworks/reserve/worker') {
       for (const dep of ['@akariworks/reserve-postgres', 'pg', 'payload']) {
         assert.ok(!imports.has(dep), entry + ' loads ' + dep)
       }

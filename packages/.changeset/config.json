@@ -9,7 +9,6 @@
       "@akariworks/reserve-postgres",
       "@akariworks/reserve-payload",
       "@akariworks/reserve-testing",
-      "@akariworks/reserve-booking-window",
       "@akariworks/reserve-webhooks",
       "@akariworks/reserve-calendar",
       "@akariworks/reserve-recurrence",

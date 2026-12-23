@@ -1,3 +1,4 @@
+import { checkReplay, effectiveStatus } from '@akariworks/reserve/storage'
 import type { BookingView, Engine, Receipt } from '@akariworks/reserve-contracts'
 import type {
   CancellationPreview, SeriesApi, SeriesCreated, SeriesMovePreview, SeriesRevision, SeriesRule, SeriesView,
@@ -5,15 +6,14 @@ import type {
 import type { Edit, executeSeries, SeriesJournal } from './adapter.js'
 import { randomUUID } from 'node:crypto'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
-import { effectiveStatus } from '@akariworks/reserve'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { prepareSeriesRequest, shiftPlan } from '@akariworks/reserve/series-support'
+import { earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
 import { previewSeries } from './recurrence-preview.js'
 
 type Context = Parameters<typeof executeSeries>[0]
-type Request = ReturnType<typeof seriesContext>
+type Request = ReturnType<typeof prepareSeriesRequest> & Pick<Context, 'transaction'>
 type Input<K extends keyof SeriesApi> = Parameters<SeriesApi[K]>[0]
 type Result<K extends keyof SeriesApi> = Awaited<ReturnType<SeriesApi[K]>>
 type Target = CancellationPreview['command']['targets'][number]
@@ -24,13 +24,12 @@ function validateEdit<K extends 'changeOccurrence' | 'cancel' | 'reschedule' | '
   seriesOperations.find(route => route.name === name)!.validate(input)
 }
 
-function seriesContext(options: Context) {
+export function seriesContext(options: Context): Request {
   id(options.scope)
   return { transaction: options.transaction.bind(options), ...prepareSeriesRequest(options) }
 }
 
-export async function createSeries(options: Context, input: Input<'create'>): ReturnType<SeriesApi['create']> {
-  const ctx = seriesContext(options)
+export async function createSeries(ctx: Request, input: Input<'create'>): ReturnType<SeriesApi['create']> {
   const { transaction, timezone, offering, api, clock } = ctx
   // Native creation checks the key before nested rule fields. HTTP checks both field sets first.
   fields(input, ['key', 'rule', 'plan', 'autoAssign', 'sameAssignee'])
@@ -46,11 +45,9 @@ export async function createSeries(options: Context, input: Input<'create'>): Re
 
   return transaction(false, async journal => {
     const { store } = journal
-    const previous = await journal.creation(key, intent)
-    if (previous) {
-      requireThat(previous.matches, 'key_reused', 409)
-      return previous.receipt
-    }
+    requireThat(store?.joined === true, 'joined_storage_required', 503)
+    const previous = checkReplay(await journal.creation(key, intent), row => row.matches)
+    if (previous) return previous.receipt
 
     // Replays use the stored instants even if time zone data changed.
     const slots = previewSeries(rule)
@@ -94,7 +91,7 @@ export async function createSeries(options: Context, input: Input<'create'>): Re
   })
 }
 
-async function loadSeries(journal: SeriesJournal, seriesId: string, offering: string | undefined, lock: boolean) {
+async function loadSeries(journal: Pick<SeriesJournal, 'load'>, seriesId: string, offering: string | undefined, lock: boolean) {
   requireThat(typeof seriesId === 'string' &&
     /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(seriesId), 'invalid_series_id')
   const series = await journal.load(seriesId, lock)
@@ -105,8 +102,7 @@ async function loadSeries(journal: SeriesJournal, seriesId: string, offering: st
   return { ...series, intent }
 }
 
-export async function getSeries(options: Context, { seriesId }: Input<'get'>): ReturnType<SeriesApi['get']> {
-  const ctx = seriesContext(options)
+export async function getSeries(ctx: Request, { seriesId }: Input<'get'>): ReturnType<SeriesApi['get']> {
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
     const { bookings } = ctx.api(journal.store)
@@ -124,7 +120,7 @@ async function seriesView({ intent, receipt, revision, baseline }: Loaded, booki
   return { seriesId: receipt.seriesId, revision, rule: intent.rule, occurrences }
 }
 
-export async function changeOccurrence(options: Context, input: Input<'changeOccurrence'>): ReturnType<SeriesApi['changeOccurrence']> {
+export async function changeOccurrence(ctx: Request, input: Input<'changeOccurrence'>): ReturnType<SeriesApi['changeOccurrence']> {
   validateEdit('changeOccurrence', input)
   const { seriesId, index, revision, bookingRevision, action } = input
   const key = id(input.key)
@@ -132,7 +128,6 @@ export async function changeOccurrence(options: Context, input: Input<'changeOcc
   requireThat([revision, bookingRevision].every(v => Number.isSafeInteger(v) && v > 0), 'invalid_revision')
   requireThat(action === 'reschedule' || (action === 'cancel' && input.startTime === undefined), 'invalid_action')
   const startTime = action === 'reschedule' ? instant(input.startTime) : undefined
-  const ctx = seriesContext(options)
   const intent = { index, revision, bookingRevision, action, startTime, timezone: ctx.timezone, offering: ctx.offering }
 
   return editSeries(ctx, seriesId, key, intent, async (series, bookings, next) => {
@@ -150,19 +145,19 @@ export async function changeOccurrence(options: Context, input: Input<'changeOcc
 
 async function editSeries<T extends Edit>(
   ctx: Request, seriesId: string, key: string, intent: { revision: number; targets?: Target[] },
-  apply: (series: Loaded, bookings: Engine['bookings'], next: SeriesRevision, journal: SeriesJournal) =>
+  apply: (series: Loaded, bookings: Engine['bookings'], next: SeriesRevision, journal: Pick<SeriesJournal, 'store' | 'busy'>) =>
     Promise<{ result: T; verify?: () => void }>,
 ): Promise<T> {
   return ctx.transaction(false, async journal => {
+    const { store } = journal
+    requireThat(store?.joined === true, 'joined_storage_required', 503)
     const series = await loadSeries(journal, seriesId, ctx.offering, true)
-    const previous = await journal.change(seriesId, key, intent)
+    const previous = checkReplay(await journal.change(seriesId, key, intent), row => row.matches)
     if (previous) {
-      requireThat(previous.matches, 'key_reused', 409)
       // A matching intent includes the action that selected this result type.
       return previous.receipt as T
     }
     requireThat(series.revision === intent.revision, 'stale_revision', 409)
-    const store = journal.store
     const { bookings } = ctx.api(store)
     // Different visits may have different staff. Lock the union once in
     // catalog order so two batches cannot acquire the same team in reverse.
@@ -175,7 +170,7 @@ async function editSeries<T extends Edit>(
       })
     }
     const next = { seriesId, revision: series.revision + 1 }
-    const { result, verify } = await apply(series, bookings, next, journal)
+    const { result, verify } = await apply(series, bookings, next, { store, busy: (...args) => journal.busy(...args) })
     await journal.saveChange(seriesId, key, intent, result)
     verify?.()
     return result
@@ -195,15 +190,14 @@ function eligibleStart(booking: BookingView, exception: boolean, now: number) {
   if (exception) return 'exception'
   requireThat(booking.plan?.steps.length, 'plan_required', 409)
   // Step order is part of the command intent, not necessarily chronological.
-  let start = Infinity
-  for (const step of booking.plan.steps) start = Math.min(start, Date.parse(step.startTime))
+  const start = earliestStart(booking.plan.steps)
   requireThat(Number.isFinite(start), 'plan_required', 409)
   return start <= now ? 'started' : start
 }
 
-export async function previewCancellation(options: Context, { seriesId, fromIndex = 0 }: Input<'previewCancellation'>): ReturnType<SeriesApi['previewCancellation']> {
-  const series = await getSeries(options, { seriesId })
-  const { targets, skipped } = selectRange(series, fromIndex, (options.clock ?? Date.now)())
+export async function previewCancellation(ctx: Request, { seriesId, fromIndex = 0 }: Input<'previewCancellation'>): ReturnType<SeriesApi['previewCancellation']> {
+  const series = await getSeries(ctx, { seriesId })
+  const { targets, skipped } = selectRange(series, fromIndex, ctx.clock())
   return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
 }
 
@@ -252,7 +246,7 @@ function batchCommand(input: Input<'cancel' | 'reschedule'>, moving: boolean) {
 function deadlineIssue(now: number, minutes: number, source: number, destination = Infinity) {
   requireThat(Number.isSafeInteger(now), 'invalid_clock')
   if (source <= now || destination <= now) return 'stale_revision'
-  if (source - now < minutes * 60000) return 'notice_required'
+  if (!meetsNotice(source, now, minutes)) return 'notice_required'
 }
 
 type Changes = Result<'cancel'>['occurrences']
@@ -276,9 +270,8 @@ function batchDeadline(ctx: Request, action: 'cancel' | 'reschedule', earliest: 
   }
 }
 
-export async function cancelSeries(options: Context, input: Input<'cancel'>): ReturnType<SeriesApi['cancel']> {
+export async function cancelSeries(ctx: Request, input: Input<'cancel'>): ReturnType<SeriesApi['cancel']> {
   const { seriesId, key, revision, fromIndex, targets } = batchCommand(input, false)
-  const ctx = seriesContext(options)
   const intent = { action: 'cancelSeries', revision, fromIndex, targets, timezone: ctx.timezone, offering: ctx.offering }
   return editSeries(ctx, seriesId, key, intent, async (series, bookings, next) => {
     requireThat(fromIndex < series.intent.rule.count, 'invalid_index')
@@ -309,11 +302,10 @@ export async function cancelSeries(options: Context, input: Input<'cancel'>): Re
   })
 }
 
-export async function previewSeriesMove(options: Context, input: Input<'previewMove'>): ReturnType<SeriesApi['previewMove']> {
+export async function previewSeriesMove(ctx: Request, input: Input<'previewMove'>): ReturnType<SeriesApi['previewMove']> {
   validateEdit('previewMove', input)
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
-  const ctx = seriesContext(options)
   const settings = ctx.options()
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
@@ -347,10 +339,9 @@ export async function previewSeriesMove(options: Context, input: Input<'previewM
   })
 }
 
-export async function rescheduleSeries(options: Context, input: Input<'reschedule'>): ReturnType<SeriesApi['reschedule']> {
+export async function rescheduleSeries(ctx: Request, input: Input<'reschedule'>): ReturnType<SeriesApi['reschedule']> {
   const { seriesId, key, revision, fromIndex, targets } = batchCommand(input, true)
   const shift = normalizeShift(input.shift)
-  const ctx = seriesContext(options)
   const intent = { action: 'rescheduleSeries', revision, fromIndex, shift, targets,
     timezone: ctx.timezone, offering: ctx.offering }
   return editSeries(ctx, seriesId, key, intent, async (series, bookings, next, journal) => {

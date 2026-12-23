@@ -1,11 +1,9 @@
-import type { CompiledTransition } from './transitions.js'
 import type {
-  BookingPolicy,
-  CalendarRequirement,
+  Constraints,
+  PolicySet,
+  RuleSet,
   ReservationEvent,
   ReservePlugin,
-  TransitionPolicy,
-  TransitionRule,
 } from './extensions.js'
 export type { EventConsumer, ReservationEvent, ReservePlugin } from './extensions.js'
 import type { ReserveObserver } from './observability.js'
@@ -111,18 +109,38 @@ export type LockedCatalog = {
   services: Map<string, Service>
 }
 
-export interface Transaction extends Reader {
-  /** Serialize first use within a scope and namespace, until transaction end. */
-  lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>
+export interface CommandJournal {
+  /** Serialize even before a receipt exists. A serial transaction queue may use a no-op. */
+  lockCommand(principal: string, key: string): Promise<void>
+  command(principal: string, key: string): Promise<CommandRecord | undefined>
+  record(principal: string, key: string, row: CommandRecord): Promise<void>
+}
+
+// Every method operates on the same scoped session until the callback settles.
+export interface BookingWriter extends Reader, CommandJournal {
+  lockKey(kind: 'owner' | 'outbox', key: string): Promise<void>
+  /** Lock resources before services. Optionally return all requested rows from the
+   * locking statements. Returning void makes the engine read them under lock. */
+  lock(resources: string[], services: string[]): Promise<LockedCatalog | void>
+  save(claim: Claim): Promise<void>
+  enqueue(event: ReservationEvent): Promise<void>
   /** Optional bulk append. Lock in input order, then read heads from a fresh
    * snapshot and build one row per queue. Keep all locks until transaction end. */
   appendDeliveries?(
     claimId: string,
     queues: readonly { consumer: string; lockKey: string }[],
-    build: (consumer: string, head?: DeliveryJob) => { key: string; body: DeliveryState },
+    build: (consumer: string, head?: DeliveryJob) => { key: string; body: Extract<DeliveryState, { status: 'queued' }> },
   ): Promise<void>
   /** Earliest outstanding revision for this consumer and claim, including blocked jobs. */
   queueHead(consumer: string, claimId: string): Promise<DeliveryJob | undefined>
+  setDelivery(key: string, state: Extract<DeliveryState, { status: 'queued' }>): Promise<void>
+}
+
+export interface Transaction extends BookingWriter {
+  lock(resources: string[], services: string[], editing?: boolean): Promise<LockedCatalog | void>
+  setDelivery(key: string, state: DeliveryState): Promise<void>
+  /** Serialize first use within a scope and namespace, until transaction end. */
+  lockKey(kind: 'owner' | 'delivery' | 'outbox', key: string): Promise<void>
   /** Return at most limit jobs ordered by dueAt, ignoring null deadlines and other consumers. */
   dueDeliveries(consumers: string[], now: number, limit: number): Promise<DeliveryJob[]>
   deadLetters(consumer: string, limit: number): Promise<DeadLetter[]>
@@ -136,50 +154,53 @@ export interface Transaction extends Reader {
     state: DeliveryState | undefined
     event: ReservationEvent | undefined
   }>
-  setDelivery(key: string, state: DeliveryState): Promise<void>
-  /** Serialize even before a receipt exists. A serial transaction queue may use a no-op. */
-  lockCommand(principal: string, key: string): Promise<void>
-  command(principal: string, key: string): Promise<CommandRecord | undefined>
-  /** Lock resources before services. Optionally return all requested rows from the
-   * locking statements. Returning void makes the engine read them under lock. */
-  lock(resources: string[], services: string[], editing?: boolean): Promise<LockedCatalog | void>
   insertCatalog<K extends keyof Catalog>(kind: K, row: Catalog[K][number]): Promise<void>
   updateCatalog<K extends keyof Catalog>(kind: K, row: Catalog[K][number]): Promise<void>
   replaceSchedules(id: string, schedules: Schedule[], revision: number): Promise<number>
-  save(claim: Claim): Promise<void>
-  record(principal: string, key: string, row: CommandRecord): Promise<void>
-  enqueue(event: ReservationEvent): Promise<void>
 }
-export interface Storage extends Reader {
+export type CreationLine = Pick<Busy, 'resource' | 'blockedStart' | 'blockedEnd'> & { service: string }
+
+export type CreationLock = (lines: readonly CreationLine[]) => Promise<LockedCatalog | void>
+
+export type CreationWriter = BookingWriter & { lockCreation?: CreationLock }
+
+export interface BookingStorage extends Reader {
+  /** Optional dedicated checkout for one new booking or hold with fixed resources.
+   * Never expose it on a joined session or share its writer with another command. */
+  singleCreate?(work: (tx: CreationWriter) => Promise<Receipt>): Promise<Receipt>
   readonly joined?: boolean
+  /** Atomically save the claim, occupancy, receipt, event and configured jobs. */
+  transaction<T>(work: (tx: BookingWriter) => Promise<T>): Promise<T>
+}
+
+export interface Storage extends BookingStorage {
   transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T>
 }
-export type EngineOptions = {
+export type Settings = {
+  slotStepMinutes?: number
+  holdMs?: number
+  /** Optional confirmation timeout in milliseconds, independent of the hold duration. */
+  pendingMs?: number
+  pendingUntil?: 'start' | 'end'
+  rescheduleStatus?: 'preserve' | 'pending'
+  maxFlexibleDuration?: number
+}
+
+export type EngineOptions = RuleSet & {
+  settings?: Settings
   /** Best effort, after an engine operation or durable delivery attempt settles. */
   observe?: ReserveObserver
-  transitionPolicies?: readonly (TransitionPolicy | TransitionRule)[]
-  maxActivePerOwner?: number
-  slotStepMinutes?: number
   allowOffGrid?: boolean
   allowExpiredReschedule?: boolean
-  storage: Storage
+  storage: BookingStorage
   actor: string
   externalBusy?: never
   timezone?: string
-  policies?: readonly BookingPolicy[]
   newId?: () => string
   clock?: () => number
   providers?: readonly CalendarSnapshot[]
   principal?: string
-  cancellationNoticeMinutes?: number
-  rescheduleNoticeMinutes?: number
-  holdMs?: number
-  /** Optional confirmation timeout in milliseconds, independent of the hold duration. */
-  pendingMs?: number
   allowDurationOverride?: boolean
-  pendingUntil?: 'start' | 'end'
-  rescheduleStatus?: 'preserve' | 'pending'
-  maxFlexibleDuration?: number
 }
 export type CalendarSnapshot = {
   code: string
@@ -189,22 +210,7 @@ export type CalendarSnapshot = {
   coverage?: 'complete' | { from: number; to: number }
   intervals: readonly Pick<Busy, 'resource' | 'blockedStart' | 'blockedEnd'>[]
 }
-export type Rules = Pick<
-  EngineOptions,
-  | 'maxActivePerOwner'
-  | 'slotStepMinutes'
-  | 'holdMs'
-  | 'pendingMs'
-  | 'maxFlexibleDuration'
-  | 'cancellationNoticeMinutes'
-  | 'rescheduleNoticeMinutes'
-  | 'pendingUntil'
-  | 'rescheduleStatus'
->
-export type RequestContext = Pick<
-  EngineOptions,
-  'timezone' | 'providers' | 'policies' | 'transitionPolicies'
-> & {
+export type RequestContext = Pick<EngineOptions, 'timezone' | 'providers' | 'policies'> & {
   scope: string
   principal: string
   externalBusy?: never
@@ -215,29 +221,17 @@ export type RequestContext = Pick<
     'allowDurationOverride' | 'allowExpiredReschedule' | 'allowOffGrid'
   > & { actForOwner?: boolean }
 }
-export type Options = Required<
-  Omit<
-    EngineOptions,
-    | 'transitionPolicies'
-    | 'observe'
-    | 'externalBusy'
-    | 'storage'
-    | 'slotStepMinutes'
-    | 'pendingMs'
-    | 'maxActivePerOwner'
-  >
-> &
-  Pick<EngineOptions, 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'> & {
-    transitionPolicies: readonly CompiledTransition[]
-    requiredCalendars: readonly CalendarRequirement[]
+type CompiledSettings = Settings & Constraints
+type OptionalSettings = 'slotStepMinutes' | 'pendingMs' | 'maxActivePerOwner'
+export type Options = Required<Omit<EngineOptions, 'storage' | 'externalBusy' | 'observe' | 'settings' | keyof RuleSet>> &
+  Required<Omit<CompiledSettings, OptionalSettings>> &
+  Pick<CompiledSettings, OptionalSettings> & {
+    policies: Required<PolicySet>
     outbox?: { scope: string; targets: readonly string[] }
     offering?: Offering
     definition?: CompiledDefinition
   }
-export type ReserveOptions = Pick<
-  EngineOptions,
-  'observe' | 'clock' | 'newId' | 'policies' | 'transitionPolicies'
-> & {
+export type ReserveOptions = RuleSet & Pick<EngineOptions, 'observe' | 'clock' | 'newId' | 'settings'> & {
   definitions?: readonly BookingDefinition[]
   /** Explicit consumer names for new writes. No targets means manual dispatch only. */
   outbox?: readonly string[]
@@ -249,10 +243,9 @@ export type ReserveOptions = Pick<
     jitter?: number
   }
   plugins?: readonly ReservePlugin[]
-  rules?: Rules
   storage(scope: string): Storage
 }
-export interface Reserve {
+export interface ReserveOutbox {
   /** Oldest stopped deliveries for one consumer. Requires independent storage. */
   listDeadLetters(input: { scope: string; consumer: string; limit?: number }): Promise<DeadLetter[]>
   /** Reset one stopped delivery. A token can only be used once. */
@@ -271,6 +264,18 @@ export interface Reserve {
     event: ReservationEvent
     signal?: AbortSignal
   }) => Promise<void>
+}
+
+export interface Reserve {
+  /** Server-side delivery operations. Only installed consumers can poll or dispatch. */
+  readonly outbox: ReserveOutbox
+  /** Server-only historical migration using the compiled clock, cutoff and owner quota. */
+  importClaims(input: {
+    scope: string
+    grants: { importClaims: true }
+    claims: HistoricalClaim[]
+    dryRun?: boolean
+  }): ReturnType<typeof import('./import.js').importClaims>
   forRequest(context: RequestContext): Engine
   forAdmin(context: { scope: string; grants: { manageCatalog: true } }): Admin
 }

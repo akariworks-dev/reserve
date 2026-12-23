@@ -1,7 +1,7 @@
 import type { SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
 import { ReservationError } from '@akariworks/reserve-contracts'
 import {
-  addDaysToDayKey, combineDayKeyAndTime, isValidDayKey, isValidTimezone,
+  addDaysToDayKey, isValidDayKey, isValidTimezone,
 } from '@akariworks/reserve/series-support'
 
 export class SeriesRuleError extends RangeError {
@@ -32,22 +32,17 @@ export function validFold(value: unknown) {
 }
 
 // A move keeps the original index, even for a suffix with skipped visits.
-// Reuse the formatter across all destinations within this operation.
 export function localStartResolver(timeZone: string, time: string, fold: SeriesRule['fold']) {
-  const local = new Intl.DateTimeFormat('en-US', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  })
+  const wall = Temporal.PlainTime.from(time)
   return (day: string, index: number) => {
     requireRule(isValidDayKey(day) && day >= '0100-01-01', 'date overflow', index)
-    const instant = combineDayKeyAndTime(day, time, timeZone, fold)
-    // The shift resolver can normalize a missing wall time. A visit must not silently move.
-    const parts = Object.fromEntries(local.formatToParts(instant).map(p => [p.type, p.value]))
-    const resolved = [parts.year.padStart(4, '0'), parts.month, parts.day].join('-')
-    requireRule(resolved === day && parts.hour + ':' + parts.minute === time, 'invalid local start ' + day, index)
-    // The booking protocol accepts only four-digit UTC years.
-    requireRule(instant.getUTCFullYear() <= 9999, 'date overflow', index)
-    return instant.toISOString()
+    const local = Temporal.PlainDate.from(day).toPlainDateTime(wall)
+    const zoned = local.toZonedDateTime(timeZone, { disambiguation: fold ?? 'earlier' })
+    // Visits must retain the requested wall time, even when schedules normalize a gap.
+    requireRule(local.equals(zoned.toPlainDateTime()), 'invalid local start ' + day, index)
+    const start = zoned.toInstant().toString({ fractionalSecondDigits: 3 })
+    requireRule(!start.startsWith('+'), 'date overflow', index)
+    return start
   }
 }
 

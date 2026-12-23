@@ -1,4 +1,4 @@
-import { createReserve, type Host, type RequestContext, type ReserveOptions } from './host.ts'
+import { createReserve, type Host, type RequestContext, type ReserveOptions } from '@akariworks/reserve'
 import { withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { waitlistOwnerInTransaction, type EntryChange } from '@akariworks/reserve-waitlist'
 import type { Pool } from 'pg'
@@ -28,5 +28,9 @@ function checkSurface(reserve: Host, context: RequestContext) {
   return (joined: ReturnType<typeof reserve.inTransaction>) => {
     // @ts-expect-error the transaction must not run a delivery worker
     joined.outbox
+    // @ts-expect-error checkout cannot acquire catalog administration
+    joined.forAdmin
+    // @ts-expect-error checkout does not expose the database session
+    joined.query
   }
 }

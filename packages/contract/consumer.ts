@@ -1,5 +1,7 @@
-import { bookingWindowPolicy } from '@akariworks/reserve-booking-window'
-import { capacityConflicts, createReservationEngine, createReserveMetrics, type ReserveObserver } from '@akariworks/reserve'
+import { capacityConflicts } from '@akariworks/reserve/admin'
+import { type ReserveObserver } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
+import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { memoryStorage } from '@akariworks/reserve-testing'
 const storage = memoryStorage({ resources: [], services: [] })
 capacityConflicts([{ id: 'room', quantity: 1 }], [
@@ -31,18 +33,21 @@ const check = await engine.availability.check({
 if (check.available) check.endTime.toUpperCase()
 createReserveClient().bookings.cancel({ id: 'b', key: 'cancel', revision: 1 })
 
-import { effectiveStatus, type BookingStep } from '@akariworks/reserve'
+import { effectiveStatus } from '@akariworks/reserve/storage'
+import { type BookingStep } from '@akariworks/reserve-contracts'
 const steps: BookingStep[] = [{
   id: 'one', serviceId: 'a', startTime: '2032-01-05T09:00Z',
   resourceIds: ['b', 'room'],
 }]
 const typed = createReservationEngine({
-  actor: 'owner', storage, rescheduleNoticeMinutes: 60,
-  policies: [bookingWindowPolicy({ minimumNoticeMinutes: 10 }), {
-    code: 'units', allows: ({ allocations }) => allocations.every(line =>
-      line.units > 0 && line.blockedStart < line.blockedEnd),
-  }],
-  transitionPolicies: [({ proposed }) => proposed.lines.length > 0],
+  actor: 'owner', storage, constraints: { rescheduleNoticeMinutes: 60 },
+  policies: {
+    booking: [bookingWindowPolicy({ minimumNoticeMinutes: 10 }), {
+      code: 'units', allows: ({ allocations }) => allocations.every(line =>
+        line.units > 0 && line.blockedStart < line.blockedEnd),
+    }],
+    transition: [{ code: 'nonempty', allows: ({ proposed }) => proposed.lines.length > 0 }],
+  },
 })
 const held = await typed.holds.create({ plan: { steps }, key: 'hold' })
 effectiveStatus(held, Date.now())
@@ -67,10 +72,13 @@ await typed.bookings.reschedule({ ...move, plan: { steps }, key: 'mixed' })
 // @ts-expect-error flat stages are not part of a booking plan
 await typed.bookings.create({ key: 'mixed', steps, stages: [] })
 
-import { createReserve, createReserveFactory } from '@akariworks/reserve'
-const reserve = createReserve({ storage: () => storage, policies: [
-  { code: 'small_group', allows: ({ steps }) => steps.every(s => s.guestCount <= 6) },
-] })
+import { createReserve } from '@akariworks/reserve'
+import { createReserveFactory } from '@akariworks/reserve/adapter'
+const reserve = createReserve({ storage: () => storage, policies: {
+  booking: [
+    { code: 'small_group', allows: ({ steps }) => steps.every(s => s.guestCount <= 6) },
+  ],
+} })
 const session = reserve.forRequest({ scope: 'org', principal: 'customer' })
 const plan = slots[0].plan
 await session.availability.evaluate({ plan })
@@ -87,19 +95,28 @@ if (canEditCatalog) {
 import { Pool } from 'pg'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { verifyStorage } from '@akariworks/reserve-testing'
-import { createEventDispatcher } from '@akariworks/reserve'
-import type { Storage } from '@akariworks/reserve/storage'
+import { createEventDispatcher } from '@akariworks/reserve/worker'
+import type { ClaimState, Storage } from '@akariworks/reserve/storage'
+// @ts-expect-error a hold must expire
+const indefiniteHold: ClaimState = { status: 'held', expiresAt: null }
+// @ts-expect-error confirmation clears the pending deadline
+const expiringConfirmation: ClaimState = { status: 'confirmed', expiresAt: 50 }
+void indefiniteHold
+void expiringConfirmation
 const pool = new Pool()
 const postgres: Storage = createPostgresStorage(pool, { scope: 'contract' })
 await verifyStorage(postgres)
-const bind = createReserveFactory({ rules: { slotStepMinutes: 15 } })
+const bind = createReserveFactory({ settings: { slotStepMinutes: 15 } })
 // @ts-expect-error a preselected store cannot resolve the host's scope
 bind(postgres)
-// A legacy implementation need not provide the new constructor capability.
-const legacy: import('@akariworks/reserve').Reserve = bind(() => postgres)
-const compatible: typeof legacy = reserve
+const host: import('@akariworks/reserve').Host = reserve
+// @ts-expect-error a storage-bound adapter cannot join a second transaction
+const nestedHost: typeof host = bind(() => postgres)
 // @ts-expect-error a preselected store cannot resolve the host's scope
 reserve.inTransaction(postgres)
+function bindCheckout(storage: (scope: string) => import('@akariworks/reserve/storage').BookingStorage) {
+  return reserve.inTransaction({ storage }).forRequest({ scope: 'contract', principal: 'customer' })
+}
 await withPostgresTransaction(pool, async tx => {
   const scoped = tx.storage('contract')
   const read: Parameters<typeof scoped.busy> = [['staff'], 0, 100, 0, 'single']
@@ -111,11 +128,13 @@ await withPostgresTransaction(pool, async tx => {
   const bound: typeof session = joined.forRequest({ scope: 'contract', principal: 'customer' })
   const receipt: Receipt = await bound.bookings.create({ key: 'checkout', plan })
   // @ts-expect-error delivery requires independent storage
-  joined.drainOutbox
+  joined.outbox
   // @ts-expect-error a joined request cannot switch to another transaction
   joined.inTransaction(tx)
-  // @ts-expect-error catalog access still requires a grant
-  joined.forAdmin({ scope: 'contract' })
+  // @ts-expect-error even a granted administrator cannot use checkout for catalog writes
+  joined.forAdmin({ scope: 'contract', grants: { manageCatalog: true } })
+  // @ts-expect-error checkout cannot import historical records
+  joined.importClaims
   return receipt
 })
 await withPostgresTransaction(pool, async ({ storage }) => {
@@ -127,10 +146,9 @@ createEventDispatcher([{ name: 'email', deliver(event, { deliveryId }) {
   console.log(event.principal, deliveryId)
 } }])
 
-import { bookingWindow } from '@akariworks/reserve-booking-window'
 import { webhooks } from '@akariworks/reserve-webhooks'
-createReserve({ storage: () => storage, plugins: [
-  bookingWindow({ minimumNoticeMinutes: 20 }),
+createReserve({ storage: () => storage, policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 20 })] },
+plugins: [
   webhooks({ endpoint: 'https://example.test/events', secret: 'example-integration-key' }),
 ] })
 const plans = await sdk.availability.findPlans({
@@ -142,7 +160,8 @@ const plans = await sdk.availability.findPlans({
 })
 await session.holds.create({ plan: plans[0].plan, key: 'combo' })
 
-import type { BookingDefinition, CatalogIssue } from '@akariworks/reserve'
+import type { BookingDefinition } from '@akariworks/reserve'
+import type { CatalogIssue } from '@akariworks/reserve/admin'
 const definition: BookingDefinition = {
   id: 'checkup', version: 1,
   steps: [
@@ -152,9 +171,13 @@ const definition: BookingDefinition = {
   requiredCalendars: [{code:'rooms',maxAgeMs:30000}],
 }
 const configured = createReserve({
-  storage: () => storage, definitions:[definition], rules:{maxActivePerOwner:3},
+  storage: () => storage, definitions:[definition], constraints:{maxActivePerOwner:3},
   outbox: ['crm'], delivery:{leaseMs:15000,retryMs:1000,maxRetryMs:60000,maxAttempts:5,jitter:0.2},
 })
+// @ts-expect-error catalog management does not grant historical writes
+await configured.importClaims({ scope: 'org', grants: { manageCatalog: true }, claims: [] })
+// @ts-expect-error only the host configuration sets the quota
+await configured.importClaims({ scope: 'org', grants: { importClaims: true }, claims: [], maxActivePerOwner: 5 })
 const issues: CatalogIssue[] = await configured.forAdmin({
   scope:'clinic', grants:{manageCatalog:true},
 }).catalog.check()
@@ -191,59 +214,74 @@ const notifications = createReserve({
     name: 'crm', async deliver(event, {deliveryId}) { console.log(event.eventId, deliveryId) },
   }] }],
 })
-if (notifications.drainOutbox) {
-  const report = await notifications.drainOutbox({scope:'clinic',limit:10})
+// @ts-expect-error worker methods are grouped under outbox
+notifications.drainOutbox
+// @ts-expect-error browser clients cannot manage deliveries
+sdk.outbox
+const worker: import('@akariworks/reserve/worker').ReserveOutbox = notifications.outbox
+// @ts-expect-error a worker cannot issue reservations
+worker.forRequest
+if (worker.drainOutbox) {
+  const report = await worker.drainOutbox({scope:'clinic',limit:10})
   report.delivered.toFixed()
   report.failures[0]?.consumer.toUpperCase()
 }
 // @ts-expect-error outbox polling is never a browser operation
 await sdk.drainOutbox({scope:'clinic'})
 
-const health = await notifications.inspectOutbox({scope:'clinic',consumer:'crm'})
+const health = await notifications.outbox.inspectOutbox({scope:'clinic',consumer:'crm'})
 health.oldestDueMs.toFixed()
 // @ts-expect-error queue health is a server operation
 await sdk.inspectOutbox({scope:'clinic',consumer:'crm'})
 
-const [letter] = await notifications.listDeadLetters({scope:'clinic',consumer:'crm'})
-if (letter) await notifications.resumeDelivery({scope:'clinic',...letter})
+const [letter] = await notifications.outbox.listDeadLetters({scope:'clinic',consumer:'crm'})
+if (letter) await notifications.outbox.resumeDelivery({scope:'clinic',...letter})
 health.dead.toFixed()
 health.oldestFailureMs.toFixed()
 // @ts-expect-error recovery requires a token for the current stop
-await notifications.resumeDelivery({scope:'clinic',consumer:'crm',eventId:'id'})
+await notifications.outbox.resumeDelivery({scope:'clinic',consumer:'crm',eventId:'id'})
 // @ts-expect-error recovery is never a browser operation
 await sdk.listDeadLetters({scope:'clinic',consumer:'crm'})
 
 import {
-  definePlugin, PermanentDeliveryError, type BookingContext, type TransitionContext,
+  bookingWindowPolicy, definePlugin, PermanentDeliveryError, type BookingContext, type TransitionContext,
   type DeliveryContext, type ReservePlugin,
 } from '@akariworks/reserve/extensions'
 
 const extension: ReservePlugin = definePlugin({
   name: 'external',
-  policies: [{
-    code: 'small',
-    allows(context) {
-      const current: BookingContext = context
-      // @ts-expect-error policy steps are read only
-      current.steps[0].resourceIds.push('room')
-      return current.steps.every(step => step.guestCount <= 6)
-    },
-    holdUntil: first => first - 60000,
-  }],
-  transitionPolicies: [{
-    code: 'move',
-    actions: ['reschedule'],
-    allows(context) {
-      const change: TransitionContext = context
-      // @ts-expect-error no transaction is available to the policy
-      change.transaction.lock()
-      // @ts-expect-error mutation of proposed allocations is unsupported
-      change.proposed.lines[0].units++
-      // @ts-expect-error the old plan is read only too
-      change.claim.plan?.steps.pop()
-      return change.claim.lines.length === change.proposed.lines.length
-    },
-  }],
+  policies: {
+    booking: [{
+      code: 'small',
+      allows(context) {
+        const current: BookingContext = context
+        const end: string = current.steps[0].endTime
+        const elapsed: number = current.steps[0].endMs - current.allocations[0].startMs
+        // @ts-expect-error policy steps are read only
+        current.steps[0].resourceIds.push('room')
+        return current.steps.every(step => step.guestCount <= 6)
+      },
+      holdUntil: first => first - 60000,
+    }],
+    transition: [{
+      code: 'move',
+      actions: ['reschedule'],
+      allows(context) {
+        const change: TransitionContext = context
+        const zone: string = change.timeZone
+        const delta: number = change.proposed.lines[0].endMs - change.claim.lines[0].startMs
+        // @ts-expect-error stored intent has no computed times
+        change.claim.plan?.steps[0].startMs
+        // @ts-expect-error no transaction is available to the policy
+        change.transaction.lock()
+        // @ts-expect-error mutation of proposed allocations is unsupported
+        change.proposed.lines[0].units++
+        // @ts-expect-error the old plan is read only too
+        change.claim.plan?.steps.pop()
+        return change.claim.lines.length === change.proposed.lines.length
+      },
+    }],
+  },
   consumers: [{
     name: 'external',
     deliver(event, context) {
@@ -253,12 +291,14 @@ const extension: ReservePlugin = definePlugin({
   }],
 })
 createReserve({ storage: () => storage, plugins: [extension] })
-definePlugin({ name: 'bad', policies: [{
-  code: 'bad',
-  // @ts-expect-error the cutoff is synchronous
-  holdUntil: async () => 1,
-  allows: () => true,
-}] })
+definePlugin({ name: 'bad', policies: {
+  booking: [{
+    code: 'bad',
+    // @ts-expect-error the cutoff is synchronous
+    holdUntil: async () => 1,
+    allows: () => true,
+  }],
+} })
 
 import type { LockedCatalog, Transaction } from '@akariworks/reserve/storage'
 // Existing adapters can still perform only the lock.
@@ -269,3 +309,26 @@ const readAndLock: Transaction['lock'] = async (resources, services): Promise<Lo
 })
 void legacyLock
 void readAndLock
+
+import type { Settings } from '@akariworks/reserve'
+import type { RuleSet, PolicySet, TransitionPolicy } from '@akariworks/reserve/extensions'
+const settings: Settings = { pendingUntil: 'start' }
+const confirm: TransitionPolicy = { code: 'confirm', actions: ['confirm'], allows: () => true }
+const policies: PolicySet = { transition: [confirm] }
+const shared: RuleSet = { constraints: { maxActivePerOwner: 2 }, policies }
+createReserve({ storage: () => storage, settings, ...shared })
+definePlugin({ name: 'clinic', ...shared })
+// @ts-expect-error a request cannot change the owner locking protocol
+reserve.forRequest({ scope: 's', principal: 'p', constraints: {} })
+// @ts-expect-error all transition vetoes need a diagnostic code
+definePlugin({ name: 'anonymous', policies: { transition: [() => true] } })
+// @ts-expect-error grid configuration belongs to the host
+definePlugin({ name: 'grid', settings })
+// @ts-expect-error a factory expects a settings group
+createReserveFactory(settings)
+// @ts-expect-error the direct adapter groups timeouts under settings
+createReservationEngine({ storage, actor: 'buyer', pendingMs: 1000 })
+// @ts-expect-error host constraints belong under constraints
+createReserve({ storage: () => storage, maxActivePerOwner: 2 })
+// @ts-expect-error a host groups policies by family
+createReserve({ storage: () => storage, policies: [bookingWindowPolicy({})] })

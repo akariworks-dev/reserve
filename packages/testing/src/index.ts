@@ -2,7 +2,7 @@ import type {
   Catalog, Claim, CommandRecord, DeliveryJob, DeliveryState, Reader,
   ReservationEvent, Storage, Transaction,
 } from '@akariworks/reserve/storage'
-import { ReservationError } from '@akariworks/reserve-contracts'
+import { assertClaimState, indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
 
 // A serialized, copy-on-write store. Instances are isolated per scope.
 export function memoryStorage(seed: Catalog & {
@@ -36,7 +36,7 @@ export function memoryStorage(seed: Catalog & {
         onRead?.('busy')
         const result = []
         for (const claim of get().claims.values()) {
-          if ((exclude instanceof Set ? exclude.has(claim.id) : claim.id === exclude) || ['released', 'cancelled'].includes(claim.status) ||
+          if ((exclude instanceof Set ? exclude.has(claim.id) : claim.id === exclude) || !indexesCapacity(claim) ||
             (claim.expiresAt !== null && claim.expiresAt <= now)) continue
           for (const { resource, blockedStart, blockedEnd, units } of claim.lines) {
             if (ids.includes(resource) && blockedStart < to && blockedEnd > from) {
@@ -119,6 +119,7 @@ export function memoryStorage(seed: Catalog & {
           },
           command: async (actor, key) => copy(draft.commands.get(JSON.stringify([actor, key]))),
           async save(claim) {
+            assertClaimState(claim)
             const previous = draft.claims.get(claim.id)
             if (claim.revision !== (previous?.revision ?? 0) + 1)
               throw new ReservationError('stale_revision', 409)

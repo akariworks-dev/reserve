@@ -106,7 +106,8 @@ export function waitlistJournal(store: Journal['store'], { identity, one, insert
       const [row] = await list({ kind: eq('deliver'), entryRef: eq(eventId) }, 'identity', 1)
       if (!row || row.kind !== 'deliver' || row.body.token !== token) return false
       const { event, attempts } = row.body
-      await update(row.id, { kind: dueAt === null ? 'finished' : 'deliver', dueAt, body: { event, attempts, outcome } })
+      const spent = outcome === 'interrupted' ? attempts - 1 : attempts
+      await update(row.id, { kind: dueAt === null ? 'finished' : 'deliver', dueAt, body: { event, attempts: spent, outcome } })
       if (dueAt === null) {
         const next = await one(eventKey(event.entryId, event.revision + 1))
         if (next?.kind === 'blocked') await update(next.id, { kind: 'deliver', dueAt: 0 })

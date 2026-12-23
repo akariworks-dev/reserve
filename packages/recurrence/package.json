@@ -1,7 +1,10 @@
 {
   "name": "@akariworks/reserve-recurrence",
-  "version": "1.10.0",
+  "version": "2.0.0-rc.1",
   "type": "module",
+  "engines": {
+    "node": ">=26.13.1"
+  },
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -10,13 +13,16 @@
     "./adapter": {
       "types": "./adapter.d.ts",
       "default": "./adapter.js"
+    },
+    "./preview": {
+      "types": "./preview.d.ts",
+      "default": "./preview.js"
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "1.10.0",
-    "@types/pg": "^8.20.0",
-    "@akariworks/reserve-contracts": "1.10.0",
-    "@akariworks/reserve-postgres": "1.10.0"
+    "@akariworks/reserve": "2.0.0-rc.1",
+    "@akariworks/reserve-contracts": "2.0.0-rc.1",
+    "@akariworks/reserve-postgres": "2.0.0-rc.1"
   },
   "license": "MIT",
   "files": [
@@ -24,7 +30,16 @@
     "*.d.ts"
   ],
   "peerDependencies": {
-    "pg": "^8.0.0"
+    "pg": "^8.0.0",
+    "@types/pg": "^8.20.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    },
+    "@types/pg": {
+      "optional": true
+    }
   },
   "description": "Experimental recurring bookings, availability and transactional series changes for Reserve.",
   "homepage": "https://akariworks.dev/reserve/",

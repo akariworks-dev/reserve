@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { Pool } from 'pg'
 import { postgresClinic, provisionClinic } from '../examples/clinic/postgres.js'
-import { clinicClock, listen, offer } from './clinic-http.js'
+import { clinicClock, listen, offer } from './clinic-http.ts'
 
 const url = new URL(process.env.RESERVE_TEST_PG || 'about:blank')
 assert.ok(

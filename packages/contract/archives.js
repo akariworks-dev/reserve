@@ -13,7 +13,7 @@ try {
     Promise.all(
       names.map(async (name) => {
         const pkg = JSON.parse(await readFile(name + '/package.json', 'utf8'))
-        return resolve('dist', archiveName(pkg))
+        return resolve(process.argv[2] ?? 'dist', archiveName(pkg))
       }),
     )
   const install = [
@@ -80,7 +80,7 @@ try {
   ])
   run([
     ...install, '--offline',
-    ...(await archives(['engine', 'testing', 'plugin-booking-window', 'plugin-webhooks', 'calendar'])),
+    ...(await archives(['engine', 'testing', 'plugin-webhooks', 'calendar'])),
   ])
   const guide = await readFile('../docs/getting-started.md', 'utf8')
   const visit = guide.match(/^```js\n([\s\S]*?)^```/m)?.[1]
@@ -92,10 +92,11 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict'
-    import { createReserve, createReserveMetrics } from '@akariworks/reserve'
+    import { createReserve } from '@akariworks/reserve'
+    import { createReserveMetrics } from '@akariworks/reserve/worker'
     assert.equal(typeof createReserveMetrics, 'function')
     import { memoryStorage, verifyStorage } from '@akariworks/reserve-testing'
-    import { bookingWindow } from '@akariworks/reserve-booking-window'
+    import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
     import { webhooks } from '@akariworks/reserve-webhooks'
     import { createCalendarStore } from '@akariworks/reserve-calendar'
     assert.equal(typeof createCalendarStore, 'function')
@@ -104,20 +105,20 @@ try {
     import { calendarExport } from '@akariworks/reserve-calendar/export'
     assert.equal(typeof calendarExport, 'function')
     const store = memoryStorage({ resources: [], services: [] })
-    const reserve = createReserve({ storage: () => store, plugins: [
-      bookingWindow({ minimumNoticeMinutes: 10 }),
+    const reserve = createReserve({ storage: () => store, policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 10 })] },
+    plugins: [
       webhooks({ endpoint: 'https://example.test/events', secret: 'example-integration-key' }),
     ] })
     const api = reserve.forRequest({ principal: 'guest', scope: 'test' })
     assert.equal(typeof api.availability.findPlans, 'function')
-    assert.equal(typeof reserve.dispatch, 'function')
+    assert.equal(typeof reserve.outbox.dispatch, 'function')
     const joined = reserve.inTransaction({ storage: () => store })
-    assert.deepEqual(Object.keys(joined).sort(), ['forAdmin', 'forRequest'])
+    assert.deepEqual(Object.keys(joined), ['forRequest'])
     assert.throws(() => joined.forRequest({ principal: 'guest', scope: 'test' }), {
       code: 'joined_storage_required',
     })
-    assert.equal((await reserve.inspectOutbox({scope:'test',consumer:'webhooks'})).pending, 0)
-    assert.deepEqual(await reserve.drainOutbox({scope: 'test'}), {delivered:0,skipped:0,failures:[]})
+    assert.equal((await reserve.outbox.inspectOutbox({scope:'test',consumer:'webhooks'})).pending, 0)
+    assert.deepEqual(await reserve.outbox.drainOutbox({scope: 'test'}), {delivered:0,skipped:0,failures:[]})
     await verifyStorage(store)
     await assert.rejects(import('payload'), { code: 'ERR_MODULE_NOT_FOUND' })
     await assert.rejects(import('@akariworks/reserve/dist/plan.js'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
@@ -130,7 +131,7 @@ try {
     join(modules, 'reserve-webhooks', 'node_modules', '@akariworks', 'reserve'),
     { recursive: true },
   )
-  await cp('contract/fixtures.js', join(cwd, 'fixtures.js'))
+  await cp('contract/fixtures.ts', join(cwd, 'fixtures.ts'))
   await cp('contract/pending.test.js', join(cwd, 'pending.test.js'))
   run(['--test', 'pending.test.js'])
   await writeFile(
@@ -146,9 +147,9 @@ try {
     import { definePlugin, type ReservePlugin } from '@akariworks/reserve/extensions'
     export const clinic: ReservePlugin = definePlugin({
       name: 'clinic',
-      policies: [{ code: 'size', allows: ({ steps }) => steps.every(s => s.guestCount <= 2) }],
-      transitionPolicies: [{ code: 'move', actions: ['reschedule'],
-        allows: ({ proposed }) => proposed.lines.length > 0 }],
+      policies: { booking: [{ code: 'size', allows: ({ steps }) => steps.every(s => s.guestCount <= 2) }],
+      transition: [{ code: 'move', actions: ['reschedule'],
+        allows: ({ proposed }) => proposed.lines.length > 0 }] },
     })
   `,
   )
@@ -166,10 +167,11 @@ try {
     '-e',
     `
     import assert from 'node:assert/strict'
-    import { createReserve, PermanentDeliveryError } from '@akariworks/reserve'
+    import { createReserve } from '@akariworks/reserve'
+    import { PermanentDeliveryError } from '@akariworks/reserve/extensions'
     import { memoryStorage } from '@akariworks/reserve-testing'
     import { webhooks } from '@akariworks/reserve-webhooks'
-    import { catalog, clock, stage, visits } from './fixtures.js'
+    import { catalog, clock, stage, visits } from './fixtures.ts'
     import { clinic } from './extension.js'
     const scope = 'test'
     const store = memoryStorage(catalog())
@@ -185,16 +187,36 @@ try {
       key: 'denied', plan: visits([{ ...stage, guestCount: 3 }]),
     }), { code: 'policy_denied' })
     await api.bookings.create({ key: 'allowed', plan: visits([stage]) })
-    const { failures } = await reserve.drainOutbox({ scope })
+    const { failures } = await reserve.outbox.drainOutbox({ scope })
     assert.equal(failures[0].error instanceof PermanentDeliveryError, false)
-    const [dead] = await reserve.listDeadLetters({ scope, consumer: 'webhooks' })
+    const [dead] = await reserve.outbox.listDeadLetters({ scope, consumer: 'webhooks' })
     assert.equal(dead.reason, 'permanent')
     assert.equal(dead.failures, 1)
   `,
   ])
-  // npm ci can cache tarballs without the registry metadata for pg and @types/pg.
-  // Allow fetching their dependency tree, then verify every Reserve package is local.
-  run([...install, '--prefer-offline', ...(await archives(['postgres', 'recurrence', 'waitlist']))])
+  // Check real archives before installing any native peer or ambient Node declarations.
+  run([...install, '--offline', ...(await archives(['postgres', 'recurrence', 'waitlist']))])
+  const lean = JSON.parse(await readFile(join(cwd, 'package-lock.json'), 'utf8'))
+  for (const path of Object.keys(lean.packages)) {
+    if (path && !path.startsWith('node_modules/@akariworks/reserve')) throw Error('Unexpected dependency ' + path)
+  }
+  await writeFile(join(cwd, 'preview.ts'), `
+    import { previewAvailability, previewSeries, type PreviewContext } from '@akariworks/reserve-recurrence/preview'
+    import type { SeriesInput, SeriesPreview } from '@akariworks/reserve-contracts/series'
+    export function preview(context: PreviewContext, input: SeriesInput): Promise<SeriesPreview> {
+      previewSeries(input.rule)
+      return previewAvailability(context, input)
+    }
+  `)
+  run([resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext',
+    '--target', 'ES2022', 'preview.ts'])
+  for (const test of ['preview', 'availability']) {
+    const file = 'recurrence-' + test + '.test.js'
+    await cp('contract/' + file, join(cwd, file))
+    run(['--test', file])
+  }
+  const dev = JSON.parse(await readFile('package.json', 'utf8')).devDependencies
+  run([...install, '--prefer-offline', 'pg@' + dev.pg, '@types/pg@' + dev['@types/pg']])
   const lock = JSON.parse(await readFile(join(cwd, 'package-lock.json'), 'utf8'))
   for (const [path, entry] of Object.entries(lock.packages)) {
     if (path.includes('node_modules/@akariworks/') && !entry.resolved?.startsWith('file:'))
@@ -213,13 +235,11 @@ try {
   `])
   await cp('contract/waitlist-consumer.ts', join(cwd, 'waitlist-consumer.ts'))
   await cp('contract/series-consumer.ts', join(cwd, 'series-consumer.ts'))
+  await cp('contract/consumer.ts', join(cwd, 'consumer.ts'))
   run([resolve('node_modules/typescript/bin/tsc'), '--strict', '--noEmit', '--module', 'NodeNext',
-    '--target', 'ES2022', 'series-consumer.ts', 'waitlist-consumer.ts'])
-  for (const test of ['preview', 'availability', 'http']) {
-    const file = 'recurrence-' + test + '.test.js'
-    await cp('contract/' + file, join(cwd, file))
-    run(['--test', file])
-  }
+    '--target', 'ES2022', 'consumer.ts', 'series-consumer.ts', 'waitlist-consumer.ts'])
+  await cp('contract/recurrence-http.test.js', join(cwd, 'recurrence-http.test.js'))
+  run(['--test', 'recurrence-http.test.js'])
 } finally {
   await rm(cwd, { force: true, recursive: true })
 }

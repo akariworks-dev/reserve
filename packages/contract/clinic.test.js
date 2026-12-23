@@ -1,4 +1,4 @@
-import { clinicClock, listen, offer } from './clinic-http.js'
+import { clinicClock, listen, offer } from './clinic-http.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -165,6 +165,6 @@ test('the patient portal refuses to start without a TLS certificate and private 
 })
 
 test('clinic series share capacity, preserve exceptions across DST and fence stale offers', async () => {
-  const { checkClinicSeries } = await import('./clinic-series.js')
+  const { checkClinicSeries } = await import('./clinic-series.ts')
   await checkClinicSeries()
 })

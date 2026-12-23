@@ -6,7 +6,7 @@ import { readFile, copyFile, cp, mkdir, mkdtemp, readdir, rm, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const output = resolve('dist')
+const output = resolve(process.argv[2] ?? 'dist')
 await mkdir(output, { recursive: true })
 const staging = await mkdtemp(join(tmpdir(), 'reserve-pack-'))
 try {
@@ -25,8 +25,11 @@ try {
     ) {
       throw Error('Expected matching public AKARI packages in ' + name)
     }
-    for (const [dependency, target] of Object.entries(pkg.dependencies ?? {})) {
-      if (dependency.startsWith('@akariworks/') && target !== version) {
+    for (const [dependency, target] of [
+      ...Object.entries(pkg.dependencies ?? {}),
+      ...Object.entries(pkg.peerDependencies ?? {}),
+    ]) {
+      if (dependency.startsWith('@akariworks/') && (target !== version || !Object.values(names).includes(dependency))) {
         throw Error(name + ' must depend on ' + dependency + '@' + version)
       }
     }

@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReserve, PermanentDeliveryError } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { PermanentDeliveryError } from '@akariworks/reserve/extensions'
 import { webhooks } from '@akariworks/reserve-webhooks'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const scope = 'clinic'
 const consumer = 'crm'
@@ -27,8 +28,8 @@ async function setup(deliver, delivery, plugin) {
     advance: (ms) => {
       now += ms
     },
-    poll: (signal) => reserve().drainOutbox({ scope, signal }),
-    list: () => reserve().listDeadLetters(queue),
+    poll: (signal) => reserve().outbox.drainOutbox({ scope, signal }),
+    list: () => reserve().outbox.listDeadLetters(queue),
     event: store.inspect().events[0],
     current: () => [...store.inspect().deliveries.values()][0],
   }
@@ -57,9 +58,9 @@ test('backoff survives restarts, caps the delay and stops on the last failure', 
   assert.equal(dead.failures, 4)
   assert.equal(dead.stoppedAt - dead.firstFailedAt, 550)
   assert.equal(dead.reason, 'exhausted')
-  await assert.rejects(reserve().dispatch({ scope, event }), { code: 'delivery_stopped' })
-  await assert.rejects(reserve().listDeadLetters({ ...queue, limit: 0 }), { code: 'invalid_limit' })
-  await assert.rejects(reserve().resumeDelivery({ scope, ...dead, consumer: 'other' }), {
+  await assert.rejects(reserve().outbox.dispatch({ scope, event }), { code: 'delivery_stopped' })
+  await assert.rejects(reserve().outbox.listDeadLetters({ ...queue, limit: 0 }), { code: 'invalid_limit' })
+  await assert.rejects(reserve().outbox.resumeDelivery({ scope, ...dead, consumer: 'other' }), {
     code: 'stale_dead_letter',
   })
 })

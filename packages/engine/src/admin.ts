@@ -9,6 +9,11 @@ import { ReservationError, id, requireThat } from '@akariworks/reserve-contracts
 import { capacityConflicts } from './impact.js'
 import { validateCatalog, validateSchedules } from './catalog.js'
 
+export { validateCatalog, validateSchedules, capacityConflicts }
+export { importClaims } from './import.js'
+export type { CatalogIssue, CapacityConflict }
+export type { HistoricalClaim } from './types.js'
+
 export interface Admin {
   catalog: {
     check(patch?: Catalog): Promise<CatalogIssue[]>

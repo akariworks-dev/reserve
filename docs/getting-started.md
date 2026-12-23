@@ -1,12 +1,17 @@
 # Getting started
 
-Install the stable engine and its disposable memory store with Node 24.22.3 or later in the 24.x line.
+Try the Reserve 2.0 development branch with Node 26.13.1 or later. This example uses an in-memory store.
+You can run it without a database, a web server or a published Reserve package.
+
+From the repository root, build the local packages.
 
 ```sh
-npm install @akariworks/reserve@1.10.0 @akariworks/reserve-testing@1.10.0
+cd packages
+npm ci
+npm run build
 ```
 
-Save this as `visit.mjs` and run `node visit.mjs`. The time is fixed so the example can be replayed. Each run starts with an empty store.
+In `packages/`, save this as `visit.mjs` and run `node visit.mjs`. The time is fixed so the example can be replayed. Each run starts with an empty store.
 
 ```js
 import { createReserve } from '@akariworks/reserve'
@@ -28,10 +33,14 @@ const [offer] = await api.availability.search({
 if (!offer) throw Error('No opening')
 const held = await api.holds.create({ plan: offer.plan, key: 'demo-hold' })
 const booking = await api.holds.convert({ id: held.id, revision: held.revision, key: 'demo-book' })
-console.log(booking.id, booking.status)
+const confirmed = await api.bookings.confirm({
+  id: booking.id, revision: booking.revision, key: 'demo-confirm',
+})
+console.log(confirmed.id, confirmed.status)
 ```
 
-Conversion returns the booking status. If it is pending, your server still needs to confirm it. See [checkout and planning](../packages/integration.md#bind-checkout-and-policies).
+Expect a booking ID followed by `confirmed`. Converting the hold creates a pending booking.
+Confirmation uses that booking’s ID and revision. Give each command its own key and reuse it only to retry the same command. See [checkout and planning](../packages/integration.md#bind-checkout-and-policies).
 
 ## Before going live
 

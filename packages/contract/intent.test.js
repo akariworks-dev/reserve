@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createReservationEngine, effectiveStatus, importClaims, validateCatalog } from '@akariworks/reserve'
+import { effectiveStatus } from '@akariworks/reserve/storage'
+import { importClaims, validateCatalog } from '@akariworks/reserve/admin'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, historical, query, stage, visits } from './fixtures.js'
+import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const ref = ({ id, revision }) => ({ id, revision })
 const at = hhmm => '2032-01-05T' + hhmm + ':00.000Z'
@@ -39,7 +41,7 @@ test('shorthand conversion and moves recheck trusted permissions and preserve ov
   const seed = catalog()
   seed.services[0].durationOverride = { min: 30, max: 90 }
   seed.services[1].durationType = 'flexible'
-  const api = setup(seed, { allowDurationOverride: true, pendingUntil: 'start', rescheduleStatus: 'pending' })
+  const api = setup(seed, { allowDurationOverride: true, settings: { pendingUntil: 'start', rescheduleStatus: 'pending' } })
   const guest = createReservationEngine({ storage: api.storage, actor: 'owner', clock })
   const steps = [
     { ...step, durationMinutes: 45 },
@@ -121,12 +123,14 @@ test('roles, buffers and units come from the catalog in all policy paths, includ
   Object.assign(seed.resources[0], { role: 'provider', quantity: 2, capacityMode: 'per-guest' })
   seed.services[0].bufferTimeBefore = 15
   const views = []
-  const api = setup(seed, { policies: [{ code: 'buffer', allows: ({ allocations }) => {
-    const worker = allocations.find(l => l.role === 'provider')
-    assert.ok(Object.isFrozen(worker))
-    views.push(worker)
-    return worker.blockedStart >= Date.parse(at('09:00'))
-  } }] })
+  const api = setup(seed, { policies: {
+    booking: [{ code: 'buffer', allows: ({ allocations }) => {
+      const worker = allocations.find(l => l.role === 'provider')
+      assert.ok(Object.isFrozen(worker))
+      views.push(worker)
+      return worker.blockedStart >= Date.parse(at('09:00'))
+    } }],
+  } })
   const first = await api.availability.search({
     ...query, guestCount: 2, resources: { anyOf: ['staff0'] }, projection: 'first',
   })
@@ -168,7 +172,7 @@ test('explicit availability modes agree on search, check and command while old c
 
 test('preview respects move notice, expiry and transition policies, anyOf honors host priority', async () => {
   let now = Date.parse(at('08:45'))
-  const api = setup(catalog(), { clock: () => now, pendingUntil: 'start', rescheduleNoticeMinutes: 60 })
+  const api = setup(catalog(), { clock: () => now, settings: { pendingUntil: 'start' }, constraints: { rescheduleNoticeMinutes: 60 } })
   const [first] = await api.availability.search({
     ...query, projection: 'first', resources: { anyOf: ['staff1', 'staff0'] },
   })
@@ -177,11 +181,13 @@ test('preview respects move notice, expiry and transition policies, anyOf honors
   const move = { ...ref(claim), startTime: at('11:00') }
   const denied = createReservationEngine({
     storage: api.storage, actor: 'owner', clock: () => now,
-    transitionPolicies: [({ claim, proposed }) => {
-      assert.equal(claim.lines[0].startTime, at('09:00'))
-      assert.equal(proposed.lines[0].startTime, at('11:00'))
-      return false
-    }],
+    policies: {
+      transition: [{ code: 'move_check', allows: ({ claim, proposed }) => {
+        assert.equal(claim.lines[0].startTime, at('09:00'))
+        assert.equal(proposed.lines[0].startTime, at('11:00'))
+        return false
+      } }],
+    },
   })
   for (const [engine, code] of [[denied, 'transition_denied'], [api, 'notice_required']]) {
     await assert.rejects(engine.bookings.previewReschedule(move), { code })
@@ -207,10 +213,12 @@ test('a time-only move requires a new explicit plan when catalog duration or poo
 })
 
 test('policies see the same resource order for implicit and explicit pools on all input forms', async () => {
-  const api = setup(catalog(), { policies: [{ code: 'worker_first',
-    allows: ({ allocations }) => allocations.map(l => l.resource).join(',') === 'staff0,staff1,pool' &&
-      allocations[2].required === true,
-  }] })
+  const api = setup(catalog(), { policies: {
+    booking: [{ code: 'worker_first',
+      allows: ({ allocations }) => allocations.map(l => l.resource).join(',') === 'staff0,staff1,pool' &&
+        allocations[2].required === true,
+    }],
+  } })
   const allOf = ['pool', 'staff1', 'staff0']
   const [offer] = await api.availability.search({ ...query, resources: { allOf }, projection: 'first' })
   assert.equal(offer.startTime, stage.startTime)

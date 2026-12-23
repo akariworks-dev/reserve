@@ -1,8 +1,9 @@
 import type { ImportWriter } from './capabilities.js'
 import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
-import { activeVisits } from './quota.js'
+import { earliestStart } from './domain/time.js'
+import { activeVisit, activeVisits } from './quota.js'
 import { activeOccupancy, occupiesCapacity } from './domain/claimStatus.js'
-import type { Claim } from './lifecycle.js'
+import { assertClaimState, type Claim } from './domain/claim.js'
 import { capacityProfile, exceedsCapacity, type Occupancy } from './domain/capacity.js'
 import { fields, id, instant, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
@@ -70,14 +71,15 @@ function normalizeClaim(input: HistoricalClaim, pendingUntil: string): Claim {
   )
   const expiresAt =
     input.status === 'pending' && pendingUntil === 'start'
-      ? Math.min(...lines.map((l) => Date.parse(l.startTime)))
+      ? earliestStart(lines)
       : null
+  const state = { status: input.status, expiresAt }
+  assertClaimState(state)
   return {
     id: id(input.id),
     actor: id(input.actor),
-    status: input.status,
+    ...state,
     revision: 1,
-    expiresAt,
     lines,
   }
 }
@@ -179,12 +181,14 @@ export async function importClaims(
       }
       const now = clock()
       requireThat(Number.isSafeInteger(now), 'invalid_clock')
-      if (limit)
+      if (limit) {
+        const counts = new Map<string, number>()
+        for (const claim of additions) {
+          if (activeVisit(claim, now)) counts.set(claim.actor, (counts.get(claim.actor) ?? 0) + 1)
+        }
+        // Keep the original sorted lock and read order, including on partial replay.
         for (const owner of owners) {
-          const incoming = activeVisits(
-            additions.filter((c) => c.actor === owner),
-            now,
-          )
+          const incoming = counts.get(owner)
           if (incoming)
             requireThat(
               incoming + activeVisits(await tx.ownerClaims(owner, now), now) <= limit,
@@ -192,6 +196,7 @@ export async function importClaims(
               409,
             )
         }
+      }
       await checkCapacity(tx, catalog, additions, now)
       if (!dryRun) {
         for (const row of additions) await tx.save(row)

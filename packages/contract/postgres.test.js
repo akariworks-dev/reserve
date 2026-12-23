@@ -1,3 +1,5 @@
+import { postgresContext, installSeries } from '../recurrence/recurrence-postgres.js'
+import { verifyDayLocks } from './postgres-days.js'
 import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyPostgresBoundary } from './postgres-boundary.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
@@ -10,9 +12,11 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { waitForLock } from './postgres-lock.ts'
 import { Pool } from 'pg'
-import { createReserve, ownerQuota } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { createReserveFactory } from '@akariworks/reserve/adapter'
 import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { importPayload3Export } from '../examples/payload3-import.js'
+import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const url = process.env.RESERVE_TEST_PG
 test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
@@ -24,6 +28,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   t.after(() => pool.end())
   await installTestPostgres(pool)
   await installTestPostgres(pool)
+  await t.test('resource-day locking', t => verifyDayLocks(t, pool))
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
   await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
@@ -31,6 +36,38 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   for (const [name, check] of storageChecks) {
     await t.test(name, () => check(storage(randomUUID())))
   }
+  await t.test('series SQL, cached reads and buffered writes expire with their own session', async () => {
+    await installSeries(pool)
+    const lost = { code: 'transaction_lost', status: 503 }
+    for (const rollback of [false, true]) {
+      const session = postgresContext({ pool, scope: randomUUID(), actor: 'owner' })
+      const seriesId = randomUUID()
+      let retained, writer
+      const result = session.transaction(false, async journal => {
+        retained = journal
+        await journal.saveCreation('first', {}, { seriesId, revision: 1, occurrences: [] })
+        await journal.load(seriesId, true)
+        assert.equal(await journal.store.claim('missing'), undefined)
+        await journal.store.transaction(async tx => { writer = tx })
+        await assert.rejects(writer.lock([], []), lost)
+        await assert.rejects(writer.claim('missing'), lost)
+        await assert.rejects(writer.enqueue({}), lost)
+        await assert.rejects(writer.record('owner', 'late', {}), lost)
+        await assert.rejects(writer.setDelivery('late', {}), lost)
+        if (rollback) throw Error('abort')
+      })
+      if (rollback) await assert.rejects(result, /abort/)
+      else await result
+      await session.transaction(true, async journal => {
+        await assert.rejects(retained.store.claim('missing'), lost)
+        await assert.rejects(retained.resources(['missing']), lost)
+        await assert.rejects(retained.load(seriesId, false), lost)
+        await assert.rejects(retained.creation('first', {}), lost)
+        await assert.rejects(retained.saveCreation('late', {}, { seriesId: randomUUID() }), lost)
+        assert.equal(!!await journal.load(seriesId, false), !rollback)
+      })
+    }
+  })
   await t.test('joined series occupancy', async () => {
     const id = randomUUID()
     let retained
@@ -40,22 +77,38 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     }))
     await assert.rejects(retained(['pool'], 0, 100, 0, new Set()), { code: 'transaction_lost' })
   })
+  await t.test('separate admin and request bindings roll back together', async () => {
+    const scope = randomUUID()
+    const host = createReserve({ storage, clock })
+    const provision = createReserveFactory({ clock })
+    let receipt
+    await assert.rejects(withPostgresTransaction(pool, async tx => {
+      const admin = provision(tx.storage).forAdmin({ scope, grants: { manageCatalog: true } })
+      await admin.catalog.apply(catalog())
+      const api = host.inTransaction(tx).forRequest({ scope, principal: 'customer' })
+      receipt = await api.bookings.create({ key: 'first', plan: visits([stage]) })
+      throw Error('abort provisioning')
+    }), /abort provisioning/)
+    assert.equal((await storage(scope).services(['visit'])).size, 0)
+    assert.equal(await storage(scope).claim(receipt.id), undefined)
+  })
   await t.test('explicit transaction binding keeps scopes, receipts and outbox jobs on the host client', async () => {
     const scopes = [randomUUID(), randomUUID()]
     const observed = []
     const host = createReserve({
-      storage, clock, rules: { pendingMs: 120000 }, observe: e => observed.push(e),
+      storage, clock, settings: { pendingMs: 120000 }, observe: e => observed.push(e),
       outbox: ['mail'], plugins: [{ name: 'notify', consumers: [{ name: 'mail', deliver() {} }] }],
     })
     const ctx = scope => ({ scope, principal: 'customer' })
     const input = { key: 'same-key', plan: visits([stage]) }
     const receipts = []
+    const provision = createReserveFactory({ clock })
     let retained
     await withPostgresTransaction(pool, async tx => {
       const joined = host.inTransaction(tx)
-      assert.deepEqual(Object.keys(joined).sort(), ['forAdmin', 'forRequest'])
+      assert.deepEqual(Object.keys(joined), ['forRequest'])
       for (const scope of scopes) {
-        await joined.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+        await provision(tx.storage).forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
         const api = joined.forRequest(ctx(scope))
         const receipt = await api.bookings.create(input)
         assert.equal(receipt.expiresAt, clock() + 120000)
@@ -72,7 +125,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     await assert.rejects(retained.bookings.create(input), { code: 'transaction_lost' })
     for (const [i, scope] of scopes.entries()) {
       assert.deepEqual(await host.forRequest(ctx(scope)).bookings.create(input), receipts[i])
-      assert.equal((await host.inspectOutbox({ scope, consumer: 'mail' })).pending, 1)
+      assert.equal((await host.outbox.inspectOutbox({ scope, consumer: 'mail' })).pending, 1)
     }
   })
   await t.test('one statement replaces a claim and its allocations only at the expected revision', async () => {
@@ -133,7 +186,11 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
         assert.deepEqual((await joined.bookings.get({ id: receipt.id })).plan.steps[0].resourceIds, ['staff0'])
         throw Error('host rollback')
       }), /host rollback/)
-      const first = await api.bookings.create(command)
+      const guarded = bind(scope => ({
+        ...storage(scope),
+        singleCreate() { assert.fail('automatic assignment requires the whole team') },
+      })).forRequest(request)
+      const first = await guarded.bookings.create(command)
       assert.deepEqual((await api.bookings.get({ id: first.id })).plan.steps[0].resourceIds, ['staff0'])
       const next = { ...command, key: 'second' }
       const results = await Promise.all(Array.from({ length: 8 }, () => api.bookings.create(next)))
@@ -249,7 +306,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(observed.map(e => [e.operation, e.outcome, e.joined]), [
       ['holds.create', 'success', true], ['availability.evaluate', 'conflict', true],
     ])
-    assert.equal((await reserve.inspectOutbox({scope,consumer:'crm'})).pending,0)
+    assert.equal((await reserve.outbox.inspectOutbox({scope,consumer:'crm'})).pending,0)
     await assert.rejects(bound.availability.search(query), { code: 'transaction_lost' })
     for (const table of ['claims', 'commands', 'allocations', 'events', 'deliveries']) {
       const result = await pool.query('SELECT * FROM reserve_core.' + table + ' WHERE scope=$1', [scope])
@@ -346,11 +403,63 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.equal(events.rowCount, 5)
     assert.equal(await storage(randomUUID()).claim(id), undefined)
   })
+  await t.test('a migration restarts from the first row after losing a committed batch response', async () => {
+    const scope = randomUUID()
+    const host = createReserve({ storage, clock, constraints: { maxActivePerOwner: 1 } })
+    await host.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const snapshots = new Map()
+    const rows = Array.from({ length: 501 }, (_, i) => {
+      const claim = historical(String(i + 1))
+      snapshots.set(claim.id, claim)
+      return { id: claim.id, status: i === 0 ? 'confirmed' : 'cancelled', items: claim.lines }
+    })
+    const input = { scope, grants: { importClaims: true }, rows, snapshots, dryRun: false }
+    const interrupted = {
+      async importClaims(batch) {
+        const result = await host.importClaims(batch)
+        assert.equal(result.inserted, 500)
+        throw new Error('lost response')
+      },
+    }
+    await assert.rejects(importPayload3Export(interrupted, input), /lost response/)
+    assert.equal((await storage(scope).claim('500')).revision, 1)
+    assert.equal(await storage(scope).claim('501'), undefined)
+    assert.deepEqual(await importPayload3Export(host, input),
+      { dryRun: false, batches: 2, planned: 1, inserted: 1, unchanged: 500 })
+    assert.deepEqual(await importPayload3Export(host, input),
+      { dryRun: false, batches: 2, planned: 0, inserted: 0, unchanged: 501 })
+  })
+  await t.test('historical imports recheck the owner quota after a concurrent booking commits', async () => {
+    const scope = randomUUID()
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const limited = storage => createReserve({
+      storage, clock, constraints: { maxActivePerOwner: 3 }, plugins: [{ name: 'clinic-limit', constraints: { maxActivePerOwner: 1 } }],
+    })
+    const batch = { scope, grants: { importClaims: true }, claims: [historical()] }
+    assert.equal((await limited(storage).importClaims(batch)).planned, 1)
+    const started = Promise.withResolvers()
+    let pending
+    await withPostgresTransaction(pool, async first => {
+      await limited(first.storage).forRequest({ scope, principal: 'owner' }).bookings.create({
+        key: 'other-room', plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]),
+      })
+      pending = withPostgresTransaction(pool, async second => {
+        await second.client.query("SET LOCAL lock_timeout='5s'")
+        started.resolve((await second.client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid)
+        return limited(second.storage).importClaims({ ...batch, dryRun: false })
+      })
+      pending.catch(error => started.reject(error))
+      const waiter = await started.promise
+      await waitForLock(first.client, pending, { waiter, operation: 'import quota', advisory: true })
+    })
+    await assert.rejects(pending, { code: 'owner_limit' })
+    assert.equal(await storage(scope).claim('old'), undefined)
+  })
   await t.test('the third visit locks the patient across rooms and SQL sessions', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
     const request = {scope, principal: 'patient'}
-    const limited = storage => createReserve({storage, clock, plugins: [ownerQuota({maxActive: 3})]})
+    const limited = storage => createReserve({storage, clock, constraints: { maxActivePerOwner: 3 }})
     const book = (api, hour, resource) => api.bookings.create({
       key: hour + resource,
       plan: visits([{ service: 'other', resource, startTime: '2032-01-05T' + hour + ':00Z' }]),
@@ -393,7 +502,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
         name, deliver(event, { deliveryId }) { sent.push({ name, event, deliveryId }) },
       })),
     }] })
-    const poll = () => worker().drainOutbox({ scope, limit: 1 })
+    const poll = () => worker().outbox.drainOutbox({ scope, limit: 1 })
     for (let i = 0; i < 4; i++) {
       const results = await Promise.all([poll(), poll()])
       for (const result of results) assert.deepEqual(result.failures, [])
@@ -401,11 +510,11 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.equal(new Set(sent.map(row => row.deliveryId)).size, 4)
     for (const consumer of targets) {
       assert.deepEqual(sent.filter(row => row.name === consumer).map(row => row.event.revision), [1, 2])
-      assert.equal((await worker().inspectOutbox({ scope, consumer })).pending, 0)
+      assert.equal((await worker().outbox.inspectOutbox({ scope, consumer })).pending, 0)
     }
     assert.deepEqual(await bookings.create(input), created)
     assert.deepEqual(await bookings.cancel(cancel), cancelled)
-    for (const { event } of sent.slice()) await worker().dispatch({ scope, event })
+    for (const { event } of sent.slice()) await worker().outbox.dispatch({ scope, event })
     assert.deepEqual(await poll(), { delivered: 0, skipped: 0, failures: [] })
     assert.equal(sent.length, 4)
   })
@@ -441,7 +550,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
           await tx.lockKey('outbox', JSON.stringify(['mail', id]))
           await tx.setDelivery(key, { status: 'delivered', deliveredAt: clock() })
         })
-        pending = worker.drainOutbox({ scope })
+        pending = worker.outbox.drainOutbox({ scope })
         await waitForLock(host.client, pending, { waiter, operation: 'poll lease', advisory: true })
       })
       assert.deepEqual(await pending, { delivered: 0, skipped: 1, failures: [] })
@@ -514,7 +623,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
         await finish.promise
       },
     }]}]})
-    const pending = worker.drainOutbox({scope})
+    const pending = worker.outbox.drainOutbox({scope})
     pending.then(result => started.reject(result.failures[0]?.error), started.reject)
     try {
       await started.promise
@@ -527,8 +636,8 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
       finish.resolve()
     }
     assert.equal((await pending).delivered,1)
-    assert.equal((await worker.drainOutbox({scope})).delivered,1)
-    assert.equal((await worker.drainOutbox({scope})).delivered,0)
+    assert.equal((await worker.outbox.drainOutbox({scope})).delivered,1)
+    assert.equal((await worker.outbox.drainOutbox({scope})).delivered,0)
     assert.deepEqual(sent,[1,2])
   })
   await t.test('1000 simultaneous attempts and 100 replays leave one booking, receipt and event', async () => {

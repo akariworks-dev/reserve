@@ -7,7 +7,7 @@ import { createPostgresStorage, installPostgres } from '@akariworks/reserve-post
 import { createSeriesHandler, installSeries } from '@akariworks/reserve-recurrence'
 import { createSeriesClient } from '@akariworks/reserve-sdk/series'
 import { lockProbe } from './series-lock.ts'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const connectionString = process.env.RESERVE_TEST_PG
 assert(connectionString, 'Set RESERVE_TEST_PG to a disposable local reserve_contract database')

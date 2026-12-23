@@ -1,21 +1,28 @@
-import { id, requireThat } from '@akariworks/reserve-contracts'
 import { configurationFields, configurationId, setting } from './configuration.js'
-import type { Rules } from './types.js'
-import type { CalendarRequirement, Constraints, ReservePlugin } from './extensions.js'
+import type { Settings } from './types.js'
+import type { Constraints, ReservePlugin } from './extensions.js'
 
 // Combine restrictions before binding storage. Only the engine acquires locks and reads facts.
-export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
-  configurationFields(rules, 'rules', [
-    'maxActivePerOwner',
-    'cancellationNoticeMinutes',
-    'rescheduleNoticeMinutes',
-    'slotStepMinutes',
-    'pendingUntil',
-    'rescheduleStatus',
-    'holdMs',
-    'pendingMs',
-    'maxFlexibleDuration',
-  ])
+const settingsFields = [
+  'slotStepMinutes', 'pendingUntil', 'rescheduleStatus', 'holdMs', 'pendingMs', 'maxFlexibleDuration',
+] as const
+const constraintFields = [
+  'maxActivePerOwner', 'cancellationNoticeMinutes', 'rescheduleNoticeMinutes', 'requiredCalendars',
+] as const
+const obsolete = ['rules', 'bookingPolicies', 'transitionPolicies', ...settingsFields, ...constraintFields]
+const hostOnly = [
+  ...obsolete, 'settings', 'constraints', 'plugins', 'definitions', 'outbox', 'delivery',
+  'requestPolicies', 'reserve', 'clock', 'observe', 'newId', 'consumers',
+]
+
+// Authorizers may attach identity metadata. Reject configuration that would be discarded.
+export function assertRequestFields(context: object) {
+  setting(!!context && typeof context === 'object', 'context')
+  for (const key of hostOnly) setting(!(key in context), key, 'unknown_field')
+}
+
+function compileSettings(settings: Settings) {
+  configurationFields(settings, 'settings', settingsFields)
   const {
     slotStepMinutes,
     pendingUntil = 'end',
@@ -23,32 +30,42 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
     holdMs = 300000,
     pendingMs,
     maxFlexibleDuration = 1440,
-  } = rules
+  } = settings
   setting(
     slotStepMinutes === undefined ||
       (Number.isSafeInteger(slotStepMinutes) && slotStepMinutes > 0 && slotStepMinutes <= 1440),
-    'rules.slotStepMinutes',
+    'settings.slotStepMinutes',
     'invalid_slot_step',
   )
-  setting(['start', 'end'].includes(pendingUntil), 'rules.pendingUntil')
-  setting(['preserve', 'pending'].includes(rescheduleStatus), 'rules.rescheduleStatus')
+  setting(['start', 'end'].includes(pendingUntil), 'settings.pendingUntil')
+  setting(['preserve', 'pending'].includes(rescheduleStatus), 'settings.rescheduleStatus')
   setting(
     pendingMs === undefined || (Number.isSafeInteger(pendingMs) && pendingMs > 0),
-    'rules.pendingMs',
+    'settings.pendingMs',
   )
-  setting(Number.isSafeInteger(holdMs) && holdMs > 0, 'rules.holdMs')
+  setting(Number.isSafeInteger(holdMs) && holdMs > 0, 'settings.holdMs')
   setting(
     Number.isSafeInteger(maxFlexibleDuration) &&
       maxFlexibleDuration > 0 &&
       maxFlexibleDuration <= 1440,
-    'rules.maxFlexibleDuration',
+    'settings.maxFlexibleDuration',
   )
 
+  return { slotStepMinutes, pendingUntil, rescheduleStatus, holdMs, pendingMs, maxFlexibleDuration }
+}
+
+export function compileConstraints(
+  settings: Settings = {},
+  host: Constraints = {},
+  plugins: readonly ReservePlugin[] = [],
+) {
+  const defaults = compileSettings(settings)
   let limit: number | undefined
   let cancel = 0
   let move = 0
   const calendars = new Map<string, number>()
   function merge(entry: Constraints, path: string) {
+    configurationFields(entry, path, constraintFields)
     const {
       maxActivePerOwner,
       cancellationNoticeMinutes = 0,
@@ -93,60 +110,17 @@ export function constraints(rules: Rules, plugins: readonly ReservePlugin[]) {
       calendars.set(code, Math.min(calendars.get(code) ?? Infinity, age))
     }
   }
-  merge(rules, 'rules')
-  for (const [index, { constraints: entry }] of plugins.entries()) {
-    if (entry === undefined) continue
-    const path = `plugins[${index}].constraints`
-    configurationFields(entry, path, [
-      'maxActivePerOwner',
-      'cancellationNoticeMinutes',
-      'rescheduleNoticeMinutes',
-      'requiredCalendars',
-    ])
-    merge(entry, path)
+  merge(host, 'constraints')
+  for (const [index, plugin] of plugins.entries()) {
+    if (plugin.constraints !== undefined) merge(plugin.constraints, 'plugins[' + index + '].constraints')
   }
   return {
     settings: {
-      slotStepMinutes,
-      pendingUntil,
-      rescheduleStatus,
-      holdMs,
-      pendingMs,
-      maxFlexibleDuration,
+      ...defaults,
       maxActivePerOwner: limit,
       cancellationNoticeMinutes: cancel,
       rescheduleNoticeMinutes: move,
     },
     calendars: Array.from(calendars, ([code, maxAgeMs]) => ({ code, maxAgeMs })),
-  }
-}
-
-export function ownerQuota({ maxActive }: { maxActive: number }): ReservePlugin {
-  requireThat(Number.isSafeInteger(maxActive) && maxActive > 0, 'invalid_owner_limit')
-  return { name: 'owner-quota', constraints: { maxActivePerOwner: maxActive } }
-}
-function noticeMinutes(hours: number) {
-  requireThat(
-    typeof hours === 'number' && Number.isSafeInteger(hours * 60) && hours >= 0,
-    'invalid_notice',
-  )
-  return hours * 60
-}
-export function cancellationWindow({ hours }: { hours: number }): ReservePlugin {
-  return {
-    name: 'cancellation-window',
-    constraints: { cancellationNoticeMinutes: noticeMinutes(hours) },
-  }
-}
-export function rescheduleWindow({ hours }: { hours: number }): ReservePlugin {
-  return {
-    name: 'reschedule-window',
-    constraints: { rescheduleNoticeMinutes: noticeMinutes(hours) },
-  }
-}
-export function requireCalendar({ code, maxAgeMs }: CalendarRequirement): ReservePlugin {
-  return {
-    name: id('calendar-' + id(code)),
-    constraints: { requiredCalendars: [{ code, maxAgeMs }] },
   }
 }

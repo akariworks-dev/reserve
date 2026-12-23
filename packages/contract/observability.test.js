@@ -1,13 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  createReservationEngine,
-  createReserve,
-  createReserveMetrics,
-  ReservationError,
-} from '@akariworks/reserve'
+import { createReserve, ReservationError } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
+import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const plan = visits([stage])
 const booking = { plan, key: 'secret-key' }
@@ -81,7 +78,7 @@ test('one observation per operation, including concurrent replays and exact nega
 })
 
 test('host policy diagnostics distinguish rejection from failure without leaking the public input', async () => {
-  const { api, events } = setup({ policies: [{ code: 'clinic_hours', allows: () => false }] })
+  const { api, events } = setup({ policies: { booking: [{ code: 'clinic_hours', allows: () => false }] } })
   const denied = { available: false, reason: 'policy_denied' }
   assert.deepEqual(await api.availability.evaluate({ plan }), denied)
   assert.deepEqual(await api.availability.check(check), denied)
@@ -94,14 +91,16 @@ test('host policy diagnostics distinguish rejection from failure without leaking
   }
   assert.equal(events.length, 3)
   const broken = setup({
-    policies: [
-      {
-        code: 'failing_policy',
-        allows() {
-          throw Error('private-detail')
+    policies: {
+      booking: [
+        {
+          code: 'failing_policy',
+          allows() {
+            throw Error('private-detail')
+          },
         },
-      },
-    ],
+      ],
+    },
   })
   await assert.rejects(broken.api.bookings.create(booking), /Booking policy failed/)
   const [event] = broken.events
@@ -164,11 +163,11 @@ test('observer thenables cannot delay delivery or change an acknowledgment', asy
     plugins: [{ name: 'probe', consumers: [{ name: 'mail', deliver() {} }] }],
   })
   await api.bookings.create(booking)
-  assert.equal((await reserve.drainOutbox({ scope })).delivered, 1)
+  assert.equal((await reserve.outbox.drainOutbox({ scope })).delivered, 1)
   assert.equal(observed, 1)
   sink.reject(Error('late exporter failure'))
-  assert.equal((await reserve.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
-  assert.equal((await reserve.drainOutbox({ scope })).delivered, 0)
+  assert.equal((await reserve.outbox.inspectOutbox({ scope, consumer: 'mail' })).pending, 0)
+  assert.equal((await reserve.outbox.drainOutbox({ scope })).delivered, 0)
 })
 
 test('OpenTelemetry instruments use bounded labels and count conflicts separately from failed deliveries', async () => {
@@ -202,10 +201,10 @@ test('OpenTelemetry instruments use bounded labels and count conflicts separatel
   })
   await api.bookings.create(booking)
   await assert.rejects(api.bookings.create({ ...booking, key: 'next' }), { code: 'slot_taken' })
-  assert.equal((await reserve.drainOutbox({ scope })).failures.length, 1)
+  assert.equal((await reserve.outbox.drainOutbox({ scope })).failures.length, 1)
   offline = false
-  await reserve.drainOutbox({ scope })
-  await reserve.dispatch({ scope, event: store.inspect().events[0] })
+  await reserve.outbox.drainOutbox({ scope })
+  await reserve.outbox.dispatch({ scope, event: store.inspect().events[0] })
   const labels = (name) => points.filter((p) => p.name === name).map((p) => p.labels)
   assert.deepEqual(labels('reserve.operations'), [
     { operation: 'bookings.create', outcome: 'success' },
@@ -268,7 +267,7 @@ test('health reads isolate consumers and scopes, include expired leases and neve
   const { id } = await api.bookings.create(booking)
   await api.bookings.confirm({ id, revision: 1, key: 'confirm' })
   const read = (tenant = scope, consumer = 'crm') =>
-    reserve.inspectOutbox({ scope: tenant, consumer })
+    reserve.outbox.inspectOutbox({ scope: tenant, consumer })
   const idle = {
     dead: 0,
     oldestFailureMs: 0,
@@ -283,10 +282,10 @@ test('health reads isolate consumers and scopes, include expired leases and neve
   assert.deepEqual(await read(scope, 'mail'), idle)
   await assert.rejects(read(scope, ''), { code: 'invalid_input' })
   const bound = createReserve({ storage: () => ({ ...store, joined: true }) })
-  await assert.rejects(bound.inspectOutbox({ scope, consumer: 'crm' }), {
+  await assert.rejects(bound.outbox.inspectOutbox({ scope, consumer: 'crm' }), {
     code: 'independent_storage_required',
   })
-  const draining = reserve.drainOutbox({ scope })
+  const draining = reserve.outbox.drainOutbox({ scope })
   draining.then((r) => start.reject(r.failures[0]?.error), start.reject)
   try {
     await start.promise
@@ -332,10 +331,12 @@ test('range diagnostics isolate concurrent calls and never enter offers', async 
 
 test('planner reports budget exhaustion separately from errors and never returns partial offers', async () => {
   const { api, events } = setup({
-    rules: { slotStepMinutes: 1 },
-    policies: [
-      { code: 'first_only', allows: ({ steps }) => steps[0].startTime === stage.startTime },
-    ],
+    settings: { slotStepMinutes: 1 },
+    policies: {
+      booking: [
+        { code: 'first_only', allows: ({ steps }) => steps[0].startTime === stage.startTime },
+      ],
+    },
   })
   const steps = [{ id: 'one', serviceId: 'visit', resources: { allOf: ['staff0'] } }]
   await assert.rejects(
@@ -353,14 +354,16 @@ test('planner reports budget exhaustion separately from errors and never returns
   assert(work.units <= work.budget && work.units > 99990)
   assert(work.evaluations > 1)
   const failed = setup({
-    policies: [
-      {
-        code: 'offline',
-        allows: () => {
-          throw Error('private-detail')
+    policies: {
+      booking: [
+        {
+          code: 'offline',
+          allows: () => {
+            throw Error('private-detail')
+          },
         },
-      },
-    ],
+      ],
+    },
   })
   await assert.rejects(failed.api.availability.findPlans({ steps, range: query.range }))
   assert.equal(failed.events[0].query.stop, 'error')

@@ -1,7 +1,7 @@
-// Compile directly against internal views. None of these types is a public import.
-import type { Transaction } from '@akariworks/reserve/storage'
+// Check public writer capabilities and internal operation-specific views.
+import type { BookingWriter, Transaction } from '@akariworks/reserve/storage'
 import type {
-  BookingWriter, CatalogWriter, DeliveryWriter, ImportWriter, LeaseWriter, QueueAppender,
+  CatalogWriter, DeliveryWriter, ImportWriter, LeaseWriter, QueueAppender,
 } from '../engine/dist/capabilities.js'
 
 function checkTransaction(tx: Transaction) {
@@ -26,6 +26,14 @@ function checkTransaction(tx: Transaction) {
   delivery.deliveryWithEvent
   // @ts-expect-error a booking cannot edit the catalog
   booking.updateCatalog
+  // @ts-expect-error a booking cannot acquire a worker lease
+  booking.lockKey('delivery', 'id')
+  // @ts-expect-error only a worker polls the queue
+  booking.dueDeliveries
+  // @ts-expect-error a booking cannot acknowledge a delivery
+  booking.setDelivery('key', { status: 'delivered', deliveredAt: 0 })
+  // @ts-expect-error catalog editing requires the full lock protocol
+  booking.lock([], [], true)
   // @ts-expect-error catalog changes cannot write claims
   catalog.save
   // @ts-expect-error imports cannot publish new events

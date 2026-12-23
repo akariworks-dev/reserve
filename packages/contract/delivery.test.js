@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 async function setup(consumers) {
   const store = memoryStorage(catalog())
@@ -43,14 +43,14 @@ test('leases exclude concurrent workers and fence a delayed acknowledgment after
       },
     },
   ])
-  const first = worker().dispatch(input)
+  const first = worker().outbox.dispatch(input)
   await started.promise
-  await assert.rejects(worker().dispatch(input), { code: 'delivery_in_progress' })
+  await assert.rejects(worker().outbox.dispatch(input), { code: 'delivery_in_progress' })
   advance(100)
-  await worker().dispatch(input)
+  await worker().outbox.dispatch(input)
   release.resolve()
   await assert.rejects(first, { code: 'delivery_lease_lost' })
-  await worker().dispatch(input)
+  await worker().outbox.dispatch(input)
   assert.equal(keys.length, 2)
   assert.equal(keys[0], keys[1])
 })
@@ -72,12 +72,12 @@ test('one offline receiver does not delay others or cause redelivery after resta
       },
     },
   ])
-  await assert.rejects(worker().dispatch(input), /offline/)
+  await assert.rejects(worker().outbox.dispatch(input), /offline/)
   assert.deepEqual(sent, ['crm', 'email'])
-  await assert.rejects(worker().dispatch(input), { code: 'retry_later' })
+  await assert.rejects(worker().outbox.dispatch(input), { code: 'retry_later' })
   advance(50)
-  await worker().dispatch(input)
-  await worker().dispatch(input)
+  await worker().outbox.dispatch(input)
+  await worker().outbox.dispatch(input)
   assert.deepEqual(sent, ['crm', 'email', 'crm'])
 })
 
@@ -90,10 +90,10 @@ test('durable workers reject a joined transaction or an event absent in the targ
       },
     },
   ])
-  await assert.rejects(worker(() => ({ ...store, joined: true })).dispatch(input), {
+  await assert.rejects(worker(() => ({ ...store, joined: true })).outbox.dispatch(input), {
     code: 'independent_storage_required',
   })
-  await assert.rejects(worker(() => memoryStorage(catalog())).dispatch(input), {
+  await assert.rejects(worker(() => memoryStorage(catalog())).outbox.dispatch(input), {
     code: 'event_not_found',
   })
   assert.equal(store.inspect().deliveries.size, 0)
@@ -104,6 +104,6 @@ test('an overflowing lease deadline never starts delivery or persists a lease', 
     { name: 'crm', deliver: () => assert.fail('unexpected delivery') },
   ])
   advance(Number.MAX_SAFE_INTEGER - clock())
-  await assert.rejects(worker().dispatch(input), { code: 'invalid_clock' })
+  await assert.rejects(worker().outbox.dispatch(input), { code: 'invalid_clock' })
   assert.equal(store.inspect().deliveries.size, 0)
 })

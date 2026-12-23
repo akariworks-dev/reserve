@@ -1,4 +1,5 @@
-import type { RequestContext, ReserveOptions } from '@akariworks/reserve'
+import type { BookingOptions } from '@akariworks/reserve/adapter'
+import type { RequestContext } from '@akariworks/reserve'
 import type { WebhookOptions } from '@akariworks/reserve-webhooks'
 import type { WaitlistApi, WaitlistEntry, Join, Offer, Closed } from '@akariworks/reserve-contracts/waitlist'
 
@@ -13,11 +14,11 @@ export interface Waitlist {
     errors: { queue: string; code: string }[]
     after: string | null
   }>
-  drain(input?: { limit?: number }): Promise<Record<'delivered' | 'skipped' | 'retry' | 'stopped' | 'lost', number>>
+  drain(input?: { limit?: number; signal?: AbortSignal }): Promise<Record<'delivered' | 'skipped' | 'retry' | 'stopped' | 'lost', number>>
 }
 export interface WaitlistOptions {
   scope: string
-  reserve?: Omit<ReserveOptions, 'storage'>
+  reserve?: BookingOptions
   webhook?: Omit<WebhookOptions, 'name'>
   context?: (owner: string) => Omit<RequestContext, 'scope' | 'principal' | 'owner'>
 }

@@ -146,9 +146,9 @@ export function postgresClinic(pool, clock = Date.now) {
         throw error
       }
     },
-    drain: () => reserve.drainOutbox({ scope, limit: 100 }),
+    drain: () => reserve.outbox.drainOutbox({ scope, limit: 100 }),
     async diagnostics() {
-      const queue = await reserve.inspectOutbox({ scope, consumer: consumerName })
+      const queue = await reserve.outbox.inspectOutbox({ scope, consumer: consumerName })
       return {
         writes: { ...writes },
         planner: { ...planner },

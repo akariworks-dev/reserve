@@ -5,14 +5,14 @@ import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-pay
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
 import { createSeriesClient } from '@akariworks/reserve-sdk/series'
 import { createReserveClient } from '@akariworks/reserve-sdk'
-import { catalog, stage, visits } from './fixtures.js'
+import { catalog, stage, visits } from './fixtures.ts'
 
 const collectionPrefix = 'calendar-v2'
 const authorize = req => req.user
 const definition = { id: 'consultation', version: 1 }
 export function configureSeries(layout, team = false) {
   return reservationSeriesPlugin({ collectionPrefix, layout, authorize, authorizeSeries: authorize,
-    pendingUntil: 'start', outbox: ['calendar'],
+    settings: { pendingUntil: 'start' }, outbox: ['calendar'],
     definitions: team ? [{ ...definition, steps: [{ key: 'doctor', serviceId: 'other', assignment: 'least-loaded',
       resources: { anyOf: ['staff0', 'staff1'] } }] }] : undefined, })({})
 }
@@ -35,6 +35,27 @@ export async function testSeries(payload, layout, t) {
   const single = createReserveClient(transport(owner))
   const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
   const input = { rule, plan: visits([stage]) }
+  // The host may reuse or change its own data after registration.
+  const constraints = { maxActivePerOwner: 2 }
+  const plugins = [{ name: 'clinic', constraints: { maxActivePerOwner: 1 } }]
+  const routes = reservationSeriesPlugin({
+    collectionPrefix, layout, authorize, authorizeSeries: authorize, constraints, plugins,
+  })({}).endpoints
+  constraints.maxActivePerOwner = 5
+  plugins[0].constraints.maxActivePerOwner = 4
+  plugins.length = 0
+  const isolated = { ...owner, scope: randomUUID() }
+  await createPayloadStorage(payload, { scope: isolated.scope, layout, collectionPrefix }).seed(catalog())
+  const restrictedTransport = payloadTransport(payload, routes, isolated)
+  const limited = createSeriesClient(restrictedTransport)
+  assert.equal((await limited.preview(input)).occurrences[1].reason, 'owner_limit')
+  await assert.rejects(limited.create({ ...input, key: 'quota' }), { code: 'owner_limit', occurrence: 1 })
+  const limitedSingle = createReserveClient(restrictedTransport)
+  const first = await limitedSingle.bookings.create({ key: 'one', plan: input.plan })
+  await assert.rejects(limitedSingle.bookings.create({
+    key: 'two', plan: visits([{ ...stage, startTime: '2032-01-05T12:00Z' }]),
+  }), { code: 'owner_limit' })
+  await limitedSingle.bookings.cancel({ key: 'clear', id: first.id, revision: first.revision })
   const command = { ...input, key: 'buy' }
   const counts = () => Promise.all(['series','claims','allocations','commands','events','deliveries'].map(async name =>
     (await payload.count({ collection: collectionPrefix + '-' + name, overrideAccess: true,
@@ -59,6 +80,11 @@ export async function testSeries(payload, layout, t) {
     }
   }
   assert.equal((await previewWithCatalog(() => sdk.preview(input))).available, true)
+  const restricted = createSeriesClient(transport({
+    ...owner, policies: { booking: [{ code: 'closed', allows: () => false }] },
+  }))
+  const denied = await restricted.preview(input)
+  assert.deepEqual(denied.occurrences.map(row => row.reason), Array(3).fill('policy_denied'))
   const gap = { rule: { ...rule, first: '2032-03-26', time: '02:30',
     timeZone: 'Europe/Warsaw', exclude: ['2032-03-27'] }, plan: input.plan }
   for (const call of [() => sdk.preview(gap), () => sdk.create({ ...gap, key: 'gap' })]) {

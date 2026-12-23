@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock } from './fixtures.js'
+import { catalog, clock } from './fixtures.ts'
 
 // Isolate the part of a locked checkout between the occupancy read and save.
 // Each sample uses the same synthetic load and a fresh in-memory store.
@@ -31,13 +31,15 @@ async function measure(assignment, attempts) {
       ...input.plan.definition,
       steps: [{ key: 'doctor', serviceId: 'other', resources: { anyOf: people }, assignment }],
     }],
-    policies: [{
-      code: 'qualified',
-      allows({ steps }) {
-        tried++
-        return steps[0].resourceIds[0] === people[attempts - 1]
-      },
-    }],
+    policies: {
+      booking: [{
+        code: 'qualified',
+        allows({ steps }) {
+          tried++
+          return steps[0].resourceIds[0] === people[attempts - 1]
+        },
+      }],
+    },
     storage() {
       const store = memoryStorage(seed)
       return {

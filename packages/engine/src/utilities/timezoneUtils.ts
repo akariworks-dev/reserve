@@ -19,41 +19,6 @@ export function dateFieldToDayKey(value: Date | string): string {
   return d.toISOString().slice(0, 10)
 }
 
-const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>()
-const wallClockFormatters = new Map<string, Intl.DateTimeFormat>()
-
-function getDayKeyFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = dayKeyFormatters.get(timeZone)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      day: '2-digit',
-      month: '2-digit',
-      timeZone,
-      year: 'numeric',
-    })
-    dayKeyFormatters.set(timeZone, formatter)
-  }
-  return formatter
-}
-
-function getWallClockFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = wallClockFormatters.get(timeZone)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      day: '2-digit',
-      hour: '2-digit',
-      hourCycle: 'h23',
-      minute: '2-digit',
-      month: '2-digit',
-      second: '2-digit',
-      timeZone,
-      year: 'numeric',
-    })
-    wallClockFormatters.set(timeZone, formatter)
-  }
-  return formatter
-}
-
 /**
  * True when the string is a real calendar date in YYYY-MM-DD form
  * (round-trip check rejects shape-valid impossibilities like 2026-02-30).
@@ -63,7 +28,7 @@ export function isValidDayKey(dayKey: string): boolean {
     return false
   }
   try {
-    return new Date(`${dayKey}T00:00:00Z`).toISOString().slice(0, 10) === dayKey
+    return Temporal.PlainDate.from(dayKey).toString() === dayKey
   } catch {
     return false
   }
@@ -96,40 +61,25 @@ export function validateTimezone(timeZone: string): void {
   }
 }
 
-/**
- * Calendar day key (YYYY-MM-DD) of an instant as seen in the given timezone.
- * en-CA locale formats dates as YYYY-MM-DD natively.
- */
 export function getDayKeyInTimezone(date: Date, timeZone: string): string {
-  return getDayKeyFormatter(timeZone).format(date)
+  return Temporal.Instant.fromEpochMilliseconds(date.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString()
 }
 
-/**
- * Day of week for a calendar date — TZ-independent pure calendar math.
- */
 export function getDayOfWeekFromDayKey(dayKey: string): DayOfWeek {
-  if (!DAY_KEY_RE.test(dayKey)) {
-    throw new Error(`Invalid day key "${dayKey}" — expected YYYY-MM-DD`)
-  }
-  return DAY_BY_UTC_INDEX[new Date(`${dayKey}T00:00:00Z`).getUTCDay()]
+  if (!DAY_KEY_RE.test(dayKey)) throw new Error(`Invalid day key "${dayKey}" — expected YYYY-MM-DD`)
+  return DAY_BY_UTC_INDEX[Temporal.PlainDate.from(dayKey).dayOfWeek % 7]
 }
 
-/**
- * Wall-clock parts of a UTC instant in the given timezone, reconstructed as a
- * UTC timestamp — the difference to the instant is the zone's offset.
- */
-function offsetMs(timeZone: string, utcDate: Date): number {
-  const parts = getWallClockFormatter(timeZone).formatToParts(utcDate)
-  const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? '0')
-  const asUTC = Date.UTC(
-    get('year'),
-    get('month') - 1,
-    get('day'),
-    get('hour'),
-    get('minute'),
-    get('second'),
-  )
-  return asUTC - utcDate.getTime()
+// Preserve the two offset lookups used by existing schedules for missing wall
+// times. A gap at midnight must never shorten the preceding occupancy read.
+function scheduleGap(local: Temporal.PlainDateTime, dayKey: string, timeZone: string): Date {
+  const guess = local.toZonedDateTime('UTC').epochMilliseconds
+  const offset = (ms: number) =>
+    Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone).offsetNanoseconds / 1_000_000
+  const resolved = new Date(guess - offset(guess - offset(guess)))
+  return getDayKeyInTimezone(resolved, timeZone) < dayKey
+    ? new Date(local.toZonedDateTime(timeZone, { disambiguation: 'later' }).epochMilliseconds)
+    : resolved
 }
 
 /**
@@ -149,33 +99,10 @@ export function combineDayKeyAndTime(
   if (!TIME_RE.test(time)) {
     throw new Error(`Invalid time "${time}" — expected HH:mm`)
   }
-  const [y, mo, d] = dayKey.split('-').map(Number)
-  const [h, mi] = time.split(':').map(Number)
-  const guess = Date.UTC(y, mo - 1, d, h, mi)
-  // Sample both sides of the local day. The offset change need not be an hour.
-  const before = offsetMs(timeZone, new Date(guess - 86_400_000))
-  const after = offsetMs(timeZone, new Date(guess + 86_400_000))
-  if (before === after) {
-    return new Date(guess - before)
-  }
-  if (before > after) {
-    const earlier = new Date(guess - before)
-    const later = new Date(guess - after)
-    if (offsetMs(timeZone, earlier) !== before) {
-      return later
-    }
-    if (occurrence === 'later' && offsetMs(timeZone, later) === after) {
-      return later
-    }
-    return earlier
-  }
-
-  // Preserve the two-pass rule for gaps within a day. When clocks jump
-  // at midnight it can land on the previous date, cutting the occupancy
-  // read short. In that case shift forward by the gap instead.
-  const candidate = guess - offsetMs(timeZone, new Date(guess))
-  const resolved = new Date(guess - offsetMs(timeZone, new Date(candidate)))
-  return getDayKeyInTimezone(resolved, timeZone) < dayKey ? new Date(guess - before) : resolved
+  const local = Temporal.PlainDateTime.from(`${dayKey}T${time}`)
+  const zoned = local.toZonedDateTime(timeZone, { disambiguation: occurrence })
+  if (!local.equals(zoned.toPlainDateTime())) return scheduleGap(local, dayKey, timeZone)
+  return new Date(zoned.epochMilliseconds)
 }
 
 /**
@@ -194,7 +121,5 @@ export function addDaysToDayKey(dayKey: string, days: number): string {
   if (!DAY_KEY_RE.test(dayKey)) {
     throw new Error(`Invalid day key "${dayKey}" — expected YYYY-MM-DD`)
   }
-  const base = new Date(`${dayKey}T00:00:00Z`)
-  const shifted = new Date(base.getTime() + days * 86_400_000)
-  return shifted.toISOString().slice(0, 10)
+  return Temporal.PlainDate.from(dayKey).add({ days }).toString()
 }

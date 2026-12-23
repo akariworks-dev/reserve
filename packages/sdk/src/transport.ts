@@ -6,7 +6,13 @@ export class ReserveApiError extends Error {
   }
 }
 
-type Options = { baseURL?: string; fetch?: typeof fetch }
+export type ClientOptions = { baseURL?: string; fetch?: typeof fetch }
+
+export type ClientMethod<Method> = Method extends (input: infer Input) => infer Result
+  ? (input: Input, signal?: AbortSignal) => Result
+  : never
+
+export type OperationClient<Api> = { [K in keyof Api]: ClientMethod<Api[K]> }
 
 async function responseError(response: Response, signal?: AbortSignal) {
   let body: unknown
@@ -24,7 +30,7 @@ async function responseError(response: Response, signal?: AbortSignal) {
   return error
 }
 
-export function transport({ baseURL = '/api', fetch: send = globalThis.fetch }: Options = {}) {
+export function transport({ baseURL = '/api', fetch: send = globalThis.fetch }: ClientOptions = {}) {
   const root = baseURL.replace(/\/+$/, '')
   return (path: string) => async (input: unknown, signal?: AbortSignal): Promise<unknown> => {
     const response = await send(root + path, {
@@ -38,7 +44,7 @@ export function transport({ baseURL = '/api', fetch: send = globalThis.fetch }: 
 
 export function bindOperations<K extends string>(
   operations: readonly { name: K; path: string }[],
-  options: Options,
+  options: ClientOptions,
 ) {
   const post = transport(options)
   return Object.fromEntries(operations.map(({ name, path }) => [name, post(path)])) as Record<K, ReturnType<typeof post>>

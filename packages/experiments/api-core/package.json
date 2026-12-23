@@ -6,8 +6,6 @@
     "test": "tsc -p tsconfig.json && node --test *.test.js"
   },
   "dependencies": {
-    "@akariworks/key": "0.1.0",
-    "@akariworks/queue": "0.1.0",
     "@akariworks/single-flight": "0.1.4",
     "@akariworks/subscription": "0.1.0"
   }

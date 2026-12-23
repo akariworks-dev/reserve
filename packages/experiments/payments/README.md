@@ -1,7 +1,7 @@
 # Stripe adapter comparison and Reserve checkout coordinator
 
 This private experiment sits outside the npm workspaces. See the
-[results and decision](../../../docs/architecture/payment-experiment.md).
+[results and decision](https://github.com/akariworks-dev/reserve/blob/c3292c49f55bd622a84f551c702ba935a34b6520/docs/architecture/payment-experiment.md).
 On a clean checkout, run `npm ci --prefix packages` first. With Reserve dependencies
 installed, run these commands from the repository root.
 

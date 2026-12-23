@@ -3,9 +3,9 @@ import { createHmac } from 'node:crypto'
 import test from 'node:test'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { webhooks } from '@akariworks/reserve-webhooks'
-import { catalog, clock, query, stage } from './fixtures.js'
+import { catalog, clock, query, stage } from './fixtures.ts'
 
 const { range } = query
 const first = { id: 'consultation', serviceId: 'visit', resources: { anyOf: ['staff1', 'staff0'] } }
@@ -22,7 +22,7 @@ test('one snapshot, ordered preferences, minimum and maximum waits, full-plan po
   const { api, store } = setup(
     { ...catalog(), onRead: (name) => reads.push(name) },
     {
-      policies: [{ code: 'bundle', allows: ({ steps }) => steps.length === 2 }],
+      policies: { booking: [{ code: 'bundle', allows: ({ steps }) => steps.length === 2 }] },
     },
   )
   const input = {
@@ -95,9 +95,14 @@ test('planner rejects invalid graphs and work exhaustion explicitly', async () =
     [{ ...first, role: 'provider' }],
   ])
     await assert.rejects(api.availability.findPlans({ range, steps }), { status: 400 })
+  for (const projection of ['slots', '', null, false, {}])
+    await assert.rejects(api.availability.findPlans({ range, steps: [first], projection }), {
+      status: 400,
+      code: 'invalid_projection',
+    })
   const dense = setup(catalog(), {
-    rules: { slotStepMinutes: 1 },
-    policies: [{ code: 'closed', allows: () => false }],
+    settings: { slotStepMinutes: 1 },
+    policies: { booking: [{ code: 'closed', allows: () => false }] },
   })
   await assert.rejects(
     dense.api.availability.findPlans({
@@ -133,7 +138,7 @@ test('plan search preserves both real times on a repeated Warsaw clock hour', as
 })
 
 test('booking window plugin guards reads and writes, duplicate registrations fail at startup', async () => {
-  const plugin = bookingWindow({ minimumNoticeMinutes: 60 })
+  const plugin = { name: 'clinic', policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })] } }
   const { api } = setup(catalog(), {
     plugins: [plugin],
     clock: () => Date.parse(stage.startTime) - 59 * 60000,
@@ -165,8 +170,8 @@ test('signed webhook uses committed events only and a stable key on retry', asyn
   await api.bookings.create({ plan: offer.plan, key: 'visit' })
   assert.equal(requests.length, 0)
   const input = { scope: identity.scope, event: store.inspect().events[0] }
-  await assert.rejects(reserve.dispatch(input), /503/)
-  await reserve.dispatch(input)
+  await assert.rejects(reserve.outbox.dispatch(input), /503/)
+  await reserve.outbox.dispatch(input)
   const [one, two] = requests
   assert.deepEqual(one.headers, two.headers)
   assert.equal(one.redirect, 'error')
@@ -183,7 +188,7 @@ test('a dense quarter returns its ordered prefix from one snapshot within the wo
   const { api } = setup(
     { ...catalog(), onRead: (name) => reads.push(name) },
     {
-      rules: { slotStepMinutes: 1 },
+      settings: { slotStepMinutes: 1 },
     },
   )
   const input = {
@@ -203,7 +208,7 @@ test('a dense quarter returns its ordered prefix from one snapshot within the wo
 })
 
 test('backtracking reuses earlier choices and crosses dates without losing the next window', async () => {
-  const { api } = setup(catalog(), { rules: { slotStepMinutes: 60 } })
+  const { api } = setup(catalog(), { settings: { slotStepMinutes: 60 } })
   const steps = [first, { ...second, minGapMinutes: 16 * 60, maxGapMinutes: 16 * 60 }]
   const input = { range: { from: range.from, to: '2032-01-08' }, steps, limit: 10 }
   const offers = await api.availability.findPlans(input)
@@ -224,7 +229,7 @@ test('empty dependency windows skip unrelated teams but retain equal-time choice
   const events = []
   const { api } = setup(seed, {
     observe: (e) => events.push(e),
-    policies: [{ code: 'team', allows: ({ steps }) => steps[1].resourceIds[0] === 'staff3' }],
+    policies: { booking: [{ code: 'team', allows: ({ steps }) => steps[1].resourceIds[0] === 'staff3' }] },
   })
   const steps = [
     { id: 'anchor', serviceId: 'visit', resources: { allOf: ['staff0'] } },

@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReservationEngine, createReserve } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from './fixtures.js'
+import { catalog, clock, stage, visits } from './fixtures.ts'
 
 const plan = visits([stage])
 const ref = ({ id, revision }) => ({ id, revision })
@@ -16,9 +17,9 @@ function setup(options = {}) {
       storage,
       actor: 'buyer',
       clock: () => now,
-      pendingMs: 1000,
       ...options,
       ...extra,
+      settings: { pendingMs: 1000, ...options.settings, ...extra.settings },
     })
   return {
     api: engine(),
@@ -31,7 +32,7 @@ function setup(options = {}) {
 }
 
 test('expiry is exclusive, releases capacity and quota without mutating receipts', async () => {
-  const { api, storage, set } = setup({ maxActivePerOwner: 1 })
+  const { api, storage, set } = setup({ constraints: { maxActivePerOwner: 1 } })
   const input = { plan, key: 'create' }
   const first = await api.bookings.create(input)
   assert.equal(first.expiresAt, clock() + 1000)
@@ -51,7 +52,7 @@ test('expiry is exclusive, releases capacity and quota without mutating receipts
 })
 
 test('conversion starts an independent window and confirmation removes it', async () => {
-  const { api, set } = setup({ holdMs: 5000 })
+  const { api, set } = setup({ settings: { holdMs: 5000 } })
   const hold = await api.holds.create({ key: 'hold', plan })
   assert.equal(hold.expiresAt, clock() + 5000)
   set(hold.expiresAt - 1)
@@ -81,7 +82,7 @@ test('rescheduling a pending visit preserves its earlier deadline in preview and
 })
 
 test('returning from confirmed to pending starts a fresh window', async () => {
-  const { api, set } = setup({ rescheduleStatus: 'pending' })
+  const { api, set } = setup({ settings: { rescheduleStatus: 'pending' } })
   const first = await api.bookings.create({ plan, key: 'a' })
   const confirmed = await api.bookings.confirm({ ...ref(first), key: 'b' })
   set(clock() + 5000)
@@ -94,7 +95,7 @@ test('start cutoff and timeout choose the earlier instant', async () => {
     [500, 500],
     [2000, 1000],
   ]) {
-    const { api, set } = setup({ pendingUntil: 'start' })
+    const { api, set } = setup({ settings: { pendingUntil: 'start' } })
     const now = Date.parse(stage.startTime) - remaining
     set(now)
     assert.equal((await api.bookings.create({ plan, key: 'a' })).expiresAt, now + expected)
@@ -103,11 +104,11 @@ test('start cutoff and timeout choose the earlier instant', async () => {
 
 test('only host rules control expiration and a trusted request can confirm', async () => {
   const storage = memoryStorage(catalog())
-  const reserve = createReserve({ storage: () => storage, clock, rules: { pendingMs: 1000 } })
+  const reserve = createReserve({ storage: () => storage, clock, settings: { pendingMs: 1000 } })
   const identity = { scope: 'clinic', principal: 'buyer' }
   const guest = reserve.forRequest({
     ...identity,
-    transitionPolicies: [({ action }) => action !== 'confirm'],
+    policies: { transition: [{ code: 'staff_confirmation', allows: ({ action }) => action !== 'confirm' }] },
   })
   await assert.rejects(guest.bookings.create({ plan, key: 'a', pendingMs: 90000 }), {
     code: 'unknown_field',
@@ -125,13 +126,13 @@ test('only host rules control expiration and a trusted request can confirm', asy
 })
 
 test('unsafe timestamps roll back instead of persisting an imprecise deadline', async () => {
-  const { api, storage } = setup({ pendingMs: Number.MAX_SAFE_INTEGER })
+  const { api, storage } = setup({ settings: { pendingMs: Number.MAX_SAFE_INTEGER } })
   await assert.rejects(api.bookings.create({ plan, key: 'a' }), { code: 'invalid_clock' })
   assert.equal(storage.inspect().events.length, 0)
 })
 
 test('one millisecond windows expire on the next tick even with an active hold', async () => {
-  const { api, set } = setup({ pendingMs: 1 })
+  const { api, set } = setup({ settings: { pendingMs: 1 } })
   const held = await api.holds.create({ plan, key: 'hold' })
   const booking = await api.holds.convert({ ...ref(held), key: 'convert' })
   assert.equal(booking.expiresAt, clock() + 1)
@@ -145,7 +146,7 @@ test('one millisecond windows expire on the next tick even with an active hold',
 
 test('moving an older pending booking applies a new window without extending it on later moves', async () => {
   const { api, engine, set } = setup()
-  const legacy = engine({ pendingMs: undefined })
+  const legacy = engine({ settings: { pendingMs: undefined } })
   const old = await legacy.bookings.create({ plan, key: 'old' })
   assert.equal(old.expiresAt, null)
   set(clock() + 5000)
@@ -153,8 +154,93 @@ test('moving an older pending booking applies a new window without extending it 
   const moved = await api.bookings.reschedule({ ...ref(old), startTime: later, key: 'move' })
   assert.equal(moved.expiresAt, clock() + 6000)
   set(clock() + 5999)
-  const back = await engine({ pendingMs: 60000 }).bookings.reschedule({
+  const back = await engine({ settings: { pendingMs: 60000 } }).bookings.reschedule({
     ...ref(moved), startTime: stage.startTime, key: 'back',
   })
   assert.equal(back.expiresAt, moved.expiresAt)
+})
+
+test('holds, pending deadlines and notice use the earliest visit even when its pool comes last', async () => {
+  const seed = catalog()
+  Object.assign(seed.services[0], { bufferTimeBefore: 15, bufferTimeAfter: 10 })
+  const start = Date.parse(stage.startTime)
+  let now = start - 60000
+  const storage = memoryStorage(seed)
+  const api = createReservationEngine({
+    storage, actor: 'buyer', clock: () => now,
+    settings: { pendingUntil: 'start', holdMs: 120000 },
+    constraints: { cancellationNoticeMinutes: 1, rescheduleNoticeMinutes: 1 },
+  })
+  const reversed = visits([{ ...stage, startTime: later }, stage])
+  reversed.steps[1].resourceIds.push('staff1')
+  const hold = await api.holds.create({ plan: reversed, key: 'hold' })
+  assert.equal(hold.expiresAt, start)
+  const booked = await api.holds.convert({ ...ref(hold), key: 'buy' })
+  assert.equal(booked.expiresAt, start)
+  const move = { ...ref(booked), startTime: later }
+  assert.equal((await api.bookings.previewReschedule(move)).expiresAt, Date.parse(later))
+  now++
+  await assert.rejects(api.bookings.reschedule({ ...move, key: 'late' }), { code: 'notice_required' })
+  await assert.rejects(api.bookings.cancel({ ...ref(booked), key: 'cancel' }), { code: 'notice_required' })
+  assert.equal(storage.inspect().events.length, 2)
+})
+
+test('advisory and locked moves expose the same proposed deadline for every candidate', async () => {
+  const seen = []
+  const { api } = setup({
+    settings: { pendingUntil: 'start', pendingMs: undefined },
+    policies: { transition: [{
+      code: 'deadline', actions: ['reschedule'],
+      allows({ proposed }) {
+        const first = Math.min(...proposed.lines.map(line => Date.parse(line.startTime)))
+        assert.equal(proposed.expiresAt, first)
+        seen.push(first)
+        return true
+      },
+    }] },
+  })
+  const booked = await api.bookings.create({ plan, key: 'create' })
+  const target = visits([{ ...stage, startTime: '2032-01-05T13:00:00Z' }, { ...stage, startTime: later }])
+  await api.availability.search({
+    serviceId: 'visit', resources: { allOf: ['staff0'] },
+    range: { from: '2032-01-05', to: '2032-01-06' },
+    excludeReservationId: booked.id, projection: 'summary',
+  })
+  assert.ok(new Set(seen).size > 1)
+  seen.length = 0
+  assert.equal((await api.availability.evaluate({ plan: target, excludeReservationId: booked.id })).available, true)
+  const move = { ...ref(booked), plan: target }
+  await api.bookings.previewReschedule(move)
+  await api.bookings.reschedule({ ...move, key: 'move' })
+  assert.deepEqual(seen, Array(3).fill(Date.parse(later)))
+})
+
+test('a one millisecond lock wait invalidates notice without recording the command', async () => {
+  const store = memoryStorage(catalog())
+  const edge = Date.parse(stage.startTime) - 60000
+  let now = edge
+  let waiting = false
+  const storage = {
+    ...store,
+    transaction: run => store.transaction(tx => run({
+      ...tx,
+      async lock(...args) {
+        const locked = await tx.lock(...args)
+        if (waiting) now++
+        return locked
+      },
+    })),
+  }
+  const api = createReservationEngine({
+    storage, actor: 'buyer', clock: () => now,
+    constraints: { rescheduleNoticeMinutes: 1 },
+  })
+  const booked = await api.bookings.create({ plan, key: 'create' })
+  const move = { ...ref(booked), startTime: later }
+  await api.bookings.previewReschedule(move)
+  waiting = true
+  await assert.rejects(api.bookings.reschedule({ ...move, key: 'move' }), { code: 'notice_required' })
+  assert.equal(now, edge + 1)
+  assert.equal(store.inspect().events.length, 1)
+  assert.equal((await api.bookings.get({ id: booked.id })).revision, booked.revision)
 })

@@ -1,6 +1,6 @@
 // Test process only. The parent owns the simulated remote payment service.
 import { Pool } from 'pg'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { checkout } from './coordinator.js'
 
@@ -31,7 +31,7 @@ const reserve = (actor, storage = createPostgresStorage(pool, { scope })) =>
     cancellationNoticeMinutes,
     pendingMs,
   })
-const waitlist = { reserve: { clock: () => now, rules: { pendingMs, cancellationNoticeMinutes } } }
+const waitlist = { reserve: { clock: () => now, settings: { pendingMs }, constraints: { cancellationNoticeMinutes } } }
 const worker = checkout({ pool, scope, reserve, provider, leaseMs, delayMs: 0, waitlist })
 const result = await worker.runOne()
 await pool.end()

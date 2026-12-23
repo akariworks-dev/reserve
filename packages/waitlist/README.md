@@ -6,9 +6,29 @@
 npm install --save-exact @akariworks/reserve@1.10.0 @akariworks/reserve-postgres@1.10.0 @akariworks/reserve-waitlist@1.10.0 @akariworks/reserve-sdk@1.10.0 pg@8
 ```
 
-The [design](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/waitlist-1.5.md) covers matching, expiry and series integration.
+## Reserve 2.0 configuration
+
+Use matching local archives for the examples below. Set the hold duration under
+`reserve.settings.holdMs`. The `pg` and `@types/pg` packages are optional peers.
+Native PostgreSQL hosts install `pg@8` directly. TypeScript hosts also
+install `@types/pg@^8.20.0` as a development dependency.
+
+The [release archive](https://github.com/akariworks-dev/reserve/blob/main/docs/architecture/README.md#release-archive) links to the original 1.5 design for matching, expiry and series integration.
 
 ## Connect a host
+
+Put booking settings, constraints, policies and plugins
+under `reserve`. For example, use `reserve.constraints.maxActivePerOwner`
+to apply the same owner quota as other writers. The queue rejects unknown
+top-level options. The Payload waitlist plugin validates these options at
+registration. Its authorizer returns identity and priority. Use
+`context(owner)` for trusted policy additions during matching or acceptance.
+
+Custom adapters can use `createWaitlistFactory({ reserve, context })` from
+`@akariworks/reserve-waitlist/adapter` once at startup. Call the returned
+function with the authorized scope and the journal transaction callback.
+The callback must provide joined booking storage. The existing
+`bindWaitlist({ scope, reserve, context }, transaction)` binds a single scope.
 
 Provision the native Reserve schema and catalog first. Run `installWaitlist(pool)` once during setup. Include `reserve_waitlist` in the same backup as `reserve_core` and any series data.
 
@@ -18,7 +38,7 @@ import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
 await installWaitlist(pool)
 const worker = createWaitlist({
   pool, scope: 'clinic',
-  reserve: { rules: { holdMs: 300000 } },
+  reserve: { settings: { holdMs: 300000 } },
 })
 const customer = worker.forOwner(ownerId, priority)
 const { entryId } = await customer.join({ plan, key: joinKey })
@@ -76,7 +96,7 @@ if (entry.status === 'offered' && Date.now() < entry.expiresAt) {
 }
 ```
 
-Persist each command and its key before sending it. Replay that exact command after an uncertain result. A successful replay returns the original receipt even after later changes. An empty or occupied match returns null without recording a command. Use a fresh key for a new attempt. The server checks the expiry at acceptance. A pending booking still follows the host's confirmation flow.
+Persist each command and its key before sending it. Replay that exact command after an uncertain result. A successful replay returns the original receipt even after later changes. An empty or occupied match returns null without recording a command. Use a fresh key for a new attempt. An offer may expire during the write or while the response is in transit. Check `expiresAt` before displaying it. The server checks the expiry at acceptance, including equality. A pending booking still follows the host's confirmation flow.
 
 Use `decline` for an offer and `leave` for either a waiting entry or an active offer. Both take the same fields as `accept`. Decline, withdrawal and expiry close the entry. A new request joins at a new position.
 
@@ -97,21 +117,25 @@ export const handle = createWaitlistHandler({
 
 The SDK sends JSON POST requests to `/api/reserve/waitlist/` followed by `join`, `get`, `accept`, `decline` or `leave`. Only `join` returns 201. The other successful operations return 200. No worker routes are mounted.
 
-```js
+Pass the entry ID returned by `join` to the same owner's client.
+
+```ts
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
 
 const client = createWaitlistClient()
-const entry = await client.get({ entryId })
+export function readEntry(entryId: string, signal?: AbortSignal) {
+  return client.get({ entryId }, signal)
+}
 ```
 
 ## Payload 3 and 4
 
-Install `@akariworks/reserve-payload@1.10.0` with the matching Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
+Install the matching `@akariworks/reserve-payload` archive with the Payload database adapter. Add `waitlistPlugin` once alongside the existing booking or series plugin. Match the collection prefix, storage layout, policies and calendar configuration. Migrate the private waitlist collection and include it in backups.
 
-```js
+```ts
 import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 
-const options = { layout: 'indexed', reserve: { rules: { holdMs: 300000 } } }
+const options = { layout: 'indexed' as const, reserve: { settings: { holdMs: 300000 } } }
 const plugin = waitlistPlugin({
   ...options,
   authorizeWaitlist: req => req.user ? { scope: 'clinic', principal: String(req.user.id) } : null,
@@ -127,6 +151,25 @@ Configure one trusted HTTPS destination via `webhook: { endpoint, secret }` on t
 
 The worker leases an event for 90 seconds and sends it outside the database transaction. Delivery is ordered per entry. A superseded or expired offer is skipped. Recheck the latest entry before contacting an owner. Transient errors retry after 1, 2, 4, 8, 16, 32 and 64 seconds. An offer retry is due no later than its expiry so the next drain can skip the stale offer and process the expiry event. Permanent failures and the eighth failed attempt stop delivery for that event. Monitor the returned `stopped` and `lost` counts. A lost lease may result in redelivery.
 
+### Stopping delivery in 2.0
+
+Pass an AbortSignal to `worker.drain({ limit: 25, signal })`. Stop scheduling
+new drains, abort the signal and await all active drains before closing
+the database pool. A custom fetch implementation must honor the signal or
+settle within its own deadline. The signal applies to webhook delivery only.
+
+A successful response is acknowledged even during shutdown. If sending
+fails while the host signal is aborted, the worker makes the same event
+immediately available and restores the attempt. The drain rejects with the
+abort reason after the transaction finishes. A failed database write
+propagates its own error and may leave the lease active until expiry.
+A webhook timeout without host cancellation uses the normal retry policy.
+
+Custom journals must handle `finish(eventId, token, 'interrupted', due)`
+before enabling cancellation. Check the current token, clear the lease,
+undo the increment from `claim` and keep the event pending at `due` in one
+transaction. Leave later revisions blocked. A stale token must change nothing.
+
 ## Verify
 
 From `packages/`, run `npm run check` and then `node --test contract/waitlist.test.js` with `RESERVE_TEST_PG` pointing to a disposable local PostgreSQL database named `reserve_contract` on `127.0.0.1`.
@@ -135,7 +178,7 @@ From `packages/`, run `npm run check` and then `node --test contract/waitlist.te
 
 ## Accept an offer in the host transaction
 
-Reserve 1.6.0 adds `waitlistOwnerInTransaction`. Use it when
+Use `waitlistOwnerInTransaction` when
 the application needs to save a booking reference or schedule work atomically
 with acceptance. For ordinary acceptance use `worker.forOwner(owner).accept`.
 

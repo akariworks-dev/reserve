@@ -10,7 +10,7 @@ import type { PlannedLine } from './plan.js'
 import type { Options } from './types.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
-import { minutes, requirements, startBounds } from './requirements.js'
+import { matchesSteps, minutes, requirements, startBounds } from './requirements.js'
 
 type DefinitionStep = {
   key: string
@@ -94,18 +94,14 @@ function compile(input: BookingDefinition) {
     const { first, last } = startBounds(graph[index], previous)
     return first <= start && start <= last
   }
-  function matches(plan: NormalizedPlan, lines: PlannedLine[]) {
+  function matches(plan: NormalizedPlan, lines: PlannedLine[]): boolean {
     if (plan.steps.length !== graph.length) return false
     const ends = new Map(lines.map((l) => [l.stepId, Date.parse(l.endTime)]))
     const times = plan.steps.map((step) => ({
       start: Date.parse(step.startTime),
       end: ends.get(step.id)!,
     }))
-    return plan.steps.every(
-      (step, i) =>
-        accepts(i, step.serviceId, step.resourceIds) &&
-        fits(i, times[i].start, times[i].end, times),
-    )
+    return matchesSteps({ graph, accepts, fits }, plan, times)
   }
   return { ref, graph: Object.freeze(graph), requiredCalendars, accepts, fits, matches }
 }

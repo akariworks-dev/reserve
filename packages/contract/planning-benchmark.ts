@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { parallel, range, sharedPool } from './planning-fixture.ts'
-import { catalog, clock, query, stage } from './fixtures.js'
+import { catalog, clock, query, stage } from './fixtures.ts'
 
 const store = memoryStorage(catalog(100))
 const { availability } = createReserve({ storage: () => store, clock }).forRequest({

@@ -1,16 +1,16 @@
 import type { Pool } from 'pg'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
-import { createReserve } from './host.ts'
+import { createReserve } from '@akariworks/reserve'
 
 // A host can configure a plugin and book a visit without importing any Reserve types.
 export function firstBooking(pool: Pool, clock = Date.now) {
   const reserve = createReserve({
     clock,
     storage: scope => createPostgresStorage(pool, { scope }),
-    rules: { holdMs: 300_000, pendingMs: 120_000 },
+    settings: { holdMs: 300_000, pendingMs: 120_000 },
     plugins: [{
       name: 'individual',
-      policies: [{ code: 'one_guest', allows: ({ steps }) => steps.every(step => step.guestCount === 1) }],
+      policies: { booking: [{ code: 'one_guest', allows: ({ steps }) => steps.every(step => step.guestCount === 1) }] },
     }],
   })
   return (scope: string, principal: string, key: string, startTime: string) =>

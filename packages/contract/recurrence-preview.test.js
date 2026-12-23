@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { previewSeries } from '@akariworks/reserve-recurrence'
+import { previewSeries } from '@akariworks/reserve-recurrence/preview'
 
 const rule = {
   first: '2027-03-21', time: '09:00', timeZone: 'Europe/Warsaw', frequency: 'weekly', count: 3,
@@ -65,4 +65,12 @@ test('date errors retain original indices and never return expanded UTC years', 
   assert.throws(() => previewSeries({ ...edge, time: '23:30' }), { occurrence: 0, message: 'date overflow' })
   assert.equal(previewSeries(edge)[0].startTime, '9999-12-31T14:00:00.000Z')
   assert.throws(() => previewSeries({ ...edge, count: 2 }), { occurrence: 1, message: 'date overflow' })
+})
+
+test('neither fold silently moves a missing New York visit into a neighboring hour', () => {
+  for (const fold of ['earlier', 'later']) {
+    assert.throws(() => previewSeries({
+      ...rule, first: '2027-03-07', timeZone: 'America/New_York', time: '02:15', fold,
+    }), { occurrence: 1, message: 'invalid local start 2027-03-14' })
+  }
 })

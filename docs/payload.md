@@ -7,15 +7,7 @@
 | `payload@3.97.0` | `@payloadcms/db-postgres@3.97.0` | `@payloadcms/db-sqlite@3.97.0` |
 | `payload@4.0.0-beta.15` | `@payloadcms/db-postgres@4.0.0-beta.15` | `@payloadcms/db-sqlite@4.0.0-beta.15` |
 
-Reserve 1.8.0 narrows the peer versions accepted by the adapter. If you use an older Payload release, upgrade the CMS and SQL adapter together before updating Reserve.
-
-For recurring bookings, follow the [series plugin guide](./recurrence.md#payload-3-and-4) using matching 1.10.0 packages.
-
-In an existing Payload app with a matching SQL adapter, install the engine and shared adapter.
-
-```sh
-npm install @akariworks/reserve@1.10.0 @akariworks/reserve-payload@1.10.0
-```
+For recurring bookings, follow the [series plugin guide](./recurrence.md#payload-3-and-4).
 
 For a source build, run `npm run setup` and `npm run pack:local` from the repository root. Install the matching local archives for contracts, engine and payload together in a host with one CMS version. Use a fresh database for each major version.
 
@@ -35,6 +27,10 @@ const plugin = reservationPlugin({
 Add the plugin to the host's plugins array. Implement `authorizeClinicMember` to check membership, operation and resource permissions. Return a verified scope and principal or null. Use the same prefix and layout for server provisioning. Set `serialize: true` for single-process SQLite.
 
 The standard plugin registers seven hidden collections and 13 booking routes. Direct client CRUD is denied. Build admin views against authorized commands.
+
+Forward the SDK's `Content-Type: application/json` header in custom transports.
+Missing or unsupported types return 415. An unreadable JSON body returns
+400 `invalid_json`. See [HTTP errors and authorization order](../packages/integration.md#how-operations-run).
 
 ## Optional plugins
 

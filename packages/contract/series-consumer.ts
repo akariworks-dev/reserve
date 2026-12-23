@@ -21,3 +21,23 @@ export async function visit(input: SeriesInput, ctx: SeriesContext, signal: Abor
   // @ts-expect-error A time-only reschedule requires a new start.
   await client.changeOccurrence({ seriesId, index, revision, bookingRevision: 1, key: 'x', action: 'reschedule' })
 }
+
+import { previewAvailability, type PreviewContext } from '@akariworks/reserve-recurrence/preview'
+export function preview(storage: PreviewContext['storage'], input: SeriesInput) {
+  return previewAvailability({
+    storage, actor: 'customer',
+    requestPolicies: { booking: [{ code: 'closed', allows: () => false }] },
+  }, input)
+}
+
+import { createRequestFactories } from '@akariworks/reserve/adapter'
+import { executePreparedSeries, type SeriesJournal } from '@akariworks/reserve-recurrence/adapter'
+export function preparedPreview(input: SeriesInput, journal: SeriesJournal) {
+  const { series } = createRequestFactories({ constraints: { maxActivePerOwner: 3 } })
+  // @ts-expect-error A shared adapter must bind an authorized scope.
+  series({ actor: 'customer' })
+  return executePreparedSeries({
+    ...series({ scope: 'clinic', actor: 'customer', timezone: 'Europe/Warsaw' }),
+    transaction: (_, work) => work(journal),
+  }, 'preview', input)
+}

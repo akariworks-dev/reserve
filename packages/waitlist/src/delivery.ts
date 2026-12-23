@@ -22,11 +22,12 @@ export function delivery(
   webhook: WaitlistOptions['webhook'],
 ): Waitlist['drain'] {
   const send = webhook && createWebhookSender(webhook)
-  return async ({ limit = 25 } = {}) => {
+  return async ({ limit = 25, signal } = {}) => {
     requireThat(send, 'webhook_not_configured')
     requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
     const result = { delivered: 0, skipped: 0, retry: 0, stopped: 0, lost: 0 }
     for (let i = 0; i < limit; i++) {
+      signal?.throwIfAborted()
       const token = randomUUID()
       const job = await transaction(tx => {
         const now = clock()
@@ -42,8 +43,16 @@ export function delivery(
         outcome = 'skipped'
       } else {
         try {
-          await send({ ...event, type: 'waitlist.' + event.status }, { scope, deliveryId: event.eventId })
+          // A shutdown may have arrived while the claim was committing.
+          signal?.throwIfAborted()
+          await send({ ...event, type: 'waitlist.' + event.status }, { scope, deliveryId: event.eventId, signal })
         } catch (error) {
+          if (signal?.aborted) {
+            // Complete the token-checked release before returning control to the pool owner.
+            const due = clock()
+            await transaction(tx => tx.finish(event.eventId, token, 'interrupted', due))
+            throw signal.reason
+          }
           if (attempts >= 8 || isPermanentDeliveryError(error)) {
             outcome = 'stopped'
           } else {
@@ -57,6 +66,8 @@ export function delivery(
       const saved = await transaction(tx => tx.finish(event.eventId, token, outcome, due))
       result[saved ? outcome : 'lost']++
     }
+    // A successful response still needs its acknowledgment, including on the last job.
+    signal?.throwIfAborted()
     return result
   }
 }

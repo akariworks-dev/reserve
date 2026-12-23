@@ -8,6 +8,11 @@ import { reservationPlugin, createPayloadStorage } from '@akariworks/reserve-pay
 
 Use matching Reserve versions across your application. For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). This package ships ES modules and TypeScript declarations.
 
+All POST routes require `Content-Type: application/json`. Forward the SDK
+headers when wrapping requests. Unsupported types return 415 and unreadable
+JSON returns 400 `invalid_json`. A joined transaction propagates failures
+to the host for rollback. See the [integration guide](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#how-operations-run).
+
 ## Recurring bookings
 
 Install the matching version of `@akariworks/reserve-recurrence` alongside this adapter. Replace the existing plugin registration with a single call to `reservationSeriesPlugin`. The standard plugin continues to expose only the original 13 endpoints.
@@ -26,7 +31,7 @@ const reservations = reservationSeriesPlugin({
 })
 ```
 
-Supply both authorization functions in your application and add `reservations` to Payload's plugins. Derive tenant and owner from authenticated server state. Series operations require the owner and do not support acting on another user's behalf. Apply your CSRF and request size checks at the host boundary.
+Booking and series share the configuration compiled at registration. Omit `grants` and `externalBusy` from series authorization results. Supply both authorization functions in your application and add `reservations` to Payload's plugins. Derive tenant and owner from authenticated server state. Series operations require the owner and do not support acting on another user's behalf. Apply your CSRF and request size checks at the host boundary.
 
 Generate and apply a Payload migration for the hidden `<collectionPrefix>-series` collection (default `reserve-series`) before accepting requests. Back it up with all other Reserve collections. Both indexed and embedded layouts use the same Payload transaction for receipts, bookings and outbox events. A host that passes an active transaction owns its isolation level and must roll it back if the handler throws. SQLite requires transactions enabled.
 

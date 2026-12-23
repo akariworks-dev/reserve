@@ -99,7 +99,7 @@ function safely<T>(read: () => T, fallback: T): T {
   }
 }
 
-function failure(error: unknown, policies: readonly { code?: string }[]): Rejection {
+function failure(error: unknown, policies: readonly { code: string }[]): Rejection {
   if (error instanceof PolicyFailure || error instanceof HoldCutoffFailure) {
     return { outcome: 'error', reason: 'policy_failure', policy: error.policy }
   }
@@ -119,7 +119,7 @@ export function observeOperation<I, R>(
   observe: ReserveObserver,
   operation: Operation,
   joined: boolean,
-  policies: readonly { code?: string }[],
+  policies: readonly { code: string }[],
   run: Handler<I, R>,
 ): Handler<I, R> {
   return async (input) => {

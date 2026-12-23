@@ -1,6 +1,6 @@
-import { createReserve, requireCalendar } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog } from './fixtures.js'
+import { catalog } from './fixtures.ts'
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -59,7 +59,7 @@ for (const provider of ['google', 'microsoft']) {
     seed.services[0].duration = 5
     const store = memoryStorage(seed)
     const reserve = createReserve({
-      storage: () => store, plugins: [requireCalendar(binding)], clock: () => snapshot.asOf,
+      storage: () => store, constraints: { requiredCalendars: [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] }, clock: () => snapshot.asOf,
     })
     const api = reserve.forRequest({ scope: binding.scope, principal: 'test', timezone: 'UTC', providers: [snapshot] })
     const step = startTime => ({ serviceId: 'visit', resourceIds: [binding.resource], startTime })

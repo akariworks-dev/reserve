@@ -1,10 +1,9 @@
 --- a/examples/clinic/model.js
 +++ b/examples/clinic/model.js
 @@ -1,4 +1,4 @@
--import { createReserveFactory } from '@akariworks/reserve'
--import { bookingWindow } from '@akariworks/reserve-booking-window'
+-import { createReserveFactory } from '@akariworks/reserve/adapter'
 +import { createReserve } from '@akariworks/reserve'
-+import { bookingWindow } from '@akariworks/reserve/booking-window'
+ import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 
  export const scope = 'clinic'
 @@ -77,5 +77,5 @@
@@ -67,13 +66,3 @@
 +          await tx.client.query(
              `INSERT INTO clinic.orders(visit,actor,revision,status) VALUES($1,$2,$3,$4)
              ON CONFLICT (visit) DO UPDATE SET revision=excluded.revision,status=excluded.status
-@@ -147,7 +146,7 @@
-       }
-     },
--    drain: () => reserve.drainOutbox({ scope, limit: 100 }),
-+    drain: () => reserve.outbox.drainOutbox({ scope, limit: 100 }),
-     async diagnostics() {
--      const queue = await reserve.inspectOutbox({ scope, consumer: consumerName })
-+      const queue = await reserve.outbox.inspectOutbox({ scope, consumer: consumerName })
-       return {
-         writes: { ...writes },

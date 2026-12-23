@@ -1,9 +1,14 @@
 import type { NormalizedStep, DefinitionRef, Receipt } from '@akariworks/reserve-contracts'
 import { configure } from './plugins.js'
+import { configurationFields } from './configuration.js'
+import { bookingWindowPolicy as windowPolicy } from './domain/bookingWindow.js'
 
+export function bookingWindowPolicy(options: Parameters<typeof windowPolicy>[0]): BookingPolicy {
+  configurationFields(options, 'bookingWindowPolicy', ['minimumNoticeMinutes', 'maximumAdvanceMinutes'])
+  return windowPolicy(options)
+}
 export { ConfigurationError } from './configuration.js'
 export { PermanentDeliveryError } from './retry.js'
-export { ownerQuota, cancellationWindow, rescheduleWindow, requireCalendar } from './constraints.js'
 
 export type CalendarRequirement = Readonly<{ code: string; maxAgeMs: number }>
 export type Constraints = {
@@ -13,12 +18,15 @@ export type Constraints = {
   requiredCalendars?: readonly CalendarRequirement[]
 }
 
-export type PolicyStep = Readonly<
+type IntentStep = Readonly<
   Omit<NormalizedStep, 'resourceIds'> & {
     resourceIds: readonly string[]
   }
 >
-export type PolicyAllocation = Readonly<{
+// Resolved visit times exclude setup and cleanup buffers.
+type VisitTimes = Readonly<{ startMs: number; endMs: number }>
+export type PolicyStep = IntentStep & VisitTimes & Readonly<{ endTime: string }>
+export type PolicyAllocation = VisitTimes & Readonly<{
   service: string
   resource: string
   startTime: string
@@ -57,11 +65,12 @@ export type Transition = 'confirm' | 'cancel' | 'release' | 'reschedule' | 'conv
 export type TransitionContext = Readonly<{
   action: Transition
   nowMs: number
+  timeZone: string
   claim: Readonly<
     Receipt & {
       actor: string
       lines: readonly PolicyAllocation[]
-      plan?: Readonly<{ steps: readonly PolicyStep[]; definition?: Readonly<DefinitionRef> }>
+      plan?: Readonly<{ steps: readonly IntentStep[]; definition?: Readonly<DefinitionRef> }>
       bindings?: readonly Readonly<{ key: string; stepId: string }>[]
     }
   >
@@ -71,12 +80,11 @@ export type TransitionContext = Readonly<{
     }
   >
 }>
-export type TransitionPolicy = (context: TransitionContext) => boolean
-export type TransitionRule = Readonly<{
+export type TransitionPolicy = Readonly<{
   /** Unique policy code matching `^[a-z][a-z0-9_]{0,63}$`, for example `group_size`. */
   code: string
   actions?: readonly Transition[]
-  allows: TransitionPolicy
+  allows: (context: TransitionContext) => boolean
 }>
 
 export type ReservationEvent = Receipt & {
@@ -95,11 +103,18 @@ export type EventConsumer = {
   deliver(event: Readonly<ReservationEvent>, context: DeliveryContext): Promise<void> | void
 }
 
-export interface ReservePlugin {
-  name: string
+export interface PolicySet {
+  booking?: readonly BookingPolicy[]
+  transition?: readonly TransitionPolicy[]
+}
+
+export interface RuleSet {
   constraints?: Constraints
-  policies?: readonly BookingPolicy[]
-  transitionPolicies?: readonly (TransitionPolicy | TransitionRule)[]
+  policies?: PolicySet
+}
+
+export interface ReservePlugin extends RuleSet {
+  name: string
   consumers?: readonly EventConsumer[]
 }
 

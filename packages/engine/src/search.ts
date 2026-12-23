@@ -108,7 +108,7 @@ export async function search(
     }
     let accepts: ((slot: Interval) => boolean) | undefined
     function available(slot: Interval, sameDay: boolean) {
-      if (data.checkMove || service.durationType !== 'fixed' || !sameDay) {
+      if (service.durationType !== 'fixed' || !sameDay) {
         const plan = planSlot(slot)
         return !data.evaluate(planIntent(plan, services, options), services, plan)
       }

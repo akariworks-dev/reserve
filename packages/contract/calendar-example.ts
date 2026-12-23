@@ -1,5 +1,6 @@
 import { createCalendarStore, type CalendarSource } from '@akariworks/reserve-calendar'
-import { createReserve, requireCalendar, type Storage } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { type Storage } from '@akariworks/reserve/storage'
 
 const binding = {
   scope: 'clinic', code: 'room', bindingId: 'room-v1',
@@ -16,7 +17,7 @@ export function refresh(source: CalendarSource, from: number, to: number) {
 export function checkout(storage: Storage, principal: string) {
   const reserve = createReserve({
     storage: () => storage,
-    plugins: [requireCalendar(binding)],
+    constraints: { requiredCalendars: [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] },
   })
   const snapshot = calendars.read(binding)
   return reserve.forRequest({
@@ -59,7 +60,8 @@ export function withCalendar(storage: (scope: string) => Storage, accessToken: (
     provider: 'google', calendarId: 'primary',
   })
   return createReserve({
-    storage, plugins: [requireCalendar(binding), mirror], outbox: [name],
+    storage, constraints: { requiredCalendars: [{ code: binding.code, maxAgeMs: binding.maxAgeMs }] },
+    plugins: [mirror], outbox: [name],
     delivery: { leaseMs: 60000, retryMs: 5000 },
   })
 }

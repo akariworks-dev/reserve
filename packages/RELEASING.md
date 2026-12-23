@@ -1,11 +1,27 @@
 # Standalone Reserve releases
 
-Run these commands in `packages/` with Node 24.22.3 or later on the 24.x line
+Run these commands in `packages/` with Node 26.13.1 or later
 and npm 12.2.3. The private repository root delegates to this workspace.
 
-The eleven workspaces share a version. Record changes with `npm run changeset`.
+The ten workspaces share a version. Record changes with `npm run changeset`.
 Use the following procedure to promote the reviewed RC to a stable source
 release. npm publication, Git tags and deployment are separate actions.
+
+## Rehearse the 2.0 packages
+
+With dependencies installed,
+run `npm run pack:trial` from this directory. This builds the workspaces
+and packs all ten archives into a temporary directory, preserving
+the release archives and checksums in `packages/dist`. The rehearsal
+does not upload packages or change versions.
+
+The standalone checks cover browser and server consumers. Two additional
+temporary applications install the local archives with the supported
+Payload versions and verify their integrity against the npm lockfile.
+They import every public entry point and compile the four current
+consumer fixtures with `skipLibCheck` on both Payload hosts.
+These checks use the workspace TypeScript compiler. Run the separate
+database suites for persistence and transaction behavior.
 
 ## Source tags and release notes
 
@@ -24,7 +40,7 @@ node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"
 ```
 
 The first Node command selects the highest stable engine version reachable
-from HEAD. The second checks all eleven current manifests and prints only their
+from HEAD. The second checks all ten current manifests and prints only their
 matching Changesets entries. Run the latter on the release checkout before
 tagging. Future engine tag pushes run read-only verification and put these notes
 in the Actions summary. For a GitHub Release, use the reviewed notes and
@@ -33,7 +49,7 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
 
 ## Promote the last RC
 
-1. Preserve all eleven tested candidate archives and their `SHA256SUMS` in a
+1. Preserve all ten tested candidate archives and their `SHA256SUMS` in a
    separate directory. Verify them there with `sha256sum --check SHA256SUMS`.
    Confirm the candidate commit and review any pending changesets.
 2. While the standalone workspace is in RC mode, run the following once.
@@ -56,10 +72,10 @@ Unfiltered git describe and GitHub's Tags view still include historical tags.
    npm test
    npm run pack:local
    (cd dist && sha256sum --check SHA256SUMS)
-   node contract/compare-rc.js "$RC_DIR" "$RC_VERSION"
+   node contract/compare-rc.ts "$RC_DIR" "$RC_VERSION"
    ```
 
-   The [archive check](./contract/compare-rc.js) compares the file lists,
+   The [archive check](./contract/compare-rc.ts) compares the file lists,
    manifests, runtime, declarations and licenses of both sets. Only the
    README files and release versions in the manifests may differ. Investigate
    any mismatch before promotion. `npm test` also checks the reviewed
@@ -78,7 +94,7 @@ default dry run. Verify its tests and archive summary. Publish the GitHub
 Release with the tested tarballs and SHA256SUMS at the root of
 `reserve-vX.Y.Z.zip` and the same SHA256SUMS as a separate asset.
 Then dispatch the same
-inputs with dry run disabled. This publishes all eleven packages to `latest`
+inputs with dry run disabled. This publishes all ten packages to `latest`
 without individual npm approvals. RC publication runs automatically after
 the GitHub prerelease succeeds and uses `next`.
 
@@ -106,8 +122,8 @@ workflow on the tagged commit. The preflight skips only matching versions
 with the correct integrity and channel. Investigate tag mismatches before
 retrying. Never overwrite a newer distribution tag.
 
-Before the first 1.6 candidate, check the two minor changesets for the engine
-and waitlist. The fixed release includes the same eleven packages as 1.5.
+For 2.0, Booking Window ships under `@akariworks/reserve/extensions`.
+Leave the standalone 1.x package and its registry tags unchanged.
 Keep the private payment experiment outside the published workspaces.
 Never publish development archives under the previous stable version.
 
@@ -122,8 +138,14 @@ It restores both exact optional peers and starts RC numbering at 1.
 Rehearse the version change in a disposable checkout first. Check that the
 initial workspace versions match the previous stable release. After versioning,
 run `node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"`.
-Run the [upgrade and rollback checks](./README.md#check-a-postgresql-upgrade)
-against an independent installation of the previous stable release before merging.
+
+Before merging the first 2.0 candidate, [rehearse the move from 1.10.0](./integration.md#upgrade-to-reserve-20)
+on a copy of the host data. Check delivery recovery and rollback with the
+native or Payload procedure for each adapter in use.
+
+For subsequent 2.0 candidates, run the [PostgreSQL and SDK checks](./README.md#check-a-postgresql-upgrade)
+against a separate installation of the previous 2.0 build with the same host API.
+
 RCs retain the stable install examples. Stable versioning updates the workspace
 package README version labels and install pins. Review the repository README, guides,
 changelog and site separately before announcing the release.

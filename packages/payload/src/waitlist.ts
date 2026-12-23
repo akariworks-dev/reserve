@@ -3,33 +3,49 @@ import type { Waitlist, WaitlistOptions } from '@akariworks/reserve-waitlist/ada
 import type { WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
 import type { Options } from './index.js'
 
-import { joinedStorage, readJson } from './request.js'
-import { bindWaitlist, respond } from '@akariworks/reserve-waitlist/adapter'
+import { readJson } from './request.js'
+import { ConfigurationError, assertRequestFields } from '@akariworks/reserve/adapter'
+import { createWaitlistFactory, respond } from '@akariworks/reserve-waitlist/adapter'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 import { waitlistCollection } from './collections.js'
 import { createPayloadStorage, routeStorage } from './storage.js'
 import { waitlistJournal } from './waitlist-journal.js'
 
-type Actor = { scope: string; principal: string; priority?: number }
+type Actor = { scope: string; principal: string; priority?: number } &
+  Partial<Record<'policies' | 'grants' | 'timezone' | 'providers' | 'offering' | 'externalBusy', never>>
 export type { Actor }
 
-function bind(storage: ReturnType<typeof createPayloadStorage>, options: WaitlistOptions) {
-  return bindWaitlist(options, work => storage.transaction(async tx => {
+function bind(
+  factory: ReturnType<typeof createWaitlistFactory>,
+  scope: string,
+  storage: ReturnType<typeof createPayloadStorage>,
+) {
+  return factory(scope, work => storage.transaction(async (tx, join) => {
     const rows = await tx.waitlist()
-    return work(waitlistJournal(joinedStorage(tx), rows))
+    return work(waitlistJournal(join(), rows))
   }))
 }
 
+function configure({ collectionPrefix, onTransaction, serialize, layout, ...queue }: Options & Omit<WaitlistOptions, 'scope'>) {
+  return {
+    settings: { collectionPrefix, onTransaction, serialize, layout },
+    factory: createWaitlistFactory(queue),
+  }
+}
+
 export function createPayloadWaitlist(payload: Payload, options: Options & WaitlistOptions): Waitlist {
-  return bind(createPayloadStorage(payload, options), options)
+  const { scope, ...config } = options
+  const { settings, factory } = configure(config)
+  return bind(factory, scope, createPayloadStorage(payload, { scope, ...settings }))
 }
 
 // Apply once alongside the existing booking or series plugin.
 export function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'> & {
   authorizeWaitlist(req: PayloadRequest, operation: keyof WaitlistApi): Actor | null | Promise<Actor | null>
 }): (config: Config) => Config {
-  const { authorizeWaitlist, ...settings } = options
+  const { authorizeWaitlist, ...config } = options
   if (typeof authorizeWaitlist !== 'function') throw new TypeError('Expected authorizeWaitlist')
+  const { settings, factory } = configure(config)
   return config => ({
     ...config,
     collections: [...(config.collections ?? []), waitlistCollection(settings.collectionPrefix)],
@@ -40,8 +56,11 @@ export function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'>
         return respond({ headers: req.headers, json: () => readJson(req) }, route, async () => {
           const actor = await authorizeWaitlist(req, route.name)
           if (!actor || ('owner' in actor && actor.owner !== undefined && actor.owner !== actor.principal)) return null
-          const options = { ...settings, scope: actor.scope }
-          return bind(storage(options), options)
+          assertRequestFields(actor)
+          for (const key of ['policies', 'grants', 'timezone', 'providers', 'offering', 'externalBusy']) {
+            if (key in actor) throw new ConfigurationError('unknown_field', key)
+          }
+          return bind(factory, actor.scope, storage({ ...settings, scope: actor.scope }))
             .forOwner(actor.principal, actor.priority)
         }, joined)
       },

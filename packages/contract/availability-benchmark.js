@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { importClaims } from '@akariworks/reserve'
+import { importClaims } from '@akariworks/reserve/admin'
 import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
-import { catalog, historical } from './fixtures.js'
-import { loopback } from './loopback.js'
-import { pg, start } from './payload.js'
+import { catalog, historical } from './fixtures.ts'
+import { loopback } from './loopback.ts'
+import { pg, start } from './payload.ts'
 
 const { RESERVE_BASELINE, RESERVE_CSV, RESERVE_MAX_P95_RATIO } = process.env
 if (!pg || !RESERVE_BASELINE) throw Error('Set RESERVE_TEST_PG and RESERVE_BASELINE (trusted @akariworks/reserve-payload directory)')
@@ -39,7 +39,7 @@ for (const clients of [1, 8]) {
 // A per-request host policy keeps the policy path active in both versions.
 const wrap = plugin => options => plugin({
   ...options, authorize: () => ({ scope, principal: 'benchmark', actor: 'benchmark', timezone: 'Europe/Warsaw',
-    policies: [{ code: 'staff', allows: ({ allocations }) => allocations.some(l => l.resource.startsWith('staff')) }],
+    policies: { booking: [{ code: 'staff', allows: ({ allocations }) => allocations.some(l => l.resource.startsWith('staff')) }] },
   }),
 })
 const csv = ['scenario,clients,version,round,request,ms']

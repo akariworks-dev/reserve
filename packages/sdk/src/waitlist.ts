@@ -1,13 +1,11 @@
 import { waitlistOperations, type WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
-import { bindOperations } from './transport.js'
+import { bindOperations, type ClientOptions, type OperationClient } from './transport.js'
 
 export { ReserveApiError } from './transport.js'
 export type * from '@akariworks/reserve-contracts/waitlist'
 
-export type WaitlistClient = {
-  [K in keyof WaitlistApi]: (input: Parameters<WaitlistApi[K]>[0], signal?: AbortSignal) => ReturnType<WaitlistApi[K]>
-}
+export type WaitlistClient = OperationClient<WaitlistApi>
 
-export function createWaitlistClient(options: { baseURL?: string; fetch?: typeof fetch } = {}): WaitlistClient {
+export function createWaitlistClient(options: ClientOptions = {}): WaitlistClient {
   return bindOperations(waitlistOperations, options) as WaitlistClient
 }

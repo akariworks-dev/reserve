@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import type { Catalog, Reserve } from '@akariworks/reserve'
+import type { Catalog } from '@akariworks/reserve/storage'
+import type { Host } from '@akariworks/reserve'
 
 const target = new URL(process.env.RESERVE_TEST_PG ?? '')
 assert.equal(target.protocol, 'postgres:')
@@ -17,7 +18,7 @@ export const catalog: Catalog = {
     ] }] }],
 }
 
-export async function visit(api: ReturnType<Reserve['forRequest']>) {
+export async function visit(api: ReturnType<Host['forRequest']>) {
   const [offer] = await api.availability.search({
     serviceId: 'visit', resources: { anyOf: ['room'] }, projection: 'first',
     range: { from: '2032-01-05', to: '2032-01-06' },

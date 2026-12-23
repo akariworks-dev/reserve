@@ -1,10 +1,11 @@
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
-import { transitionIssue } from './transitions.js'
+import { transitionCheck } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'
 import { activeVisits } from './quota.js'
 import { activeOccupancy } from './domain/claimStatus.js'
+import type { SlotTimes } from './plan.js'
 import { decision } from './decision.js'
 
 // The host synchronizes calendars outside checkout. Capture plain data only,
@@ -78,7 +79,7 @@ export async function current(
 
 export function decisionTime(options: Options) {
   const now = options.clock()
-  requireThat(Number.isSafeInteger(now), 'invalid_clock')
+  requireThat(Number.isSafeInteger(now) && Math.abs(now) <= 8_640_000_000_000_000, 'invalid_clock')
   return now
 }
 
@@ -91,6 +92,18 @@ export async function snapshot(
   options: Options,
   exclude?: string | Claim,
   loadWindow?: { from: number; to: number },
+) {
+  return loadSnapshot(reader, resources, from, to, options, exclude, { loadWindow })
+}
+
+export async function loadSnapshot(
+  reader: Reader,
+  resources: Map<string, Resource>,
+  from: number,
+  to: number,
+  options: Options,
+  exclude?: string | Claim,
+  { loadWindow, slots }: { loadWindow?: { from: number; to: number }; slots?: SlotTimes } = {},
 ) {
   const ids = [...resources.keys()]
   const excludedId = typeof exclude === 'string' ? exclude : exclude?.id
@@ -107,7 +120,8 @@ export async function snapshot(
   const limit = options.maxActivePerOwner
   const claims = limit ? await reader.ownerClaims(options.actor, readAt) : []
   const now = decisionTime(options)
-  if (typeof exclude === 'object') requireTransition(exclude, 'reschedule', now, options)
+  const moving = typeof exclude === 'object' ? exclude : undefined
+  if (moving) requireTransition(moving, 'reschedule', now, options)
   const ownerLimitReached = limit !== undefined && activeVisits(claims, now, excludedId) >= limit
   for (const requirement of [
     ...options.requiredCalendars,
@@ -133,26 +147,16 @@ export async function snapshot(
       }
     }
   }
+  // Advisory moves reuse the inspected visit times. Commands check a locked claim.
+  const check = moving && transitionCheck(options, 'reschedule', now, moving)
   const checks = decision(
-    resources, rows, now, options, ownerLimitReached, loadWindow ? { from, to } : undefined,
+    resources, rows, now, options, ownerLimitReached, loadWindow ? { from, to } : undefined, slots,
+    moving && check
+      ? (lines) => {
+          const firstStart = () => Math.min(...lines.map((line) => line.startMs))
+          return check(nextState('reschedule', moving, lines, now, options, firstStart), lines)
+        }
+      : undefined,
   )
-  // Excluding an existing visit means searching for a replacement. Run move
-  // policies only on a complete proposal. Commands use their own locked claim.
-  const moving =
-    typeof exclude === 'object' &&
-    options.transitionPolicies.some((p) => !p.actions || p.actions.includes('reschedule'))
-      ? exclude
-      : undefined
-  return {
-    now,
-    ...checks,
-    internal: active,
-    checkMove: !!moving,
-    evaluate(...args: Parameters<typeof checks.evaluate>) {
-      const issue = checks.evaluate(...args)
-      if (issue || !moving) return issue
-      const proposed = nextState('reschedule', moving, args[0].map(checks.allocate), now, options)
-      return transitionIssue(options.transitionPolicies, 'reschedule', now, moving, proposed)
-    },
-  }
+  return { now, ...checks, internal: active }
 }

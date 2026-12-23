@@ -4,7 +4,6 @@ export const names = {
   "sdk": "@akariworks/reserve-sdk",
   "postgres": "@akariworks/reserve-postgres",
   "testing": "@akariworks/reserve-testing",
-  "plugin-booking-window": "@akariworks/reserve-booking-window",
   "plugin-webhooks": "@akariworks/reserve-webhooks",
   "calendar": "@akariworks/reserve-calendar",
   "recurrence": "@akariworks/reserve-recurrence",

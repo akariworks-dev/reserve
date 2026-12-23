@@ -17,14 +17,14 @@ function metrics(app) {
 }
 
 async function load(dir) {
-  const get = file => import(pathToFileURL(join(dir, file + '.js')))
-  const { prepareClinic } = await get('contract/clinic-recovery')
-  const { checkClinicSeries } = await get('contract/clinic-series')
-  const { listen } = await get('contract/clinic-http')
-  const { postgresClinic } = await get('examples/clinic/postgres')
-  const { clinicServer } = await get('examples/clinic/server')
-  const { checkClinic } = await get('examples/clinic/operations')
-  const { patientPortal } = await get('examples/clinic/patients')
+  const get = file => import(pathToFileURL(join(dir, file)))
+  const { prepareClinic } = await get('contract/clinic-recovery.js')
+  const { checkClinicSeries } = await get('contract/clinic-series.ts')
+  const { listen } = await get('contract/clinic-http.ts')
+  const { postgresClinic } = await get('examples/clinic/postgres.js')
+  const { clinicServer } = await get('examples/clinic/server.js')
+  const { checkClinic } = await get('examples/clinic/operations.js')
+  const { patientPortal } = await get('examples/clinic/patients.js')
   return { prepareClinic, checkClinicSeries, listen, postgresClinic, clinicServer, checkClinic, patientPortal }
 }
 
@@ -51,7 +51,7 @@ export async function compareClinic(root, app) {
   cpSync(join(root, 'examples/clinic'), join(app, 'examples/clinic'), { recursive: true })
   execFileSync('git', ['apply', '--no-index', join(import.meta.dirname, 'clinic.patch')], { cwd: app })
   mkdirSync(join(app, 'contract'))
-  for (const file of readdirSync(join(root, 'contract')).filter(f => /^clinic[.-].*\.js$/.test(f)))
+  for (const file of readdirSync(join(root, 'contract')).filter(f => /^clinic[.-].*\.[jt]s$/.test(f)))
     cpSync(join(root, 'contract', file), join(app, 'contract', file))
   const versions = { baseline: root, candidate: app }
   for (const [label, cwd] of Object.entries(versions)) {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, clock, stage } from './fixtures.js'
-import { pg, start } from './payload.js'
+import { catalog, clock, stage } from './fixtures.ts'
+import { pg, start } from './payload.ts'
 
 if (!pg) throw Error('A fresh disposable RESERVE_TEST_PG database is required')
 const variants = [['current', createPayloadStorage]]

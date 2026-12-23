@@ -1,11 +1,12 @@
-import type { Reserve } from '@akariworks/reserve'
+import { checkReplay } from '@akariworks/reserve/storage'
+import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { Closed, EntryChange, Join, Offer, Waiting, WaitlistEntry } from '@akariworks/reserve-contracts/waitlist'
 import type { Journal } from './adapter.js'
 import type { OwnerQueue, Waitlist, WaitlistOptions } from './options.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { createReserveFactory } from '@akariworks/reserve'
+import { ConfigurationError, createBookingFactory } from '@akariworks/reserve/adapter'
 import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
 import { delivery } from './delivery.js'
@@ -18,7 +19,10 @@ export type NativeJournal = Omit<Journal, 'insert' | 'save' | 'enqueue'> & {
 }
 
 type Transaction = Journal | NativeJournal
-type Engine = (owner: string) => { api: ReturnType<Reserve['forRequest']>; timezone: string }
+// Command implementations work on entries. The outer command owns replay and recording.
+type EntryMethods = 'read' | 'insert' | 'save' | 'next' | 'due'
+type Entries = Pick<Journal, EntryMethods | 'enqueue'> | Pick<NativeJournal, EntryMethods | 'tryNext'>
+type Engine = (owner: string) => { api: BookingEngine; timezone: string }
 type Held = Receipt & { status: 'held'; expiresAt: number }
 
 function checkHold(hold: Receipt | null | undefined, offer?: Offer): asserts hold is Held {
@@ -31,32 +35,52 @@ function eventFor(state: WaitlistEntry): EntryEvent {
   return { eventId: randomUUID(), entryId, revision, status, expiresAt: state.status === 'offered' ? state.expiresAt : null }
 }
 
-export function bindQueue(
-  { scope, reserve = {}, context = () => ({}), webhook }: WaitlistOptions,
-  transaction: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>,
-): Waitlist {
-  id(scope)
-  const bind = createReserveFactory(reserve)
+type Run = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>
+
+export function bindQueue({ scope, ...config }: WaitlistOptions, transaction: Run): Waitlist {
+  return compileQueue(config)(scope, transaction)
+}
+
+export function compileQueue(config: Omit<WaitlistOptions, 'scope'>) {
+  for (const key of Object.keys(config)) {
+    if (!['reserve', 'context', 'webhook'].includes(key)) throw new ConfigurationError('unknown_field', key)
+  }
+  const { reserve = {}, context = () => ({}), webhook } = config
+  if (typeof context !== 'function') throw new ConfigurationError('invalid_input', 'context')
+  const bind = createBookingFactory(reserve)
   const readClock = reserve.clock ?? Date.now
   function clock(offset = 0) {
     const now = readClock()
     requireThat(Number.isSafeInteger(now) && Number.isSafeInteger(now + offset), 'invalid_clock')
     return now + offset
   }
+  return (scope: string, transaction: Run) =>
+    queue(id(scope), transaction, bind, context, clock, webhook)
+}
+
+function queue(
+  scope: string,
+  transaction: Run,
+  bind: ReturnType<typeof createBookingFactory>,
+  context: NonNullable<WaitlistOptions['context']>,
+  clock: (offset?: number) => number,
+  webhook: WaitlistOptions['webhook'],
+): Waitlist {
   function command<T>(actor: string, key: string, intent: object,
-    work: (tx: Transaction, engine: Engine) => Promise<T>): Promise<T> {
+    work: (tx: Entries, engine: Engine) => Promise<T>): Promise<T> {
     id(key)
     return transaction(async tx => {
-      const prior = await tx.replay(actor, key)
+      const { store } = tx
+      requireThat(store?.joined === true, 'joined_storage_required', 503)
+      const prior = checkReplay(await tx.replay(actor, key), row => isDeepStrictEqual(row.intent, intent))
       if (prior) {
-        requireThat(isDeepStrictEqual(prior.intent, intent), 'key_reused', 409)
         // The journal stores heterogeneous results. The exact action and intent select T.
         return prior.receipt as T
       }
       function engine(owner: string) {
         const request = context(owner)
         requireThat(request && typeof request === 'object' && !('then' in request && request.then), 'invalid_context')
-        const api = bind(() => tx.store).forRequest({ ...request, scope, owner, principal: owner })
+        const api = bind(() => store, { ...request, scope, owner, principal: owner })
         return { api, timezone: request.timezone ?? 'UTC' }
       }
       const result = await work(tx, engine)
@@ -65,7 +89,7 @@ export function bindQueue(
     })
   }
 
-  async function save<T extends Exclude<WaitlistEntry, Waiting>>(tx: Transaction, state: T,
+  async function save<T extends Exclude<WaitlistEntry, Waiting>>(tx: Entries, state: T,
     ...args: T extends Offer ? [Held] : []): Promise<T> {
     const event = eventFor(state)
     const hold = args[0] ?? null
@@ -79,7 +103,7 @@ export function bindQueue(
   function forOwner(owner: string, priority = 0): OwnerQueue {
     id(owner)
     requireThat(Number.isInteger(priority) && Math.abs(priority) <= 2147483647)
-    async function read(tx: Transaction, entryId: string, lock: boolean) {
+    async function read(tx: Pick<Journal, 'read'>, entryId: string, lock: boolean) {
       const row = await tx.read(owner, id(entryId), lock)
       requireThat(row, 'not_found', 404)
       return row
@@ -168,7 +192,7 @@ export function bindQueue(
     return command('', input.key, { action: 'expire', limit }, tx => expireDue(tx, limit))
   }
 
-  async function expireDue(tx: Transaction, limit: number) {
+  async function expireDue(tx: Entries, limit: number) {
     const expired: Closed<'expired'>[] = []
     for (const { state } of await tx.due(clock(), limit)) {
       expired.push(await save(tx, { entryId: state.entryId, ...choiceOf(state),

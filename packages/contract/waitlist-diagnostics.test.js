@@ -172,3 +172,37 @@ test('a queued checkout, a blocked statement, SQL and deferred work at commit ar
     assert(Object.values(stages).reduce((a, b) => a + b, 0) <= total)
     t.diagnostic(JSON.stringify({ total, stages, ages }))
   })
+
+test('attempt timing separates overlapping spans, application gaps and advisory scopes without payloads', async () => {
+  const client = {
+    processID: 1729, on() {}, removeListener() {}, release() {},
+    async query() { await sleep(20) },
+  }
+  const pool = { query: client.query, connect: async () => client }
+  const result = await measureAttempt('race', async measured => {
+    const tx = await measured.connect()
+    await tx.query("SELECT pg_advisory_xact_lock(1) /* 'reserve_core.commands' */")
+    await tx.query("SELECT pg_advisory_xact_lock(1) /* 'reserve_core.keys' */", ['private-scope', 'owner', 'private-key'])
+    await tx.query("SELECT pg_advisory_xact_lock(1) /* 'reserve_core.resource_days' */")
+    await Promise.all([measured.query('SELECT 1'), measured.query('SELECT 2')])
+    await sleep(30)
+    await tx.query('COMMIT')
+    tx.release()
+    return 'private-receipt'
+  }, pool, true, true)
+  const { timing } = result
+  assert.deepEqual(timing.spans.map(s => s.phase),
+    ['checkout', 'commandLock', 'ownerLock', 'dayGate', 'poolQuery', 'poolQuery', 'commit'])
+  assert(timing.outsideMs >= 25)
+  assert(timing.outsideMs + timing.spans.reduce((sum, s) => sum + s.durationMs, 0) > timing.total + 10)
+  const observer = { query: async () => ({ rows: [{ pid: 1729, ms: 5 }] }) }
+  await commitTimes(observer, 'app', 'race', [result], { n: 0, missing: 0 })
+  assert.equal(timing.commit.serverMs, 5)
+  assert.doesNotMatch(JSON.stringify(timing), /private|SELECT|backend|processID/)
+})
+
+test('the slow threshold retains a delayed application gap without commit tracing', async () => {
+  const attempt = await measureAttempt('join', () => sleep(520), {}, true)
+  assert(attempt.timing.outsideMs > 500)
+  assert.deepEqual(attempt.timing.spans, [])
+})

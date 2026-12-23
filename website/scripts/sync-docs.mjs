@@ -16,7 +16,7 @@ const chapters = [
     "Metrics and queue health",
     "Observe decisions and deliveries",
   ],
-  ["engine-migrations", "Upgrades and data import", "Moving to "],
+  ["engine-migrations", "Upgrades and data import", "Upgrade to Reserve 2.0"],
 ];
 
 const groups = [
@@ -69,7 +69,7 @@ export async function syncDocs() {
   const titles = ["Availability snapshots", "Google Calendar", "Microsoft Outlook", "Export and recovery"]
   for (const [index, slug] of ["calendar", "google", "outlook", "export"].entries()) {
     const body = sections[index].replace(/^# .+\n/, "")
-    pages.set(slug, "# " + titles[index] + "\n\n**Experimental · 1.10.0.** See [installation](./integration.md#calendar-preview).\n\n" + body)
+    pages.set(slug, "# " + titles[index] + "\n\n**Experimental.** See [installation](./integration.md#calendar-preview).\n\n" + body)
   }
   for (const {items} of sidebar.slice(0, -1)) {
     for (const slug of items) {

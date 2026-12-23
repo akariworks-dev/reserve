@@ -6,8 +6,8 @@ import { Pool } from 'pg'
 import { createAdmin } from '@akariworks/reserve/admin'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { installWaitlist, type Waiting, type Offer, type Accepted } from '@akariworks/reserve-waitlist'
-import { catalog, clock, stage, visits } from './fixtures.js'
-import { type CommitSummary, commitTimes, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
+import { catalog, clock, stage, visits } from './fixtures.ts'
+import { type AttemptDetail, type CommitSummary, commitTimes, postgresWindow, sampleWaits, summarize } from './waitlist-diagnostics.ts'
 import { workers, type Command } from './waitlist-workers.ts'
 
 const url = new URL(process.env.RESERVE_TEST_PG ?? 'about:blank')
@@ -42,7 +42,8 @@ if (split) seed.services[0].requiredResources = []
 type Samples = Map<string, Parameters<typeof summarize>[0]>
 type Results = { join: Waiting; match: Offer | null; accept: Accepted | null; replay: Accepted }
 
-async function race(group: ReturnType<typeof workers>, samples: Samples, commits?: CommitSummary) {
+type Slow = { label: string; timing: AttemptDetail }[]
+async function race(group: ReturnType<typeof workers>, samples: Samples, slow: Slow, commits?: CommitSummary) {
   const scope = randomUUID()
   await createAdmin(createPostgresStorage(pool, { scope })).catalog.apply(seed)
   async function run<C extends Command>(command: C): Promise<Results[C['operation']][]> {
@@ -50,8 +51,9 @@ async function race(group: ReturnType<typeof workers>, samples: Samples, commits
     const attempts = await group.race({ scope, clients, width, pollQueues, ...command })
     assert.equal(attempts.length, clients)
     if (commits) await commitTimes(pool, application, operation, attempts, commits)
-    for (const { outcome, total, stages } of attempts) {
+    for (const { outcome, total, stages, timing } of attempts) {
       const label = operation + '.' + outcome
+      if (timing && total > 500) slow.push({ label, timing })
       if (diagnostic) assert((stages.checkout ?? -1) >= 0 && (stages.begin ?? -1) >= 0 &&
         ((stages.commit ?? -1) >= 0 || (stages.rollback ?? -1) >= 0))
       if (!samples.has(label)) samples.set(label, [])
@@ -88,13 +90,14 @@ const group = workers(count, diagnostic, traceCommits)
 try {
   await installPostgres(pool)
   await installWaitlist(pool)
-  await race(group, new Map())
+  await race(group, new Map(), [])
   await group.stats()
   for (let window = 1; window <= windows; window++) {
     const finish = wal && await postgresWindow(pool)
     const startedAt = Date.now()
     const start = performance.now()
     const samples: Samples = new Map()
+    const slow: Slow = []
     const commits = traceCommits ? { n: 0, missing: 0 } : undefined
     const waits = {}
     // One observer connection outside the worker budget. No query text or parameters.
@@ -110,7 +113,7 @@ try {
     try {
       do {
         const begin = performance.now()
-        await race(group, samples, commits)
+        await race(group, samples, slow, commits)
         if (pollError) throw pollError
         races++
         const delay = Math.min(begin + intervalMs, start + seconds * 1000) - performance.now()
@@ -133,7 +136,7 @@ try {
     const latency = Object.fromEntries([...samples].map(([label, rows]) =>
       [label, summarize(rows, diagnostic)]))
     console.log(JSON.stringify({ window, processes: count, diagnostic, queues, split, pollQueues, ...(intervalMs && { intervalMs }), races, stats, waits,
-      ...(diagnostic && { startedAt, maxLockAgeMs }), elapsedMs, postgres, commits, latency }))
+      ...(diagnostic && { startedAt, maxLockAgeMs, slow }), elapsedMs, postgres, commits, latency }))
   }
 } finally {
   await group.close()

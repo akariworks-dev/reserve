@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createReservationEngine } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.js'
+import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const exact = { serviceId: 'visit', startTime: '2032-01-05T13:00:00+01:00', resourceIds: ['staff0'] }
 const ref = ({ id, revision }) => ({ id, revision })
@@ -55,7 +55,7 @@ test('a started pending visit releases its entire plan and cannot be confirmed l
   let now = clock()
   const storage = memoryStorage(catalog())
   const e = createReservationEngine({ storage, actor: 'a', clock: () => now,
-    pendingUntil: 'start', rescheduleStatus: 'pending' })
+    settings: { pendingUntil: 'start', rescheduleStatus: 'pending' } })
   const visit = await e.bookings.create({ key: 'create', plan: visits([stage]) })
   const confirmed = await e.bookings.confirm({ ...ref(visit), key: 'confirm' })
   assert.equal(confirmed.expiresAt, null)

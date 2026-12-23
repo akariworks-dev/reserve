@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createReserve, importClaims } from '@akariworks/reserve'
-import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { createReserve } from '@akariworks/reserve'
+import { importClaims } from '@akariworks/reserve/admin'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits, historical } from './fixtures.js'
+import { catalog, clock, query, stage, visits, historical } from './fixtures.ts'
 
 const context = { scope: 'alpha', principal: 'customer', offering: 'bundle' }
 const at = (time) => '2032-01-05T' + time + 'Z'
@@ -204,7 +205,7 @@ test('hold expiry is the first ineligible millisecond. Exclusion rechecks notice
     let now = Date.parse(at('07:59'))
     const api = scope(memoryStorage(catalog()), [bundle], {
       clock: () => now,
-      plugins: [bookingWindow({ minimumNoticeMinutes: 60 })],
+      policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })] },
     }).forRequest(context)
     const hold = await api.holds.create({ key: 'hold', plan: proposed() })
     assert.equal(hold.expiresAt, Date.parse(at('08:00')) + 1)
@@ -223,7 +224,7 @@ test('hold expiry is the first ineligible millisecond. Exclusion rechecks notice
   })
   const api = scope(store, [bundle], {
     clock: () => now,
-    rules: { rescheduleNoticeMinutes: 60 },
+    constraints: { rescheduleNoticeMinutes: 60 },
   }).forRequest(context)
   const { id } = await api.bookings.create({ plan: proposed(), key: 'book' })
   advance = true
@@ -237,7 +238,7 @@ test('quota counts claims once, ignores expired holds, supports replacement, and
   let now = clock()
   const api = scope(store, [bundle], {
     clock: () => now,
-    rules: { maxActivePerOwner: 1 },
+    constraints: { maxActivePerOwner: 1 },
   }).forRequest(context)
   const hold = await api.holds.create({ key: 'hold', plan: proposed() })
   assert.deepEqual(await api.availability.findPlans({ range }), [])
@@ -333,7 +334,7 @@ test('fixed summaries, full planner and direct writes agree on server selection 
 
 test('policy diagnostics are retained for the host and kept out of the public result', async () => {
   const api = scope(memoryStorage(catalog()), [bundle], {
-    policies: [{ code: 'internal_reason', allows: () => false }],
+    policies: { booking: [{ code: 'internal_reason', allows: () => false }] },
   }).forRequest(context)
   const plan = proposed()
   assert.deepEqual(await api.availability.evaluate({ plan }), {

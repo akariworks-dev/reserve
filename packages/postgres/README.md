@@ -8,6 +8,10 @@ Stable 1.10.0 is available as [@akariworks/reserve-postgres](https://www.npmjs.c
 npm install @akariworks/reserve-postgres@1.10.0 pg@8
 ```
 
+On the 2.0 development branch, `pg` and `@types/pg` are optional peers.
+Native PostgreSQL hosts install `pg@8` directly. TypeScript hosts also
+install `@types/pg@^8.20.0` as a development dependency.
+
 ```ts
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 ```

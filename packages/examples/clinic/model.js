@@ -1,5 +1,5 @@
-import { createReserveFactory } from '@akariworks/reserve'
-import { bookingWindow } from '@akariworks/reserve-booking-window'
+import { createReserveFactory } from '@akariworks/reserve/adapter'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 
 export const scope = 'clinic'
 export const doctors = { anna: 'Anna Nowak', jan: 'Jan Lis' }
@@ -51,7 +51,7 @@ export function clinicOptions(clock, { observe, consumer } = {}) {
     observe,
     outbox: consumer ? [consumer.name] : undefined,
     clock,
-    rules: { slotStepMinutes: 30 },
+    settings: { slotStepMinutes: 30 },
     definitions: [
       {
         id: 'diagnostics',
@@ -69,8 +69,8 @@ export function clinicOptions(clock, { observe, consumer } = {}) {
         ],
       },
     ],
+    policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })] },
     plugins: [
-      bookingWindow({ minimumNoticeMinutes: 60 }),
       ...(consumer ? [{ name: 'clinic', consumers: [consumer] }] : []),
     ],
   }

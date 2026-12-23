@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { catalog, visits, stage } from './fixtures.js'
-import { loopback } from './loopback.js'
-import { pg, start } from './payload.js'
+import { catalog, visits, stage } from './fixtures.ts'
+import { loopback } from './loopback.ts'
+import { pg, start } from './payload.ts'
 
 function positive(name, fallback) {
   const value = Number(process.env[name] ?? fallback)

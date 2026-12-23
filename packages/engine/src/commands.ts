@@ -1,7 +1,7 @@
 import type { LockingReader } from './capabilities.js'
-import { transitionIssue } from './transitions.js'
+import { transitionCheck } from './transitions.js'
 import { bindPlan } from './definitions.js'
-import type { Reader, Options, LockedCatalog } from './types.js'
+import type { CreationLock, Reader, Options, LockedCatalog } from './types.js'
 import type { BookingView, BookingPlan, MoveInput } from '@akariworks/reserve-contracts'
 import {
   id,
@@ -135,10 +135,10 @@ async function evaluate(
 
   const next = nextState(action, old, lines, now, options)
   if (old && transition) {
-    const issue = transitionIssue(options.transitionPolicies, transition, now, old, next)
+    const issue = transitionCheck(options, transition, now, old)?.(next)
     if (issue) reject(issue.reason, 403, issue.policy)
   }
-  return { ...next, now, plan: result?.plan ?? old?.plan }
+  return { next, now, plan: result?.plan ?? old?.plan }
 }
 
 function reject(reason: string, status: number, policy?: string): never {
@@ -152,25 +152,27 @@ export async function proposeMove(reader: Reader, options: Options, input: MoveI
   const change = await loadChange(reader, options, command)
   const { prepared } = change
   requireThat(prepared, 'plan_required', 409)
-  const { status, expiresAt, lines } = await evaluate(reader, change)
-  return { status, expiresAt, lines, plan: bindPlan(prepared.options, prepared.plan) }
+  const { next } = await evaluate(reader, change)
+  return { next, plan: bindPlan(prepared.options, prepared.plan) }
 }
 
 export async function previewReschedule(reader: Reader, options: Options, input: MoveInput) {
-  const { status, expiresAt, plan } = await proposeMove(reader, options, input)
+  const { next: { status, expiresAt }, plan } = await proposeMove(reader, options, input)
   return { status, expiresAt, plan }
 }
 
 // The first read only determines the lock set. Always re-read the claim. Use
 // catalog rows from the locking statements or read them again under the locks.
-async function lockChange(tx: LockingReader, options: Options, command: Change) {
+async function lockChange(tx: LockingReader, options: Options, command: Change, lockCreation?: CreationLock) {
   const { old, prepared, assignment } = await loadChange(tx, options, command)
   const proposed = prepared?.lines ?? []
   const union = [...(old?.lines ?? []), ...proposed]
-  const catalog = await tx.lock(
-    unique([...union.map((line) => line.resource), ...(assignment?.ids ?? [])]),
-    unique(proposed.map((line) => line.service)),
-  )
+  const catalog = !old && !assignment && lockCreation
+    ? await lockCreation(proposed)
+    : await tx.lock(
+        unique([...union.map((line) => line.resource), ...(assignment?.ids ?? [])]),
+        unique(proposed.map((line) => line.service)),
+      )
   const locked = await loadChange(tx, options, command, catalog || undefined)
   if (prepared) {
     requireThat(
@@ -182,15 +184,9 @@ async function lockChange(tx: LockingReader, options: Options, command: Change) 
   return locked
 }
 
-export async function applyCommand(tx: LockingReader, options: Options, command: Change) {
-  const change = await lockChange(tx, options, command)
-  const { status, expiresAt, lines, now, plan } = await evaluate(tx, change)
-  const receipt = {
-    id: command.claimId ?? options.newId(),
-    revision: (command.revision ?? 0) + 1,
-    status,
-    expiresAt,
-  }
+export async function applyCommand(tx: LockingReader, options: Options, command: Change, lockCreation?: CreationLock) {
+  const change = await lockChange(tx, options, command, lockCreation)
+  const { now, plan, next } = await evaluate(tx, change)
   const { old, prepared } = change
   const saved = prepared && plan ? bindPlan(prepared.options, plan) : old?.plan
   const bindings = prepared?.options.definition
@@ -200,11 +196,12 @@ export async function applyCommand(tx: LockingReader, options: Options, command:
       }))
     : old?.bindings
   const claim: Claim = {
-    ...receipt,
+    ...next,
+    id: command.claimId ?? options.newId(),
+    revision: (command.revision ?? 0) + 1,
     actor: options.actor,
-    lines,
     ...(saved ? { plan: saved } : {}),
     ...(bindings ? { bindings } : {}),
   }
-  return { claim, receipt, now }
+  return { claim, now }
 }

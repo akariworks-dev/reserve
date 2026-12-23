@@ -1,10 +1,10 @@
-import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import type { Pool, QueryResultRow } from 'pg'
 import type { Storage } from '@akariworks/reserve/storage'
 import type { EntryEvent, NativeJournal } from './operations.js'
 import type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
 export type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
 export type * from '@akariworks/reserve-contracts/waitlist'
-import { withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { requirePostgresCommit, withPostgresScope, type withPostgresTransaction, type PostgresScope } from '@akariworks/reserve-postgres'
 import { bindQueue as bindWaitlist } from './operations.js'
 export { createWaitlistHandler } from './http.js'
 
@@ -45,13 +45,13 @@ export function createWaitlist(options: WaitlistOptions & { pool: Pool }): Waitl
   const { pool, ...config } = options
   const { scope } = config
   return bindWaitlist(config, work =>
-    withPostgresTransaction(pool, ({ client, storage }) => work(journal(client, storage(scope), scope))))
+    withPostgresScope(pool, tx => work(journal(tx, tx.storage(scope), scope))).then(requirePostgresCommit))
 }
 
 // Start the joined operation before input validation. Even a rejection before
 // the first journal read must roll back earlier writes if the host catches it.
 export function waitlistOwnerInTransaction(
-  tx: Parameters<Parameters<typeof withPostgresTransaction>[1]>[0],
+  tx: PostgresScope | Parameters<Parameters<typeof withPostgresTransaction>[1]>[0],
   options: Omit<WaitlistOptions, 'webhook'> & { owner: string },
 ): Pick<OwnerQueue, 'get' | 'accept'> {
   const { owner, ...config } = options
@@ -59,7 +59,9 @@ export function waitlistOwnerInTransaction(
   const store = tx.storage(scope)
   // A detached acceptance can resume after the host releases the client.
   // Recheck the joined session before every statement, including after a lock wait.
-  const joined = journal(tx.client, store, scope, query => store.transaction(query))
+  const joined = 'query' in tx
+    ? journal(tx, store, scope)
+    : journal(tx.client, store, scope, query => store.transaction(query))
   const customer = bindWaitlist(config, work => work(joined)).forOwner(owner)
   return {
     get: entryId => store.transaction(() => customer.get(entryId)),
@@ -78,7 +80,7 @@ type Claimed = Omit<EntryEvent, 'expiresAt'> & {
   current: string
 }
 
-function journal(client: PoolClient, store: Storage, scope: string,
+function journal(client: Pick<PostgresScope, 'query'>, store: Storage, scope: string,
   run: <T>(query: () => Promise<T>) => Promise<T> = query => query()): NativeJournal {
   const query = <Row extends QueryResultRow = never>(sql: string, params: unknown[]) =>
     run(() => client.query<Row>(sql, params))
@@ -159,7 +161,8 @@ function journal(client: PoolClient, store: Storage, scope: string,
       return { event: { ...event, expiresAt: expiresAt === null ? null : Number(expiresAt) }, current, attempts }
     },
     async finish(eventId, token, outcome, due) {
-      return !!await one<{ event_id: string }>(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5
+      return !!await one<{ event_id: string }>(`UPDATE reserve_waitlist.outbox SET token=NULL, outcome=$4, due_at=$5,
+        attempts=attempts - CASE WHEN $4='interrupted' THEN 1 ELSE 0 END
         WHERE scope=$1 AND event_id=$2 AND token=$3 RETURNING event_id`, eventId, token, outcome, due)
     },
   }

@@ -5,10 +5,11 @@ import { receiveStripeEvent } from './inbox.js'
 import { createHmac, randomUUID } from 'node:crypto'
 import { fork } from 'node:child_process'
 import { Pool } from 'pg'
-import { createReservationEngine, createReserve } from '@akariworks/reserve'
+import { createReserve } from '@akariworks/reserve'
+import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPostgresStorage } from '@akariworks/reserve-postgres'
 import { installTestPostgres } from '../../contract/postgres-setup.ts'
-import { catalog, clock, stage, visits } from '../../contract/fixtures.js'
+import { catalog, clock, stage, visits } from '../../contract/fixtures.ts'
 import { checkout, installCheckout } from './coordinator.js'
 import { simulator } from './simulator.js'
 import { adapters } from './adapters.js'
@@ -53,7 +54,7 @@ async function fixture({
   const plan = visits([stage])
   const api = reserve('buyer')
   const waitlist = {
-    reserve: { clock: () => now, rules: { pendingMs, cancellationNoticeMinutes } },
+    reserve: { clock: () => now, settings: { pendingMs }, constraints: { cancellationNoticeMinutes } },
   }
   const queue = createWaitlist({ pool, scope, ...waitlist })
   const buyer = queue.forOwner('buyer')

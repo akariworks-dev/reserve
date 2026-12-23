@@ -3,13 +3,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createSingleFlight } from '@akariworks/single-flight'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hashKey } from '@akariworks/key'
-import { createKeyedQueue } from '@akariworks/queue'
-import { createReserveMetrics } from '@akariworks/reserve'
+import { createReserveMetrics } from '@akariworks/reserve/worker'
 import { googleFreeBusy } from '@akariworks/reserve-calendar/google'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, stage, visits } from '../../contract/fixtures.js'
-import { createReserve } from './host.ts'
+import { catalog, clock, stage, visits } from '../../contract/fixtures.ts'
+import { createReserve } from '@akariworks/reserve'
 import { diagnostics, shareToken } from './integrations.ts'
 
 test('16 concurrent Google reads share only credential loading and start fresh later', async () => {
@@ -72,32 +70,6 @@ test('observer failures and unsubscription preserve metrics, booking and replay'
   assert.deepEqual(metrics.filter(([name]) => name === 'reserve.operations').map(([, outcome]) => outcome),
     ['success', 'replay', 'conflict'])
   assert.equal(store.inspect().claims.size, 1)
-})
-
-test('the keyed queue serializes per database object and recovers after rejection', async () => {
-  const queue = createKeyedQueue()
-  const db = {}
-  const gate = Promise.withResolvers()
-  const order = []
-  const first = queue.enqueue(db, async () => { await gate.promise; throw Error('rollback') })
-  const next = queue.enqueue(db, () => order.push('same database'))
-  await queue.enqueue({}, () => order.push('other database'))
-  assert.deepEqual(order, ['other database'])
-  gate.resolve()
-  await assert.rejects(first, /rollback/)
-  await next
-  assert.deepEqual(order, ['other database', 'same database'])
-  assert.equal(queue.hasPending(db), false)
-})
-
-test('a structured key cannot replace the persisted command intent byte-for-byte', async () => {
-  const store = memoryStorage(catalog())
-  const api = createReserve({ storage: () => store, clock }).forRequest({ scope: 'clinic', principal: 'customer' })
-  const plan = visits([stage])
-  await api.bookings.create({ key: 'buy', plan })
-  const [{ intent }] = store.inspect().commands.values()
-  assert.throws(() => hashKey(['customer', 'create', undefined, undefined, plan]), TypeError)
-  assert.notEqual(hashKey(JSON.parse(intent)), intent)
 })
 
 // Negative control. Joining by command key bypasses the second intent check.

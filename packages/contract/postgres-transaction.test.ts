@@ -1,7 +1,8 @@
+import { dayKeys } from '../postgres/queries.js'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Client, Pool, type PoolClient, type QueryResult } from 'pg'
-import { withPostgresTransaction } from '@akariworks/reserve-postgres'
+import { createPostgresStorage, withPostgresScope, withPostgresTransaction } from '@akariworks/reserve-postgres'
 
 type Response = Pick<QueryResult, 'command'> | void
 
@@ -176,3 +177,166 @@ for (const kind of ['read', 'write']) {
     assert.deepEqual(releases, [false])
   })
 }
+
+test('scoped SQL drains before rollback and closes admission immediately on host exit', async t => {
+  const started = Promise.withResolvers<void>()
+  const gate = Promise.withResolvers<void>()
+  const { pool, commands, releases } = fixture(t, async sql => {
+    if (sql === 'SELECT 1') {
+      started.resolve()
+      await gate.promise
+    }
+  })
+  let late!: () => Promise<unknown>
+  const outcome = withPostgresScope(pool, async scope => {
+    assert.equal('client' in scope, false)
+    const { query } = scope
+    late = () => query('SELECT 2')
+    void query('SELECT 1')
+  })
+  await started.promise
+  await new Promise(resolve => setImmediate(resolve))
+  try {
+    await assert.rejects(late(), { code: 'transaction_lost' })
+    assert.deepEqual(commands.slice(1), ['SELECT 1'])
+    assert.deepEqual(releases, [])
+  } finally {
+    gate.resolve()
+  }
+  assert.equal((await outcome).status, 'rolled_back')
+  await assert.rejects(late(), { code: 'transaction_lost' })
+  assert.deepEqual(commands.slice(1), ['SELECT 1', 'ROLLBACK'])
+  assert.deepEqual(releases, [false])
+})
+
+test('caught scoped SQL failure wins over subsequent errors and aborts storage access', async t => {
+  const { pool, commands } = fixture(t, sql => {
+    if (sql === 'SELECT bad') throw undefined
+  })
+  const outcome = await withPostgresScope(pool, async ({ query, storage }) => {
+    await query('SELECT bad').catch(() => {})
+    await assert.rejects(storage('demo').claim('one'), { code: 'transaction_lost' })
+    throw Error('secondary')
+  })
+  assert.deepEqual(outcome, { status: 'rolled_back', cause: undefined, cleanup: [] })
+  assert.deepEqual(commands.slice(1), ['SELECT bad', 'ROLLBACK'])
+})
+
+test('failed acquisition and BEGIN never enter the callback', async t => {
+  const cause = Error('cannot start')
+  const offline = new Pool()
+  t.mock.method(offline, 'connect', async () => { throw cause })
+  const { pool, releases } = fixture(t, () => { throw cause })
+  for (const candidate of [offline, pool]) {
+    const result = await withPostgresScope(candidate, async () => assert.fail('entered'))
+    assert.deepEqual(result, { status: 'not_started', cause, cleanup: [] })
+  }
+  assert.deepEqual(releases, [true])
+})
+
+test('failed rollback and release preserve the original falsy cause', async t => {
+  const rollback = Error('rollback')
+  const release = Error('release')
+  const { pool, client } = fixture(t, sql => {
+    if (sql === 'ROLLBACK') throw rollback
+  })
+  const close = t.mock.method(client, 'release', () => { throw release })
+  const result = await withPostgresScope(pool, async () => { throw null })
+  assert.deepEqual(result, {
+    status: 'unknown', cause: null,
+    cleanup: [{ phase: 'rollback', cause: rollback }, { phase: 'release', cause: release }],
+  })
+  assert.equal(close.mock.callCount(), 1)
+  assert.deepEqual(close.mock.calls[0].arguments, [true])
+})
+
+for (const end of ['COMMIT', 'ROLLBACK', 'lost']) {
+  test('release failure cannot replace the transaction result after ' + end, async t => {
+    const cause = Error('commit response lost')
+    const release = Error('release')
+    const { pool, client, commands } = fixture(t, sql => {
+      if (sql !== 'COMMIT') return
+      if (end === 'lost') throw cause
+      return { command: end }
+    })
+    t.mock.method(client, 'release', () => { throw release })
+    const result = await withPostgresScope(pool, async () => 'receipt')
+    assert.deepEqual(result.cleanup, [{ phase: 'release', cause: release }])
+    assert.deepEqual(commands.slice(1), ['COMMIT'])
+    if (end === 'COMMIT') {
+      assert.equal(result.status, 'committed')
+      assert.equal(result.value, 'receipt')
+    } else if (end === 'ROLLBACK') {
+      assert.equal(result.status, 'rolled_back')
+      assert.equal((result.cause as { code: string }).code, 'transaction_lost')
+    } else {
+      assert.equal(result.status, 'unknown')
+      assert.equal(result.cause, cause)
+    }
+  })
+}
+
+test('legacy checkout reports release failure separately from success and rejection', async t => {
+  const { pool, client } = fixture(t)
+  const warning = t.mock.method(process, 'emitWarning', () => {})
+  t.mock.method(client, 'release', () => { throw Error('private cleanup details') })
+  assert.equal(await withPostgresTransaction(pool, async () => 'saved'), 'saved')
+  const primary = Error('write')
+  await assert.rejects(withPostgresTransaction(pool, async () => { throw primary }), e => e === primary)
+  assert.equal(warning.mock.callCount(), 2)
+  assert.deepEqual(warning.mock.calls[0].arguments, [
+    'Reserve PostgreSQL client release failed', { code: 'RESERVE_RELEASE_FAILED' },
+  ])
+})
+
+test('retained scoped query cannot reach a client reused by the next checkout', async t => {
+  const { pool, commands } = fixture(t)
+  const first = await withPostgresScope(pool, async ({ query }) => query)
+  assert.equal(first.status, 'committed')
+  const next = await withPostgresScope(pool, async ({ query }) => {
+    await assert.rejects(first.value('SELECT old'), { code: 'transaction_lost' })
+    await query('SELECT current')
+  })
+  assert.equal(next.status, 'committed')
+  assert.deepEqual(commands.filter(sql => sql.startsWith('SELECT')), ['SELECT current'])
+})
+
+test('day locking belongs only to a dedicated native checkout', async t => {
+  const { pool } = fixture(t)
+  const scope = 'test'
+  assert.equal(createPostgresStorage(pool, { scope }).singleCreate, undefined)
+  const store = createPostgresStorage(pool, { scope, locking: 'resource-day' })
+  assert.ok(store.singleCreate)
+  assert.equal({ ...store }.singleCreate, undefined)
+  await store.transaction(async tx => assert.equal('lockCreation' in tx, false))
+  await withPostgresScope(pool, async host => assert.equal(host.storage(scope).singleCreate, undefined))
+  const stop = Error('stop')
+  let late: (() => Promise<unknown>) | undefined
+  await assert.rejects(store.singleCreate(async tx => {
+    const lock = tx.lockCreation
+    assert.ok(lock)
+    late = () => lock([])
+    throw stop
+  }), stop)
+  assert.ok(late)
+  await assert.rejects(late(), { code: 'transaction_lost' })
+  const wrapped = t.mock.method(store, 'transaction')
+  await assert.rejects(store.singleCreate(async tx => {
+    assert.equal(tx.lockCreation, undefined)
+    throw stop
+  }), stop)
+  assert.equal(wrapped.mock.callCount(), 1)
+})
+
+test('UTC lock keys count distinct buffered resource days and fall back above 64', () => {
+  const size = 86_400_000
+  const line = (resource: string, blockedStart: number, blockedEnd: number) =>
+    ({ resource, service: 'visit', blockedStart, blockedEnd })
+  const span = line('staff', 0, size * 64)
+  assert.equal(dayKeys([span, span])?.length, 64)
+  assert.equal(dayKeys([span, line('pool', 0, 1)]), undefined)
+  assert.deepEqual(dayKeys([line('staff', 0, size), line('pool', -1, 1)]),
+    ['["pool",-1]', '["pool",0]', '["staff",0]'])
+  assert.equal(dayKeys([line('staff', 1, 1)]), undefined)
+  assert.equal(dayKeys([line('staff', 0, Infinity)]), undefined)
+})
