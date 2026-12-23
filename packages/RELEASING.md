@@ -139,7 +139,7 @@ Rehearse the version change in a disposable checkout first. Check that the
 initial workspace versions match the previous stable release. After versioning,
 run `node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"`.
 
-Before merging the first 2.0 candidate, [rehearse the move from 1.10.0](./integration.md#rehearsing-a-move-from-1100)
+Before merging the first 2.0 candidate, [rehearse the move from 1.10.0](./integration.md#upgrade-to-reserve-20)
 on a copy of the host data. Check delivery recovery and rollback with the
 native or Payload procedure for each adapter in use.
 

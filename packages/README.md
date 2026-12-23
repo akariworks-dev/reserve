@@ -96,7 +96,7 @@ for behavior that declarations cannot describe.
 
 ## Check a PostgreSQL upgrade
 
-For an upgrade from 1.10.0, follow the [cutover and rollback rehearsal](./integration.md#rehearsing-a-move-from-1100).
+For an upgrade from 1.10.0, follow the [cutover and rollback rehearsal](./integration.md#upgrade-to-reserve-20).
 
 From `packages/`, build the workspace and point [the upgrade check](./contract/upgrade.js)
 at a separate trusted installation of a previous **2.0 build** with the same
