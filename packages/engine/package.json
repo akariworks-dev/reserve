@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve",
-  "version": "1.10.0",
+  "version": "2.0.0-rc.1",
   "type": "module",
   "engines": {
     "node": ">=26.13.1"
@@ -40,7 +40,7 @@
     "dist"
   ],
   "dependencies": {
-    "@akariworks/reserve-contracts": "1.10.0"
+    "@akariworks/reserve-contracts": "2.0.0-rc.1"
   },
   "description": "TypeScript engine for resource availability, slot holds and bookings.",
   "homepage": "https://akariworks.dev/reserve/",

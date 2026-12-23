@@ -1,0 +1,19 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "@akariworks/reserve-calendar": "1.10.0",
+    "@akariworks/reserve-contracts": "1.10.0",
+    "@akariworks/reserve": "1.10.0",
+    "@akariworks/reserve-payload": "1.10.0",
+    "@akariworks/reserve-webhooks": "1.10.0",
+    "@akariworks/reserve-postgres": "1.10.0",
+    "@akariworks/reserve-recurrence": "1.10.0",
+    "@akariworks/reserve-sdk": "1.10.0",
+    "@akariworks/reserve-testing": "1.10.0",
+    "@akariworks/reserve-waitlist": "1.10.0"
+  },
+  "changesets": [
+    "reserve-two"
+  ]
+}
