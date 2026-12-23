@@ -138,8 +138,14 @@ It restores both exact optional peers and starts RC numbering at 1.
 Rehearse the version change in a disposable checkout first. Check that the
 initial workspace versions match the previous stable release. After versioning,
 run `node tags.mjs "reserve-v$(node -p "require('./engine/package.json').version")"`.
-Run the [upgrade and rollback checks](./README.md#check-a-postgresql-upgrade)
-against an independent installation of the previous stable release before merging.
+
+Before merging the first 2.0 candidate, [rehearse the move from 1.10.0](./integration.md#rehearsing-a-move-from-1100)
+on a copy of the host data. Check delivery recovery and rollback with the
+native or Payload procedure for each adapter in use.
+
+For subsequent 2.0 candidates, run the [PostgreSQL and SDK checks](./README.md#check-a-postgresql-upgrade)
+against a separate installation of the previous 2.0 build with the same host API.
+
 RCs retain the stable install examples. Stable versioning updates the workspace
 package README version labels and install pins. Review the repository README, guides,
 changelog and site separately before announcing the release.
