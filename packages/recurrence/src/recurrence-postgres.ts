@@ -45,7 +45,7 @@ function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
         return rows[0]
       },
       async saveCreation(key, intent, result) {
-        await batch.flush()
+        await batch.flush(result)
         await client.query(`
           INSERT INTO reserve_series.creations (scope, principal, command_key, series_id, intent, receipt)
           VALUES ($1,$2,$3,$4,$5,$6)`, [scope, actor, key, result.seriesId, intent, result])
@@ -77,7 +77,7 @@ function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
         return rows[0]
       },
       async saveChange(seriesId, key, intent, result) {
-        await batch.flush()
+        await batch.flush(result)
         await client.query(`
           INSERT INTO reserve_series.changes (scope, series_id, command_key, intent, revision, receipt)
           VALUES ($1,$2,$3,$4,$5,$6)`, [scope, seriesId, key, intent, result.revision, result])

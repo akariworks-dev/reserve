@@ -54,7 +54,7 @@ export async function scheduleDeliveries(
     }
   }
   // Targets are sorted at startup so that all writers lock them in the same order.
-  if (targets.length > 1 && tx.appendDeliveries) {
+  if (tx.appendDeliveries) {
     const queues = targets.map(consumer => ({ consumer, lockKey: queueKey(consumer, claimId) }))
     return tx.appendDeliveries(claimId, queues, build)
   }

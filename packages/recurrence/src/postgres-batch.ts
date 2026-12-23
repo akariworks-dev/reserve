@@ -1,10 +1,11 @@
 import type { PostgresScope } from '@akariworks/reserve-postgres'
 import { ReservationError } from '@akariworks/reserve-contracts'
 import type {
-  Claim, CommandRecord, DeliveryState, ReservationEvent, Resource, Service, BookingStorage, BookingWriter,
+  Claim, CommandRecord, DeliveryJob, DeliveryState, ReservationEvent, Resource, Service, BookingStorage, BookingWriter,
 } from '@akariworks/reserve/storage'
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 
+import type { Edit } from './adapter.js'
 import { subset } from './catalog.js'
 
 // Writers may reuse only rows locked by this transaction.
@@ -16,6 +17,12 @@ export function postgresBatch(client: PostgresScope, scope: string) {
   const commands: { principal: string; key: string; body: CommandRecord }[] = []
   const events: ReservationEvent[] = []
   const deliveries: { key: string; body: DeliveryState }[] = []
+  const pending: {
+    claimId: string
+    consumer: string
+    lockKey: string
+    build: Parameters<NonNullable<BookingWriter['appendDeliveries']>>[2]
+  }[] = []
   let series: SeriesCreated | undefined
   let claims: Map<string, Claim> | undefined
 
@@ -72,7 +79,12 @@ export function postgresBatch(client: PostgresScope, scope: string) {
         },
         // Each series command touches each visit once. Leave the claim and
         // allocations live in SQL for later occupancy and owner quota checks.
-        // Command and queue locks remain held through the final insert.
+        // Each (claim, consumer) appears once. Defer only the outbox work
+        // until all visits have been validated, still inside the same checkout.
+        async appendDeliveries(claimId, queues, build) {
+          check()
+          for (const queue of queues) pending.push({ claimId, ...queue, build })
+        },
         async record(principal, key, body) { check(); commands.push({ principal, key, body }) },
         async enqueue(event) { check(); events.push(event) },
         async setDelivery(key, body) { check(); deliveries.push({ key, body }) },
@@ -85,12 +97,46 @@ export function postgresBatch(client: PostgresScope, scope: string) {
     })
   }
 
+  async function prepareDeliveries(result: SeriesCreated | Edit) {
+    if (!pending.length) return
+    // Keep the same keys and visit/consumer order as individual appends.
+    await client.query(`
+      SELECT pg_advisory_xact_lock(hashtextextended(
+        json_build_array('reserve_core.keys', $1::text, 'outbox'::text, q.key)::text, 0))
+      FROM unnest($2::text[]) WITH ORDINALITY AS q(key, n) ORDER BY q.n`,
+    [scope, pending.map(q => q.lockKey)])
+    // A worker can acknowledge a predecessor while the lock statement waits.
+    // Obtain a fresh READ COMMITTED snapshot before building any successor.
+    const { rows } = await client.query<{ head: DeliveryJob | null }>(`
+      SELECT (
+        SELECT body->'job' FROM reserve_core.deliveries
+        WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=q.consumer
+          AND body->'job'->>'claimId'=q.claim_id
+        ORDER BY (body->'job'->>'revision')::bigint LIMIT 1
+      ) AS head
+      FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS q(claim_id, consumer, n)
+      ORDER BY q.n`, [scope, pending.map(q => q.claimId), pending.map(q => q.consumer)])
+    if (rows.length !== pending.length) throw new ReservationError('inconsistent_outbox', 503)
+    for (const [i, { consumer, build }] of pending.entries()) {
+      try {
+        deliveries.push(build(consumer, rows[i].head ?? undefined))
+      } catch (error) {
+        if (error instanceof ReservationError && 'occurrences' in result) {
+          const slot = result.occurrences.find(row => row.receipt.id === pending[i].claimId)
+          if (slot) Object.assign(error, { occurrence: slot.index })
+        }
+        throw error
+      }
+    }
+  }
+
   return {
     busy: base.busy,
     store: { ...base, claim, transaction },
     setSeries(receipt: SeriesCreated) { series = receipt },
-    async flush() {
+    async flush(result: SeriesCreated | Edit) {
       if (!commands.length) return
+      await prepareDeliveries(result)
       await client.query(`
         WITH recorded AS (
           INSERT INTO reserve_core.commands (scope, principal, key, body)

@@ -287,8 +287,15 @@ function writer({ query, check, watch }: ReturnType<typeof guarded>, singleCreat
     },
   }
   // Only the original writer opts in. A spread wrapper may override setDelivery
-  // (notably the series journal) and must retain the per-row path.
+  // and must retain the per-row path.
   const appendDeliveries: NonNullable<Transaction['appendDeliveries']> = async (claimId, queues, build) => {
+    // Keep the direct queries for ordinary single-consumer writes.
+    if (queues.length === 1) {
+      const [{ consumer, lockKey }] = queues
+      await tx.lockKey('outbox', lockKey)
+      const { key, body } = build(consumer, await tx.queueHead(consumer, claimId))
+      return tx.setDelivery(key, body)
+    }
     // Preserve the engine's lock order and the exact single-consumer lock namespace.
     await query(`SELECT pg_advisory_xact_lock(hashtextextended(
       json_build_array('reserve_core.keys', $1::text, 'outbox'::text, q.key)::text, 0))

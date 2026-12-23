@@ -1,3 +1,4 @@
+import { waitForLock } from './postgres-lock.ts'
 import { installTestPostgres } from './postgres-setup.ts'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
@@ -5,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
-import { createPostgresStorage } from '@akariworks/reserve-postgres'
+import { createPostgresStorage, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { catalog, clock, stage, visits } from './fixtures.ts'
 import { createSeriesClient, ReserveApiError } from '@akariworks/reserve-sdk/series'
 import { previewAvailability } from '@akariworks/reserve-recurrence/preview'
@@ -273,7 +274,9 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
   await t.test('100 visits across Warsaw DST keep local time and create one event per visit', async () => {
     const { ctx, counts } = await setup()
     const timeZone = 'Europe/Warsaw'
-    const result = await createSeries({ ...ctx, timezone: timeZone }, {
+    let calls = 0
+    const observed = { ...ctx, timezone: timeZone, pool: afterQuery(() => { calls++ }) }
+    const result = await createSeries(observed, {
       ...input, rule: { ...rule, timeZone, count: 100 },
     })
     assert.equal(result.occurrences.length, 100)
@@ -281,6 +284,21 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.equal(result.occurrences[99].startTime, '2032-04-13T07:00:00.000Z')
     assert.equal(new Set(result.occurrences.map(row => row.receipt.id)).size, 100)
     assert.deepEqual(await counts(), [100, 200, 100, 100, 100, 1])
+    // Include transaction control. Locking and reading queues cost two calls per series.
+    const writes = { create: calls }
+    const move = await previewSeriesMove(observed, { seriesId: result.seriesId, shift: { time: '11:00' } })
+    calls = 0
+    await rescheduleSeries(observed, { ...move.command, key: 'move' })
+    writes.reschedule = calls
+    const cancel = await previewCancellation(observed, { seriesId: result.seriesId })
+    calls = 0
+    await cancelSeries(observed, { ...cancel.command, key: 'cancel' })
+    writes.cancel = calls
+    assert.deepEqual(await counts(), [100, 0, 300, 300, 300, 1])
+    for (const [operation, budget] of Object.entries({ create: 410, reschedule: 513, cancel: 412 })) {
+      assert.ok(writes[operation] <= budget, operation + ' used ' + writes[operation] + ' queries')
+    }
+    t.diagnostic('100-visit SQL calls ' + JSON.stringify(writes))
   })
 
   await t.test('move and cancel preserve original dates, excluded indices and replay receipts', async () => {
@@ -781,6 +799,58 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
       assert.deepEqual(await counts(), [3, 6, 4, 4, 4, 1])
     })
   }
+
+  await t.test('a series append reads the new queue head after waiting for an acknowledgment', async t => {
+    const { ctx } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, input)
+    const { command } = await previewCancellation(ctx, { seriesId })
+    const { id } = occurrences[1].receipt
+    const writer = new Pool({ connectionString: url, max: 1, idleTimeoutMillis: 0 })
+    t.after(() => writer.end())
+    const { rows: [{ pid: waiter }] } = await writer.query('SELECT pg_backend_pid() AS pid')
+    let pending
+    try {
+      await withPostgresTransaction(pool, async host => {
+        await host.storage(ctx.scope).transaction(async tx => {
+          await tx.lockKey('outbox', JSON.stringify(['calendar', id]))
+          const head = await tx.queueHead('calendar', id)
+          await tx.setDelivery(JSON.stringify([ctx.scope, head.eventId, 'calendar']),
+            { status: 'delivered', deliveredAt: clock() })
+        })
+        pending = cancelSeries({ ...ctx, pool: writer }, { ...command, key: 'cancel' })
+        await waitForLock(host.client, pending, { waiter, operation: 'series append', advisory: true })
+      })
+      await pending
+    } finally {
+      await pending?.catch(() => {})
+    }
+    await ctx.storage.transaction(async tx => {
+      const head = await tx.queueHead('calendar', id)
+      assert.equal(head.revision, 2)
+      assert.equal(head.dueAt, clock())
+      assert.equal((await tx.outboxStats('calendar', clock())).blocked, 2)
+    })
+  })
+
+  await t.test('an inconsistent queue rolls back every visit and identifies the original index', async () => {
+    const { ctx, counts } = await setup()
+    const { seriesId, occurrences } = await createSeries(ctx, {
+      ...input, rule: { ...rule, exclude: ['2032-01-06'] },
+    })
+    const { command } = await previewCancellation(ctx, { seriesId })
+    const before = await counts()
+    await ctx.storage.transaction(async tx => {
+      const head = await tx.queueHead('calendar', occurrences[1].receipt.id)
+      await tx.setDelivery(JSON.stringify([ctx.scope, head.eventId, 'calendar']),
+        { status: 'queued', job: { ...head, dueAt: null } })
+    })
+    await assert.rejects(cancelSeries(ctx, { ...command, key: 'cancel' }),
+      { code: 'inconsistent_outbox', status: 503, occurrence: 2 })
+    assert.deepEqual(await counts(), before)
+    const view = await getSeries(ctx, { seriesId })
+    assert.equal(view.revision, 1)
+    assert.ok(view.occurrences.every(row => row.booking.revision === 1))
+  })
 
   await t.test('batched receipts replay through the engine and two consumers drain in revision order', async () => {
     const { ctx, counts } = await setup()

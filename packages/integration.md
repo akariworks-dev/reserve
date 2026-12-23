@@ -1390,8 +1390,9 @@ and retire the legacy index during maintenance to avoid paying for both on write
 
 ### Optional adapter support for multiple consumers
 
-For two or more targets the engine uses `Transaction.appendDeliveries`
-when present. Existing adapters can keep the per-consumer implementation.
+The engine calls `Transaction.appendDeliveries` when present, including for a
+single target in 2.0. Custom adapters must accept a one-element queue list
+or omit the method and keep the per-consumer implementation.
 Acquire every supplied key in order in the same `outbox` namespace as
 `lockKey`. Hold locks through transaction completion. Read the queue heads
 after acquiring all locks so concurrent acknowledgments are visible.
