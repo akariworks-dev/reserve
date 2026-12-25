@@ -1,4 +1,5 @@
-import { DAY_MS } from './domain/units.js'
+import { intervalSummary } from './intervalSummary.js'
+import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import { slotStep } from './domain/time.js'
 import { summarizeDay, type DateCheck } from './searchSummary.js'
 import type { Verdict } from './domain/fixedAvailability.js'
@@ -113,15 +114,16 @@ export async function search(
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])
   const base = { id: 'visit', serviceId, guestCount, ...(durationMinutes === undefined ? {} : { durationMinutes }) }
-  const { service, slots, step } = rangeService(services.get(serviceId), base, options)
+  const { service, slots, step, minimumDurationMs } = rangeService(services.get(serviceId), base, options)
   const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
   const snapshot = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
   const earliest = rangeCutoff(snapshot, options, notBefore)
   const preferShared = projection === 'summary' && service.durationType === 'fixed' &&
     groups.length > 1 && service.requiredResources.length > 0
+  const gridMinutes = slotStep(durationMinutes ?? service.duration, options.slotStepMinutes)
   const denseUtc = options.timezone === 'UTC' && service.durationType === 'fixed' &&
-    slotStep(durationMinutes ?? service.duration, options.slotStepMinutes) <= 5
+    gridMinutes <= 5
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
@@ -152,7 +154,10 @@ export async function search(
     }
     const sameDay = matchesDay(date, options.timezone)
     if (projection === 'summary') {
-      result.push(summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work, denseUtc, sameDay))
+      const summary = denseUtc
+        ? intervalSummary(date, snapshot, selectionsByGroup, earliest, service, guestCount, minimumDurationMs, gridMinutes * MINUTE_MS)
+        : undefined
+      result.push(summary ?? summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work, denseUtc, sameDay))
       continue
     }
     const offers: Offer[] = []

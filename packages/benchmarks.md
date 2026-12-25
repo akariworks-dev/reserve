@@ -262,15 +262,15 @@ steps compete for the same resources.
 
 ## Search eligibility
 
-Compare `candidates` with `evaluations` as staff eligibility shrinks. If
-unqualified teams still generate slots, check selection rules. If work grows
-with team count during a shared outage, check whether the blocked resource
-is mandatory for every team.
+For fixed UTC summaries with a step of at most five minutes and one identical
+shift across eligible teams, the engine can combine capacity intervals directly.
+Both `candidates` and `evaluations` count individual starts, so zero is expected
+even on a fully open day. Compare latency as well as result counts. Different
+shifts, booking policies and plan definitions still use individual checks.
 
-In `npm run benchmark:search`, the same one-hour block on 100 individual
-calendars leaves 60 starts to retry per team after the first. Expect 44,527
-candidate visits over seven days. A block on the shared pool settles those
-starts immediately (2,947 visits). Both should report 361 starts per day.
+In `npm run benchmark:search`, blocking the first hour on every staff calendar
+or on the shared pool should leave 361 starts per day. A full pool outage
+should leave none. Neither workload should generate individual candidates.
 
 The manual calendar workload compares short scans and repeated date lookups
 across ten staff with 365 shifts each. Compare seven and eight days around

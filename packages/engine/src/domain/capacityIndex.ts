@@ -81,7 +81,7 @@ function indexedBlocks(index: CapacityIndex, levels: Values, wide: boolean) {
 
 export function indexedPeak(times: Values, levels: Values) {
   let index: CapacityIndex = { kind: 'scan', scanned: 0 }
-  return (start: number, end: number): number => {
+  function peakIn(start: number, end: number): number {
     if (!(start < end)) return 0
     const first = upperBound(times, start)
     let peak = levels[first - 1] ?? 0
@@ -108,4 +108,11 @@ export function indexedPeak(times: Values, levels: Values) {
     if (index.kind === 'scan') index.scanned += i - first
     return peak
   }
+
+  function overloads(start: number, end: number, limit: number, visit: (a: number, b: number) => void) {
+    for (let i = Math.max(0, upperBound(times, start) - 1); i < times.length && times[i] < end; i++) {
+      if (levels[i] > limit) visit(Math.max(start, times[i]), Math.min(end, times[i + 1] ?? end))
+    }
+  }
+  return Object.assign(peakIn, { overloads })
 }

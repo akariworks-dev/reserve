@@ -209,7 +209,16 @@ export function decision(
     return policyIssue(allocations, plan.steps)
   }
   const createPartialCapacity = () => partialCapacity(resources, profiles)
-  return { day, conflict, evaluate, prepareFixed, allocate, eligibleGroup, createPartialCapacity }
+  function overloads(key: string, guests: number, start: number, end: number, visit: (a: number, b: number) => void) {
+    const profile = profiles.get(key)
+    if (!profile) return
+    const resource = resources.get(key)!
+    profile.overloads(start, end, resource.quantity - unitsFor(resource.capacityMode, guests), visit)
+  }
+  return {
+    day, conflict, evaluate, prepareFixed, allocate, eligibleGroup, createPartialCapacity,
+    overloads: hasPolicies || ownerLimitReached || options.definition ? undefined : overloads,
+  }
 }
 
 export function seriesChecks(checks: ReturnType<typeof decision>) {

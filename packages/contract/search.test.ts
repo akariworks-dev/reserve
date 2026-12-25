@@ -301,3 +301,49 @@ test('summary retries only unresolved starts and resets the grid when hours chan
   ])
   assert.deepEqual(counts, [8 + 2 + 1 + 2, 8 + 2 + 2 + 8])
 })
+
+test('dense common shifts match offers across capacity changes, buffers and partial grid words', async () => {
+  const seed = catalog()
+  Object.assign(seed.services[0], {
+    durationOverride: { min: 10, max: 60 }, bufferTimeBefore: 3, bufferTimeAfter: 7,
+  })
+  Object.assign(seed.resources[2], { capacityMode: 'per-guest', quantity: 3 })
+  const store = memoryStorage(seed)
+  const base = Date.parse(query.range.from + 'T09:00Z')
+  const at = (minute: number) => base + minute * 60_000
+  const block = (resource: string, start: number, end: number) =>
+    ({ resource, blockedStart: at(start), blockedEnd: at(end), units: 1 })
+  store.busy = async () => [
+    block('pool', -60, 480), block('pool', 60, 90), block('pool', 90, 110),
+    block('staff0', 0, 29), block('staff1', 0, 40),
+    block('staff0', 150, 260), block('staff1', 200, 320),
+    { ...block('pool', 450, 470), blockedEnd: at(470) + 1 },
+  ]
+  for (const slotStepMinutes of [1, 2, 3, 4, 5]) {
+    const { availability } = createReservationEngine({
+      storage: store, actor: 'customer', timezone: 'UTC', clock, allowDurationOverride: true,
+      settings: { slotStepMinutes },
+    })
+    for (const cutoff of [at(0) + 1, at(32), at(440), at(470), at(470) + 1]) {
+      const input = { ...query, guestCount: 2, durationMinutes: 10, notBefore: new Date(cutoff).toISOString() }
+      const starts = new Set((await availability.search(input)).map(offer => offer.startTime))
+      if (cutoff === at(32) && slotStepMinutes === 1) assert.ok(starts.has(new Date(at(32)).toISOString()))
+      assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [{
+        date: query.range.from, slotCount: starts.size, firstAvailableAt: starts.values().next().value ?? null,
+      }])
+    }
+  }
+})
+
+test('dense summaries still invoke time-dependent policies for each start', async () => {
+  const { availability } = createReservationEngine({
+    storage: memoryStorage(catalog()), actor: 'customer', timezone: 'UTC', clock,
+    settings: { slotStepMinutes: 1 },
+    policies: { booking: [{
+      code: 'noon', allows: ({ steps }) => steps[0].startTime.slice(11, 16) === '12:00',
+    }] },
+  })
+  assert.deepEqual(await availability.search({ ...query, projection: 'summary' }), [
+    { date: query.range.from, slotCount: 1, firstAvailableAt: query.range.from + 'T12:00:00.000Z' },
+  ])
+})
