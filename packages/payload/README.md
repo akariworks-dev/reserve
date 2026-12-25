@@ -13,6 +13,17 @@ headers when wrapping requests. Unsupported types return 415 and unreadable
 JSON returns 400 `invalid_json`. A joined transaction propagates failures
 to the host for rollback. See the [integration guide](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#how-operations-run).
 
+## Availability reads
+
+Prefer `indexed` for calendars that query a few resources across many bookings.
+With `embedded`, a lookup can load every overlapping claim in the scope even
+when none of the requested resources are busy.
+
+Reserve reads occupancy directly through Drizzle on standard PostgreSQL and
+SQLite collections. Collection hooks, field read hooks and extra fields keep
+the read on the Payload Local API. Benchmark with your host configuration
+if you extend the private collections.
+
 ## Recurring bookings
 
 Install the matching version of `@akariworks/reserve-recurrence` alongside this adapter. Replace the existing plugin registration with a single call to `reservationSeriesPlugin`. The standard plugin continues to expose only the original 13 endpoints.

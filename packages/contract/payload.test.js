@@ -366,13 +366,15 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     const read = (now, exclude) => store.busy(['staff0'], at, at + 7200000, now, exclude)
     const docs = async () => (await find.mock.calls.at(-1).result).docs.length
     assert.equal((await read(at - 1)).length, 2)
-    assert.equal(await docs(), 2)
     const active = await read(at)
     assert.equal(active.length, 1)
     assert.equal(active[0].expiresAt, null)
-    assert.equal(await docs(), 1)
+    assert.equal(find.mock.callCount(), 0)
     assert.deepEqual(await read(at + 1, permanent.id), [])
     assert.deepEqual(await read(at - 1, new Set([pending.id])), active)
+    const many = new Set(Array.from({ length: 100 }, (_, i) => String(i)))
+    many.add(pending.id)
+    assert.deepEqual(await read(at - 1, many), active)
 
     const { hooks } = payload.collections['reserve-allocations'].config
     const original = hooks.afterRead
@@ -387,6 +389,8 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     assert.deepEqual(await read(at), active)
     assert.equal(calls, 2)
     assert.equal(await docs(), 2)
+    hooks.afterRead = [({ doc }) => ({ ...doc, expires: null })]
+    assert.equal((await read(at)).length, 2)
   })
   await t.test('indexed writes stop if the request loses its session between inserts', async t => {
     const storage = createPayloadStorage(payload, { scope: randomUUID(), layout: 'indexed' })
@@ -519,14 +523,23 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       const find = t.mock.method(payload, 'find')
       const expected = await read()
       const selection = () => find.mock.calls.at(-1).arguments[0].select
-      assert.deepEqual(selection(), layout === 'embedded' ? { body: true } : {
-        claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
-      })
+      assert.equal(find.mock.callCount(), 0)
+      assert.deepEqual(await read(new Set()), expected)
+      assert.deepEqual(await read(new Set([id])), [])
+      assert.deepEqual(await store.busy([], start, start + 1, clock()), [])
       assert.equal(expected.length, 1)
       assert.deepEqual(await read(id), [])
 
       const indexed = layout === 'indexed'
       const { config } = payload.collections[indexed ? 'reserve-allocations' : 'reserve-claims']
+      config.fields.push({ name: 'hostField', type: 'text' })
+      try {
+        assert.deepEqual(await read(), expected)
+        assert.equal(find.mock.callCount(), 1)
+        assert.equal(selection(), undefined)
+      } finally {
+        config.fields.pop()
+      }
       const original = config.hooks.afterRead
       const field = config.flattenedFields.find(f => f.name === 'scope')
       const hooks = field.hooks
@@ -670,6 +683,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
         await killTransaction(req)
       }
       await assert.rejects(joined.claim(receipt.id), { code: 'transaction_lost' })
+      await assert.rejects(joined.busy(['staff0'], 0, 100, clock()), { code: 'transaction_lost' })
       assert.equal(await storage.claim(receipt.id), undefined)
       assert.equal(await storage.transaction(tx => tx.command('1', request.key)), undefined)
       for (const collection of ['reserve-events', 'reserve-allocations']) {

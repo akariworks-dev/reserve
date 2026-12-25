@@ -31,17 +31,15 @@ export async function profileReads(
 ) {
   const db = payload.db
   const pool = (db as typeof db & { pool: Pool }).pool
-  const localFind = payload.find, dbFind = db.find, query = pool.query
-  const total = [], driver = [], database = [], local = [], mapping = []
-  const calls: { layer: string; ms: number }[] = []
+  const query = pool.query
+  const total = [], driver = [], mapping = []
+  const calls: number[] = []
   let statement: QueryArrayConfig | undefined
   const expected = await read()
   assert.equal(expected.length, count)
   try {
-    payload.find = timed(localFind, ms => calls.push({ layer: 'local', ms }))
-    db.find = timed(dbFind, ms => calls.push({ layer: 'db', ms }))
     pool.query = timed(query, (ms, [config, values]) => {
-      calls.push({ layer: 'pg', ms })
+      calls.push(ms)
       const sql = config as QueryArrayConfig
       assert.equal(sql.rowMode, 'array')
       assert.match(sql.text, /^\s*select\b/i)
@@ -54,27 +52,21 @@ export async function profileReads(
       const start = performance.now()
       const result = await read()
       const ms = performance.now() - start
-      assert.deepEqual(calls.map(c => c.layer), ['pg', 'db', 'local'])
+      assert.equal(calls.length, 1)
       assert.deepEqual(result, expected)
       if (i < 0) continue
-      const [pg, dbCall, api] = calls
       total.push(ms)
-      driver.push(pg.ms)
-      database.push(dbCall.ms - pg.ms)
-      local.push(api.ms - dbCall.ms)
-      mapping.push(ms - api.ms)
+      driver.push(calls[0])
+      mapping.push(ms - calls[0])
     }
   } finally {
-    payload.find = localFind
-    db.find = dbFind
     pool.query = query
   }
   assert(statement)
   const replay = await profileSQL(pool, statement, count)
   console.log('RESERVE_READS', JSON.stringify({
     layout, count, samples, busyMs: summary(total), poolMs: summary(driver),
-    databaseOutsidePoolMs: summary(database), localOutsideDatabaseMs: summary(local),
-    reserveOutsideLocalMs: summary(mapping), ...replay,
+    outsidePoolMs: summary(mapping), ...replay,
   }))
 }
 

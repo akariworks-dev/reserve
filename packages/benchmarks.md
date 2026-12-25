@@ -135,19 +135,32 @@ index pending a representative date distribution and write-cost measurements.
 
 ### Shared pool cross-check
 
-On a fresh database on the same host, `npm run benchmark:planning:postgres`
-returned identical offers and planner counters across adapters. This separate
-30-day workload uses 2,000 shared-pool allocations, two parallel steps and
-100 offers per call. Each adapter ran four warm-ups and 40 sequential samples.
+Payload 4.0.0-beta.15 on local PostgreSQL 19, Node 26.13.1, four CPUs and
+container overlay storage. The RC comparison alternated the adapter from
+`4478ed1` with direct Drizzle reads on the same 2,000 shared-pool allocations.
+Each operation ran five warm-ups and 40 timed calls per adapter. Standalone
+occupancy rows and all 100 ordered offers for two parallel steps over 30 days
+matched. Times are milliseconds. Compare within this run only.
 
-| Adapter | findPlans p50 ms | findPlans p95 ms | busy p50 ms | busy p95 ms |
-| --- | ---: | ---: | ---: | ---: |
-| Native | 15.78 | 32.59 | 6.73 | 12.25 |
-| Payload indexed | 59.26 | 67.29 | 48.52 | 56.64 |
-| Payload embedded | 83.55 | 114.44 | 67.54 | 91.84 |
+| Layout | Operation | Local API p50 / p95 | Direct p50 / p95 |
+| --- | --- | ---: | ---: |
+| Indexed | busy | 112.63 / 192.96 | 10.75 / 24.77 |
+| Indexed | findPlans | 101.77 / 142.30 | 25.02 / 53.05 |
+| Embedded | busy | 107.09 / 157.79 | 17.20 / 32.62 |
+| Embedded | findPlans | 115.11 / 229.16 | 32.86 / 72.81 |
 
-Profile Payload's busy read first. Its timing includes fetching and decoding
-rows. The benchmark cannot isolate SQL execution from adapter overhead.
+For a selective historical lookup, also check the query plan. On a temporary
+one-million-row PostgreSQL table, an extra `(scope, resource_ref, high, low)`
+index reduced median SQL time for a day midway through the data from 123.49
+to 1.02 ms. Near the end PostgreSQL still chose the existing high index.
+The extra index used 47 MiB and a 5,000-row insert rose from 100 to 116 ms.
+Measure the read/write mix before adding an index to a host migration.
+
+To separate driver time
+from the rest of `busy()`, run `npm run benchmark:planning:postgres -- --profile`.
+The SQL replay measures execution separately from fetching rows. For an
+alternating comparison, pass `-- --payload /absolute/path/to/baseline/index.js`
+instead. Both adapters must resolve the same Payload and Reserve dependencies.
 
 ## Dense planning
 

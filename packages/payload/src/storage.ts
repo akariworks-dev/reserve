@@ -1,5 +1,5 @@
 import { ValidationError, type Payload, type PayloadRequest, type Where } from 'payload'
-import type { Busy, Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
+import type { Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
   Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
 import { indexesCapacity } from '@akariworks/reserve/storage'
 import type { Options } from './index.js'
@@ -9,6 +9,8 @@ import { type Guard, session, transactions } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { ReservationError } from '@akariworks/reserve'
 
+import { collectionTable, drizzle } from './sql.js'
+import { occupancy, hasHooks } from './occupancy.js'
 import { collectionNames } from './collections.js'
 import { createAdmin, validateCatalog } from '@akariworks/reserve/admin'
 
@@ -23,23 +25,11 @@ type Writer = Transaction & {
 }
 type Doc<T> = { id: string | number; body: T }
 type CatalogDoc<K extends keyof Catalog> = Doc<Catalog[K][number]> & { ref: string; layout: Layout }
-type Allocation = { claimRef: string; resourceRef: string; low: number; high: number; units: number; expires?: number | null }
 type WaitlistRow = NonNullable<Awaited<ReturnType<WaitlistRows['one']>>>
 type SeriesRow = NonNullable<Awaited<ReturnType<SeriesRows['find']>>>
 
 const identity = (...parts: (string | number)[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 const equals = (value: string) => ({ equals: value })
-
-function collectionTable(db: Payload['db'], slug: string) {
-  const key = slug.replaceAll('-', '_')
-  return db.tables[db.tableNameMap.get(key) ?? key]
-}
-
-function drizzle(db: Payload['db']) {
-  if (db.name === 'sqlite') return import('@payloadcms/db-sqlite/drizzle')
-  if (db.name === 'postgres') return import('@payloadcms/db-postgres/drizzle')
-  throw new ReservationError('catalog_lock_unavailable', 503)
-}
 
 // Read the actual locked version on the request connection. A preceding
 // Local API lookup could go stale while waiting for a concurrent editor.
@@ -64,27 +54,13 @@ async function lockCatalogRows<K extends keyof Catalog>(payload: Payload, req: R
   return locked
 }
 
-type Collection = Payload['collections'][string]['config']
-const hasHooks = (config: Collection) => Object.values(config.hooks ?? {}).some(list => list?.length)
-
-// Local API hooks can inspect sibling fields. Keep their original document
-// and query shape, including when a host adds nested or rich text fields.
-function occupancySelect(config: Collection, fields: Record<string, true>) {
-  if (('select' in config && config.select) || hasHooks(config) || config.fields.some(field =>
-    ('hooks' in field && field.hooks?.afterRead?.length) || 'fields' in field || 'tabs' in field || 'blocks' in field || field.type === 'richText'
-  )) return
-  return fields
-}
-
 function context(payload: Payload, scope: string, req: Request, layout: Layout,
   names: ReturnType<typeof collectionNames>, expected: TransactionID, checked: Guard): Writer {
   const local = { overrideAccess: true, depth: 0, req }
-  async function find<Row>(collection: string, filters: Where, fields?: Record<string, true>, projectedFilters?: Where) {
-    const select = fields && occupancySelect(payload.collections[collection].config, fields)
+  async function find<Row>(collection: string, filters: Where) {
     const { docs } = await payload.find({
       ...local, collection, pagination: false, limit: 0,
-      where: { scope: equals(scope), ...filters, ...(select && projectedFilters) },
-      ...(select && { select }),
+      where: { scope: equals(scope), ...filters },
     })
     // Dynamic prefixed slugs have no generated host collection type.
     return docs as Row[]
@@ -164,36 +140,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     const where = and(eq(table.scope, scope), eq(table.consumerRef, identity(consumer)))
     return { sql, tx, table, status, where, and }
   }
-  // The series journal excludes a set of claims. Ordinary readers exclude one.
-  async function busy(ids: string[], from: number, to: number, now: number, exclude?: string | Set<string>) {
-    const excluded = (id: string) => exclude instanceof Set ? exclude.has(id) : id === exclude
-    const overlaps = { low: { less_than: to }, high: { greater_than: from } }
-    if (layout === 'embedded') {
-      const claims = await find<Doc<Claim>>(names.claims, overlaps, { body: true })
-      const requested = new Set(ids)
-      const result: Busy[] = []
-      for (const { body } of claims) {
-        if (excluded(body.id) || !indexesCapacity(body) ||
-          !(body.expiresAt === null || body.expiresAt > now)) continue
-        for (const { resource, blockedStart, blockedEnd, units } of body.lines) {
-          if (requested.has(resource) && blockedStart < to && blockedEnd > from) {
-            result.push({ resource, blockedStart, blockedEnd, units, expiresAt: body.expiresAt })
-          }
-        }
-      }
-      return result
-    }
-    const rows = await find<Allocation>(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {
-      claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
-    }, {
-      or: [{ expires: { exists: false } }, { expires: { greater_than: now } }],
-    })
-    // Full-document hooks still see every overlap and can change expiry.
-    return rows.values()
-      .filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
-      .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
-      .toArray()
-  }
+  const busy = occupancy(payload, scope, layout, names, req, expected, find)
   const getClaim = (id: string) => one<Doc<Claim>>(names.claims, identity(scope, id))
   return {
     services: ids => catalog('services', ids),
