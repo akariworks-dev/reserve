@@ -403,3 +403,37 @@ test('busy single-shift summaries switch at four remaining starts after the cuto
   }), [{ date, slotCount: 3, firstAvailableAt: at('15:00') }])
   assert.deepEqual(counts, [0, 3, 0])
 })
+
+test('first, days and resources skip blocked shifts and recheck earlier pools after a jump', async () => {
+  const seed = catalog()
+  Object.assign(seed.services[0], { bufferTimeBefore: 5, bufferTimeAfter: 10 })
+  const store = memoryStorage(seed)
+  const date = '2032-01-06'
+  const at = (time: string) => Date.parse(date + 'T' + time + 'Z')
+  store.busy = async () => [
+    { resource: 'pool', units: 1, blockedStart: at('00:00') - 86400000, blockedEnd: at('00:00') },
+    ...['staff0', 'staff1'].map(resource => ({
+      resource, units: 1, blockedStart: at('09:00'), blockedEnd: at('10:10') + 1,
+    })),
+    { resource: 'pool', units: 1, blockedStart: at('10:30'), blockedEnd: at('12:10') },
+    { resource: 'staff1', units: 1, blockedStart: at('13:25'), blockedEnd: at('17:00') },
+  ]
+  const counts: number[] = []
+  const { availability } = createReservationEngine({
+    storage: store, actor: 'customer', timezone: 'UTC', clock, settings: { slotStepMinutes: 15 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query) counts.push(event.query.evaluations)
+    },
+  })
+  const input = {
+    ...query, resources: { anyOf: ['staff1', 'staff0'] },
+    range: { from: query.range.from, to: '2032-01-07' },
+  }
+  const slots = await availability.search(input)
+  assert.equal(slots[0].startTime, new Date(at('12:15')).toISOString())
+  assert.deepEqual(slots[0].resources, ['staff1'])
+  assert.deepEqual(await availability.search({ ...input, projection: 'first' }), slots.slice(0, 1))
+  assert.deepEqual(await availability.search({ ...input, projection: 'days' }), [{ date }])
+  assert.deepEqual(await availability.search({ ...input, projection: 'resources' }), slots.slice(0, 2))
+  assert.deepEqual(counts.slice(1), [1, 1, 2])
+})

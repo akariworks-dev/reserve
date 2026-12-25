@@ -209,7 +209,7 @@ export function decision(
     return policyIssue(allocations, plan.steps)
   }
   const createPartialCapacity = () => partialCapacity(resources, profiles)
-  function overloads(key: string, guests: number, start: number, end: number, visit: (a: number, b: number) => void) {
+  function overloads(key: string, guests: number, start: number, end: number, visit: (a: number, b: number) => boolean | void) {
     const profile = profiles.get(key)
     if (!profile) return
     const resource = resources.get(key)!

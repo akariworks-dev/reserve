@@ -51,6 +51,8 @@ export function slotStep(duration: number, stepMinutes?: number) {
   return stepMinutes ?? Math.min(duration, 15)
 }
 
+export type Seek = (start: number, limit: number) => number
+
 /** A full-day service has one candidate per shift. Flexible offers advertise the minimum. */
 export function* candidates(
   ranges: TimeWindow[],
@@ -59,6 +61,7 @@ export function* candidates(
   timeZone: string,
   stepMinutes?: number,
   earliest = -Infinity,
+  seek?: Seek,
 ) {
   const stepMs = slotStep(duration, stepMinutes) * MINUTE_MS
   const durationMs = duration * MINUTE_MS
@@ -77,6 +80,7 @@ export function* candidates(
     }
     // Advance on the elapsed-time grid, including across a repeated wall hour.
     if (start < earliest) start += Math.ceil((earliest - start) / stepMs) * stepMs
+    if (seek && start + durationMs + stepMs <= limit) start = seek(start, limit)
     for (; start + durationMs <= limit; start += stepMs) {
       yield { start, end: start + durationMs }
     }

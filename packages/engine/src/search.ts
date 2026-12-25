@@ -1,3 +1,4 @@
+import { capacitySeek } from './seek.js'
 import { intervalSummary } from './intervalSummary.js'
 import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import { slotStep } from './domain/time.js'
@@ -128,6 +129,10 @@ export async function search(
         step: gridMinutes * MINUTE_MS, timezone: options.timezone,
       }
     : undefined
+  const seek = projection !== 'slots' && projection !== 'summary' && service.durationType === 'fixed' &&
+    snapshot.hasOccupancy && snapshot.overloads
+    ? capacitySeek(snapshot.overloads, service, guestCount, minimumDurationMs, gridMinutes * MINUTE_MS)
+    : undefined
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
@@ -147,7 +152,8 @@ export async function search(
       }
       return fixed(slot)
     }
-    selectionsByGroup.push({ selection, keys, evaluateSlot, planSlot })
+    const seekSlot = seek?.(keys)
+    selectionsByGroup.push({ selection, keys, evaluateSlot, planSlot, seekSlot })
   }
   const result: (Offer | DaySummary | { date: string })[] = []
   const found = new Set()
@@ -167,14 +173,14 @@ export async function search(
     const sameDay = matchesDay(date, options.timezone)
     const offers: Offer[] = []
     let first = Infinity
-    for (const { selection, keys, evaluateSlot, planSlot } of selectionsByGroup) {
+    for (const { selection, keys, evaluateSlot, planSlot, seekSlot } of selectionsByGroup) {
       if (projection === 'first' && first <= earliest) break
       if (projection === 'resources' && found.has(selection)) continue
       const ranges = commonHours(snapshot, keys, date)
       // A schedule-free pool adds no constraints. A completely unscheduled
       // resource has no advertised hours.
       if (!ranges.length || (projection === 'first' && ranges[0].start >= first)) continue
-      for (const slot of slots(ranges, earliest)) {
+      for (const slot of slots(ranges, earliest, seekSlot)) {
         work.candidates++
         const time = slot.start
         if (projection === 'first' && time >= first) break

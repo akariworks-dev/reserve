@@ -1,7 +1,7 @@
 import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import type { Claim } from './lifecycle.js'
 import { durationFor, type Service, type TimeWindow } from './plan.js'
-import { candidates, firstBookableMs } from './domain/time.js'
+import { candidates, firstBookableMs, type Seek } from './domain/time.js'
 import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
 import { selectionDenial } from './policies.js'
@@ -46,8 +46,8 @@ export function rangeService(
     service,
     // A full-day end depends on the local date and shift, not the catalog duration.
     minimumDurationMs: durationType === 'full-day' ? 0 : duration * MINUTE_MS,
-    slots: (ranges: TimeWindow[], earliest: number) =>
-      candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
+    slots: (ranges: TimeWindow[], earliest: number, seek?: Seek) =>
+      candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest, seek),
     step: (resourceIds: string[], { start, end }: TimeWindow): NormalizedStep => ({
       ...base, resourceIds, startTime: new Date(start).toISOString(),
       ...(durationType === 'full-day' ? {} : { endTime: new Date(end).toISOString() }),

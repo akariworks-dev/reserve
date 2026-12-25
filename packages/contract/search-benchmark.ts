@@ -71,6 +71,20 @@ for (const [resource, hours] of [['pool', 1], ['pool', 8], ['staff', 1]] as cons
     assert.equal(candidates, 0)
   }
   console.log({ resource, hours, candidates, medianMs: samples.slice(1).sort((a, b) => a - b)[2] })
+  for (const projection of ['first', 'days', 'resources'] as const) {
+    samples.length = 0
+    for (let run = 0; run < 6; run++) {
+      const rows = await availability.search({
+        serviceId: 'visit', projection,
+        resources: { anyOf: Array.from({ length: 100 }, (_, i) => 'staff' + i) },
+        range: { from: '2032-01-05', to: '2032-01-12' },
+      })
+      const expected = { first: 1, days: 7, resources: 100 }
+      assert.equal(rows.length, hours === 8 ? 0 : expected[projection])
+      assert.ok(candidates <= (hours === 8 ? 0 : 100))
+    }
+    console.log({ resource, hours, projection, candidates, medianMs: samples.slice(1).sort((a, b) => a - b)[2] })
+  }
 }
 
 // Compare short scans with repeated lookups against a year of manual shifts.

@@ -109,9 +109,9 @@ export function indexedPeak(times: Values, levels: Values) {
     return peak
   }
 
-  function overloads(start: number, end: number, limit: number, visit: (a: number, b: number) => void) {
+  function overloads(start: number, end: number, limit: number, visit: (a: number, b: number) => boolean | void) {
     for (let i = Math.max(0, upperBound(times, start) - 1); i < times.length && times[i] < end; i++) {
-      if (levels[i] > limit) visit(Math.max(start, times[i]), Math.min(end, times[i + 1] ?? end))
+      if (levels[i] > limit && visit(Math.max(start, times[i]), Math.min(end, times[i + 1] ?? end)) === false) break
     }
   }
   return Object.assign(peakIn, { overloads })

@@ -275,6 +275,11 @@ In `npm run benchmark:search`, blocking the first hour on every staff calendar
 or on the shared pool should leave 361 starts per day. A full pool outage
 should leave none. Neither workload should generate individual candidates.
 
+For `first`, `days` and `resources`, compare a blocked opening hour with a
+full outage. The former should jump to the first possible grid start. The
+latter should emit no candidates. Counts exclude starts skipped by capacity
+intervals. Compare elapsed time too, since reading those intervals costs work.
+
 The manual calendar workload compares short scans and repeated date lookups
 across ten staff with 365 shifts each. Compare seven and eight days around
 the index threshold, then 30 and 90 days for the amortized cost. Include
