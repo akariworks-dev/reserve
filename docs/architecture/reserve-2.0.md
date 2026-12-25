@@ -100,6 +100,28 @@ journal identity, replay or discover locks, reload facts, decide, replace
 the claim and allocations, record the receipt, append the event and enqueue
 deliveries. A failure at any persistence step aborts all steps.
 
+### Availability and planning
+
+Within `packages/engine/src`, `ranges.ts` prepares the common grid and
+snapshot. For fixed services, `domain/fixedAvailability.ts` distinguishes a
+mandatory pool conflict from a rejection specific to one alternative.
+Only `searchSummary.ts` reuses that conflict across alternatives, for one
+local day in one query. A policy veto always leaves other alternatives open.
+
+`planner.ts` resolves the catalog and request. `planningWindows.ts` intersects
+inclusive start bounds from the request and offering. `candidateIndex.ts`
+streams the first step and keeps later candidates for backtracking.
+`planJoin.ts` passes one window per step in expansion order to `decision.ts`.
+An empty intersection can retry the deeper of its two parents. A rejected
+combination must leave every earlier choice available for reconsideration.
+
+Occupancy uses half-open intervals. `domain/capacity.ts` combines simultaneous
+arrivals and departures. `domain/capacityIndex.ts` starts with direct scans,
+then indexes complete blocks and builds a tree for repeated wide queries.
+The index belongs to the snapshot. See the [benchmark guide](../../packages/benchmarks.md)
+for workloads and the tests in `packages/contract/planning-equivalence.test.ts`
+for comparison against exhaustive exact checks.
+
 ## 6. Adapter boundaries
 
 **Implemented for bookings.** `BookingWriter` extends the reader and

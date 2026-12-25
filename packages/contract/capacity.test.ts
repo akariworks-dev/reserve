@@ -98,3 +98,39 @@ test('wide reads and later narrow reads preserve half-open peaks across uneven t
     }
   }
 })
+
+test('indexed queries include peaks in the first, interior and last complete blocks', () => {
+  for (const maximum of [16, 512, 1039]) {
+    const rows = Array.from({ length: 2531 }, (_, i) => ({
+      blockedStart: i * 2, blockedEnd: i * 2 + 1, units: i === maximum ? 100 : 1,
+    }))
+    const peak = capacityProfile(rows)
+    for (let i = 0; i < 4; i++) assert.equal(peak(-1, 6000), 100)
+    assert.equal(peak(31, 2080), 100)
+    assert.equal(peak(31, maximum * 2), maximum === 16 ? 0 : 1)
+    assert.equal(peak(maximum * 2 + 1, 2080), maximum === 1039 ? 0 : 1)
+  }
+})
+
+test('capacity agrees with a direct scan before and after each index promotion', () => {
+  let seed = 41
+  function random(limit: number) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed % limit
+  }
+  for (const decreasing of [true, false]) {
+    const rows = Array.from({ length: 3001 }, (_, i) => ({
+      blockedStart: i * 2, blockedEnd: i * 2 + 1, units: decreasing ? 3001 - i : 1 + random(10000),
+    }))
+    const peak = capacityProfile(rows)
+    for (const width of [10, 300, 2048, 63, 4096, 32, 1024, 1025]) {
+      for (let i = 0; i < 80; i++) {
+        const start = random(6100) - 50
+        const end = start + width
+        const expected = rows.reduce((max, row) =>
+          row.blockedStart < end && row.blockedEnd > start ? Math.max(max, row.units) : max, 0)
+        assert.equal(peak(start, end), expected, `[${start}, ${end})`)
+      }
+    }
+  }
+})

@@ -1,8 +1,11 @@
+import { MINUTE_MS } from './domain/units.js'
 import type { CompiledDefinition } from './definitions.js'
 import type { NormalizedPlan, PlanRequirement, Search } from '@akariworks/reserve-contracts'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
+import type { TimeWindow } from './plan.js'
 
+const MAX_PLAN_STEPS = 16
 export const maxPlannerResources = 132
 
 type Selection = { alternativeId?: string; resources: string[] }
@@ -45,13 +48,14 @@ export function minutes(value: number, min = 0) {
     Number.isSafeInteger(value) && value >= min && value <= 90 * 1440,
     'invalid_constraint',
   )
-  return value * 60000
+  return value * MINUTE_MS
 }
 
-export function startBounds(
-  dependency: { parent: number; parallel: boolean; min: number; max: number },
-  previous: readonly { start: number; end: number }[],
-) {
+export type Dependency = { parent: number; parallel: boolean; min: number; max: number }
+// Both endpoints are inclusive, unlike occupancy intervals.
+export type StartBounds = { first: number; last: number }
+
+export function startBounds(dependency: Dependency, previous: readonly TimeWindow[]): StartBounds {
   const { parent, parallel, min, max } = dependency
   if (parent < 0) return { first: -Infinity, last: Infinity }
   const prev = previous[parent]
@@ -61,7 +65,7 @@ export function startBounds(
 
 // Only backward references are allowed. A missing dependency means the previous step.
 export function requirements(steps: PlanRequirement[]) {
-  requireThat(Array.isArray(steps) && steps.length >= 1 && steps.length <= 16)
+  requireThat(Array.isArray(steps) && steps.length >= 1 && steps.length <= MAX_PLAN_STEPS)
   const indices = new Map<string, number>()
   let count = 0
   return Array.from(steps, (step, index) => {
@@ -125,7 +129,7 @@ export function requirements(steps: PlanRequirement[]) {
 export function matchesSteps(
   definition: Pick<CompiledDefinition, 'graph' | 'accepts' | 'fits'>,
   plan: NormalizedPlan,
-  times: readonly { start: number; end: number }[],
+  times: readonly TimeWindow[],
 ): boolean {
   return plan.steps.length === definition.graph.length && times.length === plan.steps.length &&
     plan.steps.every((step, i) =>

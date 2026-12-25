@@ -1,5 +1,6 @@
+import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import type { Claim } from './lifecycle.js'
-import { durationFor, type Service, type SlotTimes } from './plan.js'
+import { durationFor, type Service } from './plan.js'
 import { candidates, firstBookableMs } from './domain/time.js'
 import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
@@ -17,13 +18,15 @@ export async function exclusion(reader: Pick<Reader, 'claim'>, options: Options,
   return claim
 }
 
+const MAX_SEARCH_DAYS = 90
+
 export function validateRange(range: Search['range']) {
   fields(range, ['from', 'to'])
   const { from, to } = range ?? {}
   requireThat(
     [from, to].every((d) => typeof d === 'string' && isValidDayKey(d)) &&
       from < to &&
-      Date.parse(to) - Date.parse(from) <= 90 * 86400000,
+      Date.parse(to) - Date.parse(from) <= MAX_SEARCH_DAYS * DAY_MS,
     'invalid_range',
   )
   return { from, to }
@@ -42,7 +45,7 @@ export function rangeService(
   return {
     service,
     // A full-day end depends on the local date and shift, not the catalog duration.
-    minimumMs: durationType === 'full-day' ? 0 : duration * 60_000,
+    minimumDurationMs: durationType === 'full-day' ? 0 : duration * MINUTE_MS,
     slots: (ranges: Interval[], earliest: number) =>
       candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
     step: (resourceIds: string[], { start, end }: Interval): NormalizedStep => ({
@@ -52,7 +55,7 @@ export function rangeService(
   }
 }
 
-type Snapshot = Awaited<ReturnType<typeof loadSnapshot>>
+export type Snapshot = Awaited<ReturnType<typeof loadSnapshot>>
 
 export function rangeCutoff(data: Snapshot, options: Options, notBefore: number) {
   return Math.max(notBefore, firstBookableMs(data.now, options.pendingUntil))
@@ -80,7 +83,6 @@ export function rangeSnapshot(
   resources: Map<string, Resource>,
   services: Service[],
   exclude?: Claim,
-  slots?: SlotTimes,
 ) {
   const midnight = (date: string) => combineDayKeyAndTime(date, '00:00', options.timezone).getTime()
   let before = 0
@@ -92,11 +94,10 @@ export function rangeSnapshot(
   return loadSnapshot(
     reader,
     resources,
-    midnight(from) - before * 60000,
-    midnight(to) + after * 60000,
+    midnight(from) - before * MINUTE_MS,
+    midnight(to) + after * MINUTE_MS,
     options,
     exclude,
-    { slots },
   )
 }
 
@@ -104,7 +105,7 @@ export function rangeSnapshot(
 export function beforeCutoff(date: string, timezone: string, earliest: number) {
   return (
     earliest !== -Infinity &&
-    Date.parse(date) + (timezone === 'UTC' ? 1 : 2) * 86_400_000 <= earliest
+    Date.parse(date) + (timezone === 'UTC' ? 1 : 2) * DAY_MS <= earliest
   )
 }
 

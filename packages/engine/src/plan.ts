@@ -1,9 +1,11 @@
+import { MINUTE_MS } from './domain/units.js'
 import type { PlannedLine, Allocation } from './domain/claim.js'
 export type { PlannedLine, Allocation } from './domain/claim.js'
 import { computeEndTime, earliestStart, visitEpoch } from './domain/time.js'
 import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
 
-export type SlotTimes = ReadonlyMap<PlannedLine, { start: number; end: number; date: string }>
+export type TimeWindow = { start: number; end: number }
+export type StepWindow = TimeWindow & { date: string; step: NormalizedStep }
 
 export interface Service {
   catalogRevision?: number
@@ -37,7 +39,7 @@ function window(row: NormalizedStep, service: Service, options: Options) {
   const end = row.endTime ? new Date(row.endTime) : undefined
   if (service.durationType === 'flexible') {
     requireThat(end, 'invalid_plan')
-    const minutes = (end.getTime() - start.getTime()) / 60000
+    const minutes = (end.getTime() - start.getTime()) / MINUTE_MS
     requireThat(minutes >= service.duration && minutes <= options.maxFlexibleDuration, 'invalid_plan')
   }
   const duration = durationFor(service, row.durationMinutes, options)
@@ -47,6 +49,13 @@ function window(row: NormalizedStep, service: Service, options: Options) {
   return { start, end: endTime }
 }
 
+export function serviceBuffers(service: Service) {
+  return {
+    before: (service.bufferTimeBefore ?? 0) * MINUTE_MS,
+    after: (service.bufferTimeAfter ?? 0) * MINUTE_MS,
+  }
+}
+
 // Generated slots have already passed rangeService duration validation.
 export function expandStep(
   lines: PlannedLine[],
@@ -54,13 +63,14 @@ export function expandStep(
   service: Service,
   { start, end }: { start: Date; end: Date },
 ) {
+  const { before, after } = serviceBuffers(service)
   const common = {
     service: row.serviceId,
     startTime: row.startTime,
     endTime: row.endTime ?? end.toISOString(),
     guestCount: row.guestCount ?? 1,
-    blockedStart: start.getTime() - (service.bufferTimeBefore ?? 0) * 60000,
-    blockedEnd: end.getTime() + (service.bufferTimeAfter ?? 0) * 60000,
+    blockedStart: start.getTime() - before,
+    blockedEnd: end.getTime() + after,
     stepId: row.id,
   }
   const required = new Set(service.requiredResources)

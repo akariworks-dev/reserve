@@ -1,3 +1,4 @@
+import { DAY_MS } from './domain/units.js'
 import type { Claim } from './lifecycle.js'
 import type { Reader, Options, LockedCatalog } from './types.js'
 import { requireThat, type NormalizedPlan } from '@akariworks/reserve-contracts'
@@ -5,7 +6,7 @@ import { ranked, type Assignment } from './assignment.js'
 import { planIntent } from './plan.js'
 import { unique, validateService } from './rules.js'
 import { forPlan } from './definitions.js'
-import { snapshot } from './facts.js'
+import { loadSnapshot } from './facts.js'
 
 // Keep the plan and the version that produced its allocations together.
 export async function prepare(
@@ -26,7 +27,7 @@ export async function prepare(
     from = Math.min(from, line.blockedStart)
     to = Math.max(to, line.blockedEnd)
   }
-  requireThat(to - from <= 93 * 86400000, 'plan_too_long')
+  requireThat(to - from <= 93 * DAY_MS, 'plan_too_long')
   return { options, plan, catalog, lines, from, to }
 }
 
@@ -49,7 +50,7 @@ export async function assess(
         }),
       )
     : await reader.resources(ids)
-  const data = await snapshot(reader, resources, from, to, options, exclude, assignment)
+  const data = await loadSnapshot(reader, resources, from, to, options, exclude, assignment)
   function check(candidate: NormalizedPlan, proposed: typeof lines) {
     const issue = data.evaluate(proposed, catalog, candidate)
     return {

@@ -5,8 +5,7 @@ import { transitionCheck } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'
 import { activeVisits } from './quota.js'
 import { activeOccupancy } from './domain/claimStatus.js'
-import type { SlotTimes } from './plan.js'
-import { decision } from './decision.js'
+import { decision, seriesChecks } from './decision.js'
 
 // The host synchronizes calendars outside checkout. Capture plain data only,
 // so no provider code or network request can run inside the write lock.
@@ -93,7 +92,8 @@ export async function snapshot(
   exclude?: string | Claim,
   loadWindow?: { from: number; to: number },
 ) {
-  return loadSnapshot(reader, resources, from, to, options, exclude, { loadWindow })
+  const checks = await loadSnapshot(reader, resources, from, to, options, exclude, loadWindow)
+  return { now: checks.now, ...seriesChecks(checks), internal: checks.internal }
 }
 
 export async function loadSnapshot(
@@ -103,7 +103,7 @@ export async function loadSnapshot(
   to: number,
   options: Options,
   exclude?: string | Claim,
-  { loadWindow, slots }: { loadWindow?: { from: number; to: number }; slots?: SlotTimes } = {},
+  loadWindow?: { from: number; to: number },
 ) {
   const ids = [...resources.keys()]
   const excludedId = typeof exclude === 'string' ? exclude : exclude?.id
@@ -150,7 +150,7 @@ export async function loadSnapshot(
   // Advisory moves reuse the inspected visit times. Commands check a locked claim.
   const check = moving && transitionCheck(options, 'reschedule', now, moving)
   const checks = decision(
-    resources, rows, now, options, ownerLimitReached, loadWindow ? { from, to } : undefined, slots,
+    resources, rows, now, options, ownerLimitReached, loadWindow ? { from, to } : undefined,
     moving && check
       ? (lines) => {
           const firstStart = () => Math.min(...lines.map((line) => line.startMs))

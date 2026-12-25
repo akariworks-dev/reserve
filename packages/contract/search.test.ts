@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { prepare, prepareSeriesRequest, snapshot } from '@akariworks/reserve/series-support'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, visits } from './fixtures.ts'
@@ -216,4 +217,22 @@ test('minimum plan span uses the authorized override rather than the catalog def
     steps: [{ id: 'visit', serviceId: 'visit', resources: query.resources, durationMinutes: 30 }],
   })
   assert.equal(offer.endTime, '2032-01-05T09:30:00.000Z')
+})
+
+test('series snapshots keep boolean fixed checks and the optional shared denial set', async () => {
+  const store = memoryStorage(catalog())
+  const options = prepareSeriesRequest({ scope: 'clinic', actor: 'owner', clock }).options()
+  const step = {
+    guestCount: 1, id: 'visit', serviceId: 'visit', resourceIds: ['staff0'], startTime: '2032-01-05T09:00:00.000Z',
+  }
+  const plan = await prepare(store, { steps: [step] }, options)
+  const { from, to, lines } = plan
+  store.busy = async () => [{ resource: 'pool', units: 1, blockedStart: from, blockedEnd: to }]
+  const resources = await store.resources(['staff0', 'pool'])
+  const checks = await snapshot(store, resources, from, to, options)
+  const denied = new Set<number>()
+  const accepts = checks.prepareFixed(lines, plan.catalog.get('visit')!, step, denied)
+  assert.equal(accepts({ start: new Date(from), end: new Date(to) }), false)
+  assert.equal(accepts({ start: new Date(to), end: new Date(to + (to - from)) }), true)
+  assert.deepEqual([...denied], [from])
 })

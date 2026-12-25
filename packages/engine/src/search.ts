@@ -1,3 +1,5 @@
+import { summarizeDay } from './searchSummary.js'
+import type { Verdict } from './domain/fixedAvailability.js'
 import type { Interval } from './utilities/slotUtils.js'
 import { searchWork } from './queryWork.js'
 import type { OperationDetails } from './observability.js'
@@ -23,6 +25,8 @@ import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-con
 import { required, unique } from './rules.js'
 import { planIntent } from './plan.js'
 import { assess, prepare } from './planning.js'
+
+const MAX_SEARCH_OFFERS = 50_000
 
 async function exact(
   reader: Reader,
@@ -100,32 +104,35 @@ export async function search(
   const { service, slots, step } = rangeService(services.get(serviceId), base, options)
   const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
-  const data = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
-  const earliest = rangeCutoff(data, options, notBefore)
-  // Only fixed alternatives share the same duration, buffers and demand on
-  // a mandatory resource. Individual capacity and policy vetoes stay local.
-  const sharedDenials = projection === 'summary' && service.durationType === 'fixed' &&
-    groups.length > 1 && service.requiredResources.length ? new Set<number>() : undefined
+  const snapshot = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
+  const earliest = rangeCutoff(snapshot, options, notBefore)
+  const preferShared = projection === 'summary' && service.durationType === 'fixed' &&
+    groups.length > 1 && service.requiredResources.length > 0
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
-    if (!eligibleSelection(data, options, 0, service, guestCount, keys, selection.resources)) continue
+    if (!eligibleSelection(snapshot, options, 0, service, guestCount, keys, selection.resources)) continue
     function planSlot(slot: Interval) {
       return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
-    let accepts: ((slot: Interval) => boolean) | undefined
-    function available(slot: Interval, sameDay: boolean) {
-      if (service.durationType !== 'fixed' || !sameDay) {
-        const plan = planSlot(slot)
-        return !data.evaluate(planIntent(plan, services, options), services, plan)
+    let fixed: ((slot: Interval) => Verdict) | undefined
+    function evaluateSlot(slot: Interval, date: string, localDates: Map<number, string>): Verdict {
+      const time = slot.start.getTime()
+      if (service.durationType === 'fixed' && !localDates.has(time)) {
+        localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
       }
-      if (!accepts) {
+      // A skipped date or midnight gap may resolve to an adjacent local day.
+      if (localDates.get(time) !== date) {
         const plan = planSlot(slot)
-        accepts = data.prepareFixed(planIntent(plan, services, options), service, plan.steps[0], sharedDenials)
+        return snapshot.evaluate(planIntent(plan, services, options), services, plan) ? 'unavailable' : 'available'
       }
-      return accepts(slot)
+      if (!fixed) {
+        const plan = planSlot(slot)
+        fixed = snapshot.prepareFixed(planIntent(plan, services, options), service, plan.steps[0], preferShared)
+      }
+      return fixed(slot)
     }
-    selectionsByGroup.push({ selection, keys, available, planSlot })
+    selectionsByGroup.push({ selection, keys, evaluateSlot, planSlot })
   }
   const result: (Offer | DaySummary | { date: string })[] = []
   const found = new Set()
@@ -134,50 +141,29 @@ export async function search(
       if (projection === 'summary') result.push({ date, slotCount: 0, firstAvailableAt: null })
       continue
     }
+    if (projection === 'summary') {
+      result.push(summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work))
+      continue
+    }
     const offers: Offer[] = []
-    const starts = new Set<number>()
-    // An identical shift adds nothing once every start was accepted
-    // or ruled out by shared capacity.
-    sharedDenials?.clear()
-    const covered = new Set<string>()
     let first = Infinity
     const localDates = new Map<number, string>()
-    for (const { selection, keys, available, planSlot } of selectionsByGroup) {
+    for (const { selection, keys, evaluateSlot, planSlot } of selectionsByGroup) {
       if (projection === 'first' && first <= earliest) break
       if (projection === 'resources' && found.has(selection)) continue
-      const ranges = commonHours(data, keys, date)
+      const ranges = commonHours(snapshot, keys, date)
       // A schedule-free pool adds no constraints. A completely unscheduled
       // resource has no advertised hours.
       if (!ranges.length || (projection === 'first' && ranges[0].start.getTime() >= first)) continue
-      const shift =
-        projection === 'summary' && ranges.length === 1
-          ? ranges[0].start.getTime() + '/' + ranges[0].end.getTime()
-          : undefined
-      if (shift && covered.has(shift)) continue
-      let complete = true
       for (const slot of slots(ranges, earliest)) {
         work.candidates++
         const time = slot.start.getTime()
         if (projection === 'first' && time >= first) break
-        if (projection === 'summary' && (starts.has(time) || sharedDenials?.has(time))) continue
-        // A missing local date or a midnight gap can resolve to an adjacent
-        // day. Use the full evaluator in that case, just as an exact check does.
-        if (service.durationType === 'fixed' && !localDates.has(time)) {
-          localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
-        }
         work.evaluations++
-        if (!available(slot, localDates.get(time) === date)) {
-          if (!sharedDenials?.has(time)) complete = false
-          continue
-        }
+        if (evaluateSlot(slot, date, localDates) !== 'available') continue
         if (projection === 'first') {
           first = time
           offers.length = 0
-        }
-        if (projection === 'summary') {
-          starts.add(time)
-          first = Math.min(first, time)
-          continue
         }
         if (projection === 'days') {
           result.push({ date })
@@ -192,21 +178,12 @@ export async function search(
         })
         if (projection === 'resources') found.add(selection)
         if (projection !== 'slots') break
-        if (result.length + offers.length > 50000) {
+        if (result.length + offers.length > MAX_SEARCH_OFFERS) {
           work.stop = 'output_limit'
           requireThat(false, 'narrow_range', 413)
         }
       }
-      if (shift && complete) covered.add(shift)
       if (projection === 'days' && result.at(-1)?.date === date) break
-    }
-    if (projection === 'summary') {
-      result.push({
-        date,
-        slotCount: starts.size,
-        firstAvailableAt: starts.size ? new Date(first).toISOString() : null,
-      })
-      continue
     }
     if (projection === 'first' && offers.length) {
       work.stop = 'limit'
