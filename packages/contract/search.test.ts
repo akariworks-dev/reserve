@@ -249,7 +249,7 @@ test('dense summaries agree with distinct offers on shifted grids, word edges an
     ['Europe/Warsaw', '2032-03-28', '2032-03-29'],
     ['Australia/Lord_Howe', '2032-04-04', '2032-04-05'],
   ]) {
-    for (const slotStepMinutes of [1, 5, 6]) {
+    for (const slotStepMinutes of [1, 5, 6, 10, 15, 20, 30, 31]) {
       const seed = catalog()
       let candidates = -1
       for (const [i, staff] of seed.resources.slice(0, 2).entries()) {
@@ -272,11 +272,11 @@ test('dense summaries agree with distinct offers on shifted grids, word edges an
       })
       const input = { ...query, range: { from: date, to } }
       const starts = new Set((await availability.search(input)).map(offer => offer.startTime))
-      assert.ok(starts.size > 32)
+      assert.ok(starts.size > (slotStepMinutes <= 6 ? 32 : 0))
       assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
         { date, slotCount: starts.size, firstAvailableAt: [...starts].sort()[0] },
       ])
-      assert.equal(candidates === 0, slotStepMinutes <= 5)
+      assert.equal(candidates === 0, slotStepMinutes <= 30)
     }
   }
 })
@@ -349,7 +349,7 @@ test('dense common shifts match offers across capacity changes, buffers and part
     block('staff0', 150, 260), block('staff1', 200, 320),
     { ...block('pool', 450, 470), blockedEnd: at(470) + 1 },
   ]
-  for (const slotStepMinutes of [1, 2, 3, 4, 5]) {
+  for (const slotStepMinutes of [1, 2, 3, 4, 5, 10, 15, 20, 30]) {
     const { availability } = createReservationEngine({
       storage: store, actor: 'customer', timezone: 'UTC', clock, allowDurationOverride: true,
       settings: { slotStepMinutes },
@@ -376,4 +376,30 @@ test('dense summaries still invoke time-dependent policies for each start', asyn
   assert.deepEqual(await availability.search({ ...query, projection: 'summary' }), [
     { date: query.range.from, slotCount: 1, firstAvailableAt: query.range.from + 'T12:00:00.000Z' },
   ])
+})
+
+test('busy single-shift summaries switch at four remaining starts after the cutoff', async () => {
+  const store = memoryStorage(catalog(1))
+  const date = query.range.from
+  const at = (time: string) => date + 'T' + time + ':00.000Z'
+  store.busy = async () => [{
+    resource: 'staff0', units: 1, blockedStart: Date.parse(at('15:00')), blockedEnd: Date.parse(at('15:30')),
+  }]
+  const counts: number[] = []
+  const { availability } = createReservationEngine({
+    storage: store, actor: 'customer', timezone: 'UTC', clock, settings: { slotStepMinutes: 30 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query) counts.push(event.query.candidates)
+    },
+  })
+  for (const time of ['14:30', '15:00']) {
+    assert.deepEqual(await availability.search({
+      ...query, resources: { anyOf: ['staff0'] }, projection: 'summary', notBefore: at(time),
+    }), [{ date, slotCount: 2, firstAvailableAt: at('15:30') }])
+  }
+  store.busy = async () => []
+  assert.deepEqual(await availability.search({
+    ...query, resources: { anyOf: ['staff0'] }, projection: 'summary', notBefore: at('15:00'),
+  }), [{ date, slotCount: 3, firstAvailableAt: at('15:00') }])
+  assert.deepEqual(counts, [0, 3, 0])
 })

@@ -106,34 +106,38 @@ for (const span of [1, 7, 8, 30, 90]) {
 
 // Split shifts span both occurrences of 02:00 on the Warsaw autumn transition.
 for (const timezone of ['UTC', 'Europe/Warsaw']) {
-  const seed = catalog(100)
-  const staff = seed.resources.slice(0, 100)
-  for (const [i, resource] of staff.entries()) {
-    const startTime = '13:' + String(i % 60).padStart(2, '0')
-    resource.schedules = [{
-      scheduleType: 'manual',
-      manualSlots: Array.from({ length: 7 }, (_, j) => j).flatMap(j => {
-        const date = new Date(Date.UTC(2032, 9, 28 + j)).toISOString().slice(0, 10)
-        return [{ date, startTime: '00:00', endTime: '05:00' }, { date, startTime, endTime: '17:00' }]
-      }),
-    }]
-  }
-  const store = memoryStorage(seed)
-  const { availability } = createReserve({ storage: () => store, clock, settings: { slotStepMinutes: 1 } })
-    .forRequest({ scope: 'clinic', principal: 'customer', timezone })
-  const samples = []
-  for (let run = 0; run < 6; run++) {
-    const start = performance.now()
-    const rows = await availability.search({
-      serviceId: 'visit', projection: 'summary', resources: { anyOf: staff.map(r => r.id) },
-      range: { from: '2032-10-28', to: '2032-11-04' },
-    })
-    if (run) samples.push(performance.now() - start)
-    assert.equal(rows.length, 7)
-    for (const row of rows) {
-      const repeated = timezone === 'Europe/Warsaw' && row.date === '2032-10-31'
-      assert.equal(row.slotCount, 241 + 181 + (repeated ? 60 : 0))
+  for (const slotStepMinutes of [1, 10, 15, 20, 30]) {
+    const seed = catalog(100)
+    const staff = seed.resources.slice(0, 100)
+    for (const [i, resource] of staff.entries()) {
+      const startTime = '13:' + String(i % 60).padStart(2, '0')
+      resource.schedules = [{
+        scheduleType: 'manual',
+        manualSlots: Array.from({ length: 7 }, (_, j) => j).flatMap(j => {
+          const date = new Date(Date.UTC(2032, 9, 28 + j)).toISOString().slice(0, 10)
+          return [{ date, startTime: '00:00', endTime: '05:00' }, { date, startTime, endTime: '17:00' }]
+        }),
+      }]
     }
+    const store = memoryStorage(seed)
+    const { availability } = createReserve({ storage: () => store, clock, settings: { slotStepMinutes } })
+      .forRequest({ scope: 'clinic', principal: 'customer', timezone })
+    const samples = []
+    for (let run = 0; run < 6; run++) {
+      const start = performance.now()
+      const rows = await availability.search({
+        serviceId: 'visit', projection: 'summary', resources: { anyOf: staff.map(r => r.id) },
+        range: { from: '2032-10-28', to: '2032-11-04' },
+      })
+      if (run) samples.push(performance.now() - start)
+      assert.equal(rows.length, 7)
+      for (const row of rows) {
+        const repeated = timezone === 'Europe/Warsaw' && row.date === '2032-10-31'
+        // Starts staggered by one minute fill the entire afternoon.
+        const morning = Math.floor((repeated ? 300 : 240) / slotStepMinutes) + 1
+        assert.equal(row.slotCount, morning + 181)
+      }
+    }
+    console.log({ splitShifts: timezone, slotStepMinutes, medianMs: samples.sort((a, b) => a - b)[2] })
   }
-  console.log({ splitShifts: timezone, medianMs: samples.sort((a, b) => a - b)[2] })
 }

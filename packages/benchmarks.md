@@ -262,9 +262,11 @@ steps compete for the same resources.
 
 ## Search eligibility
 
-For fixed summaries with a step of at most five minutes, the engine can combine
-capacity intervals across split shifts and different start grids. Compare UTC
-with a local zone on both sides of a clock change. Count repeated hours by
+For fixed summaries with steps up to 30 minutes, compare three and four starts
+remaining after the cutoff. With occupancy in the snapshot, one team and one
+shift, up to three starts use individual checks. Without occupancy, a single
+shift per grid can be counted directly. Compare UTC with a local zone on both
+sides of a clock change. Count repeated hours by
 instant. Both `candidates` and `evaluations` count individual starts, so zero
 is expected even on a fully open day. Booking policies, plan definitions and
 clock changes that cross a date boundary can still require individual checks.

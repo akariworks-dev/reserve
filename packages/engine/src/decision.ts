@@ -217,6 +217,7 @@ export function decision(
   }
   return {
     day, conflict, evaluate, prepareFixed, allocate, eligibleGroup, createPartialCapacity,
+    hasOccupancy: profiles.size > 0,
     overloads: hasPolicies || ownerLimitReached || options.definition ? undefined : overloads,
   }
 }

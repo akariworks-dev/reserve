@@ -122,7 +122,7 @@ export async function search(
   const preferShared = projection === 'summary' && service.durationType === 'fixed' &&
     groups.length > 1 && service.requiredResources.length > 0
   const gridMinutes = slotStep(durationMinutes ?? service.duration, options.slotStepMinutes)
-  const grid = projection === 'summary' && service.durationType === 'fixed' && gridMinutes <= 5
+  const grid = projection === 'summary' && service.durationType === 'fixed' && gridMinutes <= 30
     ? {
         service, guests: guestCount, duration: minimumDurationMs,
         step: gridMinutes * MINUTE_MS, timezone: options.timezone,
@@ -160,7 +160,7 @@ export async function search(
       const summary = grid ? intervalSummary(date, snapshot, selectionsByGroup, earliest, grid) : undefined
       result.push(summary ?? summarizeDay(
         date, snapshot, selectionsByGroup, slots, earliest, work,
-        !!grid && options.timezone === 'UTC', matchesDay(date, options.timezone),
+        !!grid && gridMinutes <= 5 && options.timezone === 'UTC', matchesDay(date, options.timezone),
       ))
       continue
     }

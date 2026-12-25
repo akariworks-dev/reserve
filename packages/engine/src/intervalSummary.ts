@@ -44,7 +44,7 @@ function staysOnDate(date: string, timezone: string, start: number, last: number
 export function intervalSummary(
   date: string, snapshot: Snapshot, groups: { keys: string[] }[], earliest: number, settings: Settings,
 ): DaySummary | undefined {
-  const { overloads } = snapshot
+  const { overloads, hasOccupancy } = snapshot
   if (!overloads) return
   const { duration, step, timezone } = settings
   // Starts from different remainders can never coincide. Within a grid,
@@ -52,7 +52,8 @@ export function intervalSummary(
   const grids = new Map<number, Grid>()
   let previous: { start: number; end: number; shift: Shift } | undefined
   for (const { keys } of groups) {
-    for (const range of commonHours(snapshot, keys, date)) {
+    const ranges = commonHours(snapshot, keys, date)
+    for (const range of ranges) {
       if (previous && previous.start === range.start && previous.end === range.end) {
         previous.shift.teams.push(keys)
         continue
@@ -60,6 +61,9 @@ export function intervalSummary(
       const start = range.start + Math.max(0, Math.ceil((earliest - range.start) / step)) * step
       if (start + duration > range.end) continue
       const last = start + Math.floor((range.end - duration - start) / step) * step
+      // With at most three starts and no alternatives, individual checks
+      // avoid setting up a grid and scanning the entire capacity profile.
+      if (hasOccupancy && groups.length === 1 && ranges.length === 1 && last - start < 3 * step) return
       const phase = ((start % step) + step) % step
       const grid = grids.getOrInsertComputed(phase, () => ({ start, last, shifts: [] }))
       grid.start = Math.min(grid.start, start)
@@ -69,10 +73,23 @@ export function intervalSummary(
       previous = { start: range.start, end: range.end, shift }
     }
   }
+  if (timezone !== 'UTC' && grids.size) {
+    let lower = Infinity
+    let upper = -Infinity
+    for (const grid of grids.values()) {
+      lower = Math.min(lower, grid.start)
+      upper = Math.max(upper, grid.last)
+    }
+    if (!staysOnDate(date, timezone, lower, upper)) return
+  }
   let slotCount = 0
   let first = Infinity
   for (const grid of grids.values()) {
-    if (timezone !== 'UTC' && !staysOnDate(date, timezone, grid.start, grid.last)) return
+    if (!hasOccupancy && grid.shifts.length === 1) {
+      slotCount += (grid.last - grid.start) / step + 1
+      first = Math.min(first, grid.start)
+      continue
+    }
     const available = summarizeGrid(grid, overloads, settings)
     slotCount += available.count
     first = Math.min(first, available.first)
