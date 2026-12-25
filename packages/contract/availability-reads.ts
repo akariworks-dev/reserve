@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { parseArgs } from 'node:util'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import type { Catalog, Claim, Storage } from '@akariworks/reserve/storage'
@@ -15,6 +18,12 @@ assert(['postgres:', 'postgresql:'].includes(target.protocol))
 assert.equal(target.search, '')
 assert.equal(target.hostname, '127.0.0.1')
 assert.equal(target.pathname, '/reserve_contract')
+
+const { values: { baseline, load } } = parseArgs({
+  options: { baseline: { type: 'string' }, load: { type: 'boolean' } },
+})
+const previous = baseline ? await import(pathToFileURL(resolve(baseline)).href) : undefined
+if (previous) assert.equal(typeof previous.createPayloadStorage, 'function')
 
 const payload = await start()
 const pool = new Pool({ connectionString: pg })
@@ -101,6 +110,11 @@ const projected: Storage = {
   },
 }
 
+const control: Storage = previous
+  ? previous.createPayloadStorage(payload, { scope, layout: 'indexed' })
+  : projected
+const label = previous ? 'baseline' : 'projected'
+
 async function catalogRead(kind: 'resources' | 'services', count: number) {
   const ids = seed[kind].slice(0, count).map(r => r.id)
   const expected = await native[kind](ids)
@@ -108,7 +122,7 @@ async function catalogRead(kind: 'resources' | 'services', count: number) {
   await compare(kind + '/' + count, {
     native: () => native[kind](ids),
     payload: () => indexed[kind](ids),
-    projected: () => projected[kind](ids),
+    [label]: () => control[kind](ids),
   }, expected)
 }
 
@@ -119,7 +133,7 @@ async function ownerRead(actor: string, count: number, legacy = false) {
   await compare('owner/' + actor + (legacy ? '/legacy' : ''), {
     native: () => native.ownerClaims(actor, clock()).then(ordered),
     payload: () => indexed.ownerClaims(actor, clock()).then(ordered),
-    projected: () => projected.ownerClaims(actor, clock()).then(ordered),
+    [label]: () => control.ownerClaims(actor, clock()).then(ordered),
   }, expected)
 }
 
@@ -131,15 +145,15 @@ try {
   await compare('claim', {
     native: () => native.claim(id),
     payload: () => indexed.claim(id),
-    projected: () => projected.claim(id),
+    [label]: () => control.claim(id),
   }, await native.claim(id))
   await ownerRead('one', 1)
   await ownerRead('many', 100)
-  if (process.argv.includes('--load')) {
+  if (load) {
     await availabilityLoad(scope, [
       { name: 'native', storage: native, pool },
       { name: 'payload', storage: indexed, pool: payloadPool },
-      { name: 'projected', storage: projected, pool: payloadPool },
+      { name: label, storage: control, pool: payloadPool },
     ])
   }
   await pool.query('UPDATE reserve_claims SET owner_ref=NULL WHERE scope=$1', [scope])

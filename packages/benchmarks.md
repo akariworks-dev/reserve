@@ -73,7 +73,12 @@ touched only 49. Position in the data matters even for identical result sizes.
 
 ## Catalog and owner reads
 
-The SQL control (`projected`) reads only the needed columns on the default
+Pass `-- --baseline /absolute/path/to/previous/index.js` to compare with a
+previous build of the Payload adapter on identical fixtures. Add `--load`
+to the same command for the concurrent comparison. Use the same Payload
+dependencies for both builds.
+
+Without a baseline, the SQL control (`projected`) reads only the needed columns on the default
 Payload schema. It bypasses hooks and cannot replace a transaction-bound
 adapter. Each case checks results against the native reader. The legacy case
 clears `owner_ref` only in the synthetic scope so a single active owner can
@@ -85,25 +90,30 @@ Each level runs 200 requests in a closed loop. Check the observed pool queue
 alongside throughput and p95. The p99 depends on very few samples. RSS covers
 the whole shared process. Repeat on a quiet worker before setting targets.
 
-On the same RC with Node 26.13.1 and Payload 4.0.0-beta.15, a separate
-run after index builds finished gave these medians in ms. Each case used
-40 samples after five warm-ups. The legacy fixture has 2,000 overlapping
-claims without owner keys, one of which belongs to the requested actor.
+On Node 26.13.1, Payload 4.0.0-beta.15 and local PostgreSQL 19.0 with four
+CPUs, the indexed adapter returned the same data as `7fe9e62` and the native
+reader. Medians in milliseconds use 40 samples after five warm-ups. The legacy
+case has 2,000 overlapping claims without owner keys, one for the requested
+actor.
 
-| Read | Native | Payload indexed | Projected SQL control |
-| --- | ---: | ---: | ---: |
-| One service | 0.56 | 1.67 | 0.57 |
-| Three resources | 0.85 | 2.70 | 0.84 |
-| 100 resources | 2.40 | 11.07 | 2.54 |
-| Claim by ID | 0.57 | 2.29 | 0.53 |
-| One claim by owner | 0.74 | 2.38 | 0.59 |
-| 100 claims by owner | 2.92 | 10.43 | 2.18 |
-| One claim by owner, legacy | 1.31 | 133.29 | 2.35 |
+| Read | Payload at 7fe9e62 | Direct reads |
+| --- | ---: | ---: |
+| One service | 2.48 | 0.99 |
+| Three resources | 1.70 | 0.79 |
+| 100 resources | 11.36 | 3.05 |
+| Claim by ID | 2.43 | 1.03 |
+| One claim by owner | 2.44 | 1.04 |
+| 100 claims by owner | 9.15 | 2.82 |
+| One claim by owner, legacy | 132.22 | 4.57 |
 
-At 100 clients with ten connections, summary p95 reached 592 ms in Payload
-and 161 ms in the control. Both queued up to 90 requests. Check owner key
-coverage when enforcing quotas. Any optimized reader must retain access to
-older claims and respect field hooks and the original transaction.
+At 100 clients with ten connections, summary p95 fell from 533 to 192 ms
+and throughput rose from 203 to 582 requests per second. Both versions
+queued up to 90 requests. At one client p95 fell from 12.38 to 11.16 ms
+while p99 rose from 14.15 to 16.70 ms. A longer single-client run
+alternated versions for 1,000 pairs after 50 warm-up pairs. The p99
+increase did not repeat (21.56 to 12.45 ms), and p95 fell from 14.15
+to 8.96 ms. Retest with host hooks enabled
+because extended collections still use the Local API.
 
 ## Capacity profiles
 

@@ -67,6 +67,13 @@ export async function testSeries(payload, layout, t) {
   await assert.rejects(sdk.preview({ ...input, rule: { ...rule, count: 101 } }), { code: 'invalid_rule' })
   // Both previews must reuse the catalog within their own read transaction.
   async function previewWithCatalog(run) {
+    // Keep catalog reads observable on the Local API for this hook scenario.
+    const originals = ['services', 'resources'].map(kind => {
+      const hooks = payload.collections[collectionPrefix + '-' + kind].config.hooks
+      const original = hooks.afterRead
+      hooks.afterRead = [({ doc }) => doc]
+      return () => { hooks.afterRead = original }
+    })
     const find = t.mock.method(payload, 'find')
     try {
       const result = await run()
@@ -77,6 +84,7 @@ export async function testSeries(payload, layout, t) {
       return result
     } finally {
       find.mock.restore()
+      for (const restore of originals) restore()
     }
   }
   assert.equal((await previewWithCatalog(() => sdk.preview(input))).available, true)

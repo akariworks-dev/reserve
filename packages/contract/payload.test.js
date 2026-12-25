@@ -512,6 +512,49 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' catalog and owner reads preserve scope, legacy rows and host hooks', async t => {
+      const scope = randomUUID()
+      const store = createPayloadStorage(payload, { scope, layout })
+      await store.seed(catalog())
+      const api = createReservationEngine({ storage: store, actor: 'owner', clock })
+      const { id } = await api.bookings.create({ key: 'one', plan: visits([stage]) })
+      const collection = 'reserve-claims'
+      const { docs: [row] } = await payload.find({ collection, overrideAccess: true,
+        where: { scope: { equals: scope } } })
+      const find = t.mock.method(payload, 'find')
+      const expected = await store.claim(id)
+      assert.equal(expected.actor, 'owner')
+      assert.equal(await storage.claim(id), undefined)
+      assert.deepEqual(await store.ownerClaims('owner', clock()), [expected])
+      assert.deepEqual(await store.ownerClaims('unrelated', clock()), [])
+      assert.deepEqual(await store.ownerClaims('owner', row.high), [])
+      assert.equal((await store.services(['visit'])).get('visit').duration, 60)
+      assert.equal((await store.resources(['staff0'])).get('staff0').quantity, 1)
+      assert.equal(find.mock.callCount(), 0)
+
+      await payload.update({ collection, id: row.id, overrideAccess: true, data: { ownerRef: null } })
+      const calls = find.mock.callCount()
+      assert.deepEqual(await store.ownerClaims('owner', clock()), [expected])
+      assert.deepEqual(await store.ownerClaims('unrelated', clock()), [])
+      assert.equal(find.mock.callCount(), calls)
+
+      for (const kind of ['services', 'resources', 'claims']) {
+        const { hooks } = payload.collections['reserve-' + kind].config
+        const original = hooks.afterRead
+        t.after(() => { hooks.afterRead = original })
+        hooks.afterRead = [({ doc }) => {
+          assert.equal(doc.scope, scope)
+          assert.ok(doc.identity)
+          return { ...doc, body: { ...doc.body, actor: 'changed', marker: kind } }
+        }]
+      }
+      assert.equal((await store.services(['visit'])).get('visit').marker, 'services')
+      assert.equal((await store.resources(['staff0'])).get('staff0').marker, 'resources')
+      const changed = await store.claim(id)
+      assert.equal(changed.marker, 'claims')
+      assert.deepEqual(await store.ownerClaims('owner', clock()), [])
+      assert.deepEqual(await store.ownerClaims('changed', clock()), [changed])
+    })
     await t.test(layout + ' occupancy reads preserve full documents for collection and field hooks', async t => {
       const scope = randomUUID()
       const store = createPayloadStorage(payload, { scope, layout })
@@ -677,6 +720,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       try {
         receipt = await checkout.bookings.create(request)
         assert.ok(await joined.claim(receipt.id))
+        assert.deepEqual(await joined.ownerClaims('1', clock()), [await joined.claim(receipt.id)])
         assert.equal((await joined.busy(['staff0'], clock(), Date.parse(stage.startTime) + 1, clock())).length, 1)
         // Simulate a later failure in the host checkout.
       } finally {
@@ -684,6 +728,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       }
       await assert.rejects(joined.claim(receipt.id), { code: 'transaction_lost' })
       await assert.rejects(joined.busy(['staff0'], 0, 100, clock()), { code: 'transaction_lost' })
+      await assert.rejects(joined.ownerClaims('1', clock()), { code: 'transaction_lost' })
       assert.equal(await storage.claim(receipt.id), undefined)
       assert.equal(await storage.transaction(tx => tx.command('1', request.key)), undefined)
       for (const collection of ['reserve-events', 'reserve-allocations']) {

@@ -9,8 +9,8 @@ import { type Guard, session, transactions } from './request.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { ReservationError } from '@akariworks/reserve'
 
-import { collectionTable, drizzle } from './sql.js'
-import { occupancy, hasHooks } from './occupancy.js'
+import { collectionTable, drizzle, hasHooks, scopedReads } from './sql.js'
+import { occupancy } from './occupancy.js'
 import { collectionNames } from './collections.js'
 import { createAdmin, validateCatalog } from '@akariworks/reserve/admin'
 
@@ -56,6 +56,7 @@ async function lockCatalogRows<K extends keyof Catalog>(payload: Payload, req: R
 
 function context(payload: Payload, scope: string, req: Request, layout: Layout,
   names: ReturnType<typeof collectionNames>, expected: TransactionID, checked: Guard): Writer {
+  const read = scopedReads(payload, scope, names, req, expected)
   const local = { overrideAccess: true, depth: 0, req }
   async function find<Row>(collection: string, filters: Where) {
     const { docs } = await payload.find({
@@ -111,9 +112,13 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     }
   }
   async function catalog<K extends keyof Catalog>(kind: K, ids: string[]) {
-    const docs = await find<CatalogDoc<K>>(names[kind], { ref: { in: ids } })
+    const direct = await read(kind)
+    const docs = direct
+      ? await direct.select({ ref: direct.table.ref, layout: direct.table.layout, body: direct.table.body },
+          direct.ops.inArray(direct.table.ref, ids))
+      : await find<CatalogDoc<K>>(names[kind], { ref: { in: ids } })
     if (docs.some(doc => doc.layout !== layout)) throw new ReservationError('layout_mismatch', 503)
-    return new Map(docs.map(doc => [doc.ref, doc.body]))
+    return new Map<string, Catalog[K][number]>(docs.map(doc => [doc.ref, doc.body]))
   }
   // Keep the existing namespaces and key encoding across rolling upgrades.
   // SQLite serializes writers. PostgreSQL must also lock keys before a row exists.
@@ -140,7 +145,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     const where = and(eq(table.scope, scope), eq(table.consumerRef, identity(consumer)))
     return { sql, tx, table, status, where, and }
   }
-  const busy = occupancy(payload, scope, layout, names, req, expected, find)
+  const busy = occupancy(layout, names, read, find)
   const getClaim = (id: string) => one<Doc<Claim>>(names.claims, identity(scope, id))
   return {
     services: ids => catalog('services', ids),
@@ -177,11 +182,23 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     },
     busy,
     async ownerClaims(actor, now) {
-      // Read older claims too, until the optional owner index has been backfilled.
-      const rows = await find<Doc<Claim>>(names.claims, {
-        high: { greater_than: now },
-        or: [{ ownerRef: equals(identity(actor)) }, { ownerRef: { exists: false } }],
-      })
+      const owner = identity(actor)
+      const direct = await read('claims')
+      let rows: { body: Claim }[]
+      if (direct) {
+        const { table, select, ops: { and, eq, gt, isNull, or, sql } } = direct
+        // Legacy rows lack the lookup key. Avoid loading other owners' histories.
+        const storedActor = payload.db.name === 'sqlite'
+          ? sql`json_extract(${table.body}, '$.actor')`
+          : sql`(${table.body}->>'actor')`
+        rows = await select({ body: table.body }, gt(table.high, now),
+          or(eq(table.ownerRef, owner), and(isNull(table.ownerRef), eq(storedActor, actor))))
+      } else {
+        rows = await find(names.claims, {
+          high: { greater_than: now },
+          or: [{ ownerRef: equals(owner) }, { ownerRef: { exists: false } }],
+        })
+      }
       return rows.values().map(row => row.body).filter(body => body.actor === actor).toArray()
     },
     lockKey: (kind, key) => advisoryLock(names.claims, kind, key),
@@ -262,7 +279,13 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
         names.services, scope, layout, services, editing, readBody) : undefined
       if (readBody && staff && offers) return { resources: staff, services: offers }
     },
-    async claim(id) { return (await getClaim(id))?.body },
+    async claim(id) {
+      const direct = await read('claims')
+      if (!direct) return (await getClaim(id))?.body
+      const { table, select, ops: { eq } } = direct
+      const [row] = await select({ body: table.body }, eq(table.identity, identity(scope, id)))
+      return row?.body
+    },
     async command(actor, key) {
       return (await one<Doc<CommandRecord>>(names.commands, identity(scope, actor, key)))?.body
     },

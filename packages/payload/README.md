@@ -19,10 +19,14 @@ Prefer `indexed` for calendars that query a few resources across many bookings.
 With `embedded`, a lookup can load every overlapping claim in the scope even
 when none of the requested resources are busy.
 
-Reserve reads occupancy directly through Drizzle on standard PostgreSQL and
-SQLite collections. Collection hooks, field read hooks and extra fields keep
-the read on the Payload Local API. Benchmark with your host configuration
-if you extend the private collections.
+Standard PostgreSQL and SQLite collections use Drizzle for catalog, claim,
+owner quota and occupancy reads. Collections with hooks, field read hooks or
+extra fields keep using the Payload Local API. Both paths use the host's
+transaction when joined.
+
+Quota checks also include older claims with a missing `ownerRef`. Reserve
+checks their stored actor before counting them. No backfill is required for
+correctness. On large legacy datasets, measure quota reads before rollout.
 
 ## Recurring bookings
 
