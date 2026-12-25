@@ -1,9 +1,11 @@
+type Values = number[] | Float64Array
+
 const blockSize = 32
 // Binary search and tree traversal only pay off for many complete blocks.
 const wideWindow = 32 * blockSize
 const minTreeSize = 4 * wideWindow
 
-function blockPeaks(levels: number[]) {
+function blockPeaks(levels: Values) {
   const peaks: number[] = []
   for (let i = 0; i + blockSize <= levels.length; i += blockSize) {
     let peak = levels[i]
@@ -22,7 +24,7 @@ function buildTree(peaks: number[]) {
   return tree
 }
 
-function completeBlocks(times: number[], first: number, end: number) {
+function completeBlocks(times: Values, first: number, end: number) {
   let lo = first
   let hi = Math.floor(times.length / blockSize)
   while (lo < hi) {
@@ -51,7 +53,7 @@ type CapacityIndex =
   | { kind: 'blocks'; peaks: number[] }
   | { kind: 'tree'; peaks: Float64Array; tree: Float64Array }
 
-function upperBound(times: number[], start: number) {
+function upperBound(times: Values, start: number) {
   let lo = 0
   let hi = times.length
   while (lo < hi) {
@@ -62,13 +64,13 @@ function upperBound(times: number[], start: number) {
   return lo
 }
 
-function covers(times: number[], offset: number, count: number, end: number) {
+function covers(times: Values, offset: number, count: number, end: number) {
   return offset + count <= times.length && times[offset + count - 1] < end
 }
 
 // Pay for blocks after scanning one profile's worth of changes. For wide
 // reads the tree replaces the block array, retaining its leaves as a view.
-function indexedBlocks(index: CapacityIndex, levels: number[], wide: boolean) {
+function indexedBlocks(index: CapacityIndex, levels: Values, wide: boolean) {
   if (index.kind === 'scan') index = { kind: 'blocks', peaks: blockPeaks(levels) }
   if (index.kind === 'blocks' && wide) {
     const tree = buildTree(index.peaks)
@@ -77,7 +79,7 @@ function indexedBlocks(index: CapacityIndex, levels: number[], wide: boolean) {
   return index
 }
 
-export function indexedPeak(times: number[], levels: number[]) {
+export function indexedPeak(times: Values, levels: Values) {
   let index: CapacityIndex = { kind: 'scan', scanned: 0 }
   return (start: number, end: number): number => {
     if (!(start < end)) return 0

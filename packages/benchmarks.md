@@ -18,6 +18,8 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 | --- | --- |
 | How many slots does search evaluate for mixed staff eligibility? | `npm run benchmark:search` |
 | How much time and heap do repeated capacity checks use? | `npm run benchmark:capacity` |
+| Which numeric layout works best for capacity profiles? | `npm run benchmark:capacity:layouts` |
+| How often can the planner reuse a failed search? | `npm run benchmark:planning:memo` |
 | How much time does planning take in memory? | `npm run benchmark:planning` |
 | How does PostgreSQL affect shared pool planning? | `npm run benchmark:planning:postgres` |
 | What does a recurring booking cost? | `npm run benchmark:series` |
@@ -35,6 +37,73 @@ live profiles after eight reads each and forced garbage collection. Small deltas
 The varying-guest case exercises the segment tree. A reused profile needs at least
 4,096 changes and a window covering at least 32 complete blocks to promote its index.
 These measurements exclude storage, locking and peak memory during construction.
+
+## Capacity array layouts
+
+Run `npm run benchmark:capacity:layouts` to compare four strategies in separate
+Node processes. The baseline uses the production profile. The others use
+`Float64Array` for timestamps, for both timestamps and levels, or for timestamps
+only when the compressed profile has at least 4,096 changes. Typed timestamps
+use native numeric sorting. All cases share the production delta calculation
+and peak index. A minute-by-minute reference checks all 2,000 reads per run.
+
+Each JSON row reports the medians of eleven runs after four warm-ups. Compare
+`totalMs` directly because the sum of separate medians can differ. The final
+100-row case revisits short reads after warming large profiles. `retainedKiB`
+combines V8 heap and ArrayBuffer deltas over 48 live profiles. A negative
+delta from GC noise is reported as null. This excludes temporary sort buffers
+and the peak memory of construction.
+
+## Planner memoization
+
+Run `npm run benchmark:planning:memo` to distinguish repeated time bounds
+from repeated complete decisions. The fixture has 29 starts and a parallel
+second step. A five-minute shift puts every second-step slot outside the
+exact window. Each root candidate probes one window, so the number of repeated
+empty windows follows from the observed root count and 29 distinct starts.
+These are potential hits, not cache statistics from production.
+
+With aligned shifts, the policy either rejects everyone or accepts only the
+last employee. The untimed pass records ordered steps and verifies distinct
+plans. The remaining runs disable tracing and check the same output. A veto
+cannot be reused for a different employee even at the same instant.
+
+## RC decision on layouts and memoization
+
+Measurements used the engine at `f0e35c0` with the benchmark extraction,
+Node 26.13.1 on a Xeon Platinum 8573C, a four-CPU quota and one in-memory
+client. Each value below is the median of three run medians. Wall times
+varied between runs. They are observations for these fixtures, not CI limits.
+
+| Layout | 100 rows, 10 min (ms) | 10,000 rows, 10 min (ms) | 10,000 rows, 3,600 min (ms) | Large wide profile (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Production arrays | 0.510 | 6.289 | 8.672 | 226.3 |
+| Typed times | 0.648 | 5.647 | 7.168 | 210.5 |
+| Typed times and levels | 0.781 | 5.900 | 7.909 | 210.7 |
+| Adaptive times | 0.656 | 6.893 | 8.778 | 210.5 |
+
+Times include construction and 2,000 reads with varying guest counts.
+Typed times saved about 7% of retained memory on large profiles. Their
+wide-window totals ranged from 4.787 to 8.408 ms. The production range was
+8.142 to 9.860 ms. The small-profile advantage changed with warm-up order,
+and mixing layouts did not consistently improve the workload. Keep the
+existing arrays for now. Reassess with a representative distribution of
+profile sizes and ordering, including peak memory during conversion.
+
+With 80 staff, 2,291 of 2,320 probes repeated an empty window. A separate
+experiment on a temporary build stored just the most recent empty pair of
+bounds per step and per query. It skipped the candidate lookup on an exact
+match and returned the current retry step. We alternated builds for 21
+measured pairs after five warm-ups, checking identical results and work
+counters. Median time fell from 19.69 to 18.60 ms on empty windows, but
+rose from 4.14 to 4.41 ms when accepting the first 100 plans without a
+policy. The shipped benchmark reports reuse opportunities on the current
+build. It does not install this experimental cache.
+
+The veto workload evaluated 2,320 distinct assignments with zero duplicates.
+Allowing only the last employee still produced 29 valid offers. Caching a
+rejection by time alone would lose them. Keep the existing per-step candidate
+index and empty-window backtracking without an additional cache.
 
 ## Dense planning
 

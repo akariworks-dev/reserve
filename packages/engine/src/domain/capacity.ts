@@ -12,7 +12,7 @@ export function unitsFor(mode: CapacityMode, guests: number): number {
  * Summing deltas at a timestamp releases departures
  * before counting arrivals, with no transient peak at a touching boundary.
  */
-function capacityLevels(occupancies: readonly Occupancy[]) {
+export function capacityChanges(occupancies: readonly Occupancy[]) {
   const changes = new Map<number, number>()
   for (const { blockedEnd, blockedStart, units } of occupancies) {
     // Preserve Date time clipping for rows supplied by custom storage.
@@ -24,6 +24,11 @@ function capacityLevels(occupancies: readonly Occupancy[]) {
     changes.set(start, (changes.get(start) ?? 0) + units)
     changes.set(end, (changes.get(end) ?? 0) - units)
   }
+  return changes
+}
+
+function capacityLevels(occupancies: readonly Occupancy[]) {
+  const changes = capacityChanges(occupancies)
   // Equal arrivals and departures leave the same load on both sides.
   const times: number[] = []
   for (const [time, delta] of changes) {
