@@ -132,9 +132,9 @@ construction buffers, storage and lock waits.
 
 ## Planner memoization
 
-Repeated empty time windows estimate potential cache hits. Count identical
-assignments separately. Two plans that start together can have different
-policy outcomes.
+With 80 staff and 29 starts, the shifted parallel step should need only 29
+root probes. A policy veto still requires all 2,320 assignments because
+two plans at the same instant can have different policy outcomes.
 
 ## RC decision on layouts and memoization
 
@@ -158,15 +158,9 @@ and mixing layouts did not consistently improve the workload. Keep the
 existing arrays for now. Reassess with a representative distribution of
 profile sizes and ordering, including peak memory during conversion.
 
-With 80 staff, 2,291 of 2,320 probes repeated an empty window. A separate
-experiment on a temporary build stored just the most recent empty pair of
-bounds per step and per query. It skipped the candidate lookup on an exact
-match and returned the current retry step. We alternated builds for 21
-measured pairs after five warm-ups, checking identical results and work
-counters. Median time fell from 19.69 to 18.60 ms on empty windows, but
-rose from 4.14 to 4.41 ms when accepting the first 100 plans without a
-policy. The shipped benchmark reports reuse opportunities on the current
-build. It does not install this experimental cache.
+The current planner skips root alternatives when the second step has no
+candidate and the root duration is fixed. It uses the next slot already in
+the cursor. No cache of failed plans is required.
 
 The veto workload evaluated 2,320 distinct assignments with zero duplicates.
 Allowing only the last employee still produced 29 valid offers. Caching a

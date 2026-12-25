@@ -182,3 +182,36 @@ for (let run = 0; run < 13; run++) {
   assert.equal(plans[93].startTime, '2032-01-05T09:15:00.000Z')
 }
 console.log('deep-parallel median ms', deepTimes.sort((a, b) => a - b)[5].toFixed(2))
+
+// A blocked prefix should never reach the heap or the plan expander.
+for (const minutes of [330, 480]) {
+  const seed = catalog(100)
+  const store = memoryStorage(seed)
+  const blockedStart = Date.parse(stage.startTime)
+  const rows = seed.resources.slice(0, 100).map(({ id: resource }) => ({
+    resource, units: 1, blockedStart, blockedEnd: blockedStart + minutes * 60_000,
+  }))
+  store.busy = async () => rows
+  let candidates = 0
+  const { availability } = createReserve({
+    storage: () => store, clock, settings: { slotStepMinutes: 1 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query?.kind === 'planner') candidates = event.query.candidates
+    },
+  }).forRequest({ scope: 'clinic', principal: 'customer', timezone: 'UTC' })
+  const samples = []
+  for (let run = 0; run < 13; run++) {
+    const start = performance.now()
+    const plans = await availability.findPlans({
+      range: query.range, limit: 1, steps: [
+        { id: 'a', serviceId: 'visit', resources: resources(100) },
+        { id: 'b', serviceId: 'other', resources: resources(1), maxGapMinutes: 0 },
+      ],
+    })
+    if (run >= 2) samples.push(performance.now() - start)
+    assert.equal(plans.length, minutes === 480 ? 0 : 1)
+    if (plans.length) assert.equal(Date.parse(plans[0].startTime), blockedStart + minutes * 60_000)
+    assert.equal(candidates, minutes === 480 ? 0 : 101)
+  }
+  console.log('blocked-prefix', { minutes, candidates, medianMs: samples.sort((a, b) => a - b)[5] })
+}

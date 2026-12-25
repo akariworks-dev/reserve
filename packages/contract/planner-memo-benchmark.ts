@@ -46,9 +46,9 @@ async function measure(size: number, mode: 'empty' | 'veto' | 'last') {
   const offers = await availability.findPlans(input)
   trace = false
   const starts = 29 // 09:00 through 16:00 inclusive
-  const probes = starts * size
-  assert.equal(combinations - evaluations, probes)
-  assert.equal(evaluations, mode === 'empty' ? 0 : probes)
+  const probes = combinations - evaluations
+  assert.equal(probes, mode === 'empty' ? starts : starts * size)
+  assert.equal(evaluations, mode === 'empty' ? 0 : starts * size)
   assert.equal(windows.size, mode === 'empty' ? 0 : starts)
   assert.equal(plans.size, evaluations)
   assert.equal(offers.length, mode === 'last' ? starts : 0)
@@ -62,7 +62,7 @@ async function measure(size: number, mode: 'empty' | 'veto' | 'last') {
     if (i >= 2) samples.push(elapsed)
   }
   console.log(JSON.stringify({ mode, size, probes, distinctWindows: starts,
-    repeatedEmptyWindows: mode === 'empty' ? probes - starts : 0,
+    skippedEmptyWindows: mode === 'empty' ? starts * size - probes : 0,
     evaluations, duplicatePlans: evaluations - plans.size, offers: offers.length,
     medianMs: +samples.sort((a, b) => a - b)[5].toFixed(3) }))
 }

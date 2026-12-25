@@ -3,7 +3,7 @@ import { fields, instant, requireThat } from '@akariworks/reserve-contracts'
 import { forPlan } from './definitions.js'
 import type { OperationDetails } from './observability.js'
 import { joinPlans } from './planJoin.js'
-import { minimumOffsets } from './planningWindows.js'
+import { planningOffsets } from './planningWindows.js'
 import { plannerWork } from './queryWork.js'
 import {
   eligibleSelection, exclusion, rangeCutoff, rangeResources, rangeService, rangeSnapshot, validateRange,
@@ -72,7 +72,7 @@ export async function findPlans(
     if (!spec.groups.length) return []
   }
 
-  const offsets = minimumOffsets(stepSpecs, maxDurationMs)
+  const offsets = planningOffsets(stepSpecs, maxDurationMs)
   if (!offsets) return []
   return joinPlans({
     stepSpecs, offsets, snapshot, services, options, maxDurationMs, from, to,

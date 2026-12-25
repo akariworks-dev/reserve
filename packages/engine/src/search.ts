@@ -1,7 +1,6 @@
 import { capacitySeek } from './seek.js'
 import { intervalSummary } from './intervalSummary.js'
 import { DAY_MS, MINUTE_MS } from './domain/units.js'
-import { slotStep } from './domain/time.js'
 import { summarizeDay, type DateCheck } from './searchSummary.js'
 import type { Verdict } from './domain/fixedAvailability.js'
 import { searchWork } from './queryWork.js'
@@ -115,14 +114,13 @@ export async function search(
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])
   const base = { id: 'visit', serviceId, guestCount, ...(durationMinutes === undefined ? {} : { durationMinutes }) }
-  const { service, slots, step, minimumDurationMs } = rangeService(services.get(serviceId), base, options)
+  const { service, slots, step, minimumDurationMs, gridMinutes } = rangeService(services.get(serviceId), base, options)
   const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
   const snapshot = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
   const earliest = rangeCutoff(snapshot, options, notBefore)
   const preferShared = projection === 'summary' && service.durationType === 'fixed' &&
     groups.length > 1 && service.requiredResources.length > 0
-  const gridMinutes = slotStep(durationMinutes ?? service.duration, options.slotStepMinutes)
   const grid = projection === 'summary' && service.durationType === 'fixed' && gridMinutes <= 30
     ? {
         service, guests: guestCount, duration: minimumDurationMs,

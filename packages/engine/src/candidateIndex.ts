@@ -1,5 +1,7 @@
 import type { Options } from './types.js'
-import { DAY_MS } from './domain/units.js'
+import { capacitySeek } from './seek.js'
+import type { StepOffset } from './planningWindows.js'
+import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import { expandStep, type PlannedLine, type Service, type StepWindow, type TimeWindow } from './plan.js'
 import type { plannerWork } from './queryWork.js'
 import { beforeCutoff, commonHours, type rangeService, type Snapshot } from './ranges.js'
@@ -9,13 +11,14 @@ import { addDaysToDayKey, localDayKey, utcDayKey } from './utilities/timezoneUti
 
 export type Candidate = StepWindow & { lines: PlannedLine[] }
 type StepSpec = ReturnType<typeof rangeService> & Dependency & {
+  base: { guestCount: number }
   server?: Dependency
   groups: { resources: string[]; keys: string[] }[]
 }
 
 export type CandidateContext = ReturnType<typeof plannerWork> & {
   stepSpecs: StepSpec[]
-  offsets: TimeWindow[]
+  offsets: StepOffset[]
   snapshot: Snapshot
   services: Map<string, Service>
   options: Options
@@ -40,7 +43,10 @@ type Slot = TimeWindow & { resources: string[] }
 
 // Backtracking reuses the accepted prefix of each step. Leave the first
 // out-of-window slot in the cursor for the next dependency window.
-function candidateIndex(source: Iterator<Slot>, evaluate: (slot: Slot) => Candidate | undefined) {
+function candidateIndex(
+  source: Iterator<Slot>, evaluate: (slot: Slot) => Candidate | undefined,
+  onEmpty?: (advance: number) => void,
+) {
   const rows: Candidate[] = []
   let next: IteratorResult<Slot> | undefined
   return function* between(first: number, last: number) {
@@ -59,6 +65,11 @@ function candidateIndex(source: Iterator<Slot>, evaluate: (slot: Slot) => Candid
       }
       next = source.next()
     }
+    // A conflict or policy veto on a complete plan never proves this window
+    // empty. Only advance if no independent candidate was available.
+    if (onEmpty && (!rows.length || rows[rows.length - 1].start < first)) {
+      onEmpty(next.done ? Infinity : next.value.start - last)
+    }
   }
 }
 
@@ -67,7 +78,15 @@ export function createCandidateIndexes(
 ) {
   const { stepSpecs, offsets, snapshot, services, from, to, cutoff, maxDurationMs, work, spend } = context
   const { timezone } = context.options
-  return stepSpecs.map(({ slots, step: makeStep, groups, service }, index) => {
+  let resumeRoot = -Infinity
+  function advanceRoot(delta: number) {
+    resumeRoot = rootStart() + delta
+  }
+  return stepSpecs.map((spec, index) => {
+    const { slots, step: makeStep, groups, service, base, minimumDurationMs, gridMinutes } = spec
+    const seek = snapshot.hasOccupancy && snapshot.overloads && service.durationType === 'fixed'
+      ? capacitySeek(snapshot.overloads, service, base.guestCount, minimumDurationMs, gridMinutes * MINUTE_MS)
+      : undefined
     function* orderedSlots() {
       // Open once. Root starts are monotone, but an intermediate parent may rewind.
       // Seek only to a bound valid for every subsequent use of this cursor.
@@ -81,7 +100,7 @@ export function createCandidateIndexes(
         for (const { resources, keys } of groups) {
           spend(keys.length)
           const ranges = commonHours(snapshot, keys, date)
-          const candidates = slots(ranges, earliest).filter(({ start, end }) => {
+          const candidates = slots(ranges, earliest, seek?.(keys)).filter(({ start, end }) => {
             work.candidates++
             spend(keys.length)
             return end - start <= maxDurationMs
@@ -111,13 +130,20 @@ export function createCandidateIndexes(
       // Full-plan policies may require multiple services.
       if (!snapshot.conflict(lines, services, [candidate])) return candidate
     }
-    if (index > 0) return candidateIndex(orderedSlots(), evaluateSlot)
+    if (index > 0) {
+      // Only step two depends exclusively on the root by construction. Its
+      // bounds move by the same delta as a fixed-duration root.
+      const canAdvance = index === 1 && stepSpecs[0].service.durationType === 'fixed'
+      return candidateIndex(orderedSlots(), evaluateSlot, canAdvance ? advanceRoot : undefined)
+    }
     // The root never backtracks. Release its slot after all descendants have run.
     return function* root() {
       for (const slot of orderedSlots()) {
+        if (slot.start < resumeRoot) continue
         const row = evaluateSlot(slot)
         if (!row) continue
         yield row
+        if (resumeRoot === Infinity) return
       }
     }
   })

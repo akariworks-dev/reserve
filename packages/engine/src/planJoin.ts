@@ -16,7 +16,7 @@ export function joinPlans(
   // Return the deepest choice that can still change this result.
   function join(index: number, latestEnd: number, prefixSize: number): number {
     let hasCandidate = false
-    const window = planningWindow(stepSpecs[index], path, maxDurationMs)
+    const window = planningWindow(stepSpecs[index], path, context.offsets[index].latestStart)
     for (const row of candidateIndexes[index](window.earliestStart, window.latestStart)) {
       hasCandidate = true
       work.combinations++

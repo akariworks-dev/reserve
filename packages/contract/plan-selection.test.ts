@@ -406,3 +406,43 @@ test('partial capacity rolls back a team when the final pool fails under concurr
   ])
   for (const { plan } of plans) assert.equal((await api.availability.evaluate({ plan })).available, true)
 })
+
+test('a late second step advances fixed roots to the inclusive gap boundary and keeps ties', async () => {
+  const { api, store, events } = setup(catalog(4), { settings: { slotStepMinutes: 5 } })
+  const at = (time: string) => Date.parse(range.from + 'T' + time + 'Z')
+  store.busy = async () => [{
+    resource: 'staff3', units: 1, blockedStart: at('09:00'), blockedEnd: at('15:00'),
+  }]
+  const steps = [
+    { id: 'a', serviceId: 'other', resources: { anyOf: ['staff2', 'staff1', 'staff0'] } },
+    { id: 'b', serviceId: 'other', resources: { allOf: ['staff3'] }, maxGapMinutes: 30 },
+  ]
+  const offers = await api.availability.findPlans({ range, steps, limit: 3 })
+  assert.deepEqual(offers.map(o => o.plan.steps[0].resourceIds[0]), ['staff2', 'staff1', 'staff0'])
+  for (const offer of offers) {
+    assert.equal(Date.parse(offer.startTime), at('13:30'))
+    assert.equal(Date.parse(offer.plan.steps[1].startTime), at('15:00'))
+  }
+  const work = events[0].query
+  assert.ok(work?.kind === 'planner')
+  assert.equal(work.combinations, 7)
+})
+
+test('the total span reserves time for a later step and its gap across parallel siblings', async () => {
+  const seed = catalog(4)
+  for (const shift of seed.resources[3].schedules[0].recurringSlots!) shift.startTime = '16:00'
+  const { api, events } = setup(seed, { settings: { slotStepMinutes: 5 } })
+  const steps = [
+    team(0, 1),
+    { ...team(1, 1), maxGapMinutes: undefined },
+    { ...team(2, 1), maxGapMinutes: undefined, parallelWith: 'step1' },
+    { ...team(3, 1), minGapMinutes: 15, maxGapMinutes: undefined },
+  ]
+  const [offer] = await api.availability.findPlans({
+    range, steps, limit: 1, constraints: { maxTotalDurationMinutes: 195 },
+  })
+  assert.deepEqual(offer.plan.steps.map(s => s.startTime.slice(11, 16)), ['13:45', '14:45', '14:45', '16:00'])
+  const work = events[0].query
+  assert.ok(work?.kind === 'planner')
+  assert.ok(work.combinations < 200)
+})
