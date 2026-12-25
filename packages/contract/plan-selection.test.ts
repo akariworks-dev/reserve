@@ -446,3 +446,59 @@ test('the total span reserves time for a later step and its gap across parallel 
   assert.ok(work?.kind === 'planner')
   assert.ok(work.combinations < 200)
 })
+
+test('root cursors cross a closed day without spending the budget on unreachable minutes', async () => {
+  const seed = catalog(101)
+  const date = '2032-01-07'
+  seed.resources[100].schedules = [{
+    scheduleType: 'manual', manualSlots: [{ date, startTime: '15:00', endTime: '17:00' }],
+  }]
+  const { reserve, events } = setup(seed, { settings: { slotStepMinutes: 1 } })
+  for (const timezone of ['UTC', 'Europe/Warsaw']) {
+    const { availability } = reserve.forRequest({ ...actor, timezone })
+    const offers = await availability.findPlans({
+      range: { from: range.from, to: '2032-01-08' }, limit: 2,
+      steps: [
+        { ...team(0, 100), serviceId: 'visit' },
+        { id: 'later', serviceId: 'other', resources: { allOf: ['staff100'] }, maxGapMinutes: 0 },
+      ],
+    })
+    const work = events.at(-1)?.query
+    assert.ok(work?.kind === 'planner')
+    assert.ok(work.candidates <= 305)
+    assert.deepEqual(offers.map(o => o.plan.steps[0].resourceIds[0]), ['staff0', 'staff1'])
+    const hour = timezone === 'UTC' ? '14' : '13'
+    assert.equal(offers[0].startTime, date + 'T' + hour + ':00:00.000Z')
+    assert.equal(offers[1].startTime, offers[0].startTime)
+    assert.deepEqual(await availability.evaluate({ plan: offers[0].plan }), { available: true })
+  }
+})
+
+test('resuming a split shift preserves its grid, buffers and preference among tied heads', async () => {
+  const seed = catalog(4)
+  const date = range.from
+  for (const [i, startTime] of ['12:03', '12:03', '12:05'].entries()) {
+    seed.resources[i].schedules = [{ scheduleType: 'manual', manualSlots: [
+      { date, startTime: '09:00', endTime: '11:00' },
+      { date, startTime, endTime: '17:00' },
+    ] }]
+  }
+  seed.resources[3].schedules = [{ scheduleType: 'manual', manualSlots: [
+    { date, startTime: '15:00', endTime: '17:00' },
+  ] }]
+  seed.services[0].bufferTimeBefore = 3
+  const { api, store } = setup(seed, { settings: { slotStepMinutes: 10 } })
+  store.busy = async () => [{
+    resource: 'staff2', units: 1,
+    blockedStart: Date.parse(date + 'T13:40Z'), blockedEnd: Date.parse(date + 'T13:53Z'),
+  }]
+  const offers = await api.availability.findPlans({
+    range, limit: 3, steps: [
+      { id: 'a', serviceId: 'visit', resources: { anyOf: ['staff2', 'staff1', 'staff0'] } },
+      { id: 'b', serviceId: 'other', resources: { allOf: ['staff3'] }, maxGapMinutes: 10 },
+    ],
+  })
+  assert.deepEqual(offers.map(o => [o.startTime.slice(11, 16), o.plan.steps[0].resourceIds[0]]), [
+    ['13:53', 'staff1'], ['13:53', 'staff0'], ['14:03', 'staff1'],
+  ])
+})

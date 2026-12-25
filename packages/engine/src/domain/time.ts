@@ -62,11 +62,16 @@ export function* candidates(
   stepMinutes?: number,
   earliest = -Infinity,
   seek?: Seek,
-) {
+): Generator<TimeWindow, void, number | undefined> {
   const stepMs = slotStep(duration, stepMinutes) * MINUTE_MS
   const durationMs = duration * MINUTE_MS
   if (durationType !== 'full-day' && (!Number.isFinite(stepMs) || stepMs < 1)) {
     throw new RangeError('Service duration must be positive')
+  }
+  function firstOnGrid(start: number, limit: number) {
+    // Advance on the elapsed-time grid, including across a repeated wall hour.
+    if (start < earliest) start += Math.ceil((earliest - start) / stepMs) * stepMs
+    return seek && start + durationMs + stepMs <= limit ? seek(start, limit) : start
   }
   for (const range of ranges) {
     const limit = range.end
@@ -78,11 +83,17 @@ export function* candidates(
       }
       continue
     }
-    // Advance on the elapsed-time grid, including across a repeated wall hour.
-    if (start < earliest) start += Math.ceil((earliest - start) / stepMs) * stepMs
-    if (seek && start + durationMs + stepMs <= limit) start = seek(start, limit)
-    for (; start + durationMs <= limit; start += stepMs) {
-      yield { start, end: start + durationMs }
+    start = firstOnGrid(start, limit)
+    while (start + durationMs <= limit) {
+      const resume = yield { start, end: start + durationMs }
+      // A root cursor may advance past an empty dependency window. Carry
+      // its bound into later shifts while preserving each shift's own grid.
+      if (resume !== undefined && resume > start) {
+        earliest = resume
+        start = firstOnGrid(start, limit)
+      } else {
+        start += stepMs
+      }
     }
   }
 }

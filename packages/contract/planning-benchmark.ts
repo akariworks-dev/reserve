@@ -215,3 +215,32 @@ for (const minutes of [330, 480]) {
   }
   console.log('blocked-prefix', { minutes, candidates, medianMs: samples.sort((a, b) => a - b)[5] })
 }
+
+// The second step opens at 14:30. Every root before 13:30 is unreachable.
+const delayed = memoryStorage(catalog(21))
+const opening = Date.parse(stage.startTime)
+delayed.busy = async () => [{
+  resource: 'staff20', units: 1, blockedStart: opening, blockedEnd: opening + 330 * 60_000,
+}]
+let generated = 0
+const delayedApi = createReserve({
+  storage: () => delayed, clock, settings: { slotStepMinutes: 1 },
+  observe(event) {
+    if (event.kind === 'operation' && event.query?.kind === 'planner') generated = event.query.candidates
+  },
+}).forRequest({ scope: 'clinic', principal: 'customer', timezone: 'UTC' })
+const delayedTimes = []
+for (let run = 0; run < 13; run++) {
+  const start = performance.now()
+  const [offer] = await delayedApi.availability.findPlans({
+    range: query.range, limit: 1, steps: [
+      { id: 'a', serviceId: 'visit', resources: resources(20) },
+      { id: 'b', serviceId: 'other', resources: { allOf: ['staff20'] }, maxGapMinutes: 0 },
+    ],
+  })
+  if (run >= 2) delayedTimes.push(performance.now() - start)
+  assert.equal(offer.startTime, '2032-01-05T13:30:00.000Z')
+  assert.deepEqual(offer.plan.steps[0].resourceIds, ['staff0'])
+  assert.ok(generated <= 41)
+}
+console.log('delayed-second', { generated, medianMs: delayedTimes.sort((a, b) => a - b)[5] })

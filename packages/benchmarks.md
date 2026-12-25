@@ -254,6 +254,11 @@ Compare candidate counts and latency together. Check UTC and a local time zone
 separately. A fast first result can hide expensive backtracking when several
 steps compete for the same resources.
 
+In the `delayed-second` workload, 20 teams wait for a second appointment
+that opens 270 grid steps later than the earliest possible handoff.
+Expect at most 41 candidates across both steps. A much larger count with
+only three combinations means the planner is still generating skipped starts.
+
 ## Search eligibility
 
 For fixed summaries with steps up to 30 minutes, compare three and four starts

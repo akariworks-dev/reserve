@@ -90,9 +90,15 @@ export function createCandidateIndexes(
     function* orderedSlots() {
       // Open once. Root starts are monotone, but an intermediate parent may rewind.
       // Seek only to a bound valid for every subsequent use of this cursor.
-      const earliest = index === 0 ? cutoff : rootStart() + offsets[index].start
-      const pending = slotMerge()
+      const initial = index === 0 ? cutoff : rootStart() + offsets[index].start
+      const minimum = index === 0 ? () => resumeRoot : undefined
+      const pending = slotMerge(({ start, end }, cost) => {
+        work.candidates++
+        spend(cost)
+        return end - start <= maxDurationMs
+      }, minimum)
       for (let date = from; date < to;) {
+        const earliest = minimum ? Math.max(initial, minimum()) : initial
         if (beforeCutoff(date, timezone, earliest)) {
           date = addDaysToDayKey(date, 1)
           continue
@@ -100,12 +106,7 @@ export function createCandidateIndexes(
         for (const { resources, keys } of groups) {
           spend(keys.length)
           const ranges = commonHours(snapshot, keys, date)
-          const candidates = slots(ranges, earliest, seek?.(keys)).filter(({ start, end }) => {
-            work.candidates++
-            spend(keys.length)
-            return end - start <= maxDurationMs
-          })
-          pending.add(candidates, resources)
+          pending.add(slots(ranges, earliest, seek?.(keys)), resources, keys.length)
         }
         date = addDaysToDayKey(date, 1)
         // UTC offsets are smaller than a day. Keep a tail across local dates
@@ -139,7 +140,6 @@ export function createCandidateIndexes(
     // The root never backtracks. Release its slot after all descendants have run.
     return function* root() {
       for (const slot of orderedSlots()) {
-        if (slot.start < resumeRoot) continue
         const row = evaluateSlot(slot)
         if (!row) continue
         yield row
