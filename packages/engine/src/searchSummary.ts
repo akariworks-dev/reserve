@@ -27,6 +27,7 @@ export function summarizeDay(
   let slotCount = 0
   const covered = new Set<string>()
   const localDates = new Map<number, string>()
+  let retry: { shift: string; slots: Interval[] } | undefined
   let first = Infinity
   for (const { keys, evaluateSlot } of groups) {
     const ranges = commonHours(snapshot, keys, date)
@@ -35,8 +36,11 @@ export function summarizeDay(
       ? ranges[0].start.getTime() + '/' + ranges[0].end.getTime()
       : undefined
     if (shift && covered.has(shift)) continue
-    let complete = true
-    for (const slot of slots(ranges, earliest)) {
+    // Identical windows share a grid. Keep only the last window's unresolved
+    // starts so memory stays bounded even when every team has different hours.
+    const candidates = retry && retry.shift === shift ? retry.slots : slots(ranges, earliest)
+    let pending: Interval[] | undefined
+    for (const slot of candidates) {
       work.candidates++
       const time = slot.start.getTime()
       // Index elapsed minutes, never round. Irregular starts and local days
@@ -49,7 +53,7 @@ export function summarizeDay(
       work.evaluations++
       const verdict = evaluateSlot(slot, date, onGrid ? 'verified-utc' : localDates)
       if (verdict === 'unavailable') {
-        complete = false
+        if (shift && groups.length > 1) (pending ??= []).push(slot)
         continue
       }
       if (onGrid) bits[word] |= mask
@@ -59,8 +63,8 @@ export function summarizeDay(
         first = Math.min(first, time)
       }
     }
-    // A group-specific failure leaves this shift open for other alternatives.
-    if (shift && complete) covered.add(shift)
+    retry = shift && pending ? { shift, slots: pending } : undefined
+    if (shift && !pending) covered.add(shift)
   }
   return { date, slotCount, firstAvailableAt: slotCount ? new Date(first).toISOString() : null }
 }

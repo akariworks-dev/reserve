@@ -266,3 +266,33 @@ test('dense summaries agree with distinct offers on shifted grids, word edges an
     }
   }
 })
+
+test('summary retries only unresolved starts and resets the grid when hours change', async () => {
+  const seed = catalog(4)
+  const date = query.range.from
+  seed.resources[3].schedules = [{ scheduleType: 'manual', manualSlots: [
+    { date, startTime: '08:00', endTime: '10:00' },
+  ] }]
+  const store = memoryStorage(seed)
+  const blockedStart = Date.parse(date + 'T09:00Z')
+  store.busy = async () => ['staff0', 'staff1'].map((resource, i) => ({
+    resource, units: 1, blockedStart, blockedEnd: blockedStart + (2 - i) * 3600000,
+  }))
+  const counts: number[] = []
+  const { availability } = createReservationEngine({
+    storage: store, actor: 'customer', timezone: 'UTC', clock, settings: { slotStepMinutes: 60 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query) counts.push(event.query.candidates)
+    },
+  })
+  const resources = { anyOf: ['staff0', 'staff1', 'staff2', 'staff3'] }
+  assert.deepEqual(await availability.search({ ...query, resources, projection: 'summary' }), [
+    { date, slotCount: 9, firstAvailableAt: date + 'T08:00:00.000Z' },
+  ])
+  // Switch windows while 09:00 is still unresolved, then return to the original grid.
+  const reordered = { anyOf: ['staff0', 'staff1', 'staff3', 'staff2'] }
+  assert.deepEqual(await availability.search({ ...query, resources: reordered, projection: 'summary' }), [
+    { date, slotCount: 9, firstAvailableAt: date + 'T08:00:00.000Z' },
+  ])
+  assert.deepEqual(counts, [8 + 2 + 1 + 2, 8 + 2 + 2 + 8])
+})

@@ -262,6 +262,11 @@ unqualified teams still generate slots, check selection rules. If work grows
 with team count during a shared outage, check whether the blocked resource
 is mandatory for every team.
 
+In `npm run benchmark:search`, the same one-hour block on 100 individual
+calendars leaves 60 starts to retry per team after the first. Expect 44,527
+candidate visits over seven days. A block on the shared pool settles those
+starts immediately (2,947 visits). Both should report 361 starts per day.
+
 ## Assignment under contention
 
 Run `npm run benchmark:assignment:postgres` with a fixed catalog and pool size.

@@ -39,13 +39,15 @@ for (const active of [100, 1, 0]) {
   console.log(JSON.stringify({ active, candidates, evaluations, medianMs }))
 }
 
-// A shared pool blocks the first hour or the entire shift for every alternative.
-for (const hours of [1, 8]) {
+// A shared outage settles every team. Individual outages require a retry.
+for (const [resource, hours] of [['pool', 1], ['pool', 8], ['staff', 1]] as const) {
   const store = memoryStorage(catalog(100))
   const rows = Array.from({ length: 7 }, (_, i) => {
     const blockedStart = Date.parse('2032-01-05T09:00Z') + i * 86_400_000
-    return { resource: 'pool', units: 1, blockedStart, blockedEnd: blockedStart + hours * 3600000 }
-  })
+    return { units: 1, blockedStart, blockedEnd: blockedStart + hours * 3600000 }
+  }).flatMap(interval => resource === 'pool'
+    ? [{ ...interval, resource }]
+    : Array.from({ length: 100 }, (_, i) => ({ ...interval, resource: 'staff' + i })))
   store.busy = async () => rows
   const samples: number[] = []
   let candidates = 0
@@ -66,7 +68,8 @@ for (const hours of [1, 8]) {
     })
     assert.equal(summary.length, 7)
     for (const day of summary) assert.equal(day.slotCount, Math.max(0, starts - hours * 60))
-    assert.equal(candidates, 7 * starts)
+    const retries = resource === 'staff' ? 99 * hours * 60 : 0
+    assert.equal(candidates, 7 * (starts + retries))
   }
-  console.log({ hours, candidates, medianMs: samples.slice(1).sort((a, b) => a - b)[2] })
+  console.log({ resource, hours, candidates, medianMs: samples.slice(1).sort((a, b) => a - b)[2] })
 }
