@@ -54,3 +54,31 @@ test('custom storage timestamps keep Date clipping at fractional and invalid edg
   assert.equal(peak(-1, 1), 1)
   assert.equal(peak(1, 2), 0)
 })
+
+test('repeated peak queries respect partial blocks, gaps and exclusive ends', () => {
+  const rows = Array.from({ length: 517 }, (_, i) => ({
+    blockedStart: i * 2, blockedEnd: i * 2 + 1, units: 1 + (i * 43) % 97,
+  }))
+  const peak = capacityProfile(rows)
+  // Exercise both the initial scan and subsequent indexed queries.
+  for (let i = 0; i < 4; i++) assert.equal(peak(-1, 2000), 97)
+  for (let start = -1; start < 1035; start += 7) {
+    for (const width of [1, 31, 32, 63, 64, 65, 96, 193, 1024]) {
+      const end = start + width
+      const expected = rows.reduce((max, row) =>
+        row.blockedStart < end && row.blockedEnd > start ? Math.max(max, row.units) : max, 0)
+      assert.equal(peak(start, end), expected, `[${start}, ${end})`)
+    }
+  }
+})
+
+test('coincident replacements preserve demand across a long chain', () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    blockedStart: i, blockedEnd: i + 1, units: 3,
+  }))
+  const peak = capacityProfile(rows)
+  assert.equal(peak(500, 501), 3)
+  assert.equal(peak(1000, 1001), 0)
+  assert.equal(exceedsCapacity(rows, 5, peak), true)
+  assert.equal(exceedsCapacity(rows, 6, peak), false)
+})

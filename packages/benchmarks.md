@@ -17,12 +17,22 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 | Question | Command |
 | --- | --- |
 | How many slots does search evaluate for mixed staff eligibility? | `npm run benchmark:search` |
+| How much time and heap do repeated capacity checks use? | `npm run benchmark:capacity` |
 | How much time does planning take in memory? | `npm run benchmark:planning` |
 | How does PostgreSQL affect shared pool planning? | `npm run benchmark:planning:postgres` |
 | What does a recurring booking cost? | `npm run benchmark:series` |
 | How long do writes take? | `npm run benchmark:writes` |
 | How does sustained HTTP traffic affect workers? | `npm run benchmark:soak` |
 | What does observation add? | `node contract/observer-benchmark.ts` |
+
+## Capacity profiles
+
+Run `npm run benchmark:capacity` to build a single resource profile from 10,000 bookings
+and query 2,000 windows. Cases cover touching bookings, 3,000 overlapping bookings,
+short windows and varying guest counts. The benchmark reports median build and read times
+over seven runs after two warm-ups. It estimates retained heap per profile across 64
+live profiles after eight reads each and forced garbage collection. Small deltas can be noisy.
+These measurements exclude storage, locking and peak memory during construction.
 
 ## Dense planning
 

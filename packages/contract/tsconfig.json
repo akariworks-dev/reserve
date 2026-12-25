@@ -34,6 +34,7 @@
     "waitlist-shutdown.ts",
     "planning-benchmark.ts",
     "search-benchmark.ts",
+    "capacity-benchmark.ts",
     "calendar-benchmark.ts",
     "outbox-benchmark.ts",
     "observer-benchmark.ts",

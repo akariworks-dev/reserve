@@ -23,7 +23,12 @@ function capacityLevels(occupancies: readonly Occupancy[]) {
     changes.set(start, (changes.get(start) ?? 0) + units)
     changes.set(end, (changes.get(end) ?? 0) - units)
   }
-  const times = [...changes.keys()].sort((a, b) => a - b)
+  // Equal arrivals and departures leave the same load on both sides.
+  const times: number[] = []
+  for (const [time, delta] of changes) {
+    if (delta !== 0) times.push(time)
+  }
+  times.sort((a, b) => a - b)
   let current = 0
   const levels = times.map((time) => {
     current += changes.get(time)!
@@ -32,8 +37,22 @@ function capacityLevels(occupancies: readonly Occupancy[]) {
   return { times, levels }
 }
 
+const blockSize = 32
+
+function blockPeaks(levels: number[]) {
+  const peaks: number[] = []
+  for (let i = 0; i + blockSize <= levels.length; i += blockSize) {
+    let peak = levels[i]
+    for (let j = i + 1; j < i + blockSize; j++) peak = Math.max(peak, levels[j])
+    peaks.push(peak)
+  }
+  return peaks
+}
+
 export function capacityProfile(occupancies: readonly Occupancy[]) {
   const { times, levels } = capacityLevels(occupancies)
+  let blocks: number[] | undefined
+  let scanned = 0
   return (start: number, end: number): number => {
     if (!(start < end)) {
       return 0
@@ -49,9 +68,23 @@ export function capacityProfile(occupancies: readonly Occupancy[]) {
       }
     }
     let peak = levels[lo - 1] ?? 0
-    for (let i = lo; i < times.length && times[i] < end; i++) {
+    let i = lo
+    // Pay for the index only after repeated scans cover a profile's worth
+    // of changes. Short windows and one-off checks keep the direct scan.
+    if (i + 2 * blockSize <= times.length && times[i + 2 * blockSize - 1] < end) {
+      if (!blocks && scanned >= times.length) blocks = blockPeaks(levels)
+      if (blocks) {
+        while (i % blockSize) peak = Math.max(peak, levels[i++])
+        while (i + blockSize <= times.length && times[i + blockSize - 1] < end) {
+          peak = Math.max(peak, blocks[i / blockSize])
+          i += blockSize
+        }
+      }
+    }
+    for (; i < times.length && times[i] < end; i++) {
       peak = Math.max(peak, levels[i])
     }
+    if (!blocks) scanned += i - lo
     return peak
   }
 }
