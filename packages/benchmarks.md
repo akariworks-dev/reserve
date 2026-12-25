@@ -41,7 +41,10 @@ These measurements exclude storage, locking and peak memory during construction.
 `npm run benchmark:planning` includes the first available visit across 100 staff on a one-minute grid in UTC and Europe/Warsaw. It checks the preferred staff member and reports candidate counts alongside median latency. The planner retains one head per open iterator and looks ahead across local dates for non-UTC zones.
 
 The server-window case checks that a zero-gap offering limits a looser client query
-to two joined candidates per accepted two-step plan.
+to two joined candidates per accepted two-step plan. The deep-parallel case
+requests 100 plans with eight simultaneous steps and a choice of 100 staff
+at the penultimate step. It checks preference order and the transition to
+the next start after 93 valid assignments.
 
 ## Search eligibility
 
@@ -51,6 +54,9 @@ It places eligible staff last and checks every summary. Compare candidates and e
 for 100, one and zero eligible staff. The median uses five runs after one warm-up.
 A second workload checks seven days with 100 staff and a mandatory pool blocked
 for one or eight hours per day. Both cases must visit each grid point only once.
+These UTC workloads use a 180-byte bit mask per day for settled starts. The
+search contract tests compare distinct offers with summaries across a repeated
+hour and on both sides of the five-minute grid threshold.
 
 ## Assignment under contention
 

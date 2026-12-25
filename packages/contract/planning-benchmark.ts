@@ -163,3 +163,22 @@ const pairs = await constrained.availability.findPlans({ range: query.range, ste
 assert.equal(pairs.length, 50)
 assert.equal(combinations, 100)
 console.log('server-window', { combinations })
+
+// A wide penultimate step reuses a long prefix. Earlier staff are unavailable
+// at the same instant, and the final step must still pass full evaluation.
+const deepSteps = Array.from({ length: 8 }, (_, i) => ({
+  id: 's' + i, serviceId: 'other',
+  resources: i === 6 ? resources(100) : { allOf: ['staff' + i] },
+  ...(i ? { parallelWith: 's0' } : {}),
+}))
+const deepTimes = []
+for (let run = 0; run < 13; run++) {
+  const start = performance.now()
+  const plans = await availability.findPlans({ range: query.range, steps: deepSteps, limit: 100 })
+  if (run >= 2) deepTimes.push(performance.now() - start)
+  assert.equal(plans.length, 100)
+  assert.equal(plans[0].plan.steps[6].resourceIds[0], 'staff6')
+  assert.equal(plans[1].plan.steps[6].resourceIds[0], 'staff8')
+  assert.equal(plans[93].startTime, '2032-01-05T09:15:00.000Z')
+}
+console.log('deep-parallel median ms', deepTimes.sort((a, b) => a - b)[5].toFixed(2))

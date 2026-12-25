@@ -107,6 +107,10 @@ snapshot. For fixed services, `domain/fixedAvailability.ts` distinguishes a
 mandatory pool conflict from a rejection specific to one alternative.
 Only `searchSummary.ts` reuses that conflict across alternatives, for one
 local day in one query. A policy veto always leaves other alternatives open.
+Fixed UTC services with a grid step of at most five minutes use one bit per
+minute to mark starts already counted or blocked by the pool. The count
+includes only accepted starts. Other grids and instants outside the mask
+use exact epoch keys so a repeated local hour retains both instants.
 
 `planner.ts` resolves the catalog and request. `planningWindows.ts` intersects
 inclusive start bounds from the request and offering. `candidateIndex.ts`
@@ -114,6 +118,13 @@ streams the first step and keeps later candidates for backtracking.
 `planJoin.ts` passes one window per step in expansion order to `decision.ts`.
 An empty intersection can retry the deeper of its two parents. A rejected
 combination must leave every earlier choice available for reconsideration.
+
+Each indexed candidate passes individual checks first. For plans of three
+or more steps, `domain/partialCapacity.ts` tracks buffered demand per resource
+along the current path. Only an overlapping addition requires rechecking
+that resource. A failed addition rolls back the entire step, and leaving a
+branch pops its allocations. Complete plans always pass through the full
+evaluator, including policies. Work accounting charges the whole prefix.
 
 Occupancy uses half-open intervals. `domain/capacity.ts` combines simultaneous
 arrivals and departures. `domain/capacityIndex.ts` starts with direct scans,

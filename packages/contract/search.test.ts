@@ -236,3 +236,33 @@ test('series snapshots keep boolean fixed checks and the optional shared denial 
   assert.equal(accepts({ start: new Date(to), end: new Date(to + (to - from)) }), true)
   assert.deepEqual([...denied], [from])
 })
+
+test('dense summaries agree with distinct offers on shifted grids, word edges and repeated hours', async () => {
+  for (const timezone of ['UTC', 'Europe/Warsaw']) {
+    for (const slotStepMinutes of [1, 5, 6]) {
+      const seed = catalog()
+      const date = '2032-10-31'
+      for (const [i, staff] of seed.resources.slice(0, 2).entries()) {
+        staff.schedules = [{ scheduleType: 'manual', manualSlots: [
+          { date, startTime: i ? '00:01' : '00:00', endTime: '04:00' },
+          { date, startTime: '22:11', endTime: '23:59' },
+        ] }]
+      }
+      const store = memoryStorage(seed)
+      const blockedStart = Date.parse(date + 'T00:31Z')
+      store.busy = async () => [
+        { resource: 'pool', units: 1, blockedStart, blockedEnd: blockedStart + 60000 },
+        { resource: 'staff0', units: 1, blockedStart, blockedEnd: blockedStart + 3600000 },
+      ]
+      const { availability } = createReservationEngine({
+        storage: store, actor: 'customer', timezone, clock, settings: { slotStepMinutes },
+      })
+      const input = { ...query, range: { from: date, to: '2032-11-01' } }
+      const starts = new Set((await availability.search(input)).map(offer => offer.startTime))
+      assert.ok(starts.size > 32)
+      assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+        { date, slotCount: starts.size, firstAvailableAt: [...starts].sort()[0] },
+      ])
+    }
+  }
+})

@@ -378,3 +378,31 @@ test('intersected windows retry the later parent even when the request depends o
   assert.ok(work?.kind === 'planner')
   assert.equal(work.combinations, 4)
 })
+
+test('partial capacity rolls back a team when the final pool fails under concurrent demand', async () => {
+  const seed = catalog(4)
+  const pool = seed.resources.at(-1)!
+  pool.quantity = 3
+  pool.capacityMode = 'per-guest'
+  const { api, store } = setup(seed, { settings: { slotStepMinutes: 30 } })
+  const start = Date.parse('2032-01-05T09:00Z')
+  store.busy = async () => [{
+    resource: 'pool', units: 1, blockedStart: start, blockedEnd: start + 3600000,
+  }]
+  const step = (id: string, staff: string, guestCount: number) => ({
+    id, serviceId: 'visit', guestCount, resources: { allOf: [staff] },
+  })
+  // Each step fits alone. At 09:00 and 09:30 the second step must undo both its
+  // staff and pool allocations. The same staff is needed on the next branch.
+  const steps = [
+    step('a', 'staff0', 2),
+    { ...step('b', 'staff1', 1), parallelWith: 'a' },
+    { ...step('c', 'staff1', 2), maxGapMinutes: 0 },
+    { ...step('d', 'staff2', 1), parallelWith: 'c' },
+  ]
+  const plans = await api.availability.findPlans({ range, steps, limit: 100 })
+  assert.deepEqual(plans.map(p => p.startTime.slice(11, 16)), [
+    '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00',
+  ])
+  for (const { plan } of plans) assert.equal((await api.availability.evaluate({ plan })).available, true)
+})

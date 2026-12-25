@@ -1,4 +1,5 @@
-import { summarizeDay } from './searchSummary.js'
+import { slotStep } from './domain/time.js'
+import { summarizeDay, type DateCheck } from './searchSummary.js'
 import type { Verdict } from './domain/fixedAvailability.js'
 import type { Interval } from './utilities/slotUtils.js'
 import { searchWork } from './queryWork.js'
@@ -108,6 +109,8 @@ export async function search(
   const earliest = rangeCutoff(snapshot, options, notBefore)
   const preferShared = projection === 'summary' && service.durationType === 'fixed' &&
     groups.length > 1 && service.requiredResources.length > 0
+  const denseUtc = options.timezone === 'UTC' && service.durationType === 'fixed' &&
+    slotStep(durationMinutes ?? service.duration, options.slotStepMinutes) <= 5
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
@@ -116,15 +119,17 @@ export async function search(
       return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
     let fixed: ((slot: Interval) => Verdict) | undefined
-    function evaluateSlot(slot: Interval, date: string, localDates: Map<number, string>): Verdict {
-      const time = slot.start.getTime()
-      if (service.durationType === 'fixed' && !localDates.has(time)) {
-        localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
-      }
-      // A skipped date or midnight gap may resolve to an adjacent local day.
-      if (localDates.get(time) !== date) {
-        const plan = planSlot(slot)
-        return snapshot.evaluate(planIntent(plan, services, options), services, plan) ? 'unavailable' : 'available'
+    function evaluateSlot(slot: Interval, date: string, localDates: DateCheck): Verdict {
+      if (localDates !== 'verified-utc') {
+        const time = slot.start.getTime()
+        if (service.durationType === 'fixed' && !localDates.has(time)) {
+          localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
+        }
+        // A skipped date or midnight gap may resolve to an adjacent local day.
+        if (localDates.get(time) !== date) {
+          const plan = planSlot(slot)
+          return snapshot.evaluate(planIntent(plan, services, options), services, plan) ? 'unavailable' : 'available'
+        }
       }
       if (!fixed) {
         const plan = planSlot(slot)
@@ -142,7 +147,7 @@ export async function search(
       continue
     }
     if (projection === 'summary') {
-      result.push(summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work))
+      result.push(summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work, denseUtc))
       continue
     }
     const offers: Offer[] = []

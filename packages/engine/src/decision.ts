@@ -1,3 +1,4 @@
+import { partialCapacity } from './domain/partialCapacity.js'
 import { MINUTE_MS } from './domain/units.js'
 import { eligible } from './domain/resourceEligibility.js'
 import { fixedAvailability } from './domain/fixedAvailability.js'
@@ -207,7 +208,8 @@ export function decision(
     })
     return policyIssue(allocations, plan.steps)
   }
-  return { day, conflict, evaluate, prepareFixed, allocate, eligibleGroup }
+  const createPartialCapacity = () => partialCapacity(resources, profiles)
+  return { day, conflict, evaluate, prepareFixed, allocate, eligibleGroup, createPartialCapacity }
 }
 
 export function seriesChecks(checks: ReturnType<typeof decision>) {
