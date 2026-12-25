@@ -267,6 +267,12 @@ calendars leaves 60 starts to retry per team after the first. Expect 44,527
 candidate visits over seven days. A block on the shared pool settles those
 starts immediately (2,947 visits). Both should report 361 starts per day.
 
+The manual calendar workload compares short scans and repeated date lookups
+across ten staff with 365 shifts each. Compare seven and eight days around
+the index threshold, then 30 and 90 days for the amortized cost. Include
+catalog copying in both paths. A one-day query should never pay to build
+a full calendar index.
+
 ## Assignment under contention
 
 Run `npm run benchmark:assignment:postgres` with a fixed catalog and pool size.

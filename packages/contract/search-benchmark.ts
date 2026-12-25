@@ -73,3 +73,34 @@ for (const [resource, hours] of [['pool', 1], ['pool', 8], ['staff', 1]] as cons
   }
   console.log({ resource, hours, candidates, medianMs: samples.slice(1).sort((a, b) => a - b)[2] })
 }
+
+// Compare short scans with repeated lookups against a year of manual shifts.
+const date = (offset: number) => new Date(Date.UTC(2032, 0, 1 + offset)).toISOString().slice(0, 10)
+const seed = catalog(10)
+const staff = seed.resources.slice(0, 10)
+for (const resource of staff) {
+  resource.schedules = [{
+    scheduleType: 'manual',
+    manualSlots: Array.from({ length: 365 }, (_, i) => ({
+      date: date(i), startTime: '09:00', endTime: '17:00',
+    })),
+  }]
+}
+const store = memoryStorage(seed)
+const { availability } = createReserve({ storage: () => store, clock })
+  .forRequest({ scope: 'clinic', principal: 'customer', timezone: 'UTC' })
+for (const span of [1, 7, 8, 30, 90]) {
+  const request = {
+    serviceId: 'visit', projection: 'summary' as const, resources: { anyOf: staff.map(r => r.id) },
+    range: { from: date(0), to: date(span) },
+  }
+  const samples = []
+  for (let run = 0; run < 6; run++) {
+    const start = performance.now()
+    const rows = await availability.search(request)
+    if (run) samples.push(performance.now() - start)
+    assert.equal(rows.length, span)
+    for (const row of rows) assert.equal(row.slotCount, 29)
+  }
+  console.log({ manualDays: span, medianMs: samples.sort((a, b) => a - b)[2] })
+}

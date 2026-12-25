@@ -191,3 +191,29 @@ test('one snapshot keeps earlier and later occurrences separate across resources
   const start = window('02:30', '03:00').start
   assert.equal(end - start, 3600000)
 })
+
+test('indexed manual dates preserve UTC fields, gaps, split shifts and exceptions', () => {
+  const calendar = calendarContext('America/New_York', { from: '2032-01-01', to: '2032-01-15' })
+  const manualSlots = Array.from({ length: 60 }, (_, i) => ({
+    date: new Date(Date.UTC(2032, 0, i + 1)).toISOString(), startTime: '09:00', endTime: '12:00',
+  }))
+  const schedule: Schedule = {
+    scheduleType: 'manual',
+    manualSlots: [
+      ...manualSlots.filter(slot => !slot.date.startsWith('2032-01-12')),
+      { date: '2032-01-10', startTime: '13:00', endTime: '17:00' },
+    ],
+    exceptions: [{ date: '2032-01-11' }],
+  }
+  for (const day of ['01', '02', '03', '04', '05', '06', '07', '08', '09']) {
+    assert.equal(resolveResourceDay([schedule], '2032-01-' + day, calendar).windows.length, 1)
+  }
+  assert.deepEqual(resolveResourceDay([schedule], '2032-01-10', calendar).windows, [
+    { start: Date.parse('2032-01-10T14:00Z'), end: Date.parse('2032-01-10T17:00Z') },
+    { start: Date.parse('2032-01-10T18:00Z'), end: Date.parse('2032-01-10T22:00Z') },
+  ])
+  assert.deepEqual(resolveResourceDay([schedule], '2032-01-11', calendar).windows, [])
+  assert.deepEqual(resolveResourceDay([schedule], '2032-01-12', calendar).windows, [])
+  assert.equal(resolveResourceDay([schedule], '2032-01-15', calendar).windows.length, 1)
+  assert.deepEqual(resolveResourceDay([schedule], '2032-03-01', calendar).windows, [])
+})

@@ -1,3 +1,4 @@
+import { DAY_MS } from './units.js'
 import type { TimeWindow } from '../plan.js'
 import type { DayOfWeek } from './model.js'
 
@@ -52,12 +53,39 @@ type CalendarDay = {
   later: Map<string, number>
 }
 
+const MIN_MANUAL_SLOTS = 32
+const MIN_INDEX_DAYS = 8
+type ManualIndex = Map<string, ManualSlot[]>
+
 // One timezone per decision snapshot. Identical wall times may denote two
 // different instants during a fall-back transition.
-export function calendarContext(timeZone: string) {
+export function calendarContext(timeZone: string, range?: { from: string; to: string }) {
   const days = new Map<string, CalendarDay>()
   const createDay = (): CalendarDay => ({ earlier: new Map(), later: new Map() })
-  return { timeZone, day: (date: string) => days.getOrInsertComputed(date, createDay) }
+  const manual = range && Date.parse(range.to) - Date.parse(range.from) >= MIN_INDEX_DAYS * DAY_MS
+    ? new Map<ManualSlot[], ManualIndex | null>()
+    : undefined
+
+  function manualIndex(slots: ManualSlot[], date: string) {
+    if (!manual || !range || slots.length < MIN_MANUAL_SLOTS || date < range.from || date >= range.to) return
+    const cached = manual.get(slots)
+    if (cached) return cached
+    // First-match searches often stop on day one. Index only on reuse,
+    // retaining references within the requested local dates.
+    if (cached === undefined) {
+      manual.set(slots, null)
+      return
+    }
+    const index: ManualIndex = new Map()
+    for (const slot of slots) {
+      const key = dateFieldToDayKey(slot.date)
+      if (key >= range.from && key < range.to) index.getOrInsertComputed(key, () => []).push(slot)
+    }
+    manual.set(slots, index)
+    return index
+  }
+
+  return { timeZone, day: (date: string) => days.getOrInsertComputed(date, createDay), manualIndex }
 }
 
 export function resolveResourceDay(
@@ -108,9 +136,14 @@ export function resolveResourceDay(
       for (const slot of schedule.recurringSlots ?? []) {
         if (slot.day === day.weekday) addShift(slot)
       }
-    } else if (schedule.scheduleType === 'manual') {
-      for (const slot of schedule.manualSlots ?? []) {
-        if (dateFieldToDayKey(slot.date) === dayKey) addShift(slot)
+    } else if (schedule.scheduleType === 'manual' && schedule.manualSlots) {
+      const index = calendar.manualIndex(schedule.manualSlots, dayKey)
+      if (index) {
+        for (const slot of index.get(dayKey) ?? []) addShift(slot)
+      } else {
+        for (const slot of schedule.manualSlots) {
+          if (dateFieldToDayKey(slot.date) === dayKey) addShift(slot)
+        }
       }
     }
   }

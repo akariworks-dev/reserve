@@ -92,7 +92,7 @@ export async function snapshot(
   exclude?: string | Claim,
   loadWindow?: { from: number; to: number },
 ) {
-  const checks = await loadSnapshot(reader, resources, from, to, options, exclude, loadWindow)
+  const checks = await loadSnapshot(reader, resources, from, to, options, exclude, { loadWindow })
   return { now: checks.now, ...seriesChecks(checks), internal: checks.internal }
 }
 
@@ -102,8 +102,11 @@ export async function loadSnapshot(
   from: number,
   to: number,
   options: Options,
-  exclude?: string | Claim,
-  loadWindow?: { from: number; to: number },
+  exclude: string | Claim | undefined,
+  { loadWindow, searchRange }: {
+    loadWindow?: { from: number; to: number }
+    searchRange?: { from: string; to: string }
+  },
 ) {
   const ids = [...resources.keys()]
   const excludedId = typeof exclude === 'string' ? exclude : exclude?.id
@@ -157,6 +160,7 @@ export async function loadSnapshot(
           return check(nextState('reschedule', moving, lines, now, options, firstStart), lines)
         }
       : undefined,
+    searchRange,
   )
   return { now, ...checks, internal: active }
 }

@@ -98,6 +98,7 @@ export function rangeSnapshot(
     midnight(to) + after * MINUTE_MS,
     options,
     exclude,
+    { searchRange: { from, to } },
   )
 }
 

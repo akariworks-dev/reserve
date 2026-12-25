@@ -50,7 +50,7 @@ export async function assess(
         }),
       )
     : await reader.resources(ids)
-  const data = await loadSnapshot(reader, resources, from, to, options, exclude, assignment)
+  const data = await loadSnapshot(reader, resources, from, to, options, exclude, { loadWindow: assignment })
   function check(candidate: NormalizedPlan, proposed: typeof lines) {
     const issue = data.evaluate(proposed, catalog, candidate)
     return {

@@ -46,9 +46,8 @@ function resourceProfiles(
   return profiles
 }
 
-function scheduleLookup(resources: Map<string, Resource>, timezone: string) {
+function scheduleLookup(resources: Map<string, Resource>, calendar: ReturnType<typeof calendarContext>) {
   const days = new Map<string, Map<string, ReturnType<typeof resolveResourceDay>>>()
-  const calendar = calendarContext(timezone)
   return function day(key: string, date: string) {
     const cache = days.getOrInsertComputed(key, () => new Map())
     if (!cache.has(date)) {
@@ -73,9 +72,10 @@ export function decision(
   ownerLimitReached: boolean,
   planWindow?: { from: number; to: number },
   checkMove?: (lines: PolicyAllocation[]) => { reason: string; policy: string } | undefined,
+  searchRange?: { from: string; to: string },
 ) {
   const profiles = resourceProfiles(resources, rows, planWindow)
-  const day = scheduleLookup(resources, options.timezone)
+  const day = scheduleLookup(resources, calendarContext(options.timezone, searchRange))
 
   function eligibleGroup(service: Service, keys: string[], guests: number) {
     return keys.every((key) => {
