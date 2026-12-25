@@ -102,36 +102,25 @@ deliveries. A failure at any persistence step aborts all steps.
 
 ### Availability and planning
 
-Within `packages/engine/src`, `ranges.ts` prepares the common grid and
-snapshot. For fixed services, `domain/fixedAvailability.ts` distinguishes a
-mandatory pool conflict from a rejection specific to one alternative.
-Only `searchSummary.ts` reuses that conflict across alternatives, for one
-local day in one query. A policy veto always leaves other alternatives open.
-Fixed UTC services with a grid step of at most five minutes use one bit per
-minute to mark starts already counted or blocked by the pool. The count
-includes only accepted starts. Other grids and instants outside the mask
-use exact epoch keys so a repeated local hour retains both instants.
+Search and planning answer what fits at the time of a read. Only a successful
+hold or booking secures capacity. A write must recheck the selected plan under
+lock, even when it came directly from a search result.
 
-`planner.ts` resolves the catalog and request. `planningWindows.ts` intersects
-inclusive start bounds from the request and offering. `candidateIndex.ts`
-streams the first step and keeps later candidates for backtracking.
-`planJoin.ts` passes one window per step in expansion order to `decision.ts`.
-An empty intersection can retry the deeper of its two parents. A rejected
-combination must leave every earlier choice available for reconsideration.
+Three invariants govern optimizations in this module.
 
-Each indexed candidate passes individual checks first. For plans of three
-or more steps, `domain/partialCapacity.ts` tracks buffered demand per resource
-along the current path. Only an overlapping addition requires rechecking
-that resource. A failed addition rolls back the entire step, and leaving a
-branch pops its allocations. Complete plans always pass through the full
-evaluator, including policies. Work accounting charges the whole prefix.
+- Reuse occupancy only within the same snapshot. Count buffered intervals as
+  half-open, so a departure frees capacity at the exact instant of the next arrival.
+- Reject a whole start only when every remaining assignment must fail. A busy
+  mandatory pool can rule out all teams for the same service and interval.
+  A veto of one team cannot.
+- A failed branch must leave no demand behind. A complete plan must satisfy
+  both the server offering and the request, including policies that can only
+  be evaluated once every step is known.
 
-Occupancy uses half-open intervals. `domain/capacity.ts` combines simultaneous
-arrivals and departures. `domain/capacityIndex.ts` starts with direct scans,
-then indexes complete blocks and builds a tree for repeated wide queries.
-The index belongs to the snapshot. See the [benchmark guide](../../packages/benchmarks.md)
-for workloads and the tests in `packages/contract/planning-equivalence.test.ts`
-for comparison against exhaustive exact checks.
+Check changes against [exhaustive planning](../../packages/contract/planning-equivalence.test.ts)
+before comparing [performance](../../packages/benchmarks.md).
+See [integration guidance](../../packages/integration.md#find-a-complete-plan)
+for ordering, time zones and checkout.
 
 ## 6. Adapter boundaries
 

@@ -64,7 +64,7 @@ test('spring shift still spans one real hour and gap times keep the original res
   }
 })
 
-test('search, summary and writes distinguish both 02:15 starts', async () => {
+test('search, planning and writes distinguish both 02:15 starts', async () => {
   const seed = catalog(1)
   seed.resources[0].schedules = [schedules[0]]
   seed.services[0].duration = 15
@@ -79,6 +79,14 @@ test('search, summary and writes distinguish both 02:15 starts', async () => {
   assert.equal(slots[0].startTime, '2027-10-31T00:15:00.000Z')
   assert.equal(slots[4].startTime, '2027-10-31T01:15:00.000Z')
   assert.equal(slots.at(-1)!.endTime, '2027-10-31T01:45:00.000Z')
+  const request = {
+    range: input.range,
+    steps: [{ id: 'visit', serviceId: input.serviceId, resources: input.resources }],
+  }
+  const plans = await api.availability.findPlans(request)
+  assert.deepEqual(plans.map(p => p.startTime), slots.map(s => s.startTime))
+  assert.deepEqual(await api.availability.findPlans({ ...request, projection: 'starts' }), plans)
+  for (const { plan } of plans) assert.equal((await api.availability.evaluate({ plan })).available, true)
   const [summary] = await api.availability.search({ ...input, projection: 'summary' })
   assert.equal(summary.slotCount, slots.length)
   await api.bookings.create({ key: 'first', plan: visits([

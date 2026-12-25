@@ -855,9 +855,10 @@ Payload session, propagate that failure to the host so it rolls back.
 
 ## Find a complete plan
 
-The server engine and the SDK expose the same operation. The host supplies eligible resource
-choices per step. Specify `anyOf` for one preferred match or `allOf` for a team.
-The catalog contributes additional required pools, such as a scanner or a room.
+Use [single-service search](README.md#standalone-example) for one appointment,
+including a team working together. Use `findPlans` for several appointments
+that must fit together. In this example the scan must start within 15 minutes
+of the consultation ending. Hold both steps together.
 
 ```ts
 const offers = await engine.availability.findPlans({
@@ -876,42 +877,38 @@ if (offers.length) {
 }
 ```
 
-- The first step anchors the plan. Later steps follow the previous step by default.
-  `after` names any earlier step. Gaps are measured between service end and start, inclusive
-  at both limits. Buffers still occupy their resources. Use `parallelWith` for an equal start.
-  A parallel step cannot specify a gap. Each step has at most one predecessor.
-- The total duration runs from the first start to the latest service end. All starts fall
-  within the local, end-exclusive date range. `notBefore` sets an absolute lower bound.
-  Flexible services advertise their minimum duration. `excludeReservationId` requires access
-  to a movable booking.
-- Both search methods skip elapsed starts using the snapshot clock and keep the original
-  shift grid. With `pendingUntil: 'start'`, a start exactly at that clock is too late.
-  Daily summaries still include zeroes for past days.
-- The planner combines request and offering constraints. If minimum durations and gaps
-  already exceed the total duration limit, it returns an empty list before generating slots.
-  Parallel steps share elapsed time. Full-day endpoints still depend on the local calendar.
-- Results follow step order, by start time then input preference in `anyOf`. The planner
-  stops after `limit` results (default 10, maximum 100). By default, `projection: 'plans'`
-  includes alternative assignments at the same time. Use `projection: 'starts'` to count
-  distinct start instants instead. The planner keeps the first feasible complete plan at
-  each instant, even if a later combination would finish sooner. A veto leaves other
-  combinations at that instant eligible. Repeated local times during a daylight saving
-  change remain distinct. Show the UTC offset when local labels coincide.
-- Each result names the actual resources. By default a hold or booking must use that exact
-  plan. Only send `autoAssign` if the customer accepts any eligible person at that step
-  of the server offering. Otherwise refresh the offers when the plan becomes unavailable.
-- Limits are 90 days, 16 steps, 16 selected resources across the plan, 100 alternatives per
-  step and 132 distinct resources including required pools. A bounded search that exceeds
-  its work budget returns `narrow_range` (HTTP 413). Reduce the range or choices and retry.
-- Dependencies supplied by clients guide search only. Put mandatory constraints in a
-  server definition as shown in the clinic demo.
+**Timing.** Each step follows the previous one unless `after` names another
+earlier step or `parallelWith` requires the same start. Gap limits include
+both endpoints and run from service end to service start. Buffers still block
+resources. A parallel step cannot specify a gap. Total duration ends at the
+latest service end, so parallel work counts only once.
+
+Every start must fall in the requested local date range, excluding the end
+date. Past starts and `notBefore` filter the original grid without shifting it.
+With `pendingUntil: 'start'`, a start exactly at the snapshot clock is too late.
+Daily summaries retain past dates with zero availability.
+
+**Choosing results.** The default returns alternative plans at the same time.
+Use `projection: 'starts'` for a time picker. It keeps the first feasible
+complete plan per instant, following step order, start time and then `anyOf`
+preference. A later assignment might finish sooner. Show UTC offsets when
+two distinct instants share a local clock label.
+
+**Checkout.** An offer can expire between reading and writing. Submit the exact
+plan and refresh on conflict. Use [automatic assignment](#delegate-one-step-at-checkout)
+only with the customer's consent. Enforce mandatory dependencies in a
+[server offering](#define-an-offering-on-the-server). Client constraints
+guide the search and cannot relax server rules.
+
+**Limits.** Request up to 100 results (default 10) over at most 90 days.
+A plan allows 16 steps and 16 explicit resource assignments. Each step allows
+100 alternatives. The query can reference 132 distinct resources including
+required pools. For `narrow_range`, [inspect query work](#measure-query-work).
 
 ### Qualify teams before searching times
 
-Use catalog `serviceAccess` for static service assignments. The planner checks activity,
-service access and capacity for the whole group, including mandatory pools, before
-generating slots. For additional host rules, pass a trusted policy to the engine, plugin
-or request. For example, the following rule limits scans to qualified technicians.
+Use catalog `serviceAccess` for static assignments. Add a trusted selection
+policy for qualifications that vary by request.
 
 ```ts
 const technicians = new Set(['technician', 'backup'])
@@ -928,17 +925,13 @@ const api = reserve.forRequest({
 })
 ```
 
-`allowsSelection` receives the zero-based step index, service ID and explicit resource
-IDs. Automatically added pools are excluded from that list. Return false only if **every**
-time and completion for that selection must fail. Keep time, allocation and cross-step
-rules in the required `allows` callback. Use a server definition to enforce step order
-when a rule depends on the index. Both callbacks must be pure and synchronous. Load
-trusted data before calling the engine. Clients cannot supply callbacks over HTTP.
+Reject a selection only when it must fail at every time and in every completion.
+`resourceIds` excludes automatically added pools. If a rule depends on the
+step index, enforce step order on the server.
 
-Both `search` and `findPlans` apply `allowsSelection` to eligible groups before generating
-slots. The engine checks capacity on partial plans and evaluates `allows` only on complete
-plans. It repeats selection and full-plan checks under lock when creating, moving,
-holding or converting a plan. The work limit still applies to remaining combinations.
+Keep time, allocation and cross-step checks in `allows`, which sees a complete
+plan. Both callbacks must be pure and synchronous. Load trusted data before the
+request and expect the engine to check policies again under lock at checkout.
 
 ## Define an offering on the server
 
@@ -1547,35 +1540,19 @@ the write conflict rate.
 
 ## Measure query work
 
-Once `availability.search` or `availability.findPlans` starts, its operation
-observation includes a frozen `query` summary. Validation can reject a request
-before these counters exist. The response and stored receipts omit the summary.
+Inspect `event.query` on operation events from `search` and `findPlans`.
+Validation can fail before counters exist. Clients do not receive these metrics.
 
-```ts
-const observe: ReserveObserver = event => {
-  if (event.kind !== 'operation' || !event.query) return
-  const work = event.query
-  if (work.kind === 'planner' && work.stop === 'budget') {
-    logger.warn({ units: work.units, combinations: work.combinations,
-      prunedBranches: work.prunedBranches, evaluations: work.evaluations })
-  }
-}
-```
+| Observation | Action |
+| --- | --- |
+| Many `candidates` (generated slots) | Shorten the range or narrow the eligible teams. |
+| Many `combinations` but few complete plan `evaluations` | Tighten dependencies or total duration where business rules allow. |
+| `stop: 'budget'` | The planner exhausted its work budget. Compare `units` with `budget`. Reducing the result limit alone may still require exploring many rejected combinations. |
+| `stop: 'output_limit'` | Search exceeded 50,000 slots. Request a summary or a smaller window. |
 
-- `candidates` counts generated slots, including those discarded before evaluation.
-  `evaluations` counts availability checks in search and complete plan checks in planning.
-- For `planner`, `combinations` counts attempted extensions of a partial plan.
-  `prunedBranches` counts intervening choice levels skipped after an empty time window.
-  `units` counts work charged against `budget` (100,000). Each group per day and
-  each generated slot cost one unit per required or selected resource after deduplication.
-  Each attempted extension costs one unit plus one per allocation when expanded.
-- `complete` indicates normal completion, including an empty result. `limit` means
-  the first slot or requested plan count was found. `budget` and `output_limit`
-  distinguish planner exhaustion and the 50,000-slot cap. Both return HTTP 413
-  with `narrow_range`. Other failures report `error`.
-- For high candidate counts, reduce the range or resource choices. For high
-  combination counts, constrain dependencies or the maximum total duration where
-  the business rules allow it. Compare counts alongside operation duration.
+Both exhaustion cases return HTTP 413 with `narrow_range`. A successful
+`limit` stop means the requested number of results was found. An empty
+`complete` result means the search finished without a match.
 
 ## Inspect queue health
 

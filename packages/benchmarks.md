@@ -30,44 +30,19 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 
 ## Capacity profiles
 
-Run `npm run benchmark:capacity` to build a single resource profile from 10,000 bookings
-and query 2,000 windows. Cases cover touching bookings, 3,000 overlapping bookings,
-short windows and varying guest counts. The benchmark reports median build and read times
-over seven runs after two warm-ups. It estimates retained heap and ArrayBuffer memory per profile across 64
-live profiles after eight reads each and forced garbage collection. Small deltas can be noisy.
-The varying-guest case exercises the segment tree. A reused profile needs at least
-4,096 changes and a window covering at least 32 complete blocks to promote its index.
-These measurements exclude storage, locking and peak memory during construction.
+Compare build and read times separately when deciding whether profile reuse
+pays off. For layout comparisons, use `totalMs`. Adding the component medians
+can give a different result. Compare both small and large profiles after warm-up.
 
-## Capacity array layouts
-
-Run `npm run benchmark:capacity:layouts` to compare four strategies in separate
-Node processes. The baseline uses the production profile. The others use
-`Float64Array` for timestamps, for both timestamps and levels, or for timestamps
-only when the compressed profile has at least 4,096 changes. Typed timestamps
-use native numeric sorting. All cases share the production delta calculation
-and peak index. A minute-by-minute reference checks all 2,000 reads per run.
-
-Each JSON row reports the medians of eleven runs after four warm-ups. Compare
-`totalMs` directly because the sum of separate medians can differ. The final
-100-row case revisits short reads after warming large profiles. `retainedKiB`
-combines V8 heap and ArrayBuffer deltas over 48 live profiles. A negative
-delta from GC noise is reported as null. This excludes temporary sort buffers
-and the peak memory of construction.
+Retained memory includes heap and ArrayBuffers. A null `retainedKiB` means
+GC noise exceeded the measured difference. These figures exclude temporary
+construction buffers, storage and lock waits.
 
 ## Planner memoization
 
-Run `npm run benchmark:planning:memo` to distinguish repeated time bounds
-from repeated complete decisions. The fixture has 29 starts and a parallel
-second step. A five-minute shift puts every second-step slot outside the
-exact window. Each root candidate probes one window, so the number of repeated
-empty windows follows from the observed root count and 29 distinct starts.
-These are potential hits, not cache statistics from production.
-
-With aligned shifts, the policy either rejects everyone or accepts only the
-last employee. The untimed pass records ordered steps and verifies distinct
-plans. The remaining runs disable tracing and check the same output. A veto
-cannot be reused for a different employee even at the same instant.
+Repeated empty time windows estimate potential cache hits. Count identical
+assignments separately. Two plans that start together can have different
+policy outcomes.
 
 ## RC decision on layouts and memoization
 
@@ -108,12 +83,9 @@ index and empty-window backtracking without an additional cache.
 
 ## PostgreSQL availability and booking contention
 
-Run `npm run benchmark:availability:postgres` against a fresh database as described
-above. The runner retains 100,000 synthetic allocations across 16 staff in a random
-scope and runs ANALYZE. It prints JSON lines with the adapter's busy query plans
-and nearest-rank latencies. Use a separate database for Payload schema sync.
-When collecting pg_stat_statements, install the extension in a schema outside
-Payload's managed schemas to avoid proposed view deletions.
+Use the disposable database described above. The runner retains its data.
+Use a separate database for Payload schema sync. Keep `pg_stat_statements`
+outside Payload's managed schemas to avoid proposed view deletions.
 
 ### Local RC measurement
 
@@ -179,25 +151,16 @@ rows. The benchmark cannot isolate SQL execution from adapter overhead.
 
 ## Dense planning
 
-`npm run benchmark:planning` includes the first available visit across 100 staff on a one-minute grid in UTC and Europe/Warsaw. It checks the preferred staff member and reports candidate counts alongside median latency. The planner retains one head per open iterator and looks ahead across local dates for non-UTC zones.
-
-The server-window case checks that a zero-gap offering limits a looser client query
-to two joined candidates per accepted two-step plan. The deep-parallel case
-requests 100 plans with eight simultaneous steps and a choice of 100 staff
-at the penultimate step. It checks preference order and the transition to
-the next start after 93 valid assignments.
+Compare candidate counts and latency together. Check UTC and a local time zone
+separately. A fast first result can hide expensive backtracking when several
+steps compete for the same resources.
 
 ## Search eligibility
 
-Run `npm run benchmark:search` with the memory adapter. The workload requests daily
-summaries for 90 UTC days with 100 staff, a required pool and a one-minute grid.
-It places eligible staff last and checks every summary. Compare candidates and evaluations
-for 100, one and zero eligible staff. The median uses five runs after one warm-up.
-A second workload checks seven days with 100 staff and a mandatory pool blocked
-for one or eight hours per day. Both cases must visit each grid point only once.
-These UTC workloads use a 180-byte bit mask per day for settled starts. The
-search contract tests compare distinct offers with summaries across a repeated
-hour and on both sides of the five-minute grid threshold.
+Compare `candidates` with `evaluations` as staff eligibility shrinks. If
+unqualified teams still generate slots, check selection rules. If work grows
+with team count during a shared outage, check whether the blocked resource
+is mandatory for every team.
 
 ## Assignment under contention
 

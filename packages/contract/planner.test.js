@@ -113,30 +113,6 @@ test('planner rejects invalid graphs and work exhaustion explicitly', async () =
   )
 })
 
-test('plan search preserves both real times on a repeated Warsaw clock hour', async () => {
-  const seed = catalog()
-  const date = '2027-10-31'
-  seed.resources[0].schedules = [
-    { scheduleType: 'manual', manualSlots: [{ date, startTime: '02:15', endTime: '02:45' }] },
-  ]
-  seed.services[1].duration = 15
-  const { reserve } = setup(seed, { clock: () => Date.parse('2027-10-01') })
-  const api = reserve.forRequest({ ...identity, timezone: 'Europe/Warsaw' })
-  const offers = await api.availability.findPlans({
-    range: { from: date, to: '2027-11-01' },
-    steps: [second],
-  })
-  assert.deepEqual(await api.availability.findPlans({
-    range: { from: date, to: '2027-11-01' },
-    steps: [second],
-    projection: 'starts',
-  }), offers)
-  assert.equal(offers[0].startTime, '2027-10-31T00:15:00.000Z')
-  assert.equal(offers[4].startTime, '2027-10-31T01:15:00.000Z')
-  for (const { plan } of offers)
-    assert.equal((await api.availability.evaluate({ plan })).available, true)
-})
-
 test('booking window plugin guards reads and writes, duplicate registrations fail at startup', async () => {
   const plugin = { name: 'clinic', policies: { booking: [bookingWindowPolicy({ minimumNoticeMinutes: 60 })] } }
   const { api } = setup(catalog(), {
