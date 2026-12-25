@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
-import type { Catalog, Claim, Storage } from '@akariworks/reserve/storage'
+import type { Catalog, Claim, OwnerActivity, Storage } from '@akariworks/reserve/storage'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { catalog, clock, historical } from './fixtures.ts'
@@ -127,7 +127,7 @@ async function catalogRead(kind: 'resources' | 'services', count: number) {
 }
 
 async function ownerRead(actor: string, count: number, legacy = false) {
-  const ordered = (rows: Claim[]) => rows.sort((a, b) => a.id.localeCompare(b.id))
+  const ordered = <T extends OwnerActivity>(rows: T[]) => rows.sort((a, b) => a.id.localeCompare(b.id))
   const expected = ordered(await native.ownerClaims(actor, clock()))
   assert.equal(expected.length, count)
   await compare('owner/' + actor + (legacy ? '/legacy' : ''), {
@@ -135,6 +135,15 @@ async function ownerRead(actor: string, count: number, legacy = false) {
     payload: () => indexed.ownerClaims(actor, clock()).then(ordered),
     [label]: () => control.ownerClaims(actor, clock()).then(ordered),
   }, expected)
+  const nativeActivity = native.ownerActivity?.bind(native)
+  const payloadActivity = indexed.ownerActivity?.bind(indexed)
+  assert(nativeActivity && payloadActivity)
+  await compare('quota/' + actor + (legacy ? '/legacy' : ''), {
+    native: () => nativeActivity(actor, clock()).then(ordered),
+    payload: () => payloadActivity(actor, clock()).then(ordered),
+  }, expected.map(({ id, status, expiresAt, lines }) => ({
+    id, status, expiresAt, lines: lines.map(({ endTime }) => ({ endTime })),
+  })))
 }
 
 try {

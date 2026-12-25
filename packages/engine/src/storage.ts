@@ -14,6 +14,7 @@ export type {
   Transaction,
   LockedCatalog,
   Reader,
+  OwnerActivity,
   Resource,
   Busy,
   CommandJournal,

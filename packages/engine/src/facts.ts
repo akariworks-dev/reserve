@@ -3,7 +3,7 @@ import { requireThat } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
 import { transitionCheck } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'
-import { activeVisits } from './quota.js'
+import { activeVisits, ownerActivity } from './quota.js'
 import { activeOccupancy } from './domain/claimStatus.js'
 import { decision, seriesChecks } from './decision.js'
 
@@ -121,7 +121,7 @@ export async function loadSnapshot(
     excludedId,
   )
   const limit = options.maxActivePerOwner
-  const claims = limit ? await reader.ownerClaims(options.actor, readAt) : []
+  const claims = limit ? await ownerActivity(reader, options.actor, readAt) : []
   const now = decisionTime(options)
   const moving = typeof exclude === 'object' ? exclude : undefined
   if (moving) requireTransition(moving, 'reschedule', now, options)

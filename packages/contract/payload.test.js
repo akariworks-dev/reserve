@@ -524,6 +524,16 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       const find = t.mock.method(payload, 'find')
       const expected = await store.claim(id)
       assert.equal(expected.actor, 'owner')
+      const activity = async actor => (await store.ownerActivity(actor, clock())).map(
+        ({ id, status, expiresAt, lines }) => ({ id, status, expiresAt, lines: lines.map(({ endTime }) => ({ endTime })) }),
+      )
+      const visit = { id, status: expected.status, expiresAt: expected.expiresAt,
+        lines: expected.lines.map(({ endTime }) => ({ endTime })) }
+      assert.deepEqual(await activity('owner'), [visit])
+      assert.deepEqual(await activity('unrelated'), [])
+      assert.deepEqual(await store.ownerActivity('owner', row.high), [])
+      const decorated = { ...store, ownerClaims: async () => [] }
+      assert.deepEqual(await decorated.ownerActivity('owner', clock()), [])
       assert.equal(await storage.claim(id), undefined)
       assert.deepEqual(await store.ownerClaims('owner', clock()), [expected])
       assert.deepEqual(await store.ownerClaims('unrelated', clock()), [])
@@ -534,6 +544,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
 
       await payload.update({ collection, id: row.id, overrideAccess: true, data: { ownerRef: null } })
       const calls = find.mock.callCount()
+      assert.deepEqual(await activity('owner'), [visit])
       assert.deepEqual(await store.ownerClaims('owner', clock()), [expected])
       assert.deepEqual(await store.ownerClaims('unrelated', clock()), [])
       assert.equal(find.mock.callCount(), calls)
@@ -554,6 +565,8 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       assert.equal(changed.marker, 'claims')
       assert.deepEqual(await store.ownerClaims('owner', clock()), [])
       assert.deepEqual(await store.ownerClaims('changed', clock()), [changed])
+      assert.deepEqual(await activity('owner'), [])
+      assert.deepEqual(await activity('changed'), [visit])
     })
     await t.test(layout + ' occupancy reads preserve full documents for collection and field hooks', async t => {
       const scope = randomUUID()
@@ -729,6 +742,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       await assert.rejects(joined.claim(receipt.id), { code: 'transaction_lost' })
       await assert.rejects(joined.busy(['staff0'], 0, 100, clock()), { code: 'transaction_lost' })
       await assert.rejects(joined.ownerClaims('1', clock()), { code: 'transaction_lost' })
+      await assert.rejects(joined.ownerActivity('1', clock()), { code: 'transaction_lost' })
       assert.equal(await storage.claim(receipt.id), undefined)
       assert.equal(await storage.transaction(tx => tx.command('1', request.key)), undefined)
       for (const collection of ['reserve-events', 'reserve-allocations']) {

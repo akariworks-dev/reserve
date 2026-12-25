@@ -536,6 +536,13 @@ options. Reserve rejects flat settings and constraints, including
 | Native waitlist, Payload waitlist and custom queue journal | `reserve.constraints.maxActivePerOwner` |
 | Request authorizer or per-owner waitlist context | Configure the limit on the writer before binding the request |
 
+Storage adapters may implement `Reader.ownerActivity` to avoid loading full
+claims for quota checks. Return one entry per claim with all unbuffered line
+ends, including simultaneous steps. Keep the same scope, owner and transaction
+as `ownerClaims`. Reserve rechecks expiry after reading and excludes the
+current visit during a move. A reader that adds tentative visits must include
+them in both methods or omit `ownerActivity` and rely on `ownerClaims`.
+
 Series contexts accept engine options for series and the adapter's pool,
 storage or transaction. Keep unrelated application fields outside the
 context. A waitlist accepts `scope`, `reserve`, `context` and `webhook`

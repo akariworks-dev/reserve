@@ -429,6 +429,22 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(await importPayload3Export(host, input),
       { dryRun: false, batches: 2, planned: 0, inserted: 0, unchanged: 501 })
   })
+  await t.test('owner activity reads stay scoped and honor overridden claim reads', async () => {
+    const scope = randomUUID()
+    const store = storage(scope)
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const api = createReserve({ clock, storage }).forRequest({ scope, principal: 'owner' })
+    const { id } = await api.bookings.create({ key: 'quota', plan: visits([stage]) })
+    const claim = await store.claim(id)
+    assert.deepEqual(await store.ownerActivity('owner', clock()), [{
+      id, status: claim.status, expiresAt: claim.expiresAt,
+      lines: claim.lines.map(({ endTime }) => ({ endTime })),
+    }])
+    assert.deepEqual(await store.ownerActivity('other', clock()), [])
+    assert.deepEqual(await storage(randomUUID()).ownerActivity('owner', clock()), [])
+    const decorated = { ...store, ownerClaims: async () => [] }
+    assert.deepEqual(await decorated.ownerActivity('owner', clock()), [])
+  })
   await t.test('historical imports recheck the owner quota after a concurrent booking commits', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

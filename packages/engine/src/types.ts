@@ -10,6 +10,7 @@ import type { ReserveObserver } from './observability.js'
 import type { Service } from './plan.js'
 import type { Engine, Receipt } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
+import type { ClaimState } from './domain/claim.js'
 import type { Schedule } from './domain/schedule.js'
 import type { BookingDefinition, CompiledDefinition, Offering } from './definitions.js'
 import type { Admin } from './admin.js'
@@ -96,9 +97,13 @@ export type DeliveryState =
   | { status: 'delivered'; deliveredAt: number }
   | { status: 'leased'; token: string; until: number; job?: DeliveryJob }
   | { status: 'retry'; after: number; job?: DeliveryJob }
+export type OwnerActivity = ClaimState & { id: string; lines: { endTime: string }[] }
+
 export interface Reader {
   /** All potentially active visits, rechecked against the final decision time. */
   ownerClaims(actor: string, now: number): Promise<Claim[]>
+  /** Same scope and candidates as ownerClaims. Include all unbuffered line ends. */
+  ownerActivity?(actor: string, now: number): Promise<OwnerActivity[]>
   claim(id: string): Promise<Claim | undefined>
   services(ids: string[]): Promise<Map<string, Service>>
   resources(ids: string[]): Promise<Map<string, Resource>>

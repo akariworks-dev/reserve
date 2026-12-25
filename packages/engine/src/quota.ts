@@ -1,13 +1,17 @@
 import { occupiesCapacity } from './domain/claimStatus.js'
-import type { Claim } from './lifecycle.js'
+import type { OwnerActivity, Reader } from './types.js'
+
+export function ownerActivity(reader: Reader, actor: string, now: number): Promise<OwnerActivity[]> {
+  return reader.ownerActivity?.(actor, now) ?? reader.ownerClaims(actor, now)
+}
 
 // One active claim, regardless of the number of steps or rooms. Buffers
 // reserve resources, but do not prolong the customer's visit.
-export function activeVisit(claim: Claim, now: number) {
+export function activeVisit(claim: OwnerActivity, now: number) {
   return occupiesCapacity(claim, now) && claim.lines.some(line => Date.parse(line.endTime) > now)
 }
 
-export function activeVisits(claims: Claim[], now: number, exclude?: string) {
+export function activeVisits(claims: OwnerActivity[], now: number, exclude?: string) {
   let total = 0
   for (const claim of claims) {
     if (claim.id !== exclude && activeVisit(claim, now)) total++

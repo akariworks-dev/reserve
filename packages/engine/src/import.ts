@@ -1,7 +1,7 @@
 import type { ImportWriter } from './capabilities.js'
 import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
 import { earliestStart } from './domain/time.js'
-import { activeVisit, activeVisits } from './quota.js'
+import { activeVisit, activeVisits, ownerActivity } from './quota.js'
 import { activeOccupancy, occupiesCapacity } from './domain/claimStatus.js'
 import { assertClaimState, type Claim } from './domain/claim.js'
 import { capacityProfile, exceedsCapacity, type Occupancy } from './domain/capacity.js'
@@ -191,7 +191,7 @@ export async function importClaims(
           const incoming = counts.get(owner)
           if (incoming)
             requireThat(
-              incoming + activeVisits(await tx.ownerClaims(owner, now), now) <= limit,
+              incoming + activeVisits(await ownerActivity(tx, owner, now), now) <= limit,
               'owner_limit',
               409,
             )

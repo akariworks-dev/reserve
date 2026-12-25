@@ -1,5 +1,5 @@
 import { ValidationError, type Payload, type PayloadRequest, type Where } from 'payload'
-import type { Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
+import type { Catalog, Claim, OwnerActivity, CommandRecord, DeliveryState, ReservationEvent,
   Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
 import { indexesCapacity } from '@akariworks/reserve/storage'
 import type { Options } from './index.js'
@@ -20,6 +20,7 @@ type Layout = NonNullable<Options['layout']>
 type WaitlistRows = Parameters<typeof waitlistJournal>[1]
 type SeriesRows = Parameters<typeof seriesJournal>[0]
 type Writer = Transaction & {
+  ownerActivity(actor: string, now: number): Promise<OwnerActivity[]>
   waitlist(): Promise<WaitlistRows>
   series(actor: string, store: Storage): Promise<ReturnType<typeof seriesJournal>>
 }
@@ -145,6 +146,39 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     const where = and(eq(table.scope, scope), eq(table.consumerRef, identity(consumer)))
     return { sql, tx, table, status, where, and }
   }
+  async function ownedClaims(actor: string, now: number, activity: false): Promise<Claim[]>
+  async function ownedClaims(actor: string, now: number, activity: true): Promise<OwnerActivity[]>
+  async function ownedClaims(actor: string, now: number, activity: boolean): Promise<OwnerActivity[]> {
+    const owner = identity(actor)
+    const direct = await read('claims')
+    let rows: { body: Claim }[]
+    if (direct) {
+      const { table, select, ops: { and, eq, gt, isNull, or, sql } } = direct
+      // Legacy rows lack the lookup key. Avoid loading other owners' histories.
+      const storedActor = payload.db.name === 'sqlite'
+        ? sql`json_extract(${table.body}, '$.actor')`
+        : sql`(${table.body}->>'actor')`
+      if (activity && payload.db.name === 'postgres') {
+        const visits = await select({
+          id: sql`${table.body}->>'id'`,
+          status: sql`${table.body}->>'status'`,
+          expiresAt: sql`${table.body}->'expiresAt'`,
+          ends: sql`jsonb_path_query_array(${table.body}, '$.lines[*].endTime')`,
+        }, gt(table.high, now), or(eq(table.ownerRef, owner), isNull(table.ownerRef)), eq(storedActor, actor))
+        return visits.map(({ ends, ...claim }) => ({
+          ...claim, lines: ends.map((endTime: string) => ({ endTime })),
+        }))
+      }
+      rows = await select({ body: table.body }, gt(table.high, now),
+        or(eq(table.ownerRef, owner), and(isNull(table.ownerRef), eq(storedActor, actor))))
+    } else {
+      rows = await find(names.claims, {
+        high: { greater_than: now },
+        or: [{ ownerRef: equals(owner) }, { ownerRef: { exists: false } }],
+      })
+    }
+    return rows.values().map(row => row.body).filter(body => body.actor === actor).toArray()
+  }
   const busy = occupancy(layout, names, read, find)
   const getClaim = (id: string) => one<Doc<Claim>>(names.claims, identity(scope, id))
   return {
@@ -181,26 +215,8 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       })
     },
     busy,
-    async ownerClaims(actor, now) {
-      const owner = identity(actor)
-      const direct = await read('claims')
-      let rows: { body: Claim }[]
-      if (direct) {
-        const { table, select, ops: { and, eq, gt, isNull, or, sql } } = direct
-        // Legacy rows lack the lookup key. Avoid loading other owners' histories.
-        const storedActor = payload.db.name === 'sqlite'
-          ? sql`json_extract(${table.body}, '$.actor')`
-          : sql`(${table.body}->>'actor')`
-        rows = await select({ body: table.body }, gt(table.high, now),
-          or(eq(table.ownerRef, owner), and(isNull(table.ownerRef), eq(storedActor, actor))))
-      } else {
-        rows = await find(names.claims, {
-          high: { greater_than: now },
-          or: [{ ownerRef: equals(owner) }, { ownerRef: { exists: false } }],
-        })
-      }
-      return rows.values().map(row => row.body).filter(body => body.actor === actor).toArray()
-    },
+    ownerClaims: (actor, now) => ownedClaims(actor, now, false),
+    ownerActivity: (actor, now) => ownedClaims(actor, now, true),
     lockKey: (kind, key) => advisoryLock(names.claims, kind, key),
     lockCommand: (actor, key) => advisoryLock(names.commands, actor, key),
     async queueHead(consumer, claimId) {
@@ -371,15 +387,22 @@ export function createPayloadStorage(payload: Payload, {
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
   const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, expected, checked) => {
     const api = context(payload, scope, req, layout, names, expected, checked)
-    if (req === undefined) return api
     // Every method on this object returns a promise. The guard preserves
     // each signature, but Object.entries erases the key-to-method mapping.
-    return Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)])) as unknown as Writer
+    const writer = req === undefined ? api
+      : Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)])) as unknown as Writer
+    const { ownerClaims, ownerActivity } = writer
+    // A decorator overriding ownerClaims must also control the quota read.
+    writer.ownerActivity = function (actor, now) {
+      if (this?.ownerClaims && this.ownerClaims !== ownerClaims) return this.ownerClaims(actor, now)
+      return ownerActivity(actor, now)
+    }
+    return writer
   }, originalID, onTransaction)
-  const { services, resources, busy, claim, ownerClaims } = reader
+  const { services, resources, busy, claim, ownerClaims, ownerActivity } = reader
   const admin = createAdmin({ ...reader, transaction })
   return {
-    joined: host !== undefined, services, resources, busy, claim, ownerClaims, transaction,
+    joined: host !== undefined, services, resources, busy, claim, ownerClaims, ownerActivity, transaction,
     seriesTransaction<T>(actor: string, readOnly: boolean, work: (journal: ReturnType<typeof seriesJournal>) => Promise<T>) {
       return transaction(async (tx, join) => work(await tx.series(actor, join())), readOnly)
     },

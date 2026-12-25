@@ -84,6 +84,11 @@ adapter. Each case checks results against the native reader. The legacy case
 clears `owner_ref` only in the synthetic scope so a single active owner can
 be compared before and after the loss of that lookup key.
 
+Compare `quota/` with `owner/` for the same actor. The quota projection
+keeps one row per visit and all line ends. Measure one visit as well as many
+visits since JSON extraction also costs database CPU. The benchmark checks
+both projections against the full native claims, including legacy owner keys.
+
 Pass `-- --load` to the reads benchmark for a one-day summary with an active
 owner limit and no overlapping visits. This isolates catalog and quota work.
 Each level runs 200 requests in a closed loop. Check the observed pool queue

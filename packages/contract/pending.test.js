@@ -244,3 +244,24 @@ test('a one millisecond lock wait invalidates notice without recording the comma
   assert.equal(store.inspect().events.length, 1)
   assert.equal((await api.bookings.get({ id: booked.id })).revision, booked.revision)
 })
+
+test('quota uses the decision clock and counts each projected visit once across all lines', async () => {
+  const { storage, engine, set } = setup()
+  const expiry = clock() + 1000
+  const lines = [{ endTime: new Date(expiry).toISOString() }, { endTime: later }, { endTime: later }]
+  storage.ownerClaims = async () => assert.fail('unexpected full read')
+  storage.ownerActivity = async (actor, now) => {
+    assert.equal(actor, 'buyer')
+    assert.ok(now <= expiry)
+    set(expiry)
+    return [
+      { id: 'expired', status: 'held', expiresAt: expiry, lines },
+      { id: 'finished', status: 'confirmed', expiresAt: null, lines: lines.slice(0, 1) },
+      { id: 'cancelled', status: 'cancelled', expiresAt: null, lines },
+      { id: 'live', status: 'confirmed', expiresAt: null, lines },
+    ]
+  }
+  const check = limit => engine({ constraints: { maxActivePerOwner: limit } }).availability.evaluate({ plan })
+  assert.deepEqual(await check(2), { available: true })
+  assert.deepEqual(await check(1), { available: false, reason: 'owner_limit' })
+})

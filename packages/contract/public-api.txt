@@ -349,6 +349,7 @@ export interface PolicySet {
 }
 export interface Reader {
     ownerClaims(actor: string, now: number): Promise<Claim[]>;
+    ownerActivity?(actor: string, now: number): Promise<OwnerActivity[]>;
     claim(id: string): Promise<Claim | undefined>;
     services(ids: string[]): Promise<Map<string, Service>>;
     resources(ids: string[]): Promise<Map<string, Resource>>;
@@ -681,6 +682,12 @@ export type OutboxStats = {
     dead: number;
     firstFailedAt: number | null;
     earliestDueAt: number | null;
+};
+export type OwnerActivity = ClaimState & {
+    id: string;
+    lines: {
+        endTime: string;
+    }[];
 };
 export type PlannedLine = {
     service: string;
@@ -1775,7 +1782,7 @@ TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime confi
 
 @akariworks/reserve/storage
 JS ReservationError:function assertClaimState:function checkReplay:function effectiveStatus:function indexesCapacity:function
-TS Allocation BookingStorage BookingWriter Busy Catalog Claim ClaimState CommandJournal CommandRecord CreationLine CreationLock CreationWriter DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction assertClaimState checkReplay effectiveStatus indexesCapacity
+TS Allocation BookingStorage BookingWriter Busy Catalog Claim ClaimState CommandJournal CommandRecord CreationLine CreationLock CreationWriter DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats OwnerActivity Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction assertClaimState checkReplay effectiveStatus indexesCapacity
 
 @akariworks/reserve/worker
 JS createEventDispatcher:function createReserveMetrics:function

@@ -1,7 +1,7 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import type {
   Busy, Catalog, Claim, CommandRecord, CreationLine, CreationLock, DeadLetter, DeliveryJob, DeliveryState,
-  LockedCatalog, Reader, ReservationEvent, Transaction,
+  LockedCatalog, Reader, ClaimState, ReservationEvent, Transaction,
 } from '@akariworks/reserve/storage'
 import { indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
 
@@ -18,24 +18,35 @@ type SeriesReader = {
 
 export type { SeriesReader }
 
+// Allocation bounds include buffers. Recheck visit ends and expiry in the engine.
+const ownerFilter = `FROM reserve_core.claims c
+  WHERE c.scope=$1 AND c.body->>'actor'=$2 AND EXISTS (
+    SELECT 1 FROM reserve_core.allocations a
+    WHERE a.scope=c.scope AND a.claim=c.ref AND a.high>$3 AND (a.expires IS NULL OR a.expires>$3)
+  )`
+
 export function reader(query: Query): SeriesReader & Reader {
   async function catalog<K extends keyof Catalog>(kind: K, ids: string[]) {
     const { rows } = await query<{ ref: string; body: Catalog[K][number] }>('SELECT ref, body FROM reserve_core.catalog WHERE scope=$1 AND kind=$2 AND ref=ANY($3)',
       kind, ids)
     return new Map(rows.map(row => [row.ref, row.body]))
   }
+  async function ownerClaims(actor: string, now: number) {
+    const result = await query<Body<Claim>>(`SELECT c.body ${ownerFilter}`, actor, now)
+    return result.rows.map(row => row.body)
+  }
   return {
     resources: ids => catalog('resources', ids),
     services: ids => catalog('services', ids),
-    async ownerClaims(actor, now) {
-      // Filter past allocations before transferring a patient's history.
-      // The engine rechecks expiry and the unbuffered end at decision time.
-      const result = await query<Body<Claim>>(`SELECT c.body FROM reserve_core.claims c
-        WHERE c.scope=$1 AND c.body->>'actor'=$2 AND EXISTS (
-          SELECT 1 FROM reserve_core.allocations a
-          WHERE a.scope=c.scope AND a.claim=c.ref AND a.high>$3 AND (a.expires IS NULL OR a.expires>$3)
-        )`, actor, now)
-      return result.rows.map(row => row.body)
+    ownerClaims,
+    async ownerActivity(actor, now) {
+      // A decorator may overlay extra visits or further restrict the owner.
+      if (this?.ownerClaims && this.ownerClaims !== ownerClaims) return this.ownerClaims(actor, now)
+      const { rows } = await query<ClaimState & { id: string; ends: string[] }>(`
+        SELECT c.body->>'id' AS id, c.body->>'status' AS status, c.body->'expiresAt' AS "expiresAt",
+          jsonb_path_query_array(c.body, '$.lines[*].endTime') AS ends
+        ${ownerFilter}`, actor, now)
+      return rows.map(({ ends, ...claim }) => ({ ...claim, lines: ends.map(endTime => ({ endTime })) }))
     },
     async claim(id) {
       return (await query<Body<Claim>>('SELECT body FROM reserve_core.claims WHERE scope=$1 AND ref=$2', id)).rows[0]?.body

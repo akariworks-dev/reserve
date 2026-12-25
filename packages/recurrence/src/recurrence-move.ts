@@ -53,14 +53,15 @@ export function moveOperation(...[ctx, journal, moves, preview]: [...MoveArgs, P
     return overlay ? overlay.merge(rows, ids, from, to, now) : rows
   }
   // Delegate to the original receiver. Sessions can be frozen class instances.
-  function reader(source: Reader): Reader {
+  function reader(source: Reader) {
     return {
       busy,
       claim: id => source.claim(id),
       ownerClaims: (actor, now) => source.ownerClaims(actor, now),
+      ownerActivity: source.ownerActivity?.bind(source),
       services: ids => source.services(ids),
       resources: ids => source.resources(ids),
-    }
+    } satisfies Reader
   }
   if (overlay) {
     const propose = createMovePreview({
