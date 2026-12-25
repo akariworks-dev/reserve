@@ -34,6 +34,7 @@
     "waitlist-shutdown.ts",
     "planning-benchmark.ts",
     "availability-postgres.ts",
+    "interval-index.ts",
     "planner-memo-benchmark.ts",
     "search-benchmark.ts",
     "capacity-benchmark.ts",

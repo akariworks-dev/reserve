@@ -13,6 +13,7 @@
     "../examples/checkout/payload.ts",
     "layout-benchmark.ts",
     "planning-postgres.ts",
+    "availability-reads.ts",
     "catalog-benchmark.ts"
   ]
 }

@@ -23,10 +23,87 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 | How much time does planning take in memory? | `npm run benchmark:planning` |
 | How does PostgreSQL affect shared pool planning? | `npm run benchmark:planning:postgres` |
 | How do interval scans and booking conflicts affect latency? | `npm run benchmark:availability:postgres` |
+| Which interval index fits the read/write mix? | `npm run benchmark:intervals:postgres` |
+| What do catalog and owner reads cost? | `npm run benchmark:reads:postgres` |
 | What does a recurring booking cost? | `npm run benchmark:series` |
 | How long do writes take? | `npm run benchmark:writes` |
 | How does sustained HTTP traffic affect workers? | `npm run benchmark:soak` |
 | What does observation add? | `node contract/observer-benchmark.ts` |
+
+## Comparing interval indexes
+
+Use a disposable PostgreSQL instance with `btree_gist` available and a role
+allowed to create the extension. The benchmark rolls back each candidate.
+To compare the extra indexes against Payload's default ones, first run the
+reads benchmark on a fresh database. Then use that database for
+`npm run benchmark:intervals:postgres -- --payload 1000000`. It copies the
+schema of `public.reserve_allocations` into a temporary table. For the larger
+native case run `npm run benchmark:intervals:postgres -- 10000000`.
+
+Compare windows at the start, middle and end of the data separately. At small
+sizes the last window can run past the fixture. Check row counts and the index
+PostgreSQL actually chose. A range GiST also requires rewriting the predicate
+to use `&&`. Native uses `int8range` and Payload uses `numrange`.
+
+Timings use seven warm EXPLAIN ANALYZE executions per window. Inserts measure
+five batches of 1,000 rows on temporary tables. Use them to compare index
+maintenance. Durable commit, WAL, foreign keys and host hooks are excluded.
+
+### RC interval audit
+
+Native shape at `879d582`, PostgreSQL 19.0, four-CPU quota, container overlay
+storage, one session and ten million synthetic rows across 100 staff. Each
+one-day lookup returned the same 24 intervals. Times are medians in ms.
+Other benchmarks shared the host for part of the run. Treat differences
+between close timings as noise.
+
+| Index | Day at 1% | Day at 50% | Day at 99% | 30 days at 50% | Insert 1,000 | MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B-tree high first | 42.52 | 10.65 | 0.22 | 4.08 | 11.22 | 474 |
+| B-tree low first | 0.24 | 5.54 | 15.31 | 3.99 | 10.45 | 474 |
+| Covering B-tree | 58.65 | 11.07 | 0.19 | 10.31 | 18.85 | 735 |
+| Two partial B-trees by expiry | 21.69 | 5.08 | 0.25 | 6.83 | 14.23 | 474 |
+| Range GiST | 0.90 | 0.99 | 2.14 | 54.72 | 219.12 | 480 |
+| Scope, resource and range GiST | 0.44 | 0.47 | 0.38 | 1.04 | 140.85 | 585 |
+
+Keep high first for recent availability and frequent writes. Test scoped
+GiST for read-heavy historical workloads. On the middle day it touched
+27 local blocks versus 637 for high first. At the recent end high first
+touched only 49. Position in the data matters even for identical result sizes.
+
+## Catalog and owner reads
+
+The SQL control (`projected`) reads only the needed columns on the default
+Payload schema. It bypasses hooks and cannot replace a transaction-bound
+adapter. Each case checks results against the native reader. The legacy case
+clears `owner_ref` only in the synthetic scope so a single active owner can
+be compared before and after the loss of that lookup key.
+
+Pass `-- --load` to the reads benchmark for a one-day summary with an active
+owner limit and no overlapping visits. This isolates catalog and quota work.
+Each level runs 200 requests in a closed loop. Check the observed pool queue
+alongside throughput and p95. The p99 depends on very few samples. RSS covers
+the whole shared process. Repeat on a quiet worker before setting targets.
+
+On the same RC with Node 26.13.1 and Payload 4.0.0-beta.15, a separate
+run after index builds finished gave these medians in ms. Each case used
+40 samples after five warm-ups. The legacy fixture has 2,000 overlapping
+claims without owner keys, one of which belongs to the requested actor.
+
+| Read | Native | Payload indexed | Projected SQL control |
+| --- | ---: | ---: | ---: |
+| One service | 0.56 | 1.67 | 0.57 |
+| Three resources | 0.85 | 2.70 | 0.84 |
+| 100 resources | 2.40 | 11.07 | 2.54 |
+| Claim by ID | 0.57 | 2.29 | 0.53 |
+| One claim by owner | 0.74 | 2.38 | 0.59 |
+| 100 claims by owner | 2.92 | 10.43 | 2.18 |
+| One claim by owner, legacy | 1.31 | 133.29 | 2.35 |
+
+At 100 clients with ten connections, summary p95 reached 592 ms in Payload
+and 161 ms in the control. Both queued up to 90 requests. Check owner key
+coverage when enforcing quotas. Any optimized reader must retain access to
+older claims and respect field hooks and the original transaction.
 
 ## Capacity profiles
 
