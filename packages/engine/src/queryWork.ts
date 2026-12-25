@@ -3,6 +3,7 @@ import { requireThat } from '@akariworks/reserve-contracts'
 type Counts = {
   candidates: number
   evaluations: number
+  intervalScans?: number
 }
 
 type SearchWork = Counts & { kind: 'search'; stop: 'complete' | 'limit' | 'output_limit' | 'error' }
@@ -10,10 +11,13 @@ type PlanWork = Counts & {
   kind: 'planner'
   combinations: number
   prunedBranches: number
+  maxIndexRows?: number
   units: number
   budget: number
   stop: 'complete' | 'limit' | 'budget' | 'error'
 }
+
+export type IntervalWork = Pick<Counts, 'intervalScans'>
 
 export type QueryWork = Readonly<SearchWork | PlanWork>
 

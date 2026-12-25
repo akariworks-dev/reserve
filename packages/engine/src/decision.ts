@@ -1,3 +1,4 @@
+import type { IntervalWork } from './queryWork.js'
 import { partialCapacity } from './domain/partialCapacity.js'
 import { MINUTE_MS } from './domain/units.js'
 import { eligible } from './domain/resourceEligibility.js'
@@ -209,11 +210,15 @@ export function decision(
     return policyIssue(allocations, plan.steps)
   }
   const createPartialCapacity = () => partialCapacity(resources, profiles)
-  function overloads(key: string, guests: number, start: number, end: number, visit: (a: number, b: number) => boolean | void) {
+  function overloads(
+    work: IntervalWork, key: string, guests: number, start: number, end: number,
+    visit: (a: number, b: number) => number | void,
+  ) {
     const profile = profiles.get(key)
     if (!profile) return
     const resource = resources.get(key)!
-    profile.overloads(start, end, resource.quantity - unitsFor(resource.capacityMode, guests), visit)
+    const remaining = resource.quantity - unitsFor(resource.capacityMode, guests)
+    work.intervalScans = (work.intervalScans ?? 0) + profile.overloads(start, end, remaining, visit)
   }
   return {
     day, conflict, evaluate, prepareFixed, allocate, eligibleGroup, createPartialCapacity,

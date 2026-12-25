@@ -437,3 +437,78 @@ test('first, days and resources skip blocked shifts and recheck earlier pools af
   assert.deepEqual(await availability.search({ ...input, projection: 'resources' }), slots.slice(0, 2))
   assert.deepEqual(counts.slice(1), [1, 1, 2])
 })
+
+test('occupancy covers the previous date when the clock rolls back through midnight', async () => {
+  const date = '2009-10-31'
+  const seed = catalog(1)
+  seed.services[0].duration = 10
+  seed.resources[0].schedules = [{ scheduleType: 'manual', manualSlots: [
+    { date, startTime: '22:00', endTime: '23:59' },
+  ] }]
+  const { availability, holds } = createReservationEngine({
+    storage: memoryStorage(seed), actor: 'customer', timezone: 'America/St_Johns',
+    clock: () => Date.parse('2009-10-01'), settings: { slotStepMinutes: 10 },
+  })
+  const input = {
+    serviceId: 'visit', resources: { anyOf: ['staff0'] }, range: { from: date, to: '2009-11-01' },
+    notBefore: '2009-11-01T03:00:00.000Z',
+  }
+  const [held, free] = await availability.search(input)
+  assert.equal(held.startTime, input.notBefore)
+  assert.equal(free.startTime, '2009-11-01T03:10:00.000Z')
+  await holds.create({ plan: held.plan, key: 'repeated-evening' })
+  assert.deepEqual(await availability.evaluate({ plan: held.plan }), { available: false, reason: 'slot_taken' })
+  for (const projection of ['slots', 'first', 'resources'] as const) {
+    assert.deepEqual(await availability.search({ ...input, projection }), [free])
+  }
+  assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+    { date, slotCount: 1, firstAvailableAt: free.startTime },
+  ])
+  const plans = await availability.findPlans({
+    range: input.range, notBefore: input.notBefore,
+    steps: [{ id: 'visit', serviceId: input.serviceId, resources: input.resources }],
+  })
+  assert.deepEqual(plans.map(o => o.startTime), [free.startTime])
+})
+
+test('repeating midnight within the same date does not require extra calendar coverage', async () => {
+  const clock = () => Date.parse('2009-10-01')
+  const { availability } = createReservationEngine({
+    storage: memoryStorage(catalog()), actor: 'customer', timezone: 'Atlantic/Azores', clock,
+    providers: [{
+      code: 'room', version: 'v1', asOf: clock(), maxAgeMs: 1000, intervals: [],
+      coverage: { from: Date.parse('2009-10-24T00:00Z'), to: Date.parse('2009-10-25T00:00Z') },
+    }],
+  })
+  const range = { from: '2009-10-24', to: '2009-10-25' }
+  assert.equal((await availability.search({ ...query, range, projection: 'first' })).length, 1)
+})
+
+test('capacity seeks only scan the current probe and jump to the real end of a block', async () => {
+  const seed = catalog(1)
+  seed.resources[1].quantity = 2
+  const store = memoryStorage(seed)
+  const start = Date.parse(query.range.from + 'T09:00Z')
+  const minute = 60_000
+  const rows = Array.from({ length: 480 }, (_, i) => ({
+    resource: 'pool', units: 1, blockedStart: start + i * minute, blockedEnd: start + (i + 0.5) * minute,
+  }))
+  store.busy = async () => [...rows, {
+    resource: 'staff0', units: 1, blockedStart: start, blockedEnd: start + 300 * minute + 1,
+  }]
+  const scans: number[] = []
+  const { availability } = createReservationEngine({
+    storage: store, actor: 'customer', timezone: 'UTC', clock, settings: { slotStepMinutes: 1 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query) scans.push(event.query.intervalScans ?? 0)
+    },
+  })
+  const input = { ...query, resources: { anyOf: ['staff0'] } }
+  const [first] = await availability.search({ ...input, projection: 'first' })
+  assert.equal(first.startTime, new Date(start + 301 * minute).toISOString())
+  assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+    { date: query.range.from, slotCount: 120, firstAvailableAt: first.startTime },
+  ])
+  assert.ok(scans[0] > 0 && scans[0] < 250)
+  assert.ok(scans[1] >= 960)
+})

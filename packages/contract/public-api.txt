@@ -818,6 +818,7 @@ type CompiledSettings = Settings & Constraints;
 type Counts = {
     candidates: number;
     evaluations: number;
+    intervalScans?: number;
 };
 type Decision = {
     outcome: 'success' | 'replay';
@@ -861,6 +862,7 @@ type PlanWork = Counts & {
     kind: 'planner';
     combinations: number;
     prunedBranches: number;
+    maxIndexRows?: number;
     units: number;
     budget: number;
     stop: 'complete' | 'limit' | 'budget' | 'error';

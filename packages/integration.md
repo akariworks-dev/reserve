@@ -1536,6 +1536,8 @@ const reserve = createReserve({ storage, outbox: ['crm'], observe })
 | `reserve.conflicts` | Counter | operation, reason |
 | `reserve.query.candidates` | Count histogram | operation, stop |
 | `reserve.query.evaluations` | Count histogram | operation, stop |
+| `reserve.query.interval_scans` | Count histogram | operation, stop |
+| `reserve.planner.max_index_rows` | Count histogram | operation, stop |
 | `reserve.planner.units` | Count histogram | operation, stop |
 | `reserve.outbox.attempts` | Counter | outcome |
 | `reserve.outbox.duration` | Histogram in ms | outcome |
@@ -1549,6 +1551,13 @@ the write conflict rate.
 
 Inspect `event.query` on operation events from `search` and `findPlans`.
 Validation can fail before counters exist. Clients do not receive these metrics.
+
+`intervalScans` counts capacity levels inspected while skipping blocked starts
+or combining intervals for a summary. Repeated visits count separately. It
+excludes peak queries and SQL reads. `maxIndexRows` is the high-water mark
+of a single reusable step index, measured in candidates. Neither counter
+changes the planner budget. The observer may omit unused counters and the
+metrics adapter reports them as zero.
 
 | Observation | Action |
 | --- | --- |

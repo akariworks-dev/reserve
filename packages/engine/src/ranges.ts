@@ -8,7 +8,7 @@ import { selectionDenial } from './policies.js'
 import { validateService } from './rules.js'
 import { current, loadSnapshot } from './facts.js'
 import { intersectIntervals } from './utilities/slotUtils.js'
-import { combineDayKeyAndTime, isValidDayKey } from './utilities/timezoneUtils.js'
+import { combineDayKeyAndTime, isValidDayKey, rangeEndMs } from './utilities/timezoneUtils.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 
 export async function exclusion(reader: Pick<Reader, 'claim'>, options: Options, value?: string) {
@@ -85,7 +85,7 @@ export function rangeSnapshot(
   services: Service[],
   exclude?: Claim,
 ) {
-  const midnight = (date: string) => combineDayKeyAndTime(date, '00:00', options.timezone).getTime()
+  const start = combineDayKeyAndTime(from, '00:00', options.timezone).getTime()
   let before = 0
   let after = 0
   for (const service of services) {
@@ -95,8 +95,8 @@ export function rangeSnapshot(
   return loadSnapshot(
     reader,
     resources,
-    midnight(from) - before * MINUTE_MS,
-    midnight(to) + after * MINUTE_MS,
+    start - before * MINUTE_MS,
+    rangeEndMs(to, options.timezone) + after * MINUTE_MS,
     options,
     exclude,
     { searchRange: { from, to } },

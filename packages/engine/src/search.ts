@@ -114,7 +114,8 @@ export async function search(
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])
   const base = { id: 'visit', serviceId, guestCount, ...(durationMinutes === undefined ? {} : { durationMinutes }) }
-  const { service, slots, step, minimumDurationMs, gridMinutes } = rangeService(services.get(serviceId), base, options)
+  const spec = rangeService(services.get(serviceId), base, options)
+  const { service, slots, step, minimumDurationMs, gridMinutes } = spec
   const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
   const snapshot = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
@@ -123,14 +124,13 @@ export async function search(
     groups.length > 1 && service.requiredResources.length > 0
   const grid = projection === 'summary' && service.durationType === 'fixed' && gridMinutes <= 30
     ? {
-        service, guests: guestCount, duration: minimumDurationMs,
+        work, service, guests: guestCount, duration: minimumDurationMs,
         step: gridMinutes * MINUTE_MS, timezone: options.timezone,
       }
     : undefined
-  const seek = projection !== 'slots' && projection !== 'summary' && service.durationType === 'fixed' &&
-    snapshot.hasOccupancy && snapshot.overloads
-    ? capacitySeek(snapshot.overloads, service, guestCount, minimumDurationMs, gridMinutes * MINUTE_MS)
-    : undefined
+  const seek = projection === 'slots' || projection === 'summary'
+    ? undefined
+    : capacitySeek(snapshot, spec, guestCount, work)
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)

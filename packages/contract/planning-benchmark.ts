@@ -244,3 +244,65 @@ for (let run = 0; run < 13; run++) {
   assert.ok(generated <= 41)
 }
 console.log('delayed-second', { generated, medianMs: delayedTimes.sort((a, b) => a - b)[5] })
+
+// Alternating blocks force a recheck of the same lightly loaded shared pool.
+for (const minutes of [120, 240, 480]) {
+  const seed = catalog(102)
+  seed.resources.at(-1)!.quantity = 2
+  Object.assign(seed.services[0], { duration: 1, requiredResources: ['pool', 'staff0', 'staff1'] })
+  const store = memoryStorage(seed)
+  const rows = Array.from({ length: minutes }, (_, i) => opening + i * 60_000).flatMap((blockedStart, i) => [
+    { resource: 'pool', units: 1, blockedStart, blockedEnd: blockedStart + 30_000 },
+    { resource: 'staff' + (i % 2), units: 1, blockedStart, blockedEnd: blockedStart + 60_000 },
+  ])
+  store.busy = async () => rows
+  let scans = 0
+  const { availability } = createReserve({
+    storage: () => store, clock, settings: { slotStepMinutes: 1 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query) scans = event.query.intervalScans ?? 0
+    },
+  }).forRequest({ scope: 'clinic', principal: 'customer', timezone: 'UTC' })
+  const anyOf = Array.from({ length: 100 }, (_, i) => 'staff' + (i + 2))
+  const samples = []
+  for (let run = 0; run < 9; run++) {
+    const start = performance.now()
+    const plans = await availability.findPlans({
+      range: query.range, limit: 1,
+      steps: [{ id: 'one', serviceId: 'visit', resources: { anyOf } }],
+    })
+    if (run >= 2) samples.push(performance.now() - start)
+    assert.equal(plans.length, minutes === 480 ? 0 : 1)
+    if (plans.length) assert.equal(Date.parse(plans[0].startTime), opening + minutes * 60_000)
+    assert.ok(scans > 0 && scans <= 6 * minutes * anyOf.length)
+  }
+  console.log('alternating-blocks', { minutes, scans, medianMs: samples.sort((a, b) => a - b)[3] })
+}
+
+// Keep the search live for 28 days without retaining plans in the observer.
+{
+  const store = memoryStorage(catalog(2))
+  let maxIndexRows = 0
+  let evaluations = 0
+  const { availability } = createReserve({
+    storage: () => store, clock, settings: { slotStepMinutes: 1 },
+    policies: { booking: [{ code: 'veto', allows: () => false }] },
+    observe(event) {
+      if (event.kind === 'operation' && event.query?.kind === 'planner') {
+        maxIndexRows = event.query.maxIndexRows ?? 0
+        evaluations = event.query.evaluations
+      }
+    },
+  }).forRequest({ scope: 'clinic', principal: 'customer', timezone: 'UTC' })
+  const plans = await availability.findPlans({
+    range: { from: query.range.from, to: '2032-02-02' },
+    steps: [
+      { id: 'a', serviceId: 'other', resources: { allOf: ['staff0'] } },
+      { id: 'b', serviceId: 'other', resources: { allOf: ['staff1'] }, parallelWith: 'a' },
+    ],
+  })
+  assert.equal(plans.length, 0)
+  assert.equal(evaluations, 28 * 421)
+  assert.ok(maxIndexRows > 0 && maxIndexRows <= 256)
+  console.log('moving-window', { evaluations, maxIndexRows })
+}

@@ -114,6 +114,15 @@ export function combineDayKeyAndTime(
   return new Date(zoned.epochMilliseconds)
 }
 
+// A rollback just after midnight can return to the preceding date. In that
+// case only, its remaining appointments extend to the second midnight.
+export function rangeEndMs(to: string, timeZone: string) {
+  const first = combineDayKeyAndTime(to, '00:00', timeZone).getTime()
+  if (timeZone === 'UTC') return first
+  const last = combineDayKeyAndTime(to, '00:00', timeZone, 'later').getTime()
+  return last > first && localDayKey(last - 1, timeZone) < to ? last : first
+}
+
 /**
  * Instant of 23:59:59.999 (in `timeZone`) on the day containing `date`.
  */

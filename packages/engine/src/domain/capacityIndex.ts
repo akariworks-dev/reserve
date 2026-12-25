@@ -109,10 +109,17 @@ export function indexedPeak(times: Values, levels: Values) {
     return peak
   }
 
-  function overloads(start: number, end: number, limit: number, visit: (a: number, b: number) => boolean | void) {
-    for (let i = Math.max(0, upperBound(times, start) - 1); i < times.length && times[i] < end; i++) {
-      if (levels[i] > limit && visit(Math.max(start, times[i]), Math.min(end, times[i + 1] ?? end)) === false) break
+  // Report the actual release time even when it lies beyond the probe.
+  // A seek can extend the probe after a jump. Summary scans keep a fixed end.
+  function overloads(start: number, end: number, limit: number, visit: (a: number, b: number) => number | void) {
+    const first = Math.max(0, upperBound(times, start) - 1)
+    let i = first
+    for (; i < times.length && times[i] < end; i++) {
+      if (levels[i] <= limit) continue
+      const nextEnd = visit(Math.max(start, times[i]), times[i + 1] ?? end)
+      if (nextEnd !== undefined) end = nextEnd
     }
+    return i - first
   }
   return Object.assign(peakIn, { overloads })
 }

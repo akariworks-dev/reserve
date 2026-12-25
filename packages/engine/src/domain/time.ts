@@ -51,6 +51,11 @@ export function slotStep(duration: number, stepMinutes?: number) {
   return stepMinutes ?? Math.min(duration, 15)
 }
 
+// Align elapsed milliseconds to the shift, including across a repeated hour.
+export function gridStart(anchor: number, earliest: number, step: number) {
+  return earliest <= anchor ? anchor : anchor + Math.ceil((earliest - anchor) / step) * step
+}
+
 export type Seek = (start: number, limit: number) => number
 
 /** A full-day service has one candidate per shift. Flexible offers advertise the minimum. */
@@ -69,8 +74,7 @@ export function* candidates(
     throw new RangeError('Service duration must be positive')
   }
   function firstOnGrid(start: number, limit: number) {
-    // Advance on the elapsed-time grid, including across a repeated wall hour.
-    if (start < earliest) start += Math.ceil((earliest - start) / stepMs) * stepMs
+    start = gridStart(start, earliest, stepMs)
     return seek && start + durationMs + stepMs <= limit ? seek(start, limit) : start
   }
   for (const range of ranges) {

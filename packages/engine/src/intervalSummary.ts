@@ -1,3 +1,5 @@
+import { gridStart } from './domain/time.js'
+import type { IntervalWork } from './queryWork.js'
 import type { DaySummary } from '@akariworks/reserve-contracts'
 import { serviceBuffers, type Service } from './plan.js'
 import { commonHours, type Snapshot } from './ranges.js'
@@ -24,7 +26,7 @@ type Grid = {
   shifts: Shift[]
 }
 
-type Settings = { service: Service; guests: number; duration: number; step: number; timezone: string }
+type Settings = { work: IntervalWork; service: Service; guests: number; duration: number; step: number; timezone: string }
 
 // A midnight rollback can briefly return to the previous date. In that case
 // let the regular evaluator resolve each start against its actual local day.
@@ -58,7 +60,7 @@ export function intervalSummary(
         previous.shift.teams.push(keys)
         continue
       }
-      const start = range.start + Math.max(0, Math.ceil((earliest - range.start) / step)) * step
+      const start = gridStart(range.start, earliest, step)
       if (start + duration > range.end) continue
       const last = start + Math.floor((range.end - duration - start) / step) * step
       // With at most three starts and no alternatives, individual checks
@@ -99,7 +101,7 @@ export function intervalSummary(
 
 function summarizeGrid(
   { start, last, shifts }: Grid, overloads: NonNullable<Snapshot['overloads']>,
-  { service, guests, duration, step }: Settings,
+  { work, service, guests, duration, step }: Settings,
 ) {
   const size = (last - start) / step + 1
   const { before, after } = serviceBuffers(service)
@@ -109,10 +111,10 @@ function summarizeGrid(
   const denied = new Uint32Array(Math.ceil(size / 32)).fill(0xffffffff)
   const team = new Uint32Array(denied.length)
   const block = (bits: Uint32Array, key: string, lower: number, upper: number) => {
-    overloads(key, guests, lower, upper, (a, b) => {
+    overloads(work, key, guests, lower, upper, (a, b) => {
       // A start i collides iff from + i*step < b and firstEnd + i*step > a.
       const first = Math.max(0, Math.floor((a - firstEnd) / step) + 1)
-      const end = Math.min(size, Math.ceil((b - from) / step))
+      const end = Math.min(size, Math.ceil((Math.min(b, upper) - from) / step))
       if (first < end) mark(bits, first, end)
     })
   }

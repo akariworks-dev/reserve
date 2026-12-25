@@ -15,6 +15,8 @@ export function createReserveMetrics(meter: Meter): ReserveObserver {
   const duration = meter.createHistogram('reserve.duration', { unit: 'ms' })
   const candidates = meter.createHistogram('reserve.query.candidates', { unit: '1' })
   const evaluations = meter.createHistogram('reserve.query.evaluations', { unit: '1' })
+  const scans = meter.createHistogram('reserve.query.interval_scans', { unit: '1' })
+  const indexRows = meter.createHistogram('reserve.planner.max_index_rows', { unit: '1' })
   const units = meter.createHistogram('reserve.planner.units', { unit: '1' })
   const conflicts = meter.createCounter('reserve.conflicts')
   const deliveries = meter.createCounter('reserve.outbox.attempts')
@@ -34,7 +36,11 @@ export function createReserveMetrics(meter: Meter): ReserveObserver {
       const queryLabels = { operation, stop: event.query.stop }
       candidates.record(event.query.candidates, queryLabels)
       evaluations.record(event.query.evaluations, queryLabels)
-      if (event.query.kind === 'planner') units.record(event.query.units, queryLabels)
+      scans.record(event.query.intervalScans ?? 0, queryLabels)
+      if (event.query.kind === 'planner') {
+        units.record(event.query.units, queryLabels)
+        indexRows.record(event.query.maxIndexRows ?? 0, queryLabels)
+      }
     }
     if (outcome === 'conflict') conflicts.add(1, { operation, reason: event.reason })
   }

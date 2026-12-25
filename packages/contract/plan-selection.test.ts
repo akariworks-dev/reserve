@@ -502,3 +502,25 @@ test('resuming a split shift preserves its grid, buffers and preference among ti
     ['13:53', 'staff1'], ['13:53', 'staff0'], ['14:03', 'staff1'],
   ])
 })
+
+test('a moving second-step window releases old candidates and retains equal-time retries', async () => {
+  const { api, events } = setup(catalog(3), {
+    settings: { slotStepMinutes: 1 },
+    policies: { booking: [{
+      code: 'late', allows: ({ steps }) => steps[0].resourceIds[0] === 'staff1' &&
+        steps[0].startTime.slice(11, 16) === '13:30',
+    }] },
+  })
+  const [offer] = await api.availability.findPlans({
+    range, limit: 1, steps: [
+      team(0, 2),
+      { id: 'b', serviceId: 'other', resources: { allOf: ['staff2'] }, parallelWith: 'step0' },
+    ],
+  })
+  assert.equal(offer.startTime, range.from + 'T13:30:00.000Z')
+  assert.deepEqual(offer.plan.steps[0].resourceIds, ['staff1'])
+  const work = events[0].query
+  assert.ok(work?.kind === 'planner')
+  assert.equal(work.evaluations, 542)
+  assert.ok(work.maxIndexRows && work.maxIndexRows <= 256)
+})

@@ -226,12 +226,13 @@ test('OpenTelemetry instruments use bounded labels and count conflicts separatel
     steps: [{ id: 'one', serviceId: 'visit', resources: query.resources }],
     limit: 1,
   })
-  for (const name of ['reserve.query.candidates', 'reserve.query.evaluations']) {
+  for (const name of ['reserve.query.candidates', 'reserve.query.evaluations', 'reserve.query.interval_scans']) {
     assert.deepEqual(labels(name), [
       { operation: 'availability.search', stop: 'limit' },
       { operation: 'availability.findPlans', stop: 'limit' },
     ])
   }
+  assert.deepEqual(labels('reserve.planner.max_index_rows'), labels('reserve.planner.units'))
   assert.deepEqual(labels('reserve.planner.units'), [
     { operation: 'availability.findPlans', stop: 'limit' },
   ])

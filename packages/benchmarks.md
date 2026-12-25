@@ -259,6 +259,13 @@ that opens 270 grid steps later than the earliest possible handoff.
 Expect at most 41 candidates across both steps. A much larger count with
 only three combinations means the planner is still generating skipped starts.
 
+In `alternating-blocks`, two required people alternate one-minute blocks
+while a shared pool has spare capacity. Doubling the blocked time should
+roughly double `intervalScans` even when no candidates reach the planner.
+In `moving-window`, compare `maxIndexRows` with total evaluations. The
+second step can release old rows because its window only moves forward.
+Wider windows, ties and later steps that can rewind may retain more rows.
+
 ## Search eligibility
 
 For fixed summaries with steps up to 30 minutes, compare three and four starts

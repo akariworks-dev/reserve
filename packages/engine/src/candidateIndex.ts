@@ -1,7 +1,7 @@
 import type { Options } from './types.js'
 import { capacitySeek } from './seek.js'
 import type { StepOffset } from './planningWindows.js'
-import { DAY_MS, MINUTE_MS } from './domain/units.js'
+import { DAY_MS } from './domain/units.js'
 import { expandStep, type PlannedLine, type Service, type StepWindow, type TimeWindow } from './plan.js'
 import type { plannerWork } from './queryWork.js'
 import { beforeCutoff, commonHours, type rangeService, type Snapshot } from './ranges.js'
@@ -45,13 +45,21 @@ type Slot = TimeWindow & { resources: string[] }
 // out-of-window slot in the cursor for the next dependency window.
 function candidateIndex(
   source: Iterator<Slot>, evaluate: (slot: Slot) => Candidate | undefined,
-  onEmpty?: (advance: number) => void,
+  work: CandidateContext['work'], advanceRoot?: (advance: number) => void,
 ) {
   const rows: Candidate[] = []
+  const monotone = advanceRoot !== undefined
   let next: IteratorResult<Slot> | undefined
   return function* between(first: number, last: number) {
     if (first > last) return
-    for (let i = lowerBound(rows, first); i < rows.length; i++) {
+    let offset = lowerBound(rows, first)
+    // Only the second step of a fixed root has a monotone lower bound.
+    // Move at most as many rows as we discard, and never drop tied starts.
+    if (monotone && offset >= 256 && offset * 2 >= rows.length) {
+      rows.splice(0, offset)
+      offset = 0
+    }
+    for (let i = offset; i < rows.length; i++) {
       if (rows[i].start > last) return
       yield rows[i]
     }
@@ -59,16 +67,17 @@ function candidateIndex(
     while (!next.done && next.value.start <= last) {
       const row = evaluate(next.value)
       next = undefined
-      if (row) {
+      if (row && (!monotone || row.start >= first)) {
         rows.push(row)
+        work.maxIndexRows = Math.max(work.maxIndexRows ?? 0, rows.length)
         if (row.start >= first) yield row
       }
       next = source.next()
     }
     // A conflict or policy veto on a complete plan never proves this window
     // empty. Only advance if no independent candidate was available.
-    if (onEmpty && (!rows.length || rows[rows.length - 1].start < first)) {
-      onEmpty(next.done ? Infinity : next.value.start - last)
+    if (advanceRoot && (!rows.length || rows[rows.length - 1].start < first)) {
+      advanceRoot(next.done ? Infinity : next.value.start - last)
     }
   }
 }
@@ -83,10 +92,8 @@ export function createCandidateIndexes(
     resumeRoot = rootStart() + delta
   }
   return stepSpecs.map((spec, index) => {
-    const { slots, step: makeStep, groups, service, base, minimumDurationMs, gridMinutes } = spec
-    const seek = snapshot.hasOccupancy && snapshot.overloads && service.durationType === 'fixed'
-      ? capacitySeek(snapshot.overloads, service, base.guestCount, minimumDurationMs, gridMinutes * MINUTE_MS)
-      : undefined
+    const { slots, step: makeStep, groups, service, base } = spec
+    const seek = capacitySeek(snapshot, spec, base.guestCount, work)
     function* orderedSlots() {
       // Open once. Root starts are monotone, but an intermediate parent may rewind.
       // Seek only to a bound valid for every subsequent use of this cursor.
@@ -135,7 +142,7 @@ export function createCandidateIndexes(
       // Only step two depends exclusively on the root by construction. Its
       // bounds move by the same delta as a fixed-duration root.
       const canAdvance = index === 1 && stepSpecs[0].service.durationType === 'fixed'
-      return candidateIndex(orderedSlots(), evaluateSlot, canAdvance ? advanceRoot : undefined)
+      return candidateIndex(orderedSlots(), evaluateSlot, work, canAdvance ? advanceRoot : undefined)
     }
     // The root never backtracks. Release its slot after all descendants have run.
     return function* root() {
