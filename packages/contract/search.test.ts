@@ -243,13 +243,18 @@ test('series snapshots keep boolean fixed checks and the optional shared denial 
 })
 
 test('dense summaries agree with distinct offers on shifted grids, word edges and repeated hours', async () => {
-  for (const timezone of ['UTC', 'Europe/Warsaw']) {
+  for (const [timezone, date, to] of [
+    ['UTC', '2032-10-31', '2032-11-01'],
+    ['Europe/Warsaw', '2032-10-31', '2032-11-01'],
+    ['Europe/Warsaw', '2032-03-28', '2032-03-29'],
+    ['Australia/Lord_Howe', '2032-04-04', '2032-04-05'],
+  ]) {
     for (const slotStepMinutes of [1, 5, 6]) {
       const seed = catalog()
-      const date = '2032-10-31'
+      let candidates = -1
       for (const [i, staff] of seed.resources.slice(0, 2).entries()) {
         staff.schedules = [{ scheduleType: 'manual', manualSlots: [
-          { date, startTime: i ? '00:01' : '00:00', endTime: '04:00' },
+          { date, startTime: i ? '00:01' : '00:00', endTime: '06:00' },
           { date, startTime: '22:11', endTime: '23:59' },
         ] }]
       }
@@ -261,15 +266,40 @@ test('dense summaries agree with distinct offers on shifted grids, word edges an
       ]
       const { availability } = createReservationEngine({
         storage: store, actor: 'customer', timezone, clock, settings: { slotStepMinutes },
+        observe(event) {
+          if (event.kind === 'operation' && event.query) candidates = event.query.candidates
+        },
       })
-      const input = { ...query, range: { from: date, to: '2032-11-01' } }
+      const input = { ...query, range: { from: date, to } }
       const starts = new Set((await availability.search(input)).map(offer => offer.startTime))
       assert.ok(starts.size > 32)
       assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
         { date, slotCount: starts.size, firstAvailableAt: [...starts].sort()[0] },
       ])
+      assert.equal(candidates === 0, slotStepMinutes <= 5)
     }
   }
+})
+
+test('a rollback crossing midnight excludes starts on the previous local date', async () => {
+  const seed = catalog(1)
+  const date = '2009-11-01'
+  seed.resources[0].schedules = [{ scheduleType: 'manual', manualSlots: [
+    { date, startTime: '00:00', endTime: '03:00' },
+  ] }]
+  const { availability } = createReservationEngine({
+    storage: memoryStorage(seed), actor: 'customer', timezone: 'America/St_Johns',
+    clock: () => Date.parse('2009-10-01'), settings: { slotStepMinutes: 1 },
+  })
+  const input = {
+    serviceId: 'visit', resources: { anyOf: ['staff0'] }, range: { from: date, to: '2009-11-02' },
+  }
+  const offers = await availability.search(input)
+  // 00:01 jumps back to 23:01. Only the first midnight and 00:00–02:00 survive.
+  assert.equal(offers.length, 122)
+  assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+    { date, slotCount: offers.length, firstAvailableAt: offers[0].startTime },
+  ])
 })
 
 test('summary retries only unresolved starts and resets the grid when hours change', async () => {

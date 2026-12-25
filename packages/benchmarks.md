@@ -262,11 +262,12 @@ steps compete for the same resources.
 
 ## Search eligibility
 
-For fixed UTC summaries with a step of at most five minutes and one identical
-shift across eligible teams, the engine can combine capacity intervals directly.
-Both `candidates` and `evaluations` count individual starts, so zero is expected
-even on a fully open day. Compare latency as well as result counts. Different
-shifts, booking policies and plan definitions still use individual checks.
+For fixed summaries with a step of at most five minutes, the engine can combine
+capacity intervals across split shifts and different start grids. Compare UTC
+with a local zone on both sides of a clock change. Count repeated hours by
+instant. Both `candidates` and `evaluations` count individual starts, so zero
+is expected even on a fully open day. Booking policies, plan definitions and
+clock changes that cross a date boundary can still require individual checks.
 
 In `npm run benchmark:search`, blocking the first hour on every staff calendar
 or on the shared pool should leave 361 starts per day. A full pool outage

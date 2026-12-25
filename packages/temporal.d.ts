@@ -16,6 +16,7 @@ declare namespace Temporal {
     toString(options: { fractionalSecondDigits: 3 }): string
   }
   interface ZonedDateTime {
+    getTimeZoneTransition(direction: 'next'): ZonedDateTime | null
     readonly hour: number
     readonly epochMilliseconds: number
     readonly offsetNanoseconds: number

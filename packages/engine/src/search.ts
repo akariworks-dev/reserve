@@ -122,8 +122,12 @@ export async function search(
   const preferShared = projection === 'summary' && service.durationType === 'fixed' &&
     groups.length > 1 && service.requiredResources.length > 0
   const gridMinutes = slotStep(durationMinutes ?? service.duration, options.slotStepMinutes)
-  const denseUtc = options.timezone === 'UTC' && service.durationType === 'fixed' &&
-    gridMinutes <= 5
+  const grid = projection === 'summary' && service.durationType === 'fixed' && gridMinutes <= 5
+    ? {
+        service, guests: guestCount, duration: minimumDurationMs,
+        step: gridMinutes * MINUTE_MS, timezone: options.timezone,
+      }
+    : undefined
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
@@ -152,14 +156,15 @@ export async function search(
       if (projection === 'summary') result.push({ date, slotCount: 0, firstAvailableAt: null })
       continue
     }
-    const sameDay = matchesDay(date, options.timezone)
     if (projection === 'summary') {
-      const summary = denseUtc
-        ? intervalSummary(date, snapshot, selectionsByGroup, earliest, service, guestCount, minimumDurationMs, gridMinutes * MINUTE_MS)
-        : undefined
-      result.push(summary ?? summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work, denseUtc, sameDay))
+      const summary = grid ? intervalSummary(date, snapshot, selectionsByGroup, earliest, grid) : undefined
+      result.push(summary ?? summarizeDay(
+        date, snapshot, selectionsByGroup, slots, earliest, work,
+        !!grid && options.timezone === 'UTC', matchesDay(date, options.timezone),
+      ))
       continue
     }
+    const sameDay = matchesDay(date, options.timezone)
     const offers: Offer[] = []
     let first = Infinity
     for (const { selection, keys, evaluateSlot, planSlot } of selectionsByGroup) {
