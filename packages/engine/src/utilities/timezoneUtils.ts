@@ -61,13 +61,17 @@ export function validateTimezone(timeZone: string): void {
   }
 }
 
+export function utcDayKey(iso: string): string {
+  // Extended years can move the date separator.
+  return iso.slice(0, iso.indexOf('T'))
+}
+
 export function getDayKeyInTimezone(date: Date, timeZone: string): string {
-  // ISO already represents UTC. Extended years can move the date separator.
-  if (timeZone === 'UTC') {
-    const iso = date.toISOString()
-    return iso.slice(0, iso.indexOf('T'))
-  }
-  return Temporal.Instant.fromEpochMilliseconds(date.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString()
+  return timeZone === 'UTC' ? utcDayKey(date.toISOString()) : localDayKey(date.getTime(), timeZone)
+}
+
+export function localDayKey(time: number, timeZone: string): string {
+  return Temporal.Instant.fromEpochMilliseconds(time).toZonedDateTimeISO(timeZone).toPlainDate().toString()
 }
 
 export function getDayOfWeekFromDayKey(dayKey: string): DayOfWeek {

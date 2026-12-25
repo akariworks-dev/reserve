@@ -226,7 +226,7 @@ export function seriesChecks(checks: ReturnType<typeof decision>) {
   ) {
     const verdict = checks.prepareFixed(lines, service, step, !!sharedDenials)
     return ({ start, end }: { start: Date; end: Date }) => {
-      const result = verdict({ start, end })
+      const result = verdict({ start: start.getTime(), end: end.getTime() })
       if (result === 'shared-capacity-exceeded') sharedDenials?.add(start.getTime())
       return result === 'available'
     }

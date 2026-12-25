@@ -5,8 +5,7 @@ import type { plannerWork } from './queryWork.js'
 import { beforeCutoff, commonHours, type rangeService, type Snapshot } from './ranges.js'
 import type { Dependency } from './requirements.js'
 import { slotMerge } from './slotMerge.js'
-import type { Interval } from './utilities/slotUtils.js'
-import { addDaysToDayKey, getDayKeyInTimezone } from './utilities/timezoneUtils.js'
+import { addDaysToDayKey, localDayKey, utcDayKey } from './utilities/timezoneUtils.js'
 
 export type Candidate = StepWindow & { lines: PlannedLine[] }
 type StepSpec = ReturnType<typeof rangeService> & Dependency & {
@@ -37,7 +36,7 @@ function lowerBound(rows: Candidate[], start: number) {
   return lo
 }
 
-type Slot = Interval & { resources: string[] }
+type Slot = TimeWindow & { resources: string[] }
 
 // Backtracking reuses the accepted prefix of each step. Leave the first
 // out-of-window slot in the cursor for the next dependency window.
@@ -51,7 +50,7 @@ function candidateIndex(source: Iterator<Slot>, evaluate: (slot: Slot) => Candid
       yield rows[i]
     }
     next ??= source.next()
-    while (!next.done && next.value.start.getTime() <= last) {
+    while (!next.done && next.value.start <= last) {
       const row = evaluate(next.value)
       next = undefined
       if (row) {
@@ -85,7 +84,7 @@ export function createCandidateIndexes(
           const candidates = slots(ranges, earliest).filter(({ start, end }) => {
             work.candidates++
             spend(keys.length)
-            return end.getTime() - start.getTime() <= maxDurationMs
+            return end - start <= maxDurationMs
           })
           pending.add(candidates, resources)
         }
@@ -101,13 +100,13 @@ export function createCandidateIndexes(
       const { resources, start, end } = slot
       // The first step is chronological and visited once. Later indexes are
       // reusable and must retain equal-time choices for other start instants.
-      if (index === 0 && start.getTime() === acceptedStart()) return
+      if (index === 0 && start === acceptedStart()) return
       const step = makeStep(resources, slot)
       const lines: PlannedLine[] = []
       expandStep(lines, step, service, slot)
       const candidate = {
-        step, lines, start: start.getTime(), end: end.getTime(),
-        date: getDayKeyInTimezone(start, timezone),
+        step, lines, start, end,
+        date: timezone === 'UTC' ? utcDayKey(step.startTime) : localDayKey(start, timezone),
       }
       // Full-plan policies may require multiple services.
       if (!snapshot.conflict(lines, services, [candidate])) return candidate

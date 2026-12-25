@@ -1,14 +1,14 @@
-import type { Interval } from './utilities/slotUtils.js'
+import type { TimeWindow } from './plan.js'
 
 type Cursor = {
-  source: Iterator<Interval>
-  slot: Interval
+  source: Iterator<TimeWindow>
+  slot: TimeWindow
   resources: string[]
   order: number
 }
 
 function earlier(a: Cursor, b: Cursor) {
-  const delta = a.slot.start.getTime() - b.slot.start.getTime()
+  const delta = a.slot.start - b.slot.start
   return delta < 0 || (delta === 0 && a.order < b.order)
 }
 
@@ -17,7 +17,7 @@ export function slotMerge() {
   const heap: Cursor[] = []
   let order = 0
 
-  function add(source: Iterator<Interval>, resources: string[]) {
+  function add(source: Iterator<TimeWindow>, resources: string[]) {
     const next = source.next()
     if (next.done) return
     const cursor = { source, resources, slot: next.value, order: order++ }
@@ -32,7 +32,7 @@ export function slotMerge() {
   }
 
   function* before(boundary: number) {
-    while (heap.length && heap[0].slot.start.getTime() < boundary) {
+    while (heap.length && heap[0].slot.start < boundary) {
       const head = heap[0]
       yield { ...head.slot, resources: head.resources }
       // Advance only on demand. A caller stopping at its limit pays no further work.

@@ -3,13 +3,13 @@ import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import type { Verdict } from './domain/fixedAvailability.js'
 import type { searchWork } from './queryWork.js'
 import { commonHours, type rangeService, type Snapshot } from './ranges.js'
-import type { Interval } from './utilities/slotUtils.js'
+import type { TimeWindow } from './plan.js'
 
-export type DateCheck = Map<number, string> | 'verified-utc'
+export type DateCheck = (time: number) => boolean
 
 type SummaryGroup = {
   keys: string[]
-  evaluateSlot: (slot: Interval, date: string, localDates: DateCheck) => Verdict
+  evaluateSlot: (slot: TimeWindow, sameDay: DateCheck) => Verdict
 }
 
 // A settled start is either counted or blocked by a mandatory pool.
@@ -19,15 +19,14 @@ const minutesPerDay = DAY_MS / MINUTE_MS
 export function summarizeDay(
   date: string, snapshot: Snapshot, groups: SummaryGroup[],
   slots: ReturnType<typeof rangeService>['slots'], earliest: number, work: ReturnType<typeof searchWork>,
-  denseUtc: boolean,
+  denseUtc: boolean, sameDay: DateCheck,
 ): DaySummary {
   const midnight = denseUtc ? Date.parse(date) : NaN
   const bits = denseUtc ? new Uint32Array(minutesPerDay / 32) : undefined
   let otherStarts: Set<number> | undefined
   let slotCount = 0
   const covered = new Set<string>()
-  const localDates = new Map<number, string>()
-  let retry: { shift: string; slots: Interval[] } | undefined
+  let retry: { shift: string; slots: TimeWindow[] } | undefined
   let first = Infinity
   for (const { keys, evaluateSlot } of groups) {
     const ranges = commonHours(snapshot, keys, date)
@@ -39,10 +38,10 @@ export function summarizeDay(
     // Identical windows share a grid. Keep only the last window's unresolved
     // starts so memory stays bounded even when every team has different hours.
     const candidates = retry && retry.shift === shift ? retry.slots : slots(ranges, earliest)
-    let pending: Interval[] | undefined
+    let pending: TimeWindow[] | undefined
     for (const slot of candidates) {
       work.candidates++
-      const time = slot.start.getTime()
+      const time = slot.start
       // Index elapsed minutes, never round. Irregular starts and local days
       // with offset changes retain exact epoch keys, including repeated hours.
       const minute = (time - midnight) / MINUTE_MS
@@ -51,7 +50,7 @@ export function summarizeDay(
       const mask = 1 << (minute & 31)
       if (onGrid ? bits[word] & mask : otherStarts?.has(time)) continue
       work.evaluations++
-      const verdict = evaluateSlot(slot, date, onGrid ? 'verified-utc' : localDates)
+      const verdict = evaluateSlot(slot, sameDay)
       if (verdict === 'unavailable') {
         if (shift && groups.length > 1) (pending ??= []).push(slot)
         continue

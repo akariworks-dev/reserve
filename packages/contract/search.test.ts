@@ -143,6 +143,7 @@ test('search, planning and exact decisions agree across DST and held capacity', 
             const slots = await availability.search(input)
             const plans = await availability.findPlans({ range, steps, limit: 100 })
             assert.deepEqual(plans.map(p => p.plan), slots.map(p => p.plan), label)
+            assert.deepEqual(slots.map(s => s.endTime), plans.map(p => p.endTime), label)
             const starts = await availability.findPlans({ range, steps, limit: 100, projection: 'starts' })
             assert.deepEqual(starts.map(p => p.startTime), [...new Set(slots.map(s => s.startTime))], label)
             assert.deepEqual(await availability.search({ ...input, projection: 'first' }), slots.slice(0, 1), label)

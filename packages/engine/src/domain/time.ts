@@ -59,28 +59,25 @@ export function* candidates(
   stepMinutes?: number,
   earliest = -Infinity,
 ) {
-  const step = slotStep(duration, stepMinutes)
-  if (durationType !== 'full-day' && (!Number.isFinite(step) || step * MINUTE_MS < 1)) {
+  const stepMs = slotStep(duration, stepMinutes) * MINUTE_MS
+  const durationMs = duration * MINUTE_MS
+  if (durationType !== 'full-day' && (!Number.isFinite(stepMs) || stepMs < 1)) {
     throw new RangeError('Service duration must be positive')
   }
   for (const range of ranges) {
-    if (range.end.getTime() <= earliest) continue
-    let initial = range.start
-    if (initial.getTime() < earliest) {
-      if (durationType === 'full-day') continue
-      // Advance by whole grid steps, including across a repeated wall hour.
-      const skip = Math.ceil((earliest - initial.getTime()) / (step * MINUTE_MS))
-      initial = addMinutes(initial, skip * step)
+    const limit = range.end.getTime()
+    if (limit <= earliest) continue
+    let start = range.start.getTime()
+    if (durationType === 'full-day') {
+      if (start >= earliest && start < limit) {
+        yield { start, end: endOfDayInTimezone(range.start, timeZone).getTime() }
+      }
+      continue
     }
-    for (let start = initial; start < range.end; start = addMinutes(start, step)) {
-      const end = computeEndTime(start, durationType, duration, timeZone)
-      if (durationType !== 'full-day' && end > range.end) {
-        break
-      }
-      yield { end, start }
-      if (durationType === 'full-day') {
-        break
-      }
+    // Advance on the elapsed-time grid, including across a repeated wall hour.
+    if (start < earliest) start += Math.ceil((earliest - start) / stepMs) * stepMs
+    for (; start + durationMs <= limit; start += stepMs) {
+      yield { start, end: start + durationMs }
     }
   }
 }

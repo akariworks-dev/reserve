@@ -1,6 +1,6 @@
 import { DAY_MS, MINUTE_MS } from './domain/units.js'
 import type { Claim } from './lifecycle.js'
-import { durationFor, type Service } from './plan.js'
+import { durationFor, type Service, type TimeWindow } from './plan.js'
 import { candidates, firstBookableMs } from './domain/time.js'
 import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
@@ -48,9 +48,9 @@ export function rangeService(
     minimumDurationMs: durationType === 'full-day' ? 0 : duration * MINUTE_MS,
     slots: (ranges: Interval[], earliest: number) =>
       candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
-    step: (resourceIds: string[], { start, end }: Interval): NormalizedStep => ({
-      ...base, resourceIds, startTime: start.toISOString(),
-      ...(durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
+    step: (resourceIds: string[], { start, end }: TimeWindow): NormalizedStep => ({
+      ...base, resourceIds, startTime: new Date(start).toISOString(),
+      ...(durationType === 'full-day' ? {} : { endTime: new Date(end).toISOString() }),
     }),
   }
 }

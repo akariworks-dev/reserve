@@ -46,7 +46,7 @@ function window(row: NormalizedStep, service: Service, options: Options) {
   const endTime = computeEndTime(start, service.durationType, duration, options.timezone, end)
   requireThat(start < endTime, 'invalid_plan')
   requireThat(!end || endTime.getTime() === end.getTime(), 'end_time_mismatch')
-  return { start, end: endTime }
+  return { start: start.getTime(), end: endTime.getTime() }
 }
 
 export function serviceBuffers(service: Service) {
@@ -61,16 +61,16 @@ export function expandStep(
   lines: PlannedLine[],
   row: NormalizedStep,
   service: Service,
-  { start, end }: { start: Date; end: Date },
+  { start, end }: TimeWindow,
 ) {
   const { before, after } = serviceBuffers(service)
   const common = {
     service: row.serviceId,
     startTime: row.startTime,
-    endTime: row.endTime ?? end.toISOString(),
+    endTime: row.endTime ?? new Date(end).toISOString(),
     guestCount: row.guestCount ?? 1,
-    blockedStart: start.getTime() - before,
-    blockedEnd: end.getTime() + after,
+    blockedStart: start - before,
+    blockedEnd: end + after,
     stepId: row.id,
   }
   const required = new Set(service.requiredResources)

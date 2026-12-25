@@ -1,7 +1,7 @@
+import { DAY_MS } from './domain/units.js'
 import { slotStep } from './domain/time.js'
 import { summarizeDay, type DateCheck } from './searchSummary.js'
 import type { Verdict } from './domain/fixedAvailability.js'
-import type { Interval } from './utilities/slotUtils.js'
 import { searchWork } from './queryWork.js'
 import type { OperationDetails } from './observability.js'
 import { forPlan, bindPlan } from './definitions.js'
@@ -21,10 +21,10 @@ import {
   rangeService, rangeSnapshot, validateRange,
 } from './ranges.js'
 import { selections } from './requirements.js'
-import { addDaysToDayKey, getDayKeyInTimezone } from './utilities/timezoneUtils.js'
+import { addDaysToDayKey, localDayKey } from './utilities/timezoneUtils.js'
 import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-contracts'
 import { required, unique } from './rules.js'
-import { planIntent } from './plan.js'
+import { planIntent, type TimeWindow } from './plan.js'
 import { assess, prepare } from './planning.js'
 
 const MAX_SEARCH_OFFERS = 50_000
@@ -77,6 +77,17 @@ export async function check(
   return { available: true, startTime: lines[0].startTime, endTime: lines[0].endTime }
 }
 
+// A skipped date or midnight gap may resolve to an adjacent local day.
+function matchesDay(date: string, timezone: string): DateCheck {
+  if (timezone === 'UTC') {
+    const midnight = Date.parse(date)
+    return time => time >= midnight && time < midnight + DAY_MS
+  }
+  const dates = new Map<number, string>()
+  const resolve = (start: number) => localDayKey(start, timezone)
+  return time => dates.getOrInsertComputed(time, resolve) === date
+}
+
 export async function search<T extends Search>(
   reader: Reader,
   options: Options,
@@ -115,21 +126,14 @@ export async function search(
   for (const selection of groups) {
     const keys = required(service, selection.resources)
     if (!eligibleSelection(snapshot, options, 0, service, guestCount, keys, selection.resources)) continue
-    function planSlot(slot: Interval) {
+    function planSlot(slot: TimeWindow) {
       return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
-    let fixed: ((slot: Interval) => Verdict) | undefined
-    function evaluateSlot(slot: Interval, date: string, localDates: DateCheck): Verdict {
-      if (localDates !== 'verified-utc') {
-        const time = slot.start.getTime()
-        if (service.durationType === 'fixed' && !localDates.has(time)) {
-          localDates.set(time, getDayKeyInTimezone(slot.start, options.timezone))
-        }
-        // A skipped date or midnight gap may resolve to an adjacent local day.
-        if (localDates.get(time) !== date) {
-          const plan = planSlot(slot)
-          return snapshot.evaluate(planIntent(plan, services, options), services, plan) ? 'unavailable' : 'available'
-        }
+    let fixed: ((slot: TimeWindow) => Verdict) | undefined
+    function evaluateSlot(slot: TimeWindow, sameDay: DateCheck): Verdict {
+      if (service.durationType !== 'fixed' || !sameDay(slot.start)) {
+        const plan = planSlot(slot)
+        return snapshot.evaluate(planIntent(plan, services, options), services, plan) ? 'unavailable' : 'available'
       }
       if (!fixed) {
         const plan = planSlot(slot)
@@ -146,13 +150,13 @@ export async function search(
       if (projection === 'summary') result.push({ date, slotCount: 0, firstAvailableAt: null })
       continue
     }
+    const sameDay = matchesDay(date, options.timezone)
     if (projection === 'summary') {
-      result.push(summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work, denseUtc))
+      result.push(summarizeDay(date, snapshot, selectionsByGroup, slots, earliest, work, denseUtc, sameDay))
       continue
     }
     const offers: Offer[] = []
     let first = Infinity
-    const localDates = new Map<number, string>()
     for (const { selection, keys, evaluateSlot, planSlot } of selectionsByGroup) {
       if (projection === 'first' && first <= earliest) break
       if (projection === 'resources' && found.has(selection)) continue
@@ -162,10 +166,10 @@ export async function search(
       if (!ranges.length || (projection === 'first' && ranges[0].start.getTime() >= first)) continue
       for (const slot of slots(ranges, earliest)) {
         work.candidates++
-        const time = slot.start.getTime()
+        const time = slot.start
         if (projection === 'first' && time >= first) break
         work.evaluations++
-        if (evaluateSlot(slot, date, localDates) !== 'available') continue
+        if (evaluateSlot(slot, sameDay) !== 'available') continue
         if (projection === 'first') {
           first = time
           offers.length = 0
@@ -174,12 +178,12 @@ export async function search(
           result.push({ date })
           break
         }
+        const plan = planSlot(slot)
+        const { startTime, endTime } = plan.steps[0]
         offers.push({
           date,
           ...selection,
-          plan: planSlot(slot),
-          startTime: slot.start.toISOString(),
-          endTime: slot.end.toISOString(),
+          plan, startTime, endTime: endTime ?? new Date(slot.end).toISOString(),
         })
         if (projection === 'resources') found.add(selection)
         if (projection !== 'slots') break
