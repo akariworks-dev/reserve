@@ -22,6 +22,7 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 | How often can the planner reuse a failed search? | `npm run benchmark:planning:memo` |
 | How much time does planning take in memory? | `npm run benchmark:planning` |
 | How does PostgreSQL affect shared pool planning? | `npm run benchmark:planning:postgres` |
+| How do interval scans and booking conflicts affect latency? | `npm run benchmark:availability:postgres` |
 | What does a recurring booking cost? | `npm run benchmark:series` |
 | How long do writes take? | `npm run benchmark:writes` |
 | How does sustained HTTP traffic affect workers? | `npm run benchmark:soak` |
@@ -104,6 +105,77 @@ The veto workload evaluated 2,320 distinct assignments with zero duplicates.
 Allowing only the last employee still produced 29 valid offers. Caching a
 rejection by time alone would lose them. Keep the existing per-step candidate
 index and empty-window backtracking without an additional cache.
+
+## PostgreSQL availability and booking contention
+
+Run `npm run benchmark:availability:postgres` against a fresh database as described
+above. The runner retains 100,000 synthetic allocations across 16 staff in a random
+scope and runs ANALYZE. It prints JSON lines with the adapter's busy query plans
+and nearest-rank latencies. Use a separate database for Payload schema sync.
+When collecting pg_stat_statements, install the extension in a schema outside
+Payload's managed schemas to avoid proposed view deletions.
+
+### Local RC measurement
+
+Engine f408353, Node 26.13.1, PostgreSQL 19.0 on loopback, four CPU quota,
+container overlay filesystem. Four concurrent calls per batch, five warm-up
+batches and 100 measured batches per case. Cases alternate order. Times in ms
+include the Reserve API and database, excluding HTTP and fixture construction.
+The one-day search checks 13 slots and the parallel planner returns ten offers.
+Writes target dates beyond the synthetic history and use one staff member per
+case without a shared pool.
+
+| Operation | Locking | Samples | p50 | p95 | p99 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Summary | — | 400 | 7.67 | 19.15 | 28.53 |
+| findPlans | — | 400 | 10.45 | 32.55 | 48.12 |
+| Different days, accepted | resource | 400 | 21.29 | 47.26 | 58.92 |
+| Different days, accepted | resource-day | 400 | 16.51 | 29.75 | 37.68 |
+| Same slot, accepted | resource | 100 | 10.61 | 18.43 | 20.87 |
+| Same slot, accepted | resource-day | 100 | 11.22 | 22.67 | 29.85 |
+| Same slot, slot_taken | resource | 300 | 16.05 | 27.28 | 35.45 |
+| Same slot, slot_taken | resource-day | 300 | 16.24 | 34.99 | 101.60 |
+
+Every measured race produced one pending booking and three conflicts. All
+different-day writes succeeded. Keep resource locking as the baseline. Test
+resource-day for independent dates on busy resources, especially if conflicts
+are rare. Repeat before interpreting the tail. With 100 winners, p99 is the
+second slowest sample. Operation time includes any lock waits.
+
+### Interval index
+
+EXPLAIN ANALYZE with BUFFERS for two staff and the pool used allocations_busy
+(scope, resource, high, low) in every case. All reported shared reads were zero.
+
+| Window relative to 2032-01-05 | Rows | Shared hits | Scan |
+| --- | ---: | ---: | --- |
+| Day −250 | 24 | 261 | Index |
+| Day 0 | 24 | 136 | Bitmap heap |
+| Day +250 | 24 | 26 | Index |
+| 30 days from day 0 | 720 | 280 | Bitmap heap |
+
+The same row count can cost more near the start of the history because more
+intervals satisfy the lower bound on high. In a separate post-write probe,
+adding (scope, resource, low, high) inside a rolled-back transaction cost
+8,544 KiB. PostgreSQL chose it for day 0 and day +250. Shared hits fell from
+141 to 12 for day 0 but rose from 31 to 80 for day +250. Keep the existing
+index pending a representative date distribution and write-cost measurements.
+
+### Shared pool cross-check
+
+On a fresh database on the same host, `npm run benchmark:planning:postgres`
+returned identical offers and planner counters across adapters. This separate
+30-day workload uses 2,000 shared-pool allocations, two parallel steps and
+100 offers per call. Each adapter ran four warm-ups and 40 sequential samples.
+
+| Adapter | findPlans p50 ms | findPlans p95 ms | busy p50 ms | busy p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 15.78 | 32.59 | 6.73 | 12.25 |
+| Payload indexed | 59.26 | 67.29 | 48.52 | 56.64 |
+| Payload embedded | 83.55 | 114.44 | 67.54 | 91.84 |
+
+Profile Payload's busy read first. Its timing includes fetching and decoding
+rows. The benchmark cannot isolate SQL execution from adapter overhead.
 
 ## Dense planning
 

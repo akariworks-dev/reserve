@@ -35,6 +35,7 @@
     "benchmark:planning": "npm run build && node contract/planning-benchmark.ts",
     "benchmark:planning:memo": "npm run build && node contract/planner-memo-benchmark.ts",
     "benchmark:planning:postgres": "npm run build && node contract/planning-postgres.ts",
+    "benchmark:availability:postgres": "npm run build && node contract/availability-postgres.js",
     "benchmark:assignment:postgres": "npm run build && node contract/assignment-postgres.js",
     "benchmark:series": "npm run build && node contract/series-benchmark.js",
     "benchmark:assignment": "npm run build && node contract/assignment-benchmark.js",
