@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
+import { ReservationError } from '@akariworks/reserve/storage'
 import { reader } from '../postgres/queries.js'
 import { catalog, clock, query, stage, visits } from './fixtures.ts'
 import { parallel } from './planning-fixture.ts'
@@ -20,9 +21,9 @@ const scope = randomUUID()
 const midnight = Date.parse(query.range.from)
 const day = 86_400_000
 
-function report(name, samples) {
+function report(name: string, samples: number[]) {
   samples.sort((a, b) => a - b)
-  const q = p => +samples[Math.ceil(samples.length * p) - 1].toFixed(2)
+  const q = (p: number) => +samples[Math.ceil(samples.length * p) - 1].toFixed(2)
   console.log(JSON.stringify({ name, clients, samples: samples.length,
     p50ms: q(.5), p95ms: q(.95), p99ms: q(.99) }))
 }
@@ -32,7 +33,9 @@ async function fixture() {
   const storage = createPostgresStorage(pool, { scope })
   const reserve = createReserve({ storage: () => storage, clock })
   const seed = catalog(16)
-  seed.resources.at(-1).quantity = 2
+  const sharedPool = seed.resources.find(resource => resource.id === 'pool')
+  assert(sharedPool)
+  sharedPool.quantity = 2
   await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(seed)
   // Synthetic history for the interval index, with 15 busy minutes every two hours.
   await pool.query(`WITH claims AS (
@@ -49,17 +52,22 @@ async function fixture() {
 }
 
 // Use the adapter's actual SQL and parameters, including exclusion and expiry.
-async function explain(name, ids, from, to) {
+async function explain(name: string, ids: string[], from: number, to: number) {
   const probe = reader(async (sql, ...args) => {
-    const result = await pool.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + sql, [scope, ...args])
+    const result = await pool.query<{ 'QUERY PLAN': [unknown] }>(
+      'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + sql, [scope, ...args],
+    )
     const plan = result.rows[0]['QUERY PLAN'][0]
     console.log(JSON.stringify({ name, plan }))
-    return { rows: [] }
+    return { ...result, rows: [] }
   })
   await probe.busy(ids, from, to, clock())
 }
 
-function api(locking, principal) {
+const lockingModes = ['resource', 'resource-day'] as const
+type Locking = typeof lockingModes[number]
+
+function api(locking: Locking, principal: string) {
   const storage = createPostgresStorage(pool, { scope, locking })
   return createReserve({ storage: () => storage, clock }).forRequest({ scope, principal, timezone: 'UTC' })
 }
@@ -72,8 +80,8 @@ async function reads() {
   assert.equal(expected.length, 10)
   assert.equal(expected[0].startTime, stage.startTime)
   const summary = [{ date: query.range.from, slotCount: 13, firstAvailableAt: stage.startTime }]
-  const jobs = [{ name: 'summary', run: search, expected: summary, times: [] },
-    { name: 'findPlans', run: plan, expected, times: [] }]
+  const jobs = [{ name: 'summary', run: search, expected: summary, times: new Array<number>() },
+    { name: 'findPlans', run: plan, expected, times: new Array<number>() }]
   for (let round = -5; round < 100; round++) {
     for (const job of jobs.reverse()) {
       const results = await Promise.all(Array.from({ length: clients }, async () => {
@@ -89,12 +97,12 @@ async function reads() {
 }
 
 async function writes() {
-  const jobs = ['resource', 'resource-day'].flatMap(locking =>
+  const jobs = lockingModes.flatMap(locking =>
     ['separate-days', 'same-slot'].map((mode, index) => ({
       name: locking + '/' + mode, race: mode === 'same-slot',
       resource: 'staff' + (index + (locking === 'resource' ? 0 : 2)),
       workers: Array.from({ length: clients }, (_, i) => api(locking, 'worker' + i)),
-      accepted: [], denied: [],
+      accepted: new Array<number>(), denied: new Array<number>(),
     })))
   for (let round = -5; round < 100; round++) {
     for (const job of jobs.reverse()) {
@@ -109,7 +117,7 @@ async function writes() {
           assert.equal(receipt.status, 'pending')
           return true
         } catch (error) {
-          if (!job.race || error.code !== 'slot_taken') throw error
+          if (!job.race || !(error instanceof ReservationError) || error.code !== 'slot_taken') throw error
           if (round >= 0) job.denied.push(performance.now() - begin)
           return false
         }

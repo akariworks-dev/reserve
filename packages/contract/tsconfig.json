@@ -33,6 +33,7 @@
     "import-benchmark.ts",
     "waitlist-shutdown.ts",
     "planning-benchmark.ts",
+    "availability-postgres.ts",
     "planner-memo-benchmark.ts",
     "search-benchmark.ts",
     "capacity-benchmark.ts",
