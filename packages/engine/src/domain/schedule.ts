@@ -47,11 +47,24 @@ function mergeRanges(ranges: Range[]): Range[] {
   return out
 }
 
+type CalendarDay = {
+  weekday?: DayOfWeek
+  earlier: Map<string, number>
+  later: Map<string, number>
+}
+
+// One timezone per decision snapshot. Identical wall times may denote two
+// different instants during a fall-back transition.
+export function calendarContext(timeZone: string) {
+  const days = new Map<string, CalendarDay>()
+  const createDay = (): CalendarDay => ({ earlier: new Map(), later: new Map() })
+  return { timeZone, day: (date: string) => days.getOrInsertComputed(date, createDay) }
+}
+
 export function resolveResourceDay(
   schedules: Schedule[],
   dayKey: string,
-  timeZone: string,
-  clockTimes = new Map<string, number>(),
+  calendar: ReturnType<typeof calendarContext>,
 ) {
   const active = schedules.filter(schedule => schedule.active !== false)
   const ranges: Range[] = []
@@ -67,18 +80,18 @@ export function resolveResourceDay(
     }
   }
 
-  // Reuse conversions across resources in one snapshot. Never share Date
-  // objects, or confuse the two occurrences of a repeated local time.
+  const { timeZone } = calendar
+  const day = calendar.day(dayKey)
   function resolveTime(time: string, occurrence: 'earlier' | 'later') {
-    const key = `${timeZone}|${dayKey}|${time}|${occurrence}`
-    const cached = clockTimes.get(key)
+    const times = day[occurrence]
+    const cached = times.get(time)
     if (cached !== undefined) {
       return new Date(cached)
     }
     const dateTime = combineDayKeyAndTime(dayKey, time, timeZone, occurrence)
     // Only cache starts on their actual local date. A skipped day cannot borrow a shift.
     if (occurrence === 'earlier' && getDayKeyInTimezone(dateTime, timeZone) !== dayKey) return
-    clockTimes.set(key, dateTime.getTime())
+    times.set(time, dateTime.getTime())
     return dateTime
   }
 
@@ -91,12 +104,11 @@ export function resolveResourceDay(
     }
   }
 
-  let weekday: DayOfWeek | undefined
   for (const schedule of active) {
     if (schedule.scheduleType === 'recurring') {
-      weekday ??= getDayOfWeekFromDayKey(dayKey)
+      day.weekday ??= getDayOfWeekFromDayKey(dayKey)
       for (const slot of schedule.recurringSlots ?? []) {
-        if (slot.day === weekday) addShift(slot)
+        if (slot.day === day.weekday) addShift(slot)
       }
     } else if (schedule.scheduleType === 'manual') {
       for (const slot of schedule.manualSlots ?? []) {

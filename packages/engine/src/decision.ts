@@ -15,7 +15,7 @@ import { firstBookableMs, slotStep } from './domain/time.js'
 import { capacityProfile, exceedsCapacity, unitsFor } from './domain/capacity.js'
 import type { PolicyAllocation } from './extensions.js'
 import { deniedBy } from './policies.js'
-import { resolveResourceDay } from './domain/schedule.js'
+import { calendarContext, resolveResourceDay } from './domain/schedule.js'
 import { getDayKeyInTimezone } from './utilities/timezoneUtils.js'
 
 function resourceProfiles(
@@ -48,7 +48,7 @@ function resourceProfiles(
 
 function scheduleLookup(resources: Map<string, Resource>, timezone: string) {
   const days = new Map<string, Map<string, ReturnType<typeof resolveResourceDay>>>()
-  const clockTimes = new Map<string, number>()
+  const calendar = calendarContext(timezone)
   return function day(key: string, date: string) {
     const cache = days.getOrInsertComputed(key, () => new Map())
     if (!cache.has(date)) {
@@ -56,7 +56,7 @@ function scheduleLookup(resources: Map<string, Resource>, timezone: string) {
       const hours =
         scheduleMode === 'capacity-only'
           ? { constrained: false, windows: [] }
-          : resolveResourceDay(schedules, date, timezone, clockTimes)
+          : resolveResourceDay(schedules, date, calendar)
       if (scheduleMode === 'required') hours.constrained = true
       cache.set(date, hours)
     }
