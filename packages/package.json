@@ -29,6 +29,7 @@
     "pack:local": "npm run check && npm run pack:checked",
     "pack:checked": "node pack-local.js && node contract/archives.js",
     "pack:trial": "npm run check && node contract/pack-trial.mjs",
+    "benchmark:search": "npm run build && node contract/search-benchmark.ts",
     "benchmark:planning": "npm run build && node contract/planning-benchmark.ts",
     "benchmark:planning:postgres": "npm run build && node contract/planning-postgres.ts",
     "benchmark:assignment:postgres": "npm run build && node contract/assignment-postgres.js",

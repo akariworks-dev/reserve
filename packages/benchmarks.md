@@ -16,12 +16,20 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 
 | Question | Command |
 | --- | --- |
+| How many slots does search evaluate for mixed staff eligibility? | `npm run benchmark:search` |
 | How much time does planning take in memory? | `npm run benchmark:planning` |
 | How does PostgreSQL affect shared pool planning? | `npm run benchmark:planning:postgres` |
 | What does a recurring booking cost? | `npm run benchmark:series` |
 | How long do writes take? | `npm run benchmark:writes` |
 | How does sustained HTTP traffic affect workers? | `npm run benchmark:soak` |
 | What does observation add? | `node contract/observer-benchmark.ts` |
+
+## Search eligibility
+
+Run `npm run benchmark:search` with the memory adapter. The workload requests daily
+summaries for 90 UTC days with 100 staff, a required pool and a one-minute grid.
+It places eligible staff last and checks every summary. Compare candidates and evaluations
+for 100, one and zero eligible staff. The median uses five runs after one warm-up.
 
 ## Assignment under contention
 

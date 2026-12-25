@@ -1,0 +1,12 @@
+{
+  "name": "reserve-effect-runtime-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc -p tsconfig.json && node --test worker.test.ts",
+    "benchmark": "node benchmark.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.2"
+  }
+}

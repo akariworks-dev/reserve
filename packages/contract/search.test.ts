@@ -115,3 +115,68 @@ test('cutoffs keep the original grid, empty summary days and alternative priorit
     { date: '2032-01-06', slotCount: 28, firstAvailableAt: '2032-01-06T09:15:00.000Z' },
   ])
 })
+
+test('search, planning and exact decisions agree across DST and held capacity', async () => {
+  for (const timezone of ['UTC', 'Europe/Warsaw', 'America/New_York']) {
+    for (const from of ['2032-03-14', '2032-03-28', '2032-10-31', '2032-11-07']) {
+      const range = { from, to: new Date(Date.parse(from) + 86400000).toISOString().slice(0, 10) }
+      for (const durationType of ['fixed', 'flexible', 'full-day'] as const) {
+        for (const buffer of [0, 15]) {
+          const seed = catalog()
+          Object.assign(seed.services[0], {
+            durationType, bufferTimeBefore: buffer, bufferTimeAfter: buffer,
+          })
+          for (const staff of seed.resources.slice(0, 2)) {
+            staff.schedules = [{ scheduleType: 'manual', manualSlots: [
+              { date: from, startTime: '00:00', endTime: '06:00' },
+            ] }]
+          }
+          const { availability, holds } = createReservationEngine({
+            storage: memoryStorage(seed), clock, actor: 'owner', timezone,
+            settings: { slotStepMinutes: 30 },
+          })
+          const input = { ...query, range }
+          const steps = [{ id: 'visit', serviceId: query.serviceId, resources: query.resources }]
+          for (const held of [false, true]) {
+            const label = [timezone, from, durationType, buffer, held].join(' ')
+            const slots = await availability.search(input)
+            const plans = await availability.findPlans({ range, steps, limit: 100 })
+            assert.deepEqual(plans.map(p => p.plan), slots.map(p => p.plan), label)
+            const starts = await availability.findPlans({ range, steps, limit: 100, projection: 'starts' })
+            assert.deepEqual(starts.map(p => p.startTime), [...new Set(slots.map(s => s.startTime))], label)
+            assert.deepEqual(await availability.search({ ...input, projection: 'first' }), slots.slice(0, 1), label)
+            assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+              { date: from, slotCount: starts.length, firstAvailableAt: slots[0]?.startTime ?? null },
+            ], label)
+            for (const { plan } of plans) {
+              assert.deepEqual(await availability.evaluate({ plan }), { available: true }, label)
+            }
+            if (!held) await holds.create({ plan: slots[0].plan, key: 'hold' })
+          }
+        }
+      }
+    }
+  }
+})
+
+test('ineligible teams cost no candidates and preserve empty summary days', async () => {
+  const seed = catalog(3)
+  seed.resources[0].active = false
+  seed.resources[1].serviceAccess = 'none'
+  seed.resources[2].capacityMode = 'per-guest'
+  const counts: number[] = []
+  const { availability } = createReservationEngine({
+    storage: memoryStorage(seed), actor: 'owner', clock, timezone: 'UTC',
+    observe(event) {
+      if (event.kind === 'operation' && event.query?.kind === 'search') counts.push(event.query.candidates)
+    },
+  })
+  const input = { ...query, resources: { anyOf: ['staff0', 'staff1', 'staff2'] }, guestCount: 2 }
+  for (const projection of ['slots', 'first', 'resources', 'days'] as const) {
+    assert.deepEqual(await availability.search({ ...input, projection }), [])
+  }
+  assert.deepEqual(await availability.search({ ...input, projection: 'summary' }), [
+    { date: query.range.from, slotCount: 0, firstAvailableAt: null },
+  ])
+  assert.deepEqual(counts, [0, 0, 0, 0, 0])
+})

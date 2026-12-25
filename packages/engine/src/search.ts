@@ -119,7 +119,7 @@ export async function search(
       return accepts(slot)
     }
     return { selection, keys: required(service, selection.resources), available, planSlot }
-  })
+  }).filter(({ keys }) => data.eligibleGroup(service, keys, guestCount))
   const result: (Offer | DaySummary | { date: string })[] = []
   const found = new Set()
   for (let date = from; date < to; date = addDaysToDayKey(date, 1)) {
@@ -203,7 +203,7 @@ export async function search(
       return [offers[0]]
     }
     for (const offer of offers) result.push(offer)
-    if (projection === 'resources' && found.size === groups.length) break
+    if (projection === 'resources' && found.size === selectionsByGroup.length) break
   }
   return result
 }
