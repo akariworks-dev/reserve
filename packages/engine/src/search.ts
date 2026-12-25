@@ -102,7 +102,10 @@ export async function search(
   const data = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
   // A fixed search changes only the instants, never the resources or units.
   // Build its template lazily, so groups without candidates do no planning.
-  const selectionsByGroup = groups.map((selection) => {
+  const selectionsByGroup = []
+  for (const selection of groups) {
+    const keys = required(service, selection.resources)
+    if (!data.eligibleGroup(service, keys, guestCount)) continue
     function planSlot(slot: Interval) {
       return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
@@ -118,8 +121,8 @@ export async function search(
       }
       return accepts(slot)
     }
-    return { selection, keys: required(service, selection.resources), available, planSlot }
-  }).filter(({ keys }) => data.eligibleGroup(service, keys, guestCount))
+    selectionsByGroup.push({ selection, keys, available, planSlot })
+  }
   const result: (Offer | DaySummary | { date: string })[] = []
   const found = new Set()
   for (let date = from; date < to; date = addDaysToDayKey(date, 1)) {
@@ -151,7 +154,7 @@ export async function search(
         work.candidates++
         const time = slot.start.getTime()
         if (projection === 'first' && time >= first) break
-        if (starts.has(time)) continue
+        if (projection === 'summary' && starts.has(time)) continue
         // A missing local date or a midnight gap can resolve to an adjacent
         // day. Use the full evaluator in that case, just as an exact check does.
         if (service.durationType === 'fixed' && !localDates.has(time)) {
@@ -162,7 +165,10 @@ export async function search(
           complete = false
           continue
         }
-        if (projection === 'first') first = time
+        if (projection === 'first') {
+          first = time
+          offers.length = 0
+        }
         if (projection === 'summary') {
           starts.add(time)
           first = Math.min(first, time)
@@ -179,7 +185,7 @@ export async function search(
           startTime: slot.start.toISOString(),
           endTime: slot.end.toISOString(),
         })
-        found.add(selection)
+        if (projection === 'resources') found.add(selection)
         if (projection !== 'slots') break
         if (result.length + offers.length > 50000) {
           work.stop = 'output_limit'
@@ -197,11 +203,11 @@ export async function search(
       })
       continue
     }
-    if (projection !== 'days') offers.sort((a, b) => a.startTime.localeCompare(b.startTime))
     if (projection === 'first' && offers.length) {
       work.stop = 'limit'
-      return [offers[0]]
+      return offers
     }
+    if (offers.length > 1) offers.sort((a, b) => a.startTime.localeCompare(b.startTime))
     for (const offer of offers) result.push(offer)
     if (projection === 'resources' && found.size === selectionsByGroup.length) break
   }

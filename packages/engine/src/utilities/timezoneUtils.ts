@@ -62,6 +62,11 @@ export function validateTimezone(timeZone: string): void {
 }
 
 export function getDayKeyInTimezone(date: Date, timeZone: string): string {
+  // ISO already represents UTC. Extended years can move the date separator.
+  if (timeZone === 'UTC') {
+    const iso = date.toISOString()
+    return iso.slice(0, iso.indexOf('T'))
+  }
   return Temporal.Instant.fromEpochMilliseconds(date.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString()
 }
 

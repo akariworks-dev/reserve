@@ -67,11 +67,17 @@ export function rangeSnapshot(
   slots?: SlotTimes,
 ) {
   const midnight = (date: string) => combineDayKeyAndTime(date, '00:00', options.timezone).getTime()
+  let before = 0
+  let after = 0
+  for (const service of services) {
+    before = Math.max(before, service.bufferTimeBefore ?? 0)
+    after = Math.max(after, service.bufferTimeAfter ?? 0)
+  }
   return loadSnapshot(
     reader,
     resources,
-    midnight(from) - Math.max(...services.map((s) => s.bufferTimeBefore ?? 0)) * 60000,
-    midnight(to) + Math.max(...services.map((s) => s.bufferTimeAfter ?? 0)) * 60000,
+    midnight(from) - before * 60000,
+    midnight(to) + after * 60000,
     options,
     exclude,
     { slots },

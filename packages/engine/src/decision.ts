@@ -32,9 +32,7 @@ export function decision(
     // contribute to capacity, including simultaneous steps and buffers.
     if (planWindow && (row.blockedEnd <= planWindow.from || row.blockedStart >= planWindow.to))
       continue
-    const entries = grouped.get(row.resource) ?? []
-    grouped.set(row.resource, entries)
-    entries.push(row)
+    grouped.getOrInsertComputed(row.resource, () => []).push(row)
   }
   const profiles = new Map<string, ReturnType<typeof capacityProfile>>()
   const days = new Map<string, Map<string, ReturnType<typeof resolveResourceDay>>>()
@@ -52,11 +50,7 @@ export function decision(
   }
   const clockTimes = new Map<string, number>()
   function day(key: string, date: string) {
-    let cache = days.get(key)
-    if (!cache) {
-      cache = new Map()
-      days.set(key, cache)
-    }
+    const cache = days.getOrInsertComputed(key, () => new Map())
     if (!cache.has(date)) {
       const { scheduleMode, schedules } = resources.get(key)!
       const hours =
@@ -204,7 +198,7 @@ export function decision(
         const visit = slots?.get(line)
         const start = visit?.start ?? Date.parse(line.startTime)
         if (past(start)) return 'past'
-        const date = getDayKeyInTimezone(new Date(start), options.timezone)
+        const date = visit?.date ?? getDayKeyInTimezone(new Date(start), options.timezone)
         window = { anchor: -Infinity, start, end: visit?.end ?? Date.parse(line.endTime), date, service }
         scheduled.set(stage, window)
       }
@@ -221,13 +215,11 @@ export function decision(
         if (!shift) return 'outside_schedule'
         window.anchor = Math.max(window.anchor, shift.start.getTime())
       }
-      const list = demands.get(line.resource) ?? []
-      list.push({
+      demands.getOrInsertComputed(line.resource, () => []).push({
         blockedStart: line.blockedStart,
         blockedEnd: line.blockedEnd,
         units: unitsFor(resource.capacityMode, line.guestCount),
       })
-      demands.set(line.resource, list)
     }
     for (const { anchor, start, end, service } of scheduled.values()) {
       if (!Number.isFinite(anchor)) return 'outside_schedule'

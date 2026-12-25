@@ -1,5 +1,5 @@
 import { ValidationError, type Payload, type PayloadRequest, type Where } from 'payload'
-import type { Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
+import type { Busy, Catalog, Claim, CommandRecord, DeliveryState, ReservationEvent,
   Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
 import { indexesCapacity } from '@akariworks/reserve/storage'
 import type { Options } from './index.js'
@@ -170,12 +170,18 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     const overlaps = { low: { less_than: to }, high: { greater_than: from } }
     if (layout === 'embedded') {
       const claims = await find<Doc<Claim>>(names.claims, overlaps, { body: true })
-      return claims.flatMap(({ body }) =>
-        !excluded(body.id) && indexesCapacity(body) && (body.expiresAt === null || body.expiresAt > now)
-          ? body.lines.filter(l => ids.includes(l.resource) && l.blockedStart < to && l.blockedEnd > from)
-            .map(({ resource, blockedStart, blockedEnd, units }) =>
-              ({ resource, blockedStart, blockedEnd, units, expiresAt: body.expiresAt }))
-          : [])
+      const requested = new Set(ids)
+      const result: Busy[] = []
+      for (const { body } of claims) {
+        if (excluded(body.id) || !indexesCapacity(body) ||
+          !(body.expiresAt === null || body.expiresAt > now)) continue
+        for (const { resource, blockedStart, blockedEnd, units } of body.lines) {
+          if (requested.has(resource) && blockedStart < to && blockedEnd > from) {
+            result.push({ resource, blockedStart, blockedEnd, units, expiresAt: body.expiresAt })
+          }
+        }
+      }
+      return result
     }
     const rows = await find<Allocation>(names.allocations, { ...overlaps, resourceRef: { in: ids } }, {
       claimRef: true, resourceRef: true, low: true, high: true, expires: true, units: true,
@@ -183,8 +189,10 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       or: [{ expires: { exists: false } }, { expires: { greater_than: now } }],
     })
     // Full-document hooks still see every overlap and can change expiry.
-    return rows.filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
+    return rows.values()
+      .filter(r => !excluded(r.claimRef) && (r.expires == null || r.expires > now))
       .map(r => ({ resource: r.resourceRef, blockedStart: r.low, blockedEnd: r.high, units: r.units, expiresAt: r.expires }))
+      .toArray()
   }
   const getClaim = (id: string) => one<Doc<Claim>>(names.claims, identity(scope, id))
   return {
@@ -212,7 +220,11 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
         resources: checked(async ids => {
           if (!ids.length) return []
           const claims = await find<Doc<Claim>>(names.claims, { ref: { in: ids } })
-          return [...new Set(claims.flatMap(({ body }) => body.lines.map(line => line.resource)))]
+          const resources = new Set<string>()
+          for (const { body } of claims) {
+            for (const line of body.lines) resources.add(line.resource)
+          }
+          return [...resources]
         }),
       })
     },
@@ -223,7 +235,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
         high: { greater_than: now },
         or: [{ ownerRef: equals(identity(actor)) }, { ownerRef: { exists: false } }],
       })
-      return rows.map(row => row.body).filter(body => body.actor === actor)
+      return rows.values().map(row => row.body).filter(body => body.actor === actor).toArray()
     },
     lockKey: (kind, key) => advisoryLock(names.claims, kind, key),
     lockCommand: (actor, key) => advisoryLock(names.commands, actor, key),

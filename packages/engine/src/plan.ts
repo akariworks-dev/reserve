@@ -3,7 +3,7 @@ export type { PlannedLine, Allocation } from './domain/claim.js'
 import { computeEndTime, earliestStart, visitEpoch } from './domain/time.js'
 import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
 
-export type SlotTimes = ReadonlyMap<PlannedLine, { start: number; end: number }>
+export type SlotTimes = ReadonlyMap<PlannedLine, { start: number; end: number; date: string }>
 
 export interface Service {
   catalogRevision?: number

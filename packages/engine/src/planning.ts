@@ -20,8 +20,12 @@ export async function prepare(
   const catalog = services ?? (await reader.services(ids))
   ids.forEach((key) => validateService(catalog.get(key), options.maxFlexibleDuration))
   const lines = planIntent(plan, catalog, options)
-  const from = Math.min(...lines.map((line) => line.blockedStart))
-  const to = Math.max(...lines.map((line) => line.blockedEnd))
+  let from = Infinity
+  let to = -Infinity
+  for (const line of lines) {
+    from = Math.min(from, line.blockedStart)
+    to = Math.max(to, line.blockedEnd)
+  }
   requireThat(to - from <= 93 * 86400000, 'plan_too_long')
   return { options, plan, catalog, lines, from, to }
 }

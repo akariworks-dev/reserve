@@ -100,3 +100,26 @@ for (const [name, run, count, first] of cases) {
   times.sort((a, b) => a - b)
   console.log(name, 'median ms', times[5].toFixed(2))
 }
+
+// Regression workload for generation before the first result. Report deterministic work too.
+for (const timezone of ['UTC', 'Europe/Warsaw']) {
+  let candidates = 0
+  const dense = createReserve({
+    storage: () => store, clock, settings: { slotStepMinutes: 1 },
+    observe(event) {
+      if (event.kind === 'operation' && event.query?.kind === 'planner') candidates = event.query.candidates
+    },
+  }).forRequest({ scope: 'clinic', principal: 'customer', timezone })
+  const times = []
+  for (let i = 0; i < 13; i++) {
+    const start = performance.now()
+    const [offer] = await dense.availability.findPlans({
+      range: { from: query.range.from, to: '2032-01-07' }, limit: 1,
+      steps: [{ id: 'visit', resources: resources(100), serviceId: 'visit' }],
+    })
+    if (i >= 2) times.push(performance.now() - start)
+    assert.deepEqual(offer.plan.steps[0].resourceIds, ['staff0'])
+    assert.ok(candidates > 0 && candidates <= 200)
+  }
+  console.log('dense-first', timezone, 'median ms', times.sort((a, b) => a - b)[5].toFixed(2), 'candidates', candidates)
+}

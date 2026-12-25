@@ -24,6 +24,10 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 | How does sustained HTTP traffic affect workers? | `npm run benchmark:soak` |
 | What does observation add? | `node contract/observer-benchmark.ts` |
 
+## Dense planning
+
+`npm run benchmark:planning` includes the first available visit across 100 staff on a one-minute grid in UTC and Europe/Warsaw. It checks the preferred staff member and reports candidate counts alongside median latency. The planner retains one head per open iterator and looks ahead across local dates for non-UTC zones.
+
 ## Search eligibility
 
 Run `npm run benchmark:search` with the memory adapter. The workload requests daily

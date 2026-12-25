@@ -1,10 +1,11 @@
+/// <reference path="../temporal.d.ts" />
 import assert from 'node:assert/strict'
 import type { Schedule } from '@akariworks/reserve/storage'
 import test from 'node:test'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { resolveResourceDay } from '../engine/dist/domain/schedule.js'
-import { combineDayKeyAndTime } from '../engine/dist/utilities/timezoneUtils.js'
+import { combineDayKeyAndTime, getDayKeyInTimezone } from '../engine/dist/utilities/timezoneUtils.js'
 import { catalog, visits } from './fixtures.ts'
 
 const date = '2027-10-31'
@@ -164,4 +165,11 @@ test('replaying the same fall visit with its UTC timestamp preserves the journal
   assert.deepEqual(await book('2027-10-31T00:15:00.000Z'), saved)
   await assert.rejects(book('2027-10-31T02:15:00+01:00'), { code: 'key_reused' })
   assert.equal(storage.inspect().events.length, 1)
+})
+
+test('UTC day keys agree with Temporal across midnight and extended years', () => {
+  for (const ms of [-8640000000000000, -1, 0, 1, 8640000000000000]) {
+    const expected = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO('UTC').toPlainDate()
+    assert.equal(getDayKeyInTimezone(new Date(ms), 'UTC'), expected.toString())
+  }
 })

@@ -76,6 +76,8 @@ export function resolveResourceDay(
       return new Date(cached)
     }
     const dateTime = combineDayKeyAndTime(dayKey, time, timeZone, occurrence)
+    // Only cache starts on their actual local date. A skipped day cannot borrow a shift.
+    if (occurrence === 'earlier' && getDayKeyInTimezone(dateTime, timeZone) !== dayKey) return
     clockTimes.set(key, dateTime.getTime())
     return dateTime
   }
@@ -84,8 +86,7 @@ export function resolveResourceDay(
     const start = resolveTime(startTime, 'earlier')
     const end = resolveTime(endTime, 'later')
     // A repeated hour must not turn a zero-length or reversed shift into an opening.
-    // A skipped calendar date must not borrow a shift from another day.
-    if (startTime < endTime && start < end && getDayKeyInTimezone(start, timeZone) === dayKey) {
+    if (start && end && startTime < endTime && start < end) {
       ranges.push({ end, start })
     }
   }

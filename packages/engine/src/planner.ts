@@ -1,5 +1,6 @@
 import type { Interval } from './utilities/slotUtils.js'
 import type { OperationDetails } from './observability.js'
+import { slotMerge } from './slotMerge.js'
 import { plannerWork } from './queryWork.js'
 import { forPlan, bindPlan } from './definitions.js'
 import type { FindPlans, NormalizedStep, PlanOffer } from '@akariworks/reserve-contracts'
@@ -13,9 +14,9 @@ import {
 } from './ranges.js'
 import { fields, instant, requireThat } from '@akariworks/reserve-contracts'
 import { required, unique } from './rules.js'
-import { addDaysToDayKey } from './utilities/timezoneUtils.js'
+import { addDaysToDayKey, getDayKeyInTimezone } from './utilities/timezoneUtils.js'
 
-type Candidate = { step: NormalizedStep; start: number; end: number; lines: PlannedLine[] }
+type Candidate = { step: NormalizedStep; start: number; end: number; date: string; lines: PlannedLine[] }
 
 function lowerBound(rows: Candidate[], start: number) {
   let lo = 0
@@ -93,7 +94,8 @@ export async function findPlans(
     }
   })
   if (specs.some((s) => !s.groups.length)) return []
-  const ids = unique(specs.flatMap((s) => s.groups.flatMap((g) => g.keys)))
+  const allKeys = specs.values().flatMap(s => s.groups.values().flatMap(g => g.keys))
+  const ids = [...new Set(allKeys)].sort()
   requireThat(ids.length <= maxPlannerResources, 'too_many_resources')
   const resources = await rangeResources(reader, ids)
   // The first allocation identifies the step across candidate and joined checks.
@@ -117,7 +119,7 @@ export async function findPlans(
   let acceptedStart: number | undefined
   const lists = specs.map(({ slots, step: makeStep, groups, service }, index) => {
     function* orderedSlots() {
-      let pending: Slot[] = []
+      const pending = slotMerge()
       for (let date = from; date < to;) {
         if (beforeCutoff(date, options.timezone, earliest)) {
           date = addDaysToDayKey(date, 1)
@@ -126,24 +128,22 @@ export async function findPlans(
         for (const { resources, keys } of groups) {
           spend(keys.length)
           const ranges = commonHours(data, keys, date)
-          for (const { start, end } of slots(ranges)) {
+          const candidates = slots(ranges).filter(({ start, end }) => {
             work.candidates++
             spend(keys.length)
-            if (end.getTime() - start.getTime() <= span) pending.push({ resources, start, end })
-          }
+            return end.getTime() - start.getTime() <= span
+          })
+          pending.add(candidates, resources)
         }
         date = addDaysToDayKey(date, 1)
         // UTC offsets are smaller than a day. Keep a tail across local dates
         // so even skipped dates cannot reorder instants or equal-time choices.
         const boundary =
           date === to ? Infinity : Date.parse(date) - (options.timezone === 'UTC' ? 0 : 86_400_000)
-        pending.sort((a, b) => a.start.getTime() - b.start.getTime())
-        let i = 0
-        while (i < pending.length && pending[i].start.getTime() < boundary) yield pending[i++]
-        pending = pending.slice(i)
+        yield* pending.before(boundary)
       }
     }
-    return candidateIndex(orderedSlots(), slot => {
+    function evaluateSlot(slot: Slot) {
       const { resources, start, end } = slot
       // The first step is chronological and visited once. Later indexes are
       // reusable and must retain equal-time choices for other start instants.
@@ -151,7 +151,10 @@ export async function findPlans(
       const step = makeStep(resources, slot)
       const lines: PlannedLine[] = []
       expandStep(lines, step, service, slot)
-      const candidate = { step, lines, start: start.getTime(), end: end.getTime() }
+      const candidate = {
+        step, lines, start: start.getTime(), end: end.getTime(),
+        date: getDayKeyInTimezone(start, options.timezone),
+      }
       times.set(lines[0], candidate)
       // Full-plan policies may require multiple services.
       if (data.conflict(lines, services)) {
@@ -159,7 +162,17 @@ export async function findPlans(
         return
       }
       return candidate
-    })
+    }
+    if (index > 0) return candidateIndex(orderedSlots(), evaluateSlot)
+    // The root never backtracks. Release its slot after all descendants have run.
+    return function* root() {
+      for (const slot of orderedSlots()) {
+        const row = evaluateSlot(slot)
+        if (!row) continue
+        yield row
+        times.delete(row.lines[0])
+      }
+    }
   })
 
   const results: PlanOffer[] = []

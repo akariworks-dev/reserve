@@ -131,7 +131,8 @@ test('three groups of 32 qualify before expansion, without evaluating partial pl
     ['staff31', 'staff63', 'staff95'],
   )
   assert.equal(events[0].query?.evaluations, 1)
-  assert.equal(events[0].query?.candidates, 87)
+  // One head per stage, plus four quarter-hour steps for each preceding hour.
+  assert.equal(events[0].query?.candidates, 1 + 5 + 9)
   assert.equal(calls.length, 96 + 3)
   assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
 })
@@ -199,4 +200,47 @@ test('catalog eligibility rejects entire teams, mandatory pools and insufficient
     assert.deepEqual(await api.availability.findPlans({ range, steps }), [], reason)
     assert.equal(events[0].query?.candidates, 0, reason)
   }
+})
+
+test('dense Warsaw and UTC plans stop after the first preferred start within budget', async () => {
+  for (const timezone of ['Europe/Warsaw', 'UTC']) {
+    const { reserve, events } = setup(catalog(100), { settings: { slotStepMinutes: 1 } })
+    const { availability } = reserve.forRequest({ ...actor, timezone })
+    const resources = { anyOf: Array.from({ length: 100 }, (_, i) => 'staff' + (99 - i)) }
+    const input = {
+      range: { from: range.from, to: '2032-01-07' },
+      steps: [{ id: 'visit', serviceId: 'visit', resources }],
+      limit: 1,
+    }
+    const [offer] = await availability.findPlans(input)
+    const work = events[0].query
+    assert.ok(work?.kind === 'planner')
+    assert.equal(work.stop, 'limit')
+    assert.equal(work.evaluations, 1)
+    assert.ok(work.candidates <= 200)
+    assert.deepEqual(offer.plan.steps[0].resourceIds, ['staff99'])
+    const [first] = await availability.search({ serviceId: 'visit', resources, range: input.range, projection: 'first' })
+    assert.deepEqual(offer.plan, first.plan)
+  }
+})
+
+test('merging staggered and tied shifts preserves search order across the Warsaw fold', async () => {
+  const seed = catalog(4)
+  const range = { from: '2032-10-30', to: '2032-11-01' }
+  for (const [i, startTime] of ['01:30', '02:00', '01:00', '02:00'].entries()) {
+    seed.resources[i].schedules = [{
+      scheduleType: 'manual',
+      manualSlots: [range.from, '2032-10-31'].map(date => ({ date, startTime, endTime: '04:00' })),
+    }]
+  }
+  const { reserve } = setup(seed, { settings: { slotStepMinutes: 30 } })
+  const { availability } = reserve.forRequest({ ...actor, timezone: 'Europe/Warsaw' })
+  const resources = { anyOf: ['staff3', 'staff1', 'staff0', 'staff2'] }
+  const serviceId = 'visit'
+  const slots = await availability.search({ range, resources, serviceId })
+  const plans = await availability.findPlans({
+    range, steps: [{ id: 'visit', serviceId, resources }], limit: 100,
+  })
+  assert.ok(slots.length > 30 && slots.length < 100)
+  assert.deepEqual(plans.map(p => p.plan), slots.map(s => s.plan))
 })
