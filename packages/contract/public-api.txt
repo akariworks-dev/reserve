@@ -52,6 +52,7 @@ declare function compile(input: BookingDefinition): {
         };
         assignment: "best-fit" | "least-loaded" | "round-robin" | undefined;
     }[];
+    span: number;
     requiredCalendars: {
         code: string;
         maxAgeMs: number;

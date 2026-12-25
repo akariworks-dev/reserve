@@ -131,8 +131,8 @@ test('three groups of 32 qualify before expansion, without evaluating partial pl
     ['staff31', 'staff63', 'staff95'],
   )
   assert.equal(events[0].query?.evaluations, 1)
-  // One head per stage, plus four quarter-hour steps for each preceding hour.
-  assert.equal(events[0].query?.candidates, 1 + 5 + 9)
+  // Each cursor starts directly at its earliest possible appointment.
+  assert.equal(events[0].query?.candidates, 3)
   assert.equal(calls.length, 96 + 3)
   assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
 })
@@ -243,4 +243,96 @@ test('merging staggered and tied shifts preserves search order across the Warsaw
   })
   assert.ok(slots.length > 30 && slots.length < 100)
   assert.deepEqual(plans.map(p => p.plan), slots.map(s => s.plan))
+})
+
+test('a late dependency seeks to its first possible grid point before spending the budget', async () => {
+  const { reserve, events } = setup(catalog(100), { settings: { slotStepMinutes: 1 } })
+  const { availability } = reserve.forRequest({ ...actor, timezone: 'Europe/Warsaw' })
+  const [offer] = await availability.findPlans({
+    range: { from: range.from, to: '2032-01-08' }, limit: 1,
+    steps: [
+      team(0, 1),
+      { ...team(0, 100), id: 'later', serviceId: 'visit', minGapMinutes: 2820, maxGapMinutes: 2820 },
+    ],
+  })
+  assert.equal(offer.plan.steps[1].startTime, '2032-01-07T08:00:00.000Z')
+  assert.ok(events[0].query!.candidates <= 102)
+  assert.deepEqual(await availability.evaluate({ plan: offer.plan }), { available: true })
+})
+
+test('infeasible durations and gaps require no grid, parallel visits share elapsed time', async () => {
+  const { api, events } = setup(catalog(100), { settings: { slotStepMinutes: 1 } })
+  const dense = { from: range.from, to: '2032-01-08' }
+  const first = { ...team(0, 100), serviceId: 'visit' }
+  const second = team(1, 1)
+  for (const [steps, maxTotalDurationMinutes] of [
+    [[first], 59],
+    [[first, { ...second, minGapMinutes: 15, maxGapMinutes: 15 }], 134],
+  ] as const) {
+    assert.deepEqual(await api.availability.findPlans({
+      range: dense, steps: [...steps], constraints: { maxTotalDurationMinutes },
+    }), [])
+    assert.equal(events.at(-1)?.query?.candidates, 0)
+  }
+  const [offer] = await api.availability.findPlans({
+    range, steps: [first, { ...second, maxGapMinutes: undefined, parallelWith: first.id }],
+    limit: 1, constraints: { maxTotalDurationMinutes: 60 },
+  })
+  assert.equal(offer.startTime, offer.plan.steps[1].startTime)
+})
+
+test('a server span still applies when the request supplies a looser graph', async () => {
+  const resources = { allOf: ['staff0'] }
+  const { api, events } = setup(catalog(), { definitions: [{
+    id: 'pair', version: 1, maxTotalDurationMinutes: 125,
+    steps: [
+      { key: 'a', serviceId: 'other', resources },
+      { key: 'b', serviceId: 'other', resources, minGapMinutes: 10 },
+    ],
+  }] })
+  const steps = ['a', 'b'].map(id => ({ id, serviceId: 'other', resources }))
+  assert.deepEqual(await api.availability.findPlans({ range, steps }), [])
+  assert.equal(events[0].query?.candidates, 0)
+})
+
+test('selection vetoes run once per group before search generates slots', async () => {
+  let calls = 0
+  const { api, events } = setup(catalog(), { policies: { booking: [{
+    code: 'staff', allowsSelection: () => { calls++; return false }, allows: () => true,
+  }] } })
+  assert.deepEqual(await api.availability.search({ ...query, projection: 'summary' }), [
+    { date: range.from, slotCount: 0, firstAvailableAt: null },
+  ])
+  assert.equal(calls, 2)
+  assert.equal(events[0].query?.candidates, 0)
+})
+
+test('a later sibling can free an earlier parent slot when the planner backtracks', async () => {
+  const { api } = setup(catalog(3), { settings: { slotStepMinutes: 60 } })
+  const step = (id: string, staff: string) => ({ id, serviceId: 'other', resources: { allOf: [staff] } })
+  const offers = await api.availability.findPlans({
+    range, limit: 2,
+    steps: [
+      step('root', 'staff0'),
+      { ...step('sibling', 'staff1'), maxGapMinutes: 60 },
+      { ...step('parent', 'staff1'), after: 'root', maxGapMinutes: 60 },
+      { ...step('child', 'staff2'), maxGapMinutes: 0 },
+    ],
+  })
+  assert.deepEqual(offers.map(o => o.plan.steps.map(s => s.startTime.slice(11, 16))), [
+    ['09:00', '10:00', '11:00', '12:00'],
+    ['09:00', '11:00', '10:00', '11:00'],
+  ])
+})
+
+test('full-day lower bounds never assume a fixed 24-hour duration', async () => {
+  const seed = catalog()
+  Object.assign(seed.services[0], { durationType: 'full-day', duration: 1440 })
+  const { api } = setup(seed)
+  const [offer] = await api.availability.findPlans({
+    range, steps: [{ id: 'day', serviceId: 'visit', resources: query.resources }],
+    constraints: { maxTotalDurationMinutes: 15 * 60 },
+  })
+  assert.equal(offer.endTime, '2032-01-05T23:59:59.999Z')
+  assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
 })

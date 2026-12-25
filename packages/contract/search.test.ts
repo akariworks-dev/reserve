@@ -180,3 +180,40 @@ test('ineligible teams cost no candidates and preserve empty summary days', asyn
   ])
   assert.deepEqual(counts, [0, 0, 0, 0, 0])
 })
+
+test('both grids use snapshot time, respect the exact start boundary and preserve past summaries', async () => {
+  for (const pendingUntil of ['start', 'end'] as const) {
+    const counts: number[] = []
+    const { availability } = createReservationEngine({
+      storage: memoryStorage(catalog()), actor: 'owner', timezone: 'UTC',
+      clock: () => Date.parse('2032-01-06T09:15:00Z'), settings: { pendingUntil },
+      observe(event) {
+        if (event.kind === 'operation' && event.query) counts.push(event.query.candidates)
+      },
+    })
+    const steps = [{ id: 'visit', serviceId: query.serviceId, resources: query.resources }]
+    assert.deepEqual(await availability.search({ ...query, projection: 'summary' }), [
+      { date: query.range.from, slotCount: 0, firstAvailableAt: null },
+    ])
+    assert.deepEqual(await availability.findPlans({ range: query.range, steps }), [])
+    assert.deepEqual(counts, [0, 0])
+    const range = { from: query.range.from, to: '2032-01-07' }
+    const [slot] = await availability.search({ ...query, range, projection: 'first' })
+    assert.equal(slot.startTime, pendingUntil === 'start' ? '2032-01-06T09:30:00.000Z' : '2032-01-06T09:15:00.000Z')
+    const [offer] = await availability.findPlans({ range, steps, limit: 1 })
+    assert.deepEqual(offer.plan, slot.plan)
+  }
+})
+
+test('minimum plan span uses the authorized override rather than the catalog default', async () => {
+  const seed = catalog()
+  seed.services[0].durationOverride = { min: 30, max: 90 }
+  const { availability } = createReservationEngine({
+    storage: memoryStorage(seed), clock, actor: 'owner', allowDurationOverride: true,
+  })
+  const [offer] = await availability.findPlans({
+    range: query.range, constraints: { maxTotalDurationMinutes: 30 },
+    steps: [{ id: 'visit', serviceId: 'visit', resources: query.resources, durationMinutes: 30 }],
+  })
+  assert.equal(offer.endTime, '2032-01-05T09:30:00.000Z')
+})

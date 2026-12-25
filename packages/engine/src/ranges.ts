@@ -1,8 +1,9 @@
 import type { Claim } from './lifecycle.js'
 import { durationFor, type Service, type SlotTimes } from './plan.js'
-import { candidates } from './domain/time.js'
+import { candidates, firstBookableMs } from './domain/time.js'
 import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
+import { selectionDenial } from './policies.js'
 import { validateService } from './rules.js'
 import { current, loadSnapshot } from './facts.js'
 import { intersectIntervals, type Interval } from './utilities/slotUtils.js'
@@ -34,20 +35,35 @@ export function rangeService(
   service: Service | undefined,
   base: Pick<NormalizedStep, 'id' | 'serviceId' | 'guestCount' | 'durationMinutes'>,
   options: Options,
-  earliest: number,
 ) {
   validateService(service, options.maxFlexibleDuration)
   const duration = durationFor(service, base.durationMinutes, options)
   const { durationType } = service
   return {
     service,
-    slots: (ranges: Interval[]) =>
+    // A full-day end depends on the local date and shift, not the catalog duration.
+    minimumMs: durationType === 'full-day' ? 0 : duration * 60_000,
+    slots: (ranges: Interval[], earliest: number) =>
       candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
     step: (resourceIds: string[], { start, end }: Interval): NormalizedStep => ({
       ...base, resourceIds, startTime: start.toISOString(),
       ...(durationType === 'full-day' ? {} : { endTime: end.toISOString() }),
     }),
   }
+}
+
+type Snapshot = Awaited<ReturnType<typeof loadSnapshot>>
+
+export function rangeCutoff(data: Snapshot, options: Options, notBefore: number) {
+  return Math.max(notBefore, firstBookableMs(data.now, options.pendingUntil))
+}
+
+export function eligibleSelection(
+  data: Snapshot, options: Options, index: number, service: Service, guests: number,
+  keys: string[], selected: string[],
+) {
+  return data.eligibleGroup(service, keys, guests) &&
+    !selectionDenial(options.policies.booking, index, service.id, selected)
 }
 
 export async function rangeResources(reader: Pick<Reader, 'resources'>, ids: string[]) {
@@ -93,7 +109,7 @@ export function beforeCutoff(date: string, timezone: string, earliest: number) {
 }
 
 export function commonHours(
-  data: Awaited<ReturnType<typeof loadSnapshot>>,
+  data: Snapshot,
   keys: string[],
   date: string,
 ) {

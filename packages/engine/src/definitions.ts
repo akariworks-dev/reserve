@@ -103,7 +103,7 @@ function compile(input: BookingDefinition) {
     }))
     return matchesSteps({ graph, accepts, fits }, plan, times)
   }
-  return { ref, graph: Object.freeze(graph), requiredCalendars, accepts, fits, matches }
+  return { ref, graph: Object.freeze(graph), span, requiredCalendars, accepts, fits, matches }
 }
 
 export type CompiledDefinition = ReturnType<typeof compile>

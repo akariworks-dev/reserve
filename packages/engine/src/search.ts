@@ -14,7 +14,8 @@ import type {
   DaySummary,
 } from '@akariworks/reserve-contracts'
 import {
-  beforeCutoff, commonHours, exclusion, rangeResources, rangeService, rangeSnapshot, validateRange,
+  beforeCutoff, commonHours, eligibleSelection, exclusion, rangeCutoff, rangeResources,
+  rangeService, rangeSnapshot, validateRange,
 } from './ranges.js'
 import { selections } from './requirements.js'
 import { addDaysToDayKey, getDayKeyInTimezone } from './utilities/timezoneUtils.js'
@@ -91,21 +92,22 @@ export async function search(
   const groups = selections(input)
   const choices = unique(groups.flatMap((g) => g.resources))
   requireThat(choices.length <= 100)
-  const earliest = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
+  const notBefore = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
   id(serviceId)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])
   const base = { id: 'visit', serviceId, guestCount, ...(durationMinutes === undefined ? {} : { durationMinutes }) }
-  const { service, slots, step } = rangeService(services.get(serviceId), base, options, earliest)
+  const { service, slots, step } = rangeService(services.get(serviceId), base, options)
   const catalog = await rangeResources(reader, required(service, choices))
   options = forPlan(options, exclude)
   const data = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
+  const earliest = rangeCutoff(data, options, notBefore)
   // A fixed search changes only the instants, never the resources or units.
   // Build its template lazily, so groups without candidates do no planning.
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
-    if (!data.eligibleGroup(service, keys, guestCount)) continue
+    if (!eligibleSelection(data, options, 0, service, guestCount, keys, selection.resources)) continue
     function planSlot(slot: Interval) {
       return bindPlan(options, { steps: [step([...selection.resources], slot)] })
     }
@@ -150,7 +152,7 @@ export async function search(
           : undefined
       if (shift && covered.has(shift)) continue
       let complete = true
-      for (const slot of slots(ranges)) {
+      for (const slot of slots(ranges, earliest)) {
         work.candidates++
         const time = slot.start.getTime()
         if (projection === 'first' && time >= first) break

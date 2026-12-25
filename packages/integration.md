@@ -884,6 +884,12 @@ if (offers.length) {
   within the local, end-exclusive date range. `notBefore` sets an absolute lower bound.
   Flexible services advertise their minimum duration. `excludeReservationId` requires access
   to a movable booking.
+- Both search methods skip elapsed starts using the snapshot clock and keep the original
+  shift grid. With `pendingUntil: 'start'`, a start exactly at that clock is too late.
+  Daily summaries still include zeroes for past days.
+- The planner combines request and offering constraints. If minimum durations and gaps
+  already exceed the total duration limit, it returns an empty list before generating slots.
+  Parallel steps share elapsed time. Full-day endpoints still depend on the local calendar.
 - Results follow step order, by start time then input preference in `anyOf`. The planner
   stops after `limit` results (default 10, maximum 100). By default, `projection: 'plans'`
   includes alternative assignments at the same time. Use `projection: 'starts'` to count
@@ -929,7 +935,8 @@ rules in the required `allows` callback. Use a server definition to enforce step
 when a rule depends on the index. Both callbacks must be pure and synchronous. Load
 trusted data before calling the engine. Clients cannot supply callbacks over HTTP.
 
-The engine checks capacity on partial plans and evaluates `allows` only on complete
+Both `search` and `findPlans` apply `allowsSelection` to eligible groups before generating
+slots. The engine checks capacity on partial plans and evaluates `allows` only on complete
 plans. It repeats selection and full-plan checks under lock when creating, moving,
 holding or converting a plan. The work limit still applies to remaining combinations.
 

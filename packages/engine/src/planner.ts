@@ -7,10 +7,10 @@ import type { FindPlans, NormalizedStep, PlanOffer } from '@akariworks/reserve-c
 import type { Options, Reader } from './types.js'
 import type { PlannedLine } from './plan.js'
 import { maxPlannerResources, minutes, requirements, startBounds } from './requirements.js'
-import { selectionDenial } from './policies.js'
 import { expandStep } from './plan.js'
 import {
-  beforeCutoff, commonHours, exclusion, rangeResources, rangeService, rangeSnapshot, validateRange,
+  beforeCutoff, commonHours, eligibleSelection, exclusion, rangeCutoff, rangeResources,
+  rangeService, rangeSnapshot, validateRange,
 } from './ranges.js'
 import { fields, instant, requireThat } from '@akariworks/reserve-contracts'
 import { required, unique } from './rules.js'
@@ -67,19 +67,20 @@ export async function findPlans(
   requireThat(projection === 'plans' || projection === 'starts', 'invalid_projection')
   fields(constraints, ['maxTotalDurationMinutes'])
   const maximum = constraints.maxTotalDurationMinutes
-  const span = maximum === undefined ? Infinity : minutes(maximum, 1)
+  const requestedSpan = maximum === undefined ? Infinity : minutes(maximum, 1)
   requireThat(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_limit')
 
-  const earliest = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
+  const notBefore = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   options = forPlan(options, exclude)
   const { definition } = options
+  const span = Math.min(requestedSpan, definition?.span ?? Infinity)
   const steps = input.steps === undefined ? definition?.graph : requirements(input.steps)
   requireThat(steps)
   if (definition && steps.length !== definition.graph.length) return []
   const services = await reader.services(unique(steps.map((s) => s.base.serviceId)))
   const specs = steps.map(({ base, groups, ...dependency }, index) => {
-    const range = rangeService(services.get(base.serviceId), base, options, earliest)
+    const range = rangeService(services.get(base.serviceId), base, options)
     return {
       ...dependency,
       base,
@@ -110,15 +111,30 @@ export async function findPlans(
   for (const [index, spec] of specs.entries()) {
     spec.groups = spec.groups.filter(
       ({ resources, keys }) =>
-        data.eligibleGroup(spec.service, keys, spec.base.guestCount) &&
-        !selectionDenial(options.policies.booking, index, spec.base.serviceId, resources),
+        eligibleSelection(data, options, index, spec.service, spec.base.guestCount, keys, resources),
     )
     if (!spec.groups.length) return []
   }
 
+  // Backward-only dependencies let us propagate elapsed lower bounds in one pass.
+  // Both graphs constrain each step. Parallel branches overlap, so never sum siblings.
+  const offsets: { start: number; end: number }[] = []
+  for (const [i, spec] of specs.entries()) {
+    const start = Math.max(0, startBounds(spec, offsets).first,
+      definition ? startBounds(definition.graph[i], offsets).first : 0)
+    const end = start + spec.minimumMs
+    if (end > span) return []
+    offsets.push({ start, end })
+  }
+
+  const cutoff = rangeCutoff(data, options, notBefore)
+  const path: Candidate[] = []
   let acceptedStart: number | undefined
   const lists = specs.map(({ slots, step: makeStep, groups, service }, index) => {
     function* orderedSlots() {
+      // Open once. Root starts are monotone, but an intermediate parent may rewind.
+      // Seek only to a bound valid for every subsequent use of this cursor.
+      const earliest = index === 0 ? cutoff : path[0].start + offsets[index].start
       const pending = slotMerge()
       for (let date = from; date < to;) {
         if (beforeCutoff(date, options.timezone, earliest)) {
@@ -128,7 +144,7 @@ export async function findPlans(
         for (const { resources, keys } of groups) {
           spend(keys.length)
           const ranges = commonHours(data, keys, date)
-          const candidates = slots(ranges).filter(({ start, end }) => {
+          const candidates = slots(ranges, earliest).filter(({ start, end }) => {
             work.candidates++
             spend(keys.length)
             return end.getTime() - start.getTime() <= span
@@ -176,7 +192,6 @@ export async function findPlans(
   })
 
   const results: PlanOffer[] = []
-  const path: Candidate[] = []
   // Return the deepest choice that can still change this result.
   function join(index: number, latestEnd: number): number {
     let hasCandidate = false

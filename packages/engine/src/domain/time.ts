@@ -3,6 +3,11 @@ import type { DurationType } from './model.js'
 import { addMinutes, type Interval } from '../utilities/slotUtils.js'
 import { endOfDayInTimezone } from '../utilities/timezoneUtils.js'
 
+// Instants have millisecond precision. Pending visits expiring at start need a future start.
+export function firstBookableMs(now: number, pendingUntil: 'start' | 'end') {
+  return pendingUntil === 'start' ? now + 1 : now
+}
+
 export function meetsNotice(start: number, now: number, minutes: number) {
   return minutes === 0 || start - now >= minutes * 60_000
 }

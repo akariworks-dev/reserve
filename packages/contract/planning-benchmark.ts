@@ -123,3 +123,25 @@ for (const timezone of ['UTC', 'Europe/Warsaw']) {
   }
   console.log('dense-first', timezone, 'median ms', times.sort((a, b) => a - b)[5].toFixed(2), 'candidates', candidates)
 }
+
+const lateWork = { candidates: 0, evaluations: 0, units: 0 }
+const late = createReserve({
+  storage: () => store, clock, settings: { slotStepMinutes: 1 },
+  observe(event) {
+    if (event.kind === 'operation' && event.query?.kind === 'planner') {
+      const { candidates, evaluations, units } = event.query
+      Object.assign(lateWork, { candidates, evaluations, units })
+    }
+  },
+}).forRequest({ scope: 'clinic', principal: 'customer', timezone: 'Europe/Warsaw' })
+const [lateOffer] = await late.availability.findPlans({
+  range: { from: query.range.from, to: '2032-01-08' }, limit: 1,
+  steps: [
+    { id: 'one', serviceId: 'other', resources: resources(1) },
+    { id: 'two', serviceId: 'visit', resources: resources(100), minGapMinutes: 2820, maxGapMinutes: 2820 },
+  ],
+})
+assert.equal(lateOffer.plan.steps[1].startTime, '2032-01-07T08:00:00.000Z')
+assert.ok(lateWork.candidates > 0 && lateWork.candidates <= 102)
+assert.equal(lateWork.evaluations, 1)
+console.log('late-dependency', lateWork)

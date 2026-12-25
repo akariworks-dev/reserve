@@ -7,7 +7,7 @@ import {
   type NormalizedStep,
 } from '@akariworks/reserve-contracts'
 import type { Occupancy } from './domain/capacity.js'
-import { slotStep } from './domain/time.js'
+import { firstBookableMs, slotStep } from './domain/time.js'
 import { capacityProfile, exceedsCapacity, unitsFor } from './domain/capacity.js'
 import type { PolicyAllocation } from './extensions.js'
 import { deniedBy } from './policies.js'
@@ -114,9 +114,7 @@ export function decision(
     }
   }
 
-  function past(start: number) {
-    return start < now || (options.pendingUntil === 'start' && start === now)
-  }
+  const earliest = firstBookableMs(now, options.pendingUntil)
 
   const hasPolicies = options.policies.booking.length > 0 || !!checkMove
 
@@ -151,7 +149,7 @@ export function decision(
     const after = (service.bufferTimeAfter ?? 0) * 60000
     const template = hasPolicies ? lines.map(allocate) : []
     return ({ start, end }: { start: Date; end: Date }) => {
-      if (past(start.getTime())) return false
+      if (start.getTime() < earliest) return false
       if (occupied.length) {
         const from = start.getTime() - before
         const to = end.getTime() + after
@@ -197,7 +195,7 @@ export function decision(
       if (!window) {
         const visit = slots?.get(line)
         const start = visit?.start ?? Date.parse(line.startTime)
-        if (past(start)) return 'past'
+        if (start < earliest) return 'past'
         const date = visit?.date ?? getDayKeyInTimezone(new Date(start), options.timezone)
         window = { anchor: -Infinity, start, end: visit?.end ?? Date.parse(line.endTime), date, service }
         scheduled.set(stage, window)
