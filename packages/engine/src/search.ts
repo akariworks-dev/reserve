@@ -102,8 +102,10 @@ export async function search(
   options = forPlan(options, exclude)
   const data = await rangeSnapshot(reader, options, { from, to }, catalog, [service], exclude)
   const earliest = rangeCutoff(data, options, notBefore)
-  // A fixed search changes only the instants, never the resources or units.
-  // Build its template lazily, so groups without candidates do no planning.
+  // Only fixed alternatives share the same duration, buffers and demand on
+  // a mandatory resource. Individual capacity and policy vetoes stay local.
+  const sharedDenials = projection === 'summary' && service.durationType === 'fixed' &&
+    groups.length > 1 && service.requiredResources.length ? new Set<number>() : undefined
   const selectionsByGroup = []
   for (const selection of groups) {
     const keys = required(service, selection.resources)
@@ -119,7 +121,7 @@ export async function search(
       }
       if (!accepts) {
         const plan = planSlot(slot)
-        accepts = data.prepareFixed(planIntent(plan, services, options), service, plan.steps[0])
+        accepts = data.prepareFixed(planIntent(plan, services, options), service, plan.steps[0], sharedDenials)
       }
       return accepts(slot)
     }
@@ -134,8 +136,9 @@ export async function search(
     }
     const offers: Offer[] = []
     const starts = new Set<number>()
-    // Summary counts distinct starts. Once every grid point in a shift was
-    // accepted, an identical shift on another resource cannot add a start.
+    // An identical shift adds nothing once every start was accepted
+    // or ruled out by shared capacity.
+    sharedDenials?.clear()
     const covered = new Set<string>()
     let first = Infinity
     const localDates = new Map<number, string>()
@@ -156,7 +159,7 @@ export async function search(
         work.candidates++
         const time = slot.start.getTime()
         if (projection === 'first' && time >= first) break
-        if (projection === 'summary' && starts.has(time)) continue
+        if (projection === 'summary' && (starts.has(time) || sharedDenials?.has(time))) continue
         // A missing local date or a midnight gap can resolve to an adjacent
         // day. Use the full evaluator in that case, just as an exact check does.
         if (service.durationType === 'fixed' && !localDates.has(time)) {
@@ -164,7 +167,7 @@ export async function search(
         }
         work.evaluations++
         if (!available(slot, localDates.get(time) === date)) {
-          complete = false
+          if (!sharedDenials?.has(time)) complete = false
           continue
         }
         if (projection === 'first') {

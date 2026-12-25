@@ -82,3 +82,19 @@ test('coincident replacements preserve demand across a long chain', () => {
   assert.equal(exceedsCapacity(rows, 5, peak), true)
   assert.equal(exceedsCapacity(rows, 6, peak), false)
 })
+
+test('wide reads and later narrow reads preserve half-open peaks across uneven tree leaves', () => {
+  const rows = Array.from({ length: 2531 }, (_, i) => ({
+    blockedStart: 2 * i, blockedEnd: 2 * i + 1, units: i + 1,
+  }))
+  const peak = capacityProfile(rows)
+  for (let i = 0; i < 4; i++) assert.equal(peak(-1, 6000), rows.length)
+  for (const start of [-1, 0, 1, 31, 32, 63, 512, 1093, 3999, 5055]) {
+    for (const width of [1, 64, 98, 1024, 1025, 2047, 5024, 6000]) {
+      const end = start + width
+      const expected = rows.reduce((max, row) =>
+        row.blockedStart < end && row.blockedEnd > start ? Math.max(max, row.units) : max, 0)
+      assert.equal(peak(start, end), expected, `[${start}, ${end})`)
+    }
+  }
+})

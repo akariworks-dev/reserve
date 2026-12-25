@@ -195,7 +195,11 @@ export async function findPlans(
   // Return the deepest choice that can still change this result.
   function join(index: number, latestEnd: number): number {
     let hasCandidate = false
-    const { first, last } = startBounds(specs[index], path)
+    const requested = startBounds(specs[index], path)
+    const server = definition && steps !== definition.graph ? definition.graph[index] : undefined
+    const bounds = server ? startBounds(server, path) : requested
+    const first = Math.max(requested.first, bounds.first)
+    const last = Math.min(requested.last, bounds.last)
     const until = index ? Math.min(last, path[0].start + span - 1) : last
     for (const row of lists[index](first, until)) {
       hasCandidate = true
@@ -203,7 +207,7 @@ export async function findPlans(
       const start = index ? path[0].start : row.start
       const end = Math.max(latestEnd, row.end)
       spend(1)
-      if (end > start + span || (definition && !definition.fits(index, row.start, row.end, path)))
+      if (end > start + span)
         continue
       path.push(row)
       const lines = index === 0 ? row.lines : path.flatMap((c) => c.lines)
@@ -233,10 +237,10 @@ export async function findPlans(
       // leave all other alternatives at this same instant available.
       if (results.length === limit || (index > 0 && acceptedStart === start)) return index - 1
     }
-    // An empty window depends only on its parent and the first start (span).
+    // Either parent can reopen the intersection. Retry the deeper one first.
     // Capacity conflicts, definition checks and policy vetoes depend on the
     // whole path, so they must never trigger this jump.
-    return hasCandidate ? index - 1 : specs[index].parent
+    return hasCandidate ? index - 1 : Math.max(specs[index].parent, server?.parent ?? -1)
   }
   join(0, -Infinity)
   if (results.length === limit) work.stop = 'limit'

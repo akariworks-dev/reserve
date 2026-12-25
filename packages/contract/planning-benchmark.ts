@@ -145,3 +145,21 @@ assert.equal(lateOffer.plan.steps[1].startTime, '2032-01-07T08:00:00.000Z')
 assert.ok(lateWork.candidates > 0 && lateWork.candidates <= 102)
 assert.equal(lateWork.evaluations, 1)
 console.log('late-dependency', lateWork)
+
+// A narrow server window should avoid joining all later slots to each root.
+const pair = ['a', 'b'].map((id, i) => ({ id, serviceId: 'other', resources: { allOf: ['staff' + i] } }))
+let combinations = 0
+const constrained = createReserve({
+  storage: () => store, clock, settings: { slotStepMinutes: 1 },
+  definitions: [{
+    id: 'pair', version: 1,
+    steps: pair.map(({ id, ...step }) => ({ key: id, ...step, ...(id === 'b' ? { maxGapMinutes: 0 } : {}) })),
+  }],
+  observe(event) {
+    if (event.kind === 'operation' && event.query?.kind === 'planner') combinations = event.query.combinations
+  },
+}).forRequest({ scope: 'clinic', principal: 'customer', timezone: 'UTC', offering: 'pair' })
+const pairs = await constrained.availability.findPlans({ range: query.range, steps: pair, limit: 50 })
+assert.equal(pairs.length, 50)
+assert.equal(combinations, 100)
+console.log('server-window', { combinations })

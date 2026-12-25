@@ -336,3 +336,45 @@ test('full-day lower bounds never assume a fixed 24-hour duration', async () => 
   assert.equal(offer.endTime, '2032-01-05T23:59:59.999Z')
   assert.deepEqual(await api.availability.evaluate({ plan: offer.plan }), { available: true })
 })
+
+test('summary shares only mandatory capacity failures within a day and snapshot', async () => {
+  const seed = catalog()
+  seed.services[0].bufferTimeAfter = 10
+  const { api, store, events } = setup(seed, { settings: { slotStepMinutes: 60 } })
+  const at = Date.parse('2032-01-05T09:00Z')
+  const rows = [
+    { resource: 'pool', units: 1, blockedStart: at + 3600000, blockedEnd: at + 5400000 },
+    { resource: 'staff0', units: 1, blockedStart: at + 7200000, blockedEnd: at + 9000000 },
+  ]
+  store.busy = async () => rows
+  const input = { ...query, projection: 'summary' as const }
+  assert.deepEqual(await api.availability.search(input), [
+    { date: range.from, firstAvailableAt: '2032-01-05T11:00:00.000Z', slotCount: 6 },
+  ])
+  assert.equal(events.at(-1)?.query?.evaluations, 9)
+  rows.pop()
+  await api.availability.search(input)
+  assert.equal(events.at(-1)?.query?.candidates, 8)
+  rows.pop()
+  assert.equal((await api.availability.search(input))[0].slotCount, 8)
+})
+
+test('intersected windows retry the later parent even when the request depends on the root', async () => {
+  const steps = ['a', 'b', 'c'].map((id, i) => ({
+    id, serviceId: 'other', resources: { allOf: ['staff' + i] },
+  }))
+  const [a, b, c] = steps
+  const { api, events } = setup(catalog(3), {
+    settings: { slotStepMinutes: 60 },
+    definitions: [{ id: 'triple', version: 1, steps: steps.map(({ id, ...step }) => ({
+      ...step, key: id, ...(id === 'c' ? { parallelWith: 'b' } : {}),
+    })) }],
+  })
+  const [offer] = await api.availability.findPlans({
+    range, limit: 1, steps: [a, b, { ...c, after: 'a', minGapMinutes: 60, maxGapMinutes: 60 }],
+  })
+  assert.deepEqual(offer.plan.steps.map(s => s.startTime.slice(11, 16)), ['09:00', '11:00', '11:00'])
+  const work = events.at(-1)?.query
+  assert.ok(work?.kind === 'planner')
+  assert.equal(work.combinations, 4)
+})

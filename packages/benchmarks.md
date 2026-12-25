@@ -30,13 +30,18 @@ export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 Run `npm run benchmark:capacity` to build a single resource profile from 10,000 bookings
 and query 2,000 windows. Cases cover touching bookings, 3,000 overlapping bookings,
 short windows and varying guest counts. The benchmark reports median build and read times
-over seven runs after two warm-ups. It estimates retained heap per profile across 64
+over seven runs after two warm-ups. It estimates retained heap and ArrayBuffer memory per profile across 64
 live profiles after eight reads each and forced garbage collection. Small deltas can be noisy.
+The varying-guest case exercises the segment tree. A reused profile needs at least
+4,096 changes and a window covering at least 32 complete blocks to promote its index.
 These measurements exclude storage, locking and peak memory during construction.
 
 ## Dense planning
 
 `npm run benchmark:planning` includes the first available visit across 100 staff on a one-minute grid in UTC and Europe/Warsaw. It checks the preferred staff member and reports candidate counts alongside median latency. The planner retains one head per open iterator and looks ahead across local dates for non-UTC zones.
+
+The server-window case checks that a zero-gap offering limits a looser client query
+to two joined candidates per accepted two-step plan.
 
 ## Search eligibility
 
@@ -44,6 +49,8 @@ Run `npm run benchmark:search` with the memory adapter. The workload requests da
 summaries for 90 UTC days with 100 staff, a required pool and a one-minute grid.
 It places eligible staff last and checks every summary. Compare candidates and evaluations
 for 100, one and zero eligible staff. The median uses five runs after one warm-up.
+A second workload checks seven days with 100 staff and a mandatory pool blocked
+for one or eight hours per day. Both cases must visit each grid point only once.
 
 ## Assignment under contention
 

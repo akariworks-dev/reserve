@@ -254,7 +254,7 @@ export declare function snapshot(reader: Reader, resources: Map<string, Resource
         reason: string;
         policy?: string;
     } | null;
-    prepareFixed: (lines: import("./plan.js").PlannedLine[], service: import("./plan.js").Service, step: import("@akariworks/reserve-contracts").NormalizedStep) => ({ start, end }: {
+    prepareFixed: (lines: import("./plan.js").PlannedLine[], service: import("./plan.js").Service, step: import("@akariworks/reserve-contracts").NormalizedStep, sharedDenials?: Set<number>) => ({ start, end }: {
         start: Date;
         end: Date;
     }) => boolean;

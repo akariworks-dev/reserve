@@ -36,17 +36,18 @@ function measure(name: string, duration: number, width: number, varied = false) 
     }
   }
   collect()
-  const before = process.memoryUsage().heapUsed
+  const before = process.memoryUsage()
   const profiles = Array.from({ length: 64 }, () => capacityProfile(rows))
   for (const peak of profiles) {
     for (let i = 0; i < 8; i++) peak(starts[i], starts[i] + width * minute)
   }
   collect()
-  const retained = process.memoryUsage().heapUsed - before
+  const after = process.memoryUsage()
   for (const peak of profiles) assert.equal(peak(starts[0], starts[0] + width * minute), expected)
   const median = (values: number[]) => +values.sort((a, b) => a - b)[3].toFixed(3)
   console.log({ name, buildMs: median(builds), readMs: median(reads),
-    retainedHeapKiBPerProfile: +(retained / profiles.length / 1024).toFixed(1) })
+    retainedHeapKiBPerProfile: +((after.heapUsed - before.heapUsed) / profiles.length / 1024).toFixed(1),
+    retainedBufferKiBPerProfile: +((after.arrayBuffers - before.arrayBuffers) / profiles.length / 1024).toFixed(1) })
 }
 
 measure('touching', 1, 1440)

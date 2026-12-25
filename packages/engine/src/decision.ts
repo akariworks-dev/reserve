@@ -129,22 +129,28 @@ export function decision(
   // Only for fixed candidates generated on the intersection of all shifts.
   // The planner has already expanded mandatory pools and deduplicated the
   // simultaneous allocations. Only occupied capacity and policies vary by time.
-  function prepareFixed(lines: PlannedLine[], service: Service, step: NormalizedStep) {
+  function prepareFixed(
+    lines: PlannedLine[], service: Service, step: NormalizedStep, sharedDenials?: Set<number>,
+  ) {
     // A one-step fixed template has constant selection and duration.
     if (
       ownerLimitReached ||
       (options.definition && !options.definition.matches({ steps: [step] }, lines))
     )
       return () => false
-    const occupied: { peak: ReturnType<typeof capacityProfile>; spare: number }[] = []
+    const occupied: { peak: ReturnType<typeof capacityProfile>; spare: number; shared: boolean }[] = []
     for (const line of lines) {
       const resource = resources.get(line.resource)
       if (!eligible(resource, line, service)) return () => false
       const spare = resource.quantity - unitsFor(resource.capacityMode, line.guestCount)
       if (spare < 0) return () => false
       const peak = profiles.get(line.resource)
-      if (peak) occupied.push({ peak, spare })
+      if (peak) occupied.push({
+        peak, spare, shared: !!sharedDenials && service.requiredResources.includes(line.resource),
+      })
     }
+    // A shared failure settles this start for every remaining alternative.
+    if (sharedDenials) occupied.sort((a, b) => Number(b.shared) - Number(a.shared))
     const before = (service.bufferTimeBefore ?? 0) * 60000
     const after = (service.bufferTimeAfter ?? 0) * 60000
     const template = hasPolicies ? lines.map(allocate) : []
@@ -153,8 +159,11 @@ export function decision(
       if (occupied.length) {
         const from = start.getTime() - before
         const to = end.getTime() + after
-        for (const { peak, spare } of occupied) {
-          if (peak(from, to) > spare) return false
+        for (const { peak, spare, shared } of occupied) {
+          if (peak(from, to) > spare) {
+            if (shared) sharedDenials?.add(start.getTime())
+            return false
+          }
         }
       }
       if (!hasPolicies) return true
