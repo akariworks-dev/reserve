@@ -1,3 +1,4 @@
+import type { TimeWindow } from '../plan.js'
 import type { DayOfWeek } from './model.js'
 
 import {
@@ -28,15 +29,13 @@ export type Schedule = {
   scheduleType: 'manual' | 'recurring'
 }
 
-type Range = { end: Date; start: Date }
-
 /** Merge overlapping or touching ranges so a window can span two schedules. */
-function mergeRanges(ranges: Range[]): Range[] {
-  ranges.sort((a, b) => a.start.getTime() - b.start.getTime())
-  const out: Range[] = []
+function mergeRanges(ranges: TimeWindow[]): TimeWindow[] {
+  ranges.sort((a, b) => a.start - b.start)
+  const out: TimeWindow[] = []
   for (const r of ranges) {
     const last = out[out.length - 1]
-    if (last && r.start.getTime() <= last.end.getTime()) {
+    if (last && r.start <= last.end) {
       if (r.end > last.end) {
         last.end = r.end
       }
@@ -67,7 +66,7 @@ export function resolveResourceDay(
   calendar: ReturnType<typeof calendarContext>,
 ) {
   const active = schedules.filter(schedule => schedule.active !== false)
-  const ranges: Range[] = []
+  const ranges: TimeWindow[] = []
   // One exception closes the resource across every active schedule.
   // Stored dates use UTC calendar fields, even for a non-UTC resource.
   for (const schedule of active) {
@@ -85,21 +84,20 @@ export function resolveResourceDay(
   function resolveTime(time: string, occurrence: 'earlier' | 'later') {
     const times = day[occurrence]
     const cached = times.get(time)
-    if (cached !== undefined) {
-      return new Date(cached)
-    }
+    if (cached !== undefined) return cached
     const dateTime = combineDayKeyAndTime(dayKey, time, timeZone, occurrence)
     // Only cache starts on their actual local date. A skipped day cannot borrow a shift.
     if (occurrence === 'earlier' && getDayKeyInTimezone(dateTime, timeZone) !== dayKey) return
-    times.set(time, dateTime.getTime())
-    return dateTime
+    const instant = dateTime.getTime()
+    times.set(time, instant)
+    return instant
   }
 
   function addShift({ endTime, startTime }: ManualSlot | RecurringSlot) {
     const start = resolveTime(startTime, 'earlier')
     const end = resolveTime(endTime, 'later')
     // A repeated hour must not turn a zero-length or reversed shift into an opening.
-    if (start && end && startTime < endTime && start < end) {
+    if (start !== undefined && end !== undefined && startTime < endTime && start < end) {
       ranges.push({ end, start })
     }
   }

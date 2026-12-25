@@ -1,7 +1,8 @@
 import { MINUTE_MS } from './units.js'
 import type { DurationType } from './model.js'
 
-import { addMinutes, type Interval } from '../utilities/slotUtils.js'
+import type { TimeWindow } from '../plan.js'
+import { addMinutes } from '../utilities/slotUtils.js'
 import { endOfDayInTimezone } from '../utilities/timezoneUtils.js'
 
 // Instants have millisecond precision. Pending visits expiring at start need a future start.
@@ -52,7 +53,7 @@ export function slotStep(duration: number, stepMinutes?: number) {
 
 /** A full-day service has one candidate per shift. Flexible offers advertise the minimum. */
 export function* candidates(
-  ranges: Interval[],
+  ranges: TimeWindow[],
   durationType: DurationType,
   duration: number,
   timeZone: string,
@@ -65,12 +66,12 @@ export function* candidates(
     throw new RangeError('Service duration must be positive')
   }
   for (const range of ranges) {
-    const limit = range.end.getTime()
+    const limit = range.end
     if (limit <= earliest) continue
-    let start = range.start.getTime()
+    let start = range.start
     if (durationType === 'full-day') {
       if (start >= earliest && start < limit) {
-        yield { start, end: endOfDayInTimezone(range.start, timeZone).getTime() }
+        yield { start, end: endOfDayInTimezone(new Date(start), timeZone).getTime() }
       }
       continue
     }

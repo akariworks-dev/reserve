@@ -151,12 +151,12 @@ export function decision(
       if (hours.constrained) {
         const shift = hours.windows.find(
           (w) =>
-            w.start.getTime() <= start &&
-            start < w.end.getTime() &&
-            (service.durationType === 'full-day' || end <= w.end.getTime()),
+            w.start <= start &&
+            start < w.end &&
+            (service.durationType === 'full-day' || end <= w.end),
         )
         if (!shift) return 'outside_schedule'
-        window.anchor = Math.max(window.anchor, shift.start.getTime())
+        window.anchor = Math.max(window.anchor, shift.start)
       }
       demands.getOrInsertComputed(line.resource, () => []).push({
         blockedStart: line.blockedStart,
@@ -231,6 +231,11 @@ export function seriesChecks(checks: ReturnType<typeof decision>) {
       return result === 'available'
     }
   }
-  const { day, allocate, eligibleGroup } = checks
+  function day(key: string, date: string) {
+    const hours = checks.day(key, date)
+    const windows = hours.windows.map(({ start, end }) => ({ end: new Date(end), start: new Date(start) }))
+    return { ...hours, windows }
+  }
+  const { allocate, eligibleGroup } = checks
   return { day, conflict, evaluate, prepareFixed, allocate, eligibleGroup }
 }

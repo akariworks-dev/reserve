@@ -231,6 +231,10 @@ test('series snapshots keep boolean fixed checks and the optional shared denial 
   store.busy = async () => [{ resource: 'pool', units: 1, blockedStart: from, blockedEnd: to }]
   const resources = await store.resources(['staff0', 'pool'])
   const checks = await snapshot(store, resources, from, to, options)
+  const hours = checks.day('staff0', '2032-01-05')
+  assert.deepEqual(hours.windows, [{ start: new Date(from), end: new Date('2032-01-05T17:00Z') }])
+  hours.windows[0].start.setTime(0)
+  assert.equal(checks.day('staff0', '2032-01-05').windows[0].start.getTime(), from)
   const denied = new Set<number>()
   const accepts = checks.prepareFixed(lines, plan.catalog.get('visit')!, step, denied)
   assert.equal(accepts({ start: new Date(from), end: new Date(to) }), false)

@@ -7,7 +7,7 @@ import type { Reader, Options, Resource } from './types.js'
 import { selectionDenial } from './policies.js'
 import { validateService } from './rules.js'
 import { current, loadSnapshot } from './facts.js'
-import { intersectIntervals, type Interval } from './utilities/slotUtils.js'
+import { intersectIntervals } from './utilities/slotUtils.js'
 import { combineDayKeyAndTime, isValidDayKey } from './utilities/timezoneUtils.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 
@@ -46,7 +46,7 @@ export function rangeService(
     service,
     // A full-day end depends on the local date and shift, not the catalog duration.
     minimumDurationMs: durationType === 'full-day' ? 0 : duration * MINUTE_MS,
-    slots: (ranges: Interval[], earliest: number) =>
+    slots: (ranges: TimeWindow[], earliest: number) =>
       candidates(ranges, durationType, duration, options.timezone, options.slotStepMinutes, earliest),
     step: (resourceIds: string[], { start, end }: TimeWindow): NormalizedStep => ({
       ...base, resourceIds, startTime: new Date(start).toISOString(),

@@ -163,7 +163,7 @@ export async function search(
       const ranges = commonHours(snapshot, keys, date)
       // A schedule-free pool adds no constraints. A completely unscheduled
       // resource has no advertised hours.
-      if (!ranges.length || (projection === 'first' && ranges[0].start.getTime() >= first)) continue
+      if (!ranges.length || (projection === 'first' && ranges[0].start >= first)) continue
       for (const slot of slots(ranges, earliest)) {
         work.candidates++
         const time = slot.start

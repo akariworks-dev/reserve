@@ -32,7 +32,7 @@ export function summarizeDay(
     const ranges = commonHours(snapshot, keys, date)
     if (!ranges.length) continue
     const shift = ranges.length === 1
-      ? ranges[0].start.getTime() + '/' + ranges[0].end.getTime()
+      ? ranges[0].start + '/' + ranges[0].end
       : undefined
     if (shift && covered.has(shift)) continue
     // Identical windows share a grid. Keep only the last window's unresolved

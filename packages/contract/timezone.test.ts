@@ -19,9 +19,9 @@ const schedules: Schedule[] = [
 for (const schedule of schedules) {
   test(schedule.scheduleType + ' uses both ends of the repeated hour in Warsaw', () => {
     const [window] = resolveResourceDay([schedule], date, calendarContext(zone)).windows
-    assert.equal(window.start.toISOString(), '2027-10-31T00:15:00.000Z')
-    assert.equal(window.end.toISOString(), '2027-10-31T01:45:00.000Z')
-    assert.equal((window.end.getTime() - window.start.getTime()) / 60000, 90)
+    assert.equal(new Date(window.start).toISOString(), '2027-10-31T00:15:00.000Z')
+    assert.equal(new Date(window.end).toISOString(), '2027-10-31T01:45:00.000Z')
+    assert.equal((window.end - window.start) / 60000, 90)
   })
 }
 
@@ -58,7 +58,7 @@ test('spring shift still spans one real hour and gap times keep the original res
   const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '01:30', endTime: '03:30' }],
   }], day, calendarContext(zone)).windows
-  assert.equal((window.end.getTime() - window.start.getTime()) / 60000, 60)
+  assert.equal((window.end - window.start) / 60000, 60)
   for (const occurrence of ['earlier', 'later'] as const) {
     assert.equal(combineDayKeyAndTime(day, '02:15', zone, occurrence).toISOString(), '2027-03-28T01:15:00.000Z')
   }
@@ -133,7 +133,7 @@ test('a skipped midnight never opens a shift on the preceding local date', () =>
   const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '00:15', endTime: '02:00' }],
   }], day, calendarContext('America/Santiago')).windows
-  assert.equal(window.start.toISOString(), '2025-09-07T04:15:00.000Z')
+  assert.equal(new Date(window.start).toISOString(), '2025-09-07T04:15:00.000Z')
 })
 
 test('a calendar date skipped entirely produces no shifts or duplicate starts', () => {
@@ -155,7 +155,7 @@ test('New York spring gap keeps the existing schedule boundary for either fold',
   const [window] = resolveResourceDay([{
     scheduleType: 'manual', manualSlots: [{ date: day, startTime: '02:15', endTime: '03:45' }],
   }], day, calendarContext(zone)).windows
-  assert.equal((window.end.getTime() - window.start.getTime()) / 60000, 90)
+  assert.equal((window.end - window.start) / 60000, 90)
 })
 
 test('replaying the same fall visit with its UTC timestamp preserves the journal receipt', async () => {
@@ -189,5 +189,5 @@ test('one snapshot keeps earlier and later occurrences separate across resources
   }], date, calendar).windows[0]
   const end = window('01:00', '02:30').end
   const start = window('02:30', '03:00').start
-  assert.equal(end.getTime() - start.getTime(), 3600000)
+  assert.equal(end - start, 3600000)
 })

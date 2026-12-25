@@ -1,6 +1,6 @@
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { Resource } from './types.js'
-import type { snapshot } from './facts.js'
+import type { loadSnapshot, snapshot } from './facts.js'
 import type { prepare } from './planning.js'
 import { maxPlannerResources } from './requirements.js'
 import {
@@ -50,6 +50,7 @@ export function assignmentFor(
 
 export type Assignment = NonNullable<ReturnType<typeof assignmentFor>>
 
+type InternalFacts = Pick<Awaited<ReturnType<typeof loadSnapshot>>, 'internal' | 'day' | 'now'>
 type Facts = Pick<Awaited<ReturnType<typeof snapshot>>, 'internal' | 'day' | 'now'>
 
 // Find the two remaining gaps within the current shift. The service must fit
@@ -57,19 +58,19 @@ type Facts = Pick<Awaited<ReturnType<typeof snapshot>>, 'internal' | 'day' | 'no
 // throughout, including on days where the local clock changes.
 function fitScore(
   slot: NonNullable<Assignment['slot']>,
-  facts: Facts,
+  facts: Facts | InternalFacts,
   id: string,
   previous: number,
   next: number,
 ) {
   const { day, start, end, low, high } = slot
   const hours = facts.day(id, day)
-  const shift = hours.windows.find((w) => w.start.getTime() <= start && end <= w.end.getTime())
+  const shift = hours.windows.find((w) => w.start.valueOf() <= start && end <= w.end.valueOf())
   const left = Math.max(
     previous,
-    Math.max(facts.now, shift?.start.getTime() ?? -Infinity) - (start - low),
+    Math.max(facts.now, shift?.start.valueOf() ?? -Infinity) - (start - low),
   )
-  const right = Math.min(next, (shift?.end.getTime() ?? Infinity) + (high - end))
+  const right = Math.min(next, (shift?.end.valueOf() ?? Infinity) + (high - end))
   const duration = high - low
   const short = (gap: number) => (gap > 0 && gap < duration ? gap : 0)
   return {
@@ -82,6 +83,10 @@ function fitScore(
 // Rank only. The caller still evaluates every attempted complete plan under
 // the same locks. A partially occupied shared pool has no unique free gap.
 export function ranked(assignment: Assignment, facts: Facts, resources: Map<string, Resource>) {
+  return rankCandidates(assignment, facts, resources)
+}
+
+export function rankCandidates(assignment: Assignment, facts: Facts | InternalFacts, resources: Map<string, Resource>) {
   const { ids, strategy, from, to } = assignment
   const slot =
     assignment.slot && ids.every((id) => resources.get(id)?.quantity === 1)

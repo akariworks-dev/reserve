@@ -2,7 +2,7 @@ import { DAY_MS } from './domain/units.js'
 import type { Claim } from './lifecycle.js'
 import type { Reader, Options, LockedCatalog } from './types.js'
 import { requireThat, type NormalizedPlan } from '@akariworks/reserve-contracts'
-import { ranked, type Assignment } from './assignment.js'
+import { rankCandidates, type Assignment } from './assignment.js'
 import { planIntent } from './plan.js'
 import { unique, validateService } from './rules.js'
 import { forPlan } from './definitions.js'
@@ -69,7 +69,7 @@ export async function assess(
   const lineIndex = lines.findIndex((line) => line.stepId === step.id && !line.required)
   const required = catalog.get(step.serviceId)!.requiredResources
   let firstIssue
-  for (const id of ranked(assignment, data, resources)) {
+  for (const id of rankCandidates(assignment, data, resources)) {
     const steps = [...plan.steps]
     steps[index] = { ...step, resourceIds: [id] }
     const candidate = { ...plan, steps }
