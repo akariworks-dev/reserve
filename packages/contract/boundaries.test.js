@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
-import ts from 'typescript'
+import ts from 'typescript-api'
 import { root, manifest, workspaces, program, workspaceOf, publicApi } from './public-api.js'
 
 const allowed = {

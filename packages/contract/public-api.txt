@@ -4,30 +4,30 @@ TS BookingDefinition CalendarSnapshot ConfigurationError Host RequestContext Res
 
 @akariworks/reserve declarations
 declare const conflicts: readonly [
-    "slot_taken",
-    "owner_limit",
-    "stale_revision",
-    "key_reused",
-    "catalog_changed",
-    "flexible_duration_conflict",
-    "definition_changed",
-    "hold_mismatch",
-    "pending_expired",
-    "invalid_transition"
+    'slot_taken',
+    'owner_limit',
+    'stale_revision',
+    'key_reused',
+    'catalog_changed',
+    'flexible_duration_conflict',
+    'definition_changed',
+    'hold_mismatch',
+    'pending_expired',
+    'invalid_transition'
 ];
 declare const denials: readonly [
-    "policy_denied",
-    "transition_denied",
-    "notice_required",
-    "outside_schedule",
-    "off_grid",
-    "past",
-    "service_unavailable",
-    "resource_unavailable",
-    "definition_mismatch",
-    "definition_unavailable",
-    "forbidden",
-    "not_found"
+    'policy_denied',
+    'transition_denied',
+    'notice_required',
+    'outside_schedule',
+    'off_grid',
+    'past',
+    'service_unavailable',
+    'resource_unavailable',
+    'definition_mismatch',
+    'definition_unavailable',
+    'forbidden',
+    'not_found'
 ];
 declare const permanent: unique symbol;
 declare function compile(input: BookingDefinition): {
@@ -36,7 +36,6 @@ declare function compile(input: BookingDefinition): {
         version: number;
     };
     graph: readonly {
-        assignment: "round-robin" | "least-loaded" | "best-fit" | undefined;
         parent: number;
         min: number;
         max: number;
@@ -46,11 +45,12 @@ declare function compile(input: BookingDefinition): {
             resources: string[];
         }[];
         base: {
-            durationMinutes?: number | undefined;
             id: string;
             serviceId: string;
             guestCount: number;
+            durationMinutes?: number | undefined;
         };
+        assignment: "best-fit" | "least-loaded" | "round-robin" | undefined;
     }[];
     requiredCalendars: {
         code: string;
@@ -86,8 +86,6 @@ export declare function assess(reader: Reader, prepared: Awaited<ReturnType<type
     policy: string | undefined;
     now: number;
     lines: {
-        role?: string;
-        units: number;
         service: string;
         resource: string;
         startTime: string;
@@ -96,13 +94,15 @@ export declare function assess(reader: Reader, prepared: Awaited<ReturnType<type
         blockedStart: number;
         blockedEnd: number;
         stepId?: string;
+        role?: string;
         required?: boolean;
+        units: number;
     }[];
 }>;
 export declare function assignmentFor({ options, plan, lines, catalog }: Awaited<ReturnType<typeof prepare>>, key?: string): {
     index: number;
     ids: string[];
-    strategy: "round-robin" | "least-loaded" | "best-fit";
+    strategy: "best-fit" | "least-loaded" | "round-robin";
     from: number;
     to: number;
     slot: {
@@ -128,23 +128,23 @@ export declare function checkReplay<Row extends {
 }>(row: Row | undefined, matches: (row: Row) => boolean): Pick<Row, 'receipt'> | undefined;
 export declare function combineDayKeyAndTime(dayKey: string, time: string, timeZone: string, occurrence?: 'earlier' | 'later'): Date;
 export declare function configure(config: Omit<ReserveOptions, 'storage'>): {
-    defaults: Required<PolicySet>;
-    consumers: Handlers;
     settings: {
-        maxActivePerOwner: number | undefined;
-        cancellationNoticeMinutes: number;
-        rescheduleNoticeMinutes: number;
         slotStepMinutes: number | undefined;
-        pendingUntil: "start" | "end";
+        pendingUntil: "end" | "start";
         rescheduleStatus: "pending" | "preserve";
         holdMs: number;
         pendingMs: number | undefined;
         maxFlexibleDuration: number;
+        maxActivePerOwner: number | undefined;
+        cancellationNoticeMinutes: number;
+        rescheduleNoticeMinutes: number;
     };
     calendars: {
         code: string;
         maxAgeMs: number;
     }[];
+    defaults: Required<PolicySet>;
+    consumers: Handlers;
 };
 export declare function createAdmin(storage: Storage, { clock, maxFlexibleDuration, offerings, }?: {
     clock?: () => number;
@@ -164,24 +164,24 @@ export declare function createRequestFactories(config: BookingOptions): {
 };
 export declare function createReservationEngine(input: EngineOptions): Engine;
 export declare function createReserve(config: ReserveOptions): Host;
-export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions["storage"]) => import("./types.js").Reserve;
+export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions['storage']) => import("./types.js").Reserve;
 export declare function createReserveMetrics(meter: Meter): ReserveObserver;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
 export declare function definitions(input?: readonly BookingDefinition[]): {
     select: (offering?: string) => Offering | undefined;
     catalog: {
-        serviceIds: string[];
-        resourceIds: string[];
         id: string;
         version: number;
+        serviceIds: string[];
+        resourceIds: string[];
     }[];
 };
 export declare function earliestStart(rows: readonly {
     startTime: string;
 }[], epoch?: (s: string) => number): number;
-export declare function effectiveStatus(claim: Receipt, nowMs: number): "pending" | "confirmed" | "cancelled" | "held" | "released" | "expired";
+export declare function effectiveStatus(claim: Receipt, nowMs: number): "cancelled" | "confirmed" | "expired" | "held" | "pending" | "released";
 export declare function flexibleDurationIssue(service: Service, maximum: number): {
-    code: "flexible_duration_conflict";
+    code: 'flexible_duration_conflict';
     serviceId: string;
     minimum: number;
     maximum: number;
@@ -226,7 +226,6 @@ export declare function snapshot(reader: Reader, resources: Map<string, Resource
     from: number;
     to: number;
 }): Promise<{
-    internal: import("./types.js").Busy[];
     day: (key: string, date: string) => {
         constrained: boolean;
         exception: {
@@ -241,15 +240,15 @@ export declare function snapshot(reader: Reader, resources: Map<string, Resource
             start: Date;
         }[];
     } | {
+        exception?: undefined;
+        scheduleId?: undefined;
         constrained: boolean;
         windows: {
             end: Date;
             start: Date;
         }[];
-        exception?: undefined;
-        scheduleId?: undefined;
     };
-    conflict: (lines: import("./plan.js").PlannedLine[], services: Map<string, import("./plan.js").Service>) => "slot_taken" | "owner_limit" | "outside_schedule" | "off_grid" | "past" | "resource_unavailable" | null;
+    conflict: (lines: import("./plan.js").PlannedLine[], services: Map<string, import("./plan.js").Service>) => "off_grid" | "outside_schedule" | "owner_limit" | "past" | "resource_unavailable" | "slot_taken" | null;
     evaluate: (lines: import("./plan.js").PlannedLine[], services: Map<string, import("./plan.js").Service>, plan: import("@akariworks/reserve-contracts").NormalizedPlan) => {
         reason: string;
         policy?: string;
@@ -259,8 +258,6 @@ export declare function snapshot(reader: Reader, resources: Map<string, Resource
         end: Date;
     }) => boolean;
     allocate: (line: import("./plan.js").PlannedLine) => {
-        role?: string;
-        units: number;
         service: string;
         resource: string;
         startTime: string;
@@ -269,10 +266,13 @@ export declare function snapshot(reader: Reader, resources: Map<string, Resource
         blockedStart: number;
         blockedEnd: number;
         stepId?: string;
+        role?: string;
         required?: boolean;
+        units: number;
     };
     eligibleGroup: (service: import("./plan.js").Service, keys: string[], guests: number) => boolean;
     now: number;
+    internal: import("./types.js").Busy[];
 }>;
 export declare function validateCatalog(input: Catalog): void;
 export declare function validateSchedules(schedules: Schedule[]): void;
@@ -1006,19 +1006,19 @@ export declare const operations: readonly Readonly<{
     name: string;
     operation: Operation;
     path: string;
-    success: 201 | 200;
+    success: 200 | 201;
     validate(input: unknown): void;
 }>[];
 export declare const seriesOperations: readonly Readonly<{
     name: keyof SeriesApi;
     path: string;
-    success: 201 | 200;
+    success: 200 | 201;
     validate(input: unknown): void;
 }>[];
 export declare const waitlistOperations: readonly Readonly<{
-    name: "join" | "get" | "accept" | "decline" | "leave";
+    name: "accept" | "decline" | "get" | "join" | "leave";
     path: string;
-    success: 201 | 200;
+    success: 200 | 201;
 }>[];
 export declare function fields(value: unknown, allowed: readonly string[]): asserts value is Record<string, unknown>;
 export declare function id(value: unknown): string;

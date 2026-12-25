@@ -1,4 +1,4 @@
-// Private build declarations for the subset of native Temporal used with TypeScript 5.9.
+// Private build declarations for the subset of native Temporal used by Reserve.
 // No Temporal types cross a package boundary.
 declare namespace Temporal {
   interface PlainDate {

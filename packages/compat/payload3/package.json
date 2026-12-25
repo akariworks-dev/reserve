@@ -5,7 +5,7 @@
     "@types/node": "22.20.8",
     "graphql": "16.15.0",
     "payload": "3.97.0",
-    "typescript": "5.9.3"
+    "typescript": "7.1.2"
   },
   "name": "reserve-payload3-contract",
   "private": true,

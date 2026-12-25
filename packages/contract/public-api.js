@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
+import ts from 'typescript-api'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
 export const manifest = (name) =>

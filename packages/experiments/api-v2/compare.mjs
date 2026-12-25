@@ -59,7 +59,7 @@ for (const name of process.argv.slice(3)) {
     entries.set(path, { runtime, file: fileURLToPath(new URL(files.types, dir)) })
   }
 }
-const { default: ts } = await baseline('node_modules/typescript/lib/typescript.js')
+const { default: ts } = await baseline('node_modules/typescript-api/lib/typescript.js')
 const program = ts.createProgram([...entries.values()].map(e => e.file), {
   module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, strict: true, noEmit: true,
 })

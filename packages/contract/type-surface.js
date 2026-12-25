@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import ts from 'typescript'
+import ts from 'typescript-api'
 import { program, root, manifest, workspaces, workspaceOf } from './public-api.js'
 
 const checker = program.getTypeChecker()

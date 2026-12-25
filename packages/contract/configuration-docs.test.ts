@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { globSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
-import ts from 'typescript'
+import ts from 'typescript-api'
 
 const root = resolve(import.meta.dirname, '..')
 const { workspaces }: { workspaces: string[] } = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))

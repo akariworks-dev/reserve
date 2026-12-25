@@ -57,6 +57,7 @@
     "graphql": "^16.8.1",
     "payload": "4.0.0-beta.15",
     "pg": "8.20.0",
-    "typescript": "5.9.3"
+    "typescript": "7.1.2",
+    "typescript-api": "npm:typescript@5.9.3"
   }
 }

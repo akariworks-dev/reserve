@@ -7,7 +7,7 @@
     "dev": "astro dev",
     "build": "astro build && node scripts/check-links.mjs",
     "preview": "astro preview",
-    "check": "astro check",
+    "check": "astro sync && tsc --noEmit && npm run check --workspace reserve-astro-check",
     "test": "playwright test"
   },
   "dependencies": {
@@ -24,10 +24,12 @@
     }
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.12",
     "@playwright/test": "^1.66.0",
     "parse5": "^8.1.1",
-    "typescript": "^5.9.3"
+    "typescript": "7.1.2"
   },
-  "private": true
+  "private": true,
+  "workspaces": [
+    "tools/astro-check"
+  ]
 }

@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "module": "NodeNext",
+    "types": ["node"],
     "target": "ES2022",
     "allowImportingTsExtensions": true,
     "noEmit": true,

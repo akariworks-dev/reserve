@@ -34,6 +34,8 @@ is opt-in. See the [upgrade guide](./integration.md#upgrade-to-reserve-20) and [
 
 ## Running the workspace
 
+Build with the pinned TypeScript 7.1.2 compiler. Server packages target ES2026 on Node 26.13.1 or later. Contracts and SDK retain ES2022 for browser consumers. The private `typescript-api` alias supplies the earlier compiler API used by declaration and documentation tests. It is absent from published packages.
+
 Use Node 26.13.1 or later and npm. From this directory run
 
 ```sh
