@@ -1,14 +1,36 @@
-import { requireThat } from '@akariworks/reserve-contracts'
-
-export function valid(value: unknown): asserts value {
-  requireThat(!!value, 'calendar_unavailable', 503)
-}
+import { valid } from './snapshot.js'
+export { valid }
 
 export function retry(response: Response) {
   const header = response.headers.get('retry-after')
   const delay = header === null ? 1000 : /^\d+$/.test(header)
     ? Number(header) * 1000 : Math.max(0, Date.parse(header) - Date.now())
   return { retryAfterMs: Number.isFinite(delay) ? delay : 1000 }
+}
+
+export function calendarPost({ accessToken, request = fetch, timeoutMs = 10000 }: {
+  accessToken: () => Promise<string>
+  request?: typeof fetch
+  timeoutMs?: number
+}) {
+  valid(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2147483647)
+  return async (url: string, body: object, headers?: Record<string, string>) => {
+    const signal = AbortSignal.timeout(timeoutMs)
+    const token = await bearer(accessToken, signal)
+    return request(url, {
+      method: 'POST', redirect: 'error', signal,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    })
+  }
+}
+
+// Google handles quota-specific 403 responses before the common status check.
+export async function failedRead(response: Response) {
+  await discard(response)
+  if (response.status === 429 || response.status >= 500) return retry(response)
+  valid([401, 403, 404].includes(response.status))
+  return { revoked: true } as const
 }
 
 // The host owns credential retrieval. Stop waiting at the request deadline

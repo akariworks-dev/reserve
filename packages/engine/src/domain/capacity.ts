@@ -1,3 +1,4 @@
+import { MAX_EPOCH_MS } from './units.js'
 import { indexedPeak } from './capacityIndex.js'
 import type { CapacityMode } from './model.js'
 
@@ -18,7 +19,7 @@ export function capacityChanges(occupancies: readonly Occupancy[]) {
     // Preserve Date time clipping for rows supplied by custom storage.
     const start = Math.trunc(blockedStart)
     const end = Math.trunc(blockedEnd)
-    if (!(start < end) || start < -8_640_000_000_000_000 || end > 8_640_000_000_000_000) {
+    if (!(start < end) || start < -MAX_EPOCH_MS || end > MAX_EPOCH_MS) {
       continue
     }
     changes.set(start, (changes.get(start) ?? 0) + units)

@@ -1,3 +1,4 @@
+import { MAX_EPOCH_MS } from './units.js'
 import { indexesCapacity, type ClaimState } from './claim.js'
 import type { Busy } from '../types.js'
 import { requireThat, type Receipt } from '@akariworks/reserve-contracts'
@@ -28,7 +29,7 @@ export function activeOccupancy(row: Busy, now: number) {
   requireThat(
     Number.isSafeInteger(row.units) && row.units > 0 &&
       Number.isFinite(row.blockedStart) && Number.isFinite(row.blockedEnd) &&
-      row.blockedStart >= -8_640_000_000_000_000 && row.blockedEnd <= 8_640_000_000_000_000 &&
+      row.blockedStart >= -MAX_EPOCH_MS && row.blockedEnd <= MAX_EPOCH_MS &&
       Math.trunc(row.blockedStart) < Math.trunc(row.blockedEnd),
     'invalid_occupancy',
     503,

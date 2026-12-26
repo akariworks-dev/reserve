@@ -1,3 +1,4 @@
+import { isEpochMs } from './domain/units.js'
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
@@ -46,10 +47,8 @@ export function calendarFacts(providers: readonly CalendarSnapshot[]): CalendarS
         row &&
           typeof row.resource === 'string' &&
           row.resource &&
-          Number.isSafeInteger(row.blockedStart) &&
-          Number.isSafeInteger(row.blockedEnd) &&
-          Number.isFinite(new Date(row.blockedStart).getTime()) &&
-          Number.isFinite(new Date(row.blockedEnd).getTime()) &&
+          isEpochMs(row.blockedStart) &&
+          isEpochMs(row.blockedEnd) &&
           row.blockedStart < row.blockedEnd,
         'calendar_unavailable',
         503,
@@ -78,7 +77,7 @@ export async function current(
 
 export function decisionTime(options: Options) {
   const now = options.clock()
-  requireThat(Number.isSafeInteger(now) && Math.abs(now) <= 8_640_000_000_000_000, 'invalid_clock')
+  requireThat(isEpochMs(now), 'invalid_clock')
   return now
 }
 

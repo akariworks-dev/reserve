@@ -654,6 +654,10 @@ test('calendar snapshots survive pool replacement and fence concurrent workers',
   await b.bind(binding)
   assert.equal((await b.read(binding)).version, 'a')
   assert.equal(await b.read(other), undefined)
+  await assert.rejects(a.refresh(binding, coverage, async ({ cursor }) => cursor
+    ? { ...page, version: 'different' }
+    : { ...page, complete: false, cursor: 'next' }), { code: 'calendar_unavailable' })
+  assert.equal((await b.read(binding)).version, 'a')
   const attempt = async (action, response = page) => {
     const entered = Promise.withResolvers()
     const finish = Promise.withResolvers()
@@ -676,8 +680,13 @@ test('calendar snapshots survive pool replacement and fence concurrent workers',
   assert.equal(await a.read(binding), undefined)
   const updated = { ...binding, bindingId: 'v2', resource: 'staff1' }
   await attempt(() => b.bind(updated))
-  await a.refresh(updated, coverage, async () => ({ ...page, bindingId: 'v2' }))
-  assert.equal((await b.read(updated)).intervals[0].resource, 'staff1')
+  await a.refresh(updated, coverage, async ({ cursor }) => cursor
+    ? { ...page, bindingId: 'v2', busy: [{ start: 10, end: 15 }] }
+    : { ...page, bindingId: 'v2', complete: false, cursor: 'next' })
+  assert.deepEqual((await b.read(updated)).intervals, [
+    { resource: 'staff1', blockedStart: 5, blockedEnd: 9 },
+    { resource: 'staff1', blockedStart: 10, blockedEnd: 15 },
+  ])
   now += 101
   assert.equal(await a.read(updated), undefined)
   await b.revoke(updated)
