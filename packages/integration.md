@@ -881,7 +881,7 @@ Payload session, propagate that failure to the host so it rolls back.
 
 ## Find a complete plan
 
-Use [single-service search](README.md#standalone-example) for one appointment,
+Use [single-service search](./README.md#standalone-example) for one appointment,
 including a team working together. Use `findPlans` for several appointments
 that must fit together. In this example the scan must start within 15 minutes
 of the consultation ending. Hold both steps together.
@@ -929,7 +929,7 @@ guide the search and cannot relax server rules.
 **Limits.** Request up to 100 results (default 10) over at most 90 days.
 A plan allows 16 steps and 16 explicit resource assignments. Each step allows
 100 alternatives. The query can reference 132 distinct resources including
-required pools. For `narrow_range`, [inspect query work](#measure-query-work).
+required pools. For `narrow_range`, [inspect query work](./integration.md#measure-query-work).
 
 ### Qualify teams before searching times
 

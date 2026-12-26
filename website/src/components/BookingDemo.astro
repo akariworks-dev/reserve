@@ -64,7 +64,7 @@ import { Icon } from "@astrojs/starlight/components";
   import { candidates } from "../../../packages/engine/src/domain/time";
 
   const dayMs = 86_400_000;
-  const time = (date: Date) => date.toISOString().slice(11, 16);
+  const time = (timestamp: number) => new Date(timestamp).toISOString().slice(11, 16);
   const label = (date: Date, options: Intl.DateTimeFormatOptions) =>
     date.toLocaleDateString("en-US", { timeZone: "UTC", ...options });
 
@@ -100,26 +100,19 @@ import { Icon } from "@astrojs/starlight/components";
         byClass("message").textContent = start === undefined ? "Day fully booked" : "30 min · UTC";
       };
 
-      function slots(date: Date) {
-        const shift = { start: new Date(+date + 9 * 3600000), end: new Date(+date + 13 * 3600000) };
-        // Use the engine's fixed-duration candidates on half-hour boundaries.
-        return Array.from(candidates([shift], "fixed", 30, "UTC"))
-          .filter(({ start }) => start.getUTCMinutes() % 30 === 0);
-      }
-
-      // The room takes one booking at a time. Keep 10:30 free
-      // in the sample schedule so the first visit matches the invitation.
+      // Keep 10:30 free in the sample schedule so the first visit matches the invitation.
       const roomAvailability = () => {
-        const date = new Date(first + day * dayMs);
-        const choices = slots(date);
-        const busy = date.getUTCDate() % 3;
+        const midnight = first + day * dayMs;
+        const shift = { start: midnight + 9 * 3600000, end: midnight + 13 * 3600000 };
+        const choices = Array.from(candidates([shift], "fixed", 30, "UTC", 30));
+        const busy = new Date(midnight).getUTCDate() % 3;
         const peak = capacityProfile(choices
-          .filter((slot, i) => i === busy || i === 7 - busy || booked.has(+slot.start)
-            || (+slot.start === start && expires > Date.now()))
-          .map(({ start, end }) => ({ blockedStart: +start, blockedEnd: +end, units: 1 })));
+          .filter((slot, i) => i === busy || i === 7 - busy || booked.has(slot.start)
+            || (slot.start === start && expires > Date.now()))
+          .map(({ start, end }) => ({ blockedStart: start, blockedEnd: end, units: 1 })));
         return choices.map(({ start, end }) => ({
           start,
-          available: peak(+start, +end) === 0,
+          available: peak(start, end) === 0,
         }));
       };
 
@@ -136,7 +129,7 @@ import { Icon } from "@astrojs/starlight/components";
         });
         const choices = roomAvailability();
         choices.forEach(({ start, available }, i) => {
-          times[i].value = String(+start);
+          times[i].value = String(start);
           times[i].textContent = time(start);
           times[i].disabled = !available;
         });
@@ -170,16 +163,16 @@ import { Icon } from "@astrojs/starlight/components";
         button("release").hidden = button("confirm").hidden = false;
         button("again").hidden = byClass("confirmation").hidden = true;
         byClass("timer").hidden = false;
-        heading.textContent = time(new Date(start)) + " is on hold.";
+        heading.textContent = time(start) + " is on hold.";
         // Check the same start again from the other customer’s perspective.
-        const second = roomAvailability().find((slot) => +slot.start === start);
+        const second = roomAvailability().find((slot) => slot.start === start);
         byClass("rival").hidden = second?.available !== false;
         byClass("request").hidden = false;
         byClass("snippet").textContent =
           `await api.holds.create({ key, plan: { steps: [{ id: 'visit', resourceIds: [resource], serviceId: service, startTime: '${new Date(start).toISOString()}' }] } })`;
         this.querySelector("engine-copy")!.dispatchEvent(new Event("command-changed"));
         byClass("when").textContent = label(new Date(start), { dateStyle: "medium" }) +
-          " · " + time(new Date(start)) + "–" + time(new Date(start + 1800000)) + " UTC";
+          " · " + time(start) + "–" + time(start + 1800000) + " UTC";
         tick();
         this.interval = window.setInterval(tick, 1000);
         heading.focus({ preventScroll: true });
