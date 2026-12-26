@@ -65,6 +65,22 @@ async function verifyJournalConflicts(storage: Storage) {
   }
 }
 
+// A successful SQL statement can still signal a failed write through its row count.
+async function verifyCaughtWrite(store: Storage) {
+  const change = catalog().services[0]
+  const marker = { status: 'delivered', deliveredAt: clock() } as const
+  let failure: unknown
+  await assert.rejects(store.transaction(async tx => {
+    await tx.setDelivery('early', marker)
+    const { updateCatalog } = tx
+    await assert.rejects(updateCatalog('services', { ...change, id: 'absent' }), error => {
+      failure = error
+      return error instanceof Error && 'code' in error && error.code === 'catalog_changed'
+    })
+  }), error => failure !== undefined && error === failure)
+  assert.equal(await store.transaction(tx => tx.delivery('early')), undefined)
+}
+
 async function verifyCatalogConflicts(store: Storage) {
   const seed = catalog()
   for (const kind of ['services', 'resources'] as const) {
@@ -197,5 +213,6 @@ export const storageChecks = [
   ['transaction lifetime', verifyTransactionLifetime],
   ['journal conflicts', verifyJournalConflicts],
   ['catalog conflicts', verifyCatalogConflicts],
+  ['caught writer conflict rolls back prior writes', verifyCaughtWrite],
   ['storage contract', verifyStorage],
 ] as const

@@ -114,6 +114,7 @@ export declare function assignmentFor({ options, plan, lines, catalog }: Awaited
         high: number;
     } | undefined;
 } | undefined;
+export declare function bindStorageMethods<T extends Reader>(methods: T, guard?: Guard): T;
 export declare function bookingWindowPolicy(options: Parameters<typeof windowPolicy>[0]): BookingPolicy;
 export declare function bookingWindowPolicy({ maximumAdvanceMinutes, minimumNoticeMinutes, }: {
     maximumAdvanceMinutes?: number;
@@ -855,6 +856,7 @@ type Dispatch = {
     signal?: AbortSignal;
 };
 type Facts = Pick<Awaited<ReturnType<typeof snapshot>>, 'internal' | 'day' | 'now'>;
+type Guard = <Args extends unknown[], R>(method: (...args: Args) => Promise<R>) => (...args: Args) => Promise<R>;
 type IntentStep = Readonly<Omit<NormalizedStep, 'resourceIds'> & {
     resourceIds: readonly string[];
 }>;
@@ -1834,8 +1836,8 @@ JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts
 TS SeriesPlanner addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview createSeriesPlanner decisionTime definitions earliestStart firstBookableMs getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
-JS ReservationError:function assertClaimState:function checkReplay:function effectiveStatus:function indexesCapacity:function
-TS Allocation BookingStorage BookingWriter Busy Catalog Claim ClaimState CommandJournal CommandRecord CreationLine CreationLock CreationWriter DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats OwnerActivity Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction assertClaimState checkReplay effectiveStatus indexesCapacity
+JS ReservationError:function assertClaimState:function bindStorageMethods:function checkReplay:function effectiveStatus:function indexesCapacity:function
+TS Allocation BookingStorage BookingWriter Busy Catalog Claim ClaimState CommandJournal CommandRecord CreationLine CreationLock CreationWriter DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats OwnerActivity Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction assertClaimState bindStorageMethods checkReplay effectiveStatus indexesCapacity
 
 @akariworks/reserve/worker
 JS createEventDispatcher:function createReserveMetrics:function createTransactionMetrics:function isPermanentDeliveryError:function

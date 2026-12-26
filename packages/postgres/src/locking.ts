@@ -31,10 +31,10 @@ const dayGate = `, locked_days AS MATERIALIZED (
   ORDER BY n
 ) SELECT * FROM locked_resources WHERE (SELECT count(*) FROM locked_days) = cardinality($4)`
 
-export function catalogLocks(query: Query, check: () => void, singleCreate: boolean) {
+export function catalogLocks(query: Query, singleCreate: boolean) {
   let acquired = false
   async function lock(resources: string[], services: string[], editing = false, days?: string[]) {
-    if (!resources.length && !services.length) return check()
+    if (!resources.length && !services.length) return
     // Never upgrade a shared resource lock inside a single-command checkout.
     if (singleCreate && acquired) throw new ReservationError('transaction_lost', 503)
     acquired = true

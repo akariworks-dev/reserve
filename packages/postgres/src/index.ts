@@ -1,11 +1,11 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg'
-import { ReservationError, type Storage } from '@akariworks/reserve/storage'
+import { bindStorageMethods, ReservationError, type Storage } from '@akariworks/reserve/storage'
 export type { PostgresOutcome } from './checkout.js'
 import { checkout, type PostgresOutcome } from './checkout.js'
-import { joinedReader, openWriter } from './queries.js'
+import { openWriter } from './queries.js'
 import { reader, type SeriesReader } from './reader.js'
 import { lockedQueueHeads, type QueueRef } from './outbox.js'
-import { scoped, track } from './session.js'
+import { scoped, guard } from './session.js'
 
 export { installPostgres } from './schema.js'
 
@@ -55,28 +55,24 @@ async function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScop
     let writers = 0
     const pending = new Set<Promise<unknown>>()
     const usable = () => open && connected()
+    const checked = guard(usable, pending, fail)
+    const query = checked(function query<Row extends QueryResultRow>(sql: string, values?: unknown[]) {
+      // Only the Promise overload has a lifetime we can track.
+      if (typeof sql !== 'string' || (values !== undefined && !Array.isArray(values)))
+        throw new TypeError('Expected SQL text and optional parameter array')
+      return client.query<Row>(sql, values)
+    })
     try {
       return await work(client, {
-        query<Row extends QueryResultRow>(sql: string, values?: unknown[]) {
-          if (!usable()) return Promise.reject(new ReservationError('transaction_lost', 503))
-          // Only the Promise overload has a lifetime we can track.
-          try {
-            if (typeof sql !== 'string' || (values !== undefined && !Array.isArray(values)))
-              throw new TypeError('Expected SQL text and optional parameter array')
-            return track(client.query<Row>(sql, values), pending, undefined, fail)
-          } catch (cause) {
-            fail(cause)
-            return Promise.reject(cause)
-          }
-        },
+        query,
         storage(scope) {
           const query = scoped(client, scope)
           return {
             joined: true,
-            ...joinedReader(query, usable, pending),
+            ...bindStorageMethods(reader(query), checked),
             async transaction(run) {
               if (!usable()) throw new ReservationError('transaction_lost', 503)
-              const writer = openWriter(query, usable, pending, singleCreate)
+              const writer = openWriter(query, usable, pending, fail, singleCreate)
               writers++
               try {
                 const result = await run(writer.tx)
@@ -103,7 +99,7 @@ async function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScop
       // A host returning while a joined callback is suspended can otherwise
       // commit a claim or receipt before its event and deliveries are written.
       if (writers || pending.size) fail(new ReservationError('transaction_lost', 503))
-      // Drain issued SQL, never an arbitrary host callback suspended between queries.
+      // Drain issued operations, never an arbitrary host callback suspended between queries.
       if (pending.size) await Promise.allSettled(pending)
     }
   })
@@ -125,7 +121,7 @@ export function createPostgresStorage(pool: Pool, options: {
   const { scope, locking = 'resource', onTransaction } = options
   if (locking !== 'resource' && locking !== 'resource-day') throw new TypeError('Invalid locking mode')
   const store: Storage = {
-    ...reader(scoped(pool, scope)),
+    ...bindStorageMethods(reader(scoped(pool, scope))),
     transaction: work => withPostgresTransaction(pool, ({ storage }) => storage(scope).transaction(work), onTransaction),
   }
   if (locking === 'resource-day') {

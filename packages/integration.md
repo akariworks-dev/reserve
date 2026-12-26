@@ -301,7 +301,10 @@ A `skipped` cleanup means the original session was absent or replaced.
 This can happen after a successful database commit followed by a lost
 response. Reconcile using the original idempotency key before retrying.
 
-A caught failure from a guarded writer still fails the storage callback.
+The PostgreSQL, Payload and in-memory adapters reject the transaction even
+if the callback catches a writer error. This includes conflicts detected
+after a successful SQL statement, such as a schedule update affecting no
+rows. Handle these errors outside the transaction and retry in a fresh one.
 The host remains responsible for rolling back its own transaction. Do not
 use a diagnostic callback to trigger external side effects.
 
