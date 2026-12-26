@@ -36,7 +36,13 @@ jobs:
         with:
           node-version: 26
       - run: npm ci --no-audit --no-fund
-      - run: npm test
+      - run: npm run check
+      - run: node contract/groups.mjs core
+      - run: node contract/groups.mjs contracts
+      - run: node contract/groups.mjs integration --sqlite
+      - run: node contract/groups.mjs architecture
+      - run: node contract/groups.mjs release
+      - run: node contract/mutations.mjs
       - name: Pack standalone archives with npm 12
         run: npm exec --yes --package=npm@12.2.3 -- npm run pack:checked
       - name: Verify the standalone archive checksums

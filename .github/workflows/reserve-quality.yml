@@ -1,0 +1,73 @@
+name: Reserve lifecycle and scale
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [small, medium, large]
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: local
+          POSTGRES_DB: reserve_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Measure native PostgreSQL
+        run: node contract/scale.mjs "${{ matrix.profile }}"
+        env:
+          RESERVE_TEST_PG: postgres://postgres:local@127.0.0.1:5432/reserve_contract
+          RESERVE_REPORT: scale.json
+          RESERVE_P95_LIMITS: ${{ vars.RESERVE_P95_LIMITS }}
+      - name: Summarize PostgreSQL results
+        if: always() && hashFiles('packages/scale.json') != ''
+        run: |
+          jq -r '
+            "### PostgreSQL \(.postgres) — \(.profile)",
+            "\(.claims) synthetic claims, \(.clients) clients, \(.connections) connections, \(.samples) samples per operation.",
+            "",
+            "| Operation | p50 ms | p95 ms | p99 ms | Ops/s | SQL per op |",
+            "|---|---:|---:|---:|---:|---:|",
+            (.results | to_entries[] | "| \(.key) | \(.value.p50) | \(.value.p95) | \(.value.p99) | \(.value.operationsPerSecond) | \(.value.sqlPerOp) |"),
+            "",
+            "Single-slot race accepted \(.contention.accepted) and rejected \(.contention.rejected)."
+          ' scale.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('packages/scale.json') != ''
+        with:
+          name: scale-${{ matrix.profile }}
+          path: packages/scale.json
+          retention-days: 30
+      - name: Verify mutation witnesses and 1000 reservation histories
+        if: matrix.profile == 'small'
+        run: |
+          node contract/mutations.mjs
+          node --test contract/lifecycle-model.test.js
+        env:
+          RESERVE_MODEL_RUNS: 1000

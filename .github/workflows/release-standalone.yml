@@ -19,7 +19,11 @@ permissions:
   contents: read
 concurrency: reserve-stage
 jobs:
+  quality:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/reserve-quality.yml
   verify:
+    needs: quality
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
