@@ -15,14 +15,21 @@ import {
   type Convert,
   type Create,
   type DefinitionRef,
+  type Engine,
   type Evaluate,
   type FindPlans,
   type PlanRequirement,
+  type StepDependency,
   type Search,
   type MoveInput,
 } from '@akariworks/reserve-contracts'
 import type { SeriesApi } from '@akariworks/reserve-contracts/series'
-import type { EntryChange, Join, StartWindow } from '@akariworks/reserve-contracts/waitlist'
+import type {
+  EntryChange,
+  Join,
+  StartWindow,
+  WaitlistApi,
+} from '@akariworks/reserve-contracts/waitlist'
 import * as commands from '../schemas/commands.ts'
 import * as config from '../schemas/configuration.ts'
 import type * as providers from '../schemas/providers.ts'
@@ -46,18 +53,21 @@ type BatchInput<K extends 'cancel' | 'reschedule'> = Omit<
   Parameters<SeriesApi[K]>[0],
   'fromIndex'
 > & { fromIndex?: number }
+type Assignment =
+  { autoAssign?: never } | { autoAssign: string; plan: { definition: DefinitionRef } }
+type FirstStep = Omit<PlanRequirement, keyof StepDependency>
+type PlanQuery = Omit<FindPlans, 'steps'> & { steps?: [FirstStep, ...PlanRequirement[]] }
 type CommandMatches = Check<
+  | Same<typeof commands.bookingRef.Type, Parameters<Engine['bookings']['get']>[0]>
+  | Same<typeof commands.entryRef.Type, Parameters<WaitlistApi['get']>[0]>
   | Same<typeof commands.bookingPlan.Type, BookingPlan>
   | Same<typeof commands.evaluate.Type, Evaluate>
   | Same<typeof commands.check.Type, AvailabilityCheck>
   | Same<typeof commands.search.Type, Search>
-  | Same<typeof commands.findPlans.Type, FindPlans>
-  | Same<NonNullable<typeof commands.findPlans.Type.steps>[number], PlanRequirement>
-  | Same<
-      typeof commands.create.Type,
-      Create &
-        ({ autoAssign?: never } | { autoAssign: string; plan: { definition: DefinitionRef } })
-    >
+  | Same<typeof commands.findPlans.Type, PlanQuery>
+  | Same<typeof commands.create.Type, Create & Assignment>
+  | Same<typeof commands.previewSeries.Type, Parameters<SeriesApi['preview']>[0] & Assignment>
+  | Same<typeof commands.createSeries.Type, Parameters<SeriesApi['create']>[0] & Assignment>
   | Same<typeof commands.convert.Type, Convert>
   | Same<typeof commands.previewReschedule.Type, MoveInput>
   | Same<typeof commands.reschedule.Type, MoveInput & { key: string }>
@@ -78,9 +88,15 @@ type ProviderMatches = Check<
   }[keyof typeof providers]
 >
 
+function document(name: string) {
+  // Only findPlans uses a variable-length tuple with a distinct first element.
+  const ajv = new Ajv({ strictTuples: name !== 'findPlans' })
+  const file = new URL('../contracts/dist/commands/' + name + '.schema.json', import.meta.url)
+  return ajv.compile(JSON.parse(readFileSync(file, 'utf8')))
+}
+
 test('command documents accept wire examples and reject extra fields and invalid values', () => {
   const seriesId = crypto.randomUUID()
-  const ajv = new Ajv()
   const shift = { time: '09:00' }
   const batch = { seriesId, key: 'k', revision: 1 }
   const target = { index: 1, revision: 1 }
@@ -91,7 +107,12 @@ test('command documents accept wire examples and reject extra fields and invalid
   const change = { ...ref, key: 'k' }
   const range = { from: '2032-01-05', to: '2032-01-06' }
   const visit = { serviceId: 'v', resources: { anyOf: ['r'] } }
+  const rule = { ...shift, first: '2032-01-05', timeZone: 'UTC', frequency: 'weekly', count: 2 }
   const cases = {
+    bookingRef: [{ id: 'a' }, { id: '' }],
+    entryRef: [{ entryId: 'a' }, { entryId: null }],
+    previewSeries: [{ rule, plan }, { sameAssignee: false }],
+    createSeries: [{ key: 'k', rule, plan }, { rule: { ...rule, count: 101 } }],
     check: [{ serviceId: 'v', startTime, resourceIds: ['r'] }, { resourceIds: [] }],
     search: [{ range, ...visit }, { alternatives: [{ id: 'a', resources: ['r'] }] }],
     findPlans: [{ range, steps: [{ ...visit, id: 's' }] }, { limit: 101 }],
@@ -119,11 +140,63 @@ test('command documents accept wire examples and reject extra fields and invalid
     ],
   } satisfies Record<keyof typeof commands, [object, object]>
   for (const [name, [input, patch]] of Object.entries(cases)) {
-    const file = new URL('../contracts/dist/commands/' + name + '.schema.json', import.meta.url)
-    const validate = ajv.compile(JSON.parse(readFileSync(file, 'utf8')))
+    const validate = document(name)
     assert.equal(validate(input), true, name)
     assert.equal(validate({ ...input, ...patch }), false, name)
     assert.equal(validate({ ...input, owner: 'other' }), false, name)
+  }
+})
+
+test('findPlans documents allow dependencies only after the first step', () => {
+  const validate = document('findPlans')
+  const range = { from: '2032-01-01', to: '2032-01-02' }
+  const step = { id: 'a', serviceId: 'v', resources: { anyOf: ['r'] } }
+  assert.ok(validate({ range }))
+  assert.ok(!validate({ range, steps: [] }))
+  for (const dependency of [
+    { after: 'a' },
+    { parallelWith: 'a' },
+    { minGapMinutes: 0 },
+    { maxGapMinutes: 0 },
+  ]) {
+    const next = { ...step, id: 'b', ...dependency }
+    assert.ok(!validate({ range, steps: [next, step] }))
+    assert.ok(validate({ range, steps: [step, next] }))
+  }
+})
+
+test('series commands share assignment rules and validate local starts after exclusions', () => {
+  const step = { id: 's', serviceId: 'v', resourceIds: ['r'], startTime: '2032-03-27T01:30Z' }
+  const plan = { steps: [step], definition: { id: 'd', version: 1 } }
+  const rule = {
+    first: '2032-03-27',
+    time: '02:30',
+    timeZone: 'Europe/Warsaw',
+    frequency: 'daily',
+    count: 2,
+  }
+  const input = {
+    plan,
+    autoAssign: 's',
+    sameAssignee: true,
+    rule: { ...rule, exclude: ['2032-03-28'] },
+  }
+  for (const name of ['previewSeries', 'createSeries'] as const) {
+    const valid = is(commands[name])
+    const body = name === 'createSeries' ? { ...input, key: 'k' } : input
+    for (const check of [valid, document(name)]) {
+      assert.ok(check(body))
+      const weekly = { ...rule, frequency: 'weekly' }
+      assert.ok(check({ ...body, rule: { ...weekly, interval: 52 } }))
+      assert.ok(!check({ ...body, rule: { ...weekly, interval: 53 } }))
+      assert.ok(check({ ...body, rule: { ...weekly, count: 53 } }))
+      assert.ok(!check({ ...body, rule: { ...weekly, count: 54 } }))
+      assert.ok(!check({ ...body, plan: { steps: [step] } }))
+      assert.ok(!check({ ...body, rule: { ...rule, exclude: ['2032-03-28', '2032-03-28'] } }))
+    }
+    assert.ok(!valid({ ...body, rule })) // 02:30 does not exist on March 28.
+    assert.ok(!valid({ ...body, rule: { ...rule, interval: 2, exclude: ['2032-03-28'] } }))
+    assert.ok(!valid({ ...body, rule: { ...rule, frequency: 'weekly', count: 3, interval: 27 } }))
   }
 })
 
