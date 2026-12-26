@@ -1,5 +1,17 @@
 # @akariworks/reserve-sdk
 
+## 2.0.0-rc.4
+
+### Patch Changes
+
+- f838914: Allow one waitlist entry to cover up to 16 start ranges for a single service with one active offer. Upgrade all readers and workers before enabling additionalRanges. Existing single-window entries keep their queue and replay keys.
+
+  Opt in to per-queue poll diagnostics to distinguish missed heads, unavailable starts, capacity conflicts and reservation errors. Native PostgreSQL and Payload report the age of the acquired head.
+
+- Updated dependencies [69bc685]
+- Updated dependencies [f838914]
+  - @akariworks/reserve-contracts@2.0.0-rc.4
+
 ## 2.0.0-rc.3
 
 ### Patch Changes

@@ -16,6 +16,14 @@
   "changesets": [
     "availability-planning",
     "candidate-release",
-    "reserve-two"
+    "delivery-outcomes",
+    "google-freebusy",
+    "native-checkout",
+    "payload-sessions",
+    "reserve-two",
+    "series-availability",
+    "transaction-guards",
+    "waitlist-poll",
+    "waitlist-ranges"
   ]
 }

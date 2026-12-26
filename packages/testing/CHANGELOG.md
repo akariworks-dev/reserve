@@ -1,5 +1,19 @@
 # @akariworks/reserve-testing
 
+## 2.0.0-rc.4
+
+### Patch Changes
+
+- dfeebc7: Roll back earlier writes if the callback catches a failed storage operation, including conflicts detected after a successful SQL statement. Keep owner activity reads consistent with decorated owner claims. Reject NUL characters in Payload storage scopes before opening a session.
+- Updated dependencies [fbc3cbb]
+- Updated dependencies [69bc685]
+- Updated dependencies [ee9d03d]
+- Updated dependencies [69bc685]
+- Updated dependencies [dfeebc7]
+- Updated dependencies [f838914]
+  - @akariworks/reserve@2.0.0-rc.4
+  - @akariworks/reserve-contracts@2.0.0-rc.4
+
 ## 2.0.0-rc.3
 
 ### Patch Changes

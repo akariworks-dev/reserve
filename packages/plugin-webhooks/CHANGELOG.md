@@ -1,5 +1,17 @@
 # @akariworks/reserve-webhooks
 
+## 2.0.0-rc.4
+
+### Patch Changes
+
+- fbc3cbb: Preserve completed delivery outcomes during shutdown and surface journal failures even when polling is cancelled. Calendar adapters and webhooks discard unused response bodies without delaying acknowledgment.
+- Updated dependencies [fbc3cbb]
+- Updated dependencies [69bc685]
+- Updated dependencies [ee9d03d]
+- Updated dependencies [69bc685]
+- Updated dependencies [dfeebc7]
+  - @akariworks/reserve@2.0.0-rc.4
+
 ## 2.0.0-rc.3
 
 ### Patch Changes
