@@ -1,3 +1,5 @@
+import { waitlistJournal } from '../payload/waitlist-journal.js'
+import { selectPlan } from '../waitlist/preference.js'
 import { verifyWaitlistShutdown } from './waitlist-shutdown.ts'
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
@@ -64,14 +66,22 @@ test('shutdown during a waitlist claim settles the token before returning withou
 })
 
 test('waitlist rejects invalid inputs before acquiring a connection', async () => {
-  const queue = createWaitlist({ scope: 'clinic' })
+  const queue = bindWaitlist({
+    scope: 'clinic', webhook: { endpoint: 'https://receiver.test/events', secret: 'example-signing-key' },
+  }, () => assert.fail('unexpected transaction'))
   assert.throws(() => queue.forOwner(''), { code: 'invalid_input' })
   assert.throws(() => queue.forOwner('a', 1.5), { code: 'invalid_input' })
   const a = queue.forOwner('a')
+  await assert.rejects(a.get(''), { code: 'invalid_input' })
   await assert.rejects(a.join({ plan, key: 'join', priority: 3 }), { code: 'unknown_field' })
   await assert.rejects(a.join({ plan: { steps: [] }, key: 'join' }), { code: 'invalid_input' })
   await assert.rejects(a.accept({ entryId: 'x', revision: 0, key: 'x' }), { code: 'invalid_input' })
-  await assert.rejects(queue.expire({ key: 'x', limit: 101 }), { code: 'invalid_input' })
+  for (const name of ['poll', 'drain', 'expire']) {
+    const input = name === 'expire' ? { key: 'x' } : {}
+    await assert.rejects(queue[name]({ ...input, limt: 1 }), { code: 'unknown_field' })
+    for (const limit of [null, 0, 1.5, 101])
+      await assert.rejects(queue[name]({ ...input, limit }), { code: 'invalid_input' })
+  }
 })
 
 const window = { serviceId: 'visit', resourceIds: ['staff1', 'staff0'],
@@ -85,6 +95,21 @@ function clientFor(owner) {
 test('waitlist HTTP routes restrict actions and reject untrusted fields', async () => {
   const owner = createWaitlist({ scope: 'clinic' }).forOwner('a')
   const client = clientFor(owner)
+  const names = ['get', 'join', 'accept', 'decline', 'leave']
+  const custom = clientFor(Object.fromEntries(names.map(name => [name, () => assert.fail('unexpected queue call')])))
+  for (const name of names) {
+    await assert.rejects(custom[name]({ owner: 'other' }), { code: 'unknown_field', status: 400 })
+    await assert.rejects(custom[name](null), { code: 'invalid_input', status: 400 })
+  }
+  const invalid = { code: 'invalid_input', status: 400 }
+  for (const name of ['accept', 'decline', 'leave']) {
+    const input = { entryId: 'e', revision: 1, key: 'k' }
+    for (const patch of [{ entryId: '' }, { revision: 0 }, { revision: 2 ** 53 }, { key: '' }])
+      await assert.rejects(custom[name]({ ...input, ...patch }), invalid)
+  }
+  await assert.rejects(custom.join({ plan: { steps: [] }, key: 'a' }), invalid)
+  await assert.rejects(custom.join({ window, key: '' }), invalid)
+  await assert.rejects(custom.join({ window: { ...window, to: window.from }, key: 'a' }), { code: 'invalid_range' })
   await assert.rejects(clientFor(null).get({ entryId: 'x' }), { status: 401 })
   await assert.rejects(client.get({ entryId: 'x', owner: 'other' }), { code: 'unknown_field' })
   await assert.rejects(client.join({ window, key: 'a', scope: 'other' }), { code: 'unknown_field' })
@@ -111,6 +136,20 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   await installTestPostgres(pool)
   await installWaitlist(pool)
   await installWaitlist(pool)
+
+  function measure(t, pattern) {
+    const measured = new Pool({ connectionString: url, max: 1, statement_timeout: 2000 })
+    t.after(() => measured.end())
+    const statements = []
+    measured.on('connect', client => {
+      const query = client.query.bind(client)
+      client.query = (sql, ...args) => {
+        if (typeof sql === 'string' && pattern.test(sql)) statements.push(sql)
+        return query(sql, ...args)
+      }
+    })
+    return { measured, statements }
+  }
 
   async function setup(capacity = 1, pendingMs) {
     const scope = randomUUID()
@@ -320,6 +359,63 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal((await match('three')).entryId, second.entryId)
   })
 
+  await t.test('poll selects distinct queues, skips expired and foreign rows and does no replay I/O', async t => {
+    const { scope, queue, a, b, set, reserve } = await setup()
+    const other = await setup()
+    await other.a.join({ plan, key: 'foreign' })
+    for (let i = 0; i < 5; i++) {
+      const startTime = new Date(Date.parse(stage.startTime) + i * 86400000).toISOString()
+      const request = { key: String(i), plan: visits([{ ...stage, startTime }]) }
+      await a.join(request)
+      await queue.forOwner('priority', 10).join(request)
+      await b.join(request)
+    }
+    set(Date.parse(stage.startTime))
+    const { rows } = await pool.query(`SELECT queue, entry_id FROM reserve_waitlist.entries
+      WHERE scope=$1 AND owner_id='priority' AND due_at>$2 ORDER BY queue`, [scope, Date.parse(stage.startTime)])
+    assert.equal(rows.length, 4)
+    const { measured, statements } = measure(t, /reserve_waitlist\.commands/)
+    const worker = createWaitlist({ pool: measured, scope, reserve })
+    const first = await worker.poll({ limit: 2 })
+    assert.equal(first.expired.length, 2)
+    assert.equal(first.after, rows[1].queue)
+    const second = await worker.poll({ after: first.after, limit: 3 })
+    assert.equal(second.after, null)
+    assert.deepEqual([...first.errors, ...second.errors], [])
+    assert.deepEqual([...first.offers, ...second.offers].map(o => o.entryId), rows.map(r => r.entry_id))
+    assert.deepEqual((await worker.poll()).offers, [])
+    assert.deepEqual(statements, [])
+    assert.equal((await pool.query(`SELECT event_id FROM reserve_waitlist.outbox
+      WHERE scope=$1 AND status='offered'`, [scope])).rowCount, 4)
+  })
+
+  await t.test('expiry writes one atomic batch, skips locks and replays in deadline order', async t => {
+    const { scope, a, b, set, queue } = await setup()
+    const first = await a.join({ key: 'one', plan })
+    const second = await b.join({ key: 'two', plan })
+    const later = await a.join({ key: 'later', plan: visits([{ ...stage, startTime: '2032-01-05T11:00Z' }]) })
+    const now = Date.parse('2032-01-05T11:00Z')
+    set(now)
+    const { measured, statements } = measure(t, /INSERT INTO reserve_waitlist\.outbox/)
+    const worker = createWaitlist({ pool: measured, scope, reserve: { clock: () => now } })
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SELECT 1 FROM reserve_waitlist.entries WHERE scope=$1 AND entry_id=$2 FOR UPDATE',
+        [scope, first.entryId])
+      const expired = await worker.expire({ key: 'batch' })
+      assert.deepEqual(expired.map(r => r.entryId), [second.entryId, later.entryId])
+      assert.deepEqual(await worker.expire({ key: 'batch' }), expired)
+      assert.equal(statements.length, 1)
+      assert.equal((await pool.query(`SELECT event_id FROM reserve_waitlist.outbox
+        WHERE scope=$1 AND revision=2 AND status='expired'`, [scope])).rowCount, 2)
+    } finally {
+      await client.query('ROLLBACK')
+      client.release()
+    }
+    assert.deepEqual((await queue.expire({ key: 'rest' })).map(r => r.entryId), [first.entryId])
+  })
+
   await t.test('a locked head defers only its queue during poll and never promotes a lower priority', async () => {
     const { scope, queue, a, match } = await setup(2)
     const lower = await a.join({ key: 'low', plan })
@@ -433,17 +529,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
 
   await t.test('each transition writes its entry and event together exactly once across replays', async t => {
     const { scope, reserve } = await setup()
-    const measured = new Pool({ connectionString: url, max: 1 })
-    t.after(() => measured.end())
-    const writes = []
-    measured.on('connect', client => {
-      const query = client.query.bind(client)
-      client.query = (sql, ...args) => {
-        if (typeof sql === 'string' && /(?:INSERT INTO|UPDATE) reserve_waitlist\.(entries|outbox)/.test(sql))
-          writes.push(sql)
-        return query(sql, ...args)
-      }
-    })
+    const { measured, statements } = measure(t, /(?:INSERT INTO|UPDATE) reserve_waitlist\.(entries|outbox)/)
     const queue = createWaitlist({ pool: measured, scope, reserve })
     const owner = queue.forOwner('customer')
     const join = () => owner.join({ key: 'join', plan })
@@ -455,8 +541,8 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await join(), entry)
     assert.deepEqual(await match(), offer)
     assert.deepEqual(await accept(), result)
-    assert.equal(writes.length, 3)
-    for (const sql of writes) {
+    assert.equal(statements.length, 3)
+    for (const sql of statements) {
       assert.match(sql, /reserve_waitlist\.entries/)
       assert.match(sql, /INSERT INTO reserve_waitlist\.outbox/)
     }
@@ -472,23 +558,14 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   await t.test('a delivery uses one outbox statement to lease and one to finish', async t => {
     const { scope, a, reserve } = await setup()
     await a.join({ key: 'join', plan })
-    const measured = new Pool({ connectionString: url, max: 1 })
-    t.after(() => measured.end())
-    let statements = 0
-    measured.on('connect', client => {
-      const query = client.query.bind(client)
-      client.query = (sql, ...args) => {
-        if (typeof sql === 'string' && sql.includes('reserve_waitlist.outbox')) statements++
-        return query(sql, ...args)
-      }
-    })
+    const { measured, statements } = measure(t, /reserve_waitlist\.outbox/)
     const worker = createWaitlist({ pool: measured, scope, reserve,
       webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
         fetch: async () => new Response(null, { status: 204 }) } })
     assert.equal((await worker.drain({ limit: 1 })).delivered, 1)
-    assert.equal(statements, 2)
+    assert.equal(statements.length, 2)
     assert.equal((await worker.drain({ limit: 1 })).delivered, 0)
-    assert.equal(statements, 3)
+    assert.equal(statements.length, 3)
   })
 
   await t.test('a locked event blocks its own successor but leaves other entries deliverable', async t => {
@@ -763,6 +840,21 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     await api('d').bookings.create({ key: 'free', plan })
   })
 
+  await t.test('a single event conflict rolls back the whole expiry batch and its receipt', async () => {
+    const { scope, a, b, set, queue } = await setup()
+    const first = await a.join({ key: 'one', plan })
+    const last = await b.join({ key: 'two', plan: visits([{ ...stage, startTime: '2032-01-05T11:00Z' }]) })
+    set(Date.parse('2032-01-05T11:00Z'))
+    await pool.query(`INSERT INTO reserve_waitlist.outbox (event_id, scope, entry_id, revision, status)
+      VALUES ($1,$2,$3,2,'expired')`, [randomUUID(), scope, last.entryId])
+    await assert.rejects(queue.expire({ key: 'batch' }), { code: '23505' })
+    assert.deepEqual(await a.get(first.entryId), first)
+    assert.deepEqual(await b.get(last.entryId), last)
+    assert.equal((await pool.query(`SELECT 1 FROM reserve_waitlist.outbox
+      WHERE scope=$1 AND entry_id=$2 AND revision=2`, [scope, first.entryId])).rowCount, 0)
+    assert.equal((await queue.expire({ key: 'batch', limit: 1 }))[0].entryId, first.entryId)
+  })
+
   await t.test('outbox conflict rolls back the engine hold and queue change', async () => {
     const { a, api, scope, match } = await setup()
     const entry = await a.join({ key: 'join', plan })
@@ -819,4 +911,56 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     const offer = await match('released')
     assert.equal((await a.accept(change(offer))).status, 'accepted')
   })
+})
+
+test('Payload queue pages batch unique keys and skip duplicate tails without losing the cursor', async () => {
+  const keys = Array.from({ length: 101 }, (_, i) => String(i).padStart(3, '0'))
+  let rows = keys, calls = 0
+  const journal = waitlistJournal({}, {
+    async list(where, sort, limit) {
+      calls++
+      assert.equal(sort, 'queueRef')
+      return rows.filter(key => key > (where.queueRef?.greater_than ?? '')).slice(0, limit)
+        .map(queueRef => ({ queueRef, kind: 'waiting', body: { state: { status: 'waiting' } } }))
+    },
+  })
+  const page = async (after, limit) => (await journal.page(after, clock(), limit)).map(row => row.queue)
+  assert.deepEqual(await page('', 100), keys.slice(0, 100))
+  assert.equal(calls, 1)
+  rows = [...Array(40).fill(keys[1]), ...keys.slice(2)]
+  assert.deepEqual(await page(keys[0], 25), keys.slice(1, 26))
+  assert.equal(calls, 3)
+  assert.deepEqual(await page(keys[99], 25), keys.slice(100))
+})
+
+test('poll validates the locked entry and isolates an invalid stored window', async () => {
+  const keys = ['a'.repeat(64), 'b'.repeat(64)]
+  const seen = []
+  const worker = bindWaitlist({ scope: 'clinic', reserve: { clock } }, work => work({
+    store: { joined: true },
+    due: async () => [],
+    page: async () => keys.map(queue => ({ queue, state: { window } })),
+    async next(queue) {
+      seen.push(queue)
+      if (queue === keys[0]) return { owner: 'a', state: { window: { ...window, to: window.from } } }
+    },
+    replay: () => assert.fail('poll has no replay key'),
+  }))
+  const page = await worker.poll()
+  assert.deepEqual(seen, keys)
+  assert.deepEqual(page.errors, [{ queue: keys[0], code: 'invalid_range' }])
+})
+
+test('waitlist windows stop at local midnight across DST and skipped civil dates', async () => {
+  for (const [timezone, from, to, start, end] of [
+    ['Europe/Warsaw', '2027-03-27T23:00Z', '2027-03-28T22:00Z', '2027-03-28', '2027-03-29'],
+    ['Europe/Warsaw', '2027-10-30T22:00Z', '2027-10-31T23:00Z', '2027-10-31', '2027-11-01'],
+    ['Pacific/Apia', '2011-12-29T10:00Z', '2011-12-31T10:00Z', '2011-12-29', '2012-01-01'],
+  ]) {
+    const window = { from, to, serviceId: 'visit', resourceIds: ['staff0'], guestCount: 1 }
+    await selectPlan({ window }, { availability: { search({ range }) {
+      assert.deepEqual(range, { from: start, to: end })
+      return []
+    } } }, timezone, Date.parse(from) - 1)
+  }
 })

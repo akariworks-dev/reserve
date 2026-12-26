@@ -159,6 +159,30 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     }
   })
 
+  await t.test('borrowed readers and writers stay bound to the session captured before use', async () => {
+    const req = await localRequest(payload)
+    await initTransaction(req)
+    const id = req.transactionID
+    const original = payload.db.sessions[id]
+    const joined = createPayloadStorage(payload, { scope: randomUUID(), req })
+    try {
+      // A replacement may reuse the ID and the underlying connection wrapper.
+      payload.db.sessions[id] = { ...original }
+      const lost = { code: 'transaction_lost', status: 503 }
+      await assert.rejects(joined.claim('missing'), lost)
+      await assert.rejects(joined.transaction(async () => assert.fail('entered replacement session')), lost)
+      payload.db.sessions[id] = original
+      await assert.rejects(joined.transaction(async tx => {
+        payload.db.sessions[id] = { ...original }
+        await tx.claim('missing')
+        assert.fail('read from a replacement session')
+      }), lost)
+    } finally {
+      payload.db.sessions[id] = original
+      await killTransaction(req)
+    }
+  })
+
   await t.test('a failed begin reports no work and never attempts rollback', async t => {
     const events = []
     const store = createPayloadStorage(payload, { scope: randomUUID(), onTransaction: event => events.push(event) })
@@ -512,6 +536,31 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }
     await storage.seed(seed)
+    await t.test(layout + ' locked catalog honors collection and field read hooks during booking', async t => {
+      const scope = randomUUID()
+      const store = createPayloadStorage(payload, { scope, layout })
+      await store.seed(catalog())
+      const api = createReservationEngine({ storage: store, actor: 'owner', clock })
+      const input = { key: 'hooked', plan: visits([stage]) }
+      const resources = payload.collections['reserve-resources'].config
+      const services = payload.collections['reserve-services'].config
+      const field = services.fields.find(f => f.name === 'body')
+      const originalResources = resources.hooks.afterRead
+      const originalService = field.hooks
+      t.after(() => {
+        resources.hooks.afterRead = originalResources
+        field.hooks = originalService
+      })
+      resources.hooks.afterRead = [({ doc }) => doc.ref === 'staff0'
+        ? { ...doc, body: { ...doc.body, active: false } } : doc]
+      assert.equal((await store.resources(['staff0'])).get('staff0').active, false)
+      await assert.rejects(api.bookings.create(input), { code: 'resource_unavailable', status: 409 })
+      resources.hooks.afterRead = originalResources
+      field.hooks = { ...originalService, afterRead: [({ value }) => ({ ...value, duration: 90 })] }
+      const receipt = await api.bookings.create(input)
+      const saved = await store.claim(receipt.id)
+      assert.equal(saved.lines[0].endTime, '2032-01-05T10:30:00.000Z')
+    })
     await t.test(layout + ' catalog and owner reads preserve scope, legacy rows and host hooks', async t => {
       const scope = randomUUID()
       const store = createPayloadStorage(payload, { scope, layout })
@@ -566,6 +615,10 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       assert.deepEqual(await store.ownerClaims('owner', clock()), [])
       assert.deepEqual(await store.ownerClaims('changed', clock()), [changed])
       assert.deepEqual(await activity('owner'), [])
+      assert.deepEqual(await activity('changed'), [visit])
+
+      // The persisted lookup key belongs to the owner before the read hook ran.
+      await payload.update({ collection, id: row.id, overrideAccess: true, data: { ownerRef: row.ownerRef } })
       assert.deepEqual(await activity('changed'), [visit])
     })
     await t.test(layout + ' occupancy reads preserve full documents for collection and field hooks', async t => {
@@ -960,6 +1013,16 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
       req.user.id = 1
       const search = payload.config.endpoints.find(route => route.path === '/reserve/availability/search')
       assert.equal((await search.handler(req)).status, 200)
+      const original = payload.db.sessions[id]
+      try {
+        req.json = async () => {
+          payload.db.sessions[id] = { ...original }
+          return query
+        }
+        await assert.rejects(search.handler(req), { code: 'transaction_lost', status: 503 })
+      } finally {
+        payload.db.sessions[id] = original
+      }
       for (const [path, body] of [
         ['availability/search', query],
         ['series/preview', { rule, plan: visits([stage]) }],

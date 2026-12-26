@@ -1,9 +1,9 @@
 import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
-import type { Join, Preference, Waiting } from '@akariworks/reserve-contracts/waitlist'
+import type { Preference, Waiting } from '@akariworks/reserve-contracts/waitlist'
 import { createHash } from 'node:crypto'
 import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
 
-export function preference(input: Join) {
+export function preference(input: Preference) {
   fields(input, ['key', 'plan', 'window'])
   requireThat((input.plan === undefined) !== (input.window === undefined))
   if (input.plan !== undefined) return { plan: normalizePlan(input.plan) }
@@ -34,16 +34,19 @@ export function choiceOf(state: Preference): Preference {
 }
 
 export async function selectPlan(state: Waiting, api: BookingEngine, timezone: string, now: number) {
-  if (state.plan) return normalizePlan(state.plan)
-  const { from, to, serviceId, resourceIds, guestCount, durationMinutes } = state.window
+  // A page is only a list of candidates. Validate the actual locked entry.
+  const choice = preference(choiceOf(state))
+  if (choice.plan) return choice.plan
+  const { from, to, serviceId, resourceIds, guestCount, durationMinutes } = choice.window
   const start = Math.max(Date.parse(from), now + 1)
   if (start >= Date.parse(to)) return null
-  const format = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short' })
-  const last = format.format(Date.parse(to) - 1)
-  const end = new Date(Date.parse(last) + 86400000).toISOString().slice(0, 10)
+  const localDate = (ms: number) =>
+    Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timezone).toPlainDate()
+  // The range ends at the day after the last included instant, even across DST.
+  const end = localDate(Date.parse(to) - 1).add({ days: 1 }).toString()
   const [offer] = await api.availability.search({
     serviceId, resources: { anyOf: resourceIds }, guestCount, durationMinutes,
-    range: { from: format.format(start), to: end },
+    range: { from: localDate(start).toString(), to: end },
     notBefore: new Date(start).toISOString(), projection: 'first',
   })
   return offer && Date.parse(offer.startTime) < Date.parse(to) ? normalizePlan(offer.plan) : null

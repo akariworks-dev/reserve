@@ -11,7 +11,7 @@ const allowed = {
   postgres: ['@akariworks/reserve/storage', 'pg'],
   calendar: ['@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/extensions', '@akariworks/reserve-contracts'],
   sdk: ['@akariworks/reserve-contracts', '@akariworks/reserve-contracts/series', '@akariworks/reserve-contracts/waitlist'],
-  waitlist: ['@akariworks/reserve', '@akariworks/reserve/adapter', '@akariworks/reserve/storage', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
+  waitlist: ['@akariworks/reserve/worker', '@akariworks/reserve', '@akariworks/reserve/adapter', '@akariworks/reserve/storage', '@akariworks/reserve-contracts', '@akariworks/reserve-contracts/waitlist',
     '@akariworks/reserve-postgres', '@akariworks/reserve-webhooks', 'node:crypto', 'node:util', 'pg'],
   recurrence: [
     '@akariworks/reserve', '@akariworks/reserve/storage', '@akariworks/reserve/series-support', '@akariworks/reserve-contracts',
@@ -68,6 +68,23 @@ test('standalone imports respect package boundaries, declared dependencies and p
         assert.equal(pkg.peerDependenciesMeta[target.name].optional, true)
       } else assert.equal(pkg.dependencies[target.name], target.version)
       assert.ok(target.exports[['.', ...rest].join('/')], 'private import ' + dep)
+    }
+  }
+})
+
+test('recurrence delegates booking decisions and team ranking to the engine', () => {
+  const internal = new Set(['prepare', 'assess', 'assignmentFor', 'snapshot', 'ranked'])
+  const dir = resolve(root, 'recurrence/src')
+  for (const file of readdirSync(dir).filter(name => name.endsWith('.ts'))) {
+    const source = ts.createSourceFile(file, readFileSync(resolve(dir, file), 'utf8'), ts.ScriptTarget.Latest)
+    for (const node of source.statements) {
+      if (!ts.isImportDeclaration(node) || node.moduleSpecifier.text !== '@akariworks/reserve/series-support') continue
+      const bindings = node.importClause?.namedBindings
+      assert.ok(bindings && ts.isNamedImports(bindings), file + ' must name its series dependencies')
+      for (const spec of bindings.elements) {
+        const name = (spec.propertyName ?? spec.name).text
+        assert.ok(!internal.has(name), file + ' bypasses the series planner via ' + name)
+      }
     }
   }
 })

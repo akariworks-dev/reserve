@@ -102,7 +102,7 @@ export type SeriesInput = Pick<RequestContext, 'timezone' | 'providers' | 'offer
 const seriesFields = new Set([
   'settings', 'constraints', 'plugins', 'policies', 'definitions', 'outbox', 'observe', 'clock',
   'scope', 'actor', 'timezone', 'providers', 'offering', 'requestPolicies',
-  'storage', 'transaction', 'pool',
+  'storage', 'transaction', 'pool', 'onTransaction',
 ])
 
 // A series can bind both the journal and a move overlay. Resolve request facts

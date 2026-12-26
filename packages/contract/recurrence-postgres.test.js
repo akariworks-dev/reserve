@@ -1,5 +1,6 @@
 import { waitForLock } from './postgres-lock.ts'
 import { installTestPostgres } from './postgres-setup.ts'
+import { createReserveMetrics, createTransactionMetrics } from '@akariworks/reserve/worker'
 import { createAdmin } from '@akariworks/reserve/admin'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -235,6 +236,73 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(failures.map(r => r.reason.code), ['slot_taken', 'slot_taken'])
     assert.deepEqual(await counts(), results[2].status === 'fulfilled'
       ? [1, 2, 1, 1, 1, 0] : [3, 6, 3, 3, 3, 1])
+  })
+
+  await t.test('concurrent series serialize owner quotas and report the outer rollback once', async () => {
+    const { ctx, counts } = await setup()
+    const operations = [], transactions = []
+    const meter = {
+      createCounter: name => ({ add(value, labels) {
+        if (name === 'reserve.operations') operations.push(labels)
+        if (name === 'reserve.transactions') transactions.push(labels.status)
+      } }),
+      createHistogram: () => ({ record() {} }),
+    }
+    let reads = 0
+    const options = { ...ctx, constraints: { maxActivePerOwner: 5 },
+      pool: afterQuery(sql => { if (sql.includes("c.body->>'actor'")) reads++ }),
+      observe: createReserveMetrics(meter), onTransaction: createTransactionMetrics(meter) }
+    const results = await Promise.allSettled([
+      createSeries(options, input),
+      createSeries(options, { ...input, key: 'other', rule: { ...rule, time: '11:00' } }),
+    ])
+    const failures = results.filter(r => r.status === 'rejected')
+    assert.deepEqual(failures.map(({ reason }) => [reason.code, reason.occurrence]), [['owner_limit', 2]])
+    assert.deepEqual(await counts(), [3, 6, 3, 3, 3, 1])
+    assert.equal(reads, 2)
+    assert.equal(operations.filter(row => row.joined === 'true' && row.outcome === 'success').length, 5)
+    assert.deepEqual(transactions.sort(), ['committed', 'rolled_back'])
+  })
+
+  for (const reason of ['slot_taken', 'owner_limit']) {
+    await t.test('a clock rewind during checkout still enforces ' + reason, async () => {
+      const { ctx, counts } = await setup()
+      const reserve = createReserve({ storage: () => ctx.storage, clock, settings: { holdMs: 1000 } })
+      const api = reserve.forRequest({ scope: ctx.scope, principal: ctx.actor })
+      const quota = reason === 'owner_limit'
+      const plan = quota ? visits([{ ...stage, startTime: '2032-01-05T13:00Z' }]) : input.plan
+      const hold = await api.holds.create({ key: 'hold', plan })
+      const before = await counts()
+      let now = hold.expiresAt
+      const observed = afterQuery(sql => {
+        if (sql.includes(quota ? "c.body->>'actor'" : 'FROM reserve_core.allocations')) now = hold.expiresAt - 1
+      })
+      const options = { ...ctx, pool: observed, clock: () => now, constraints: quota ? { maxActivePerOwner: 1 } : {} }
+      await assert.rejects(createSeries(options, { ...input, rule: { ...rule, count: 1 } }), { code: reason, occurrence: 0 })
+      assert.deepEqual(await counts(), before)
+    })
+  }
+
+  await t.test('cached owner activity expires during creation and replay needs no quota read', async () => {
+    const { ctx, counts } = await setup()
+    const constraints = { maxActivePerOwner: 3 }
+    const reserve = createReserve({ storage: () => ctx.storage, clock, constraints, settings: { holdMs: 1000 } })
+    const api = reserve.forRequest({ scope: ctx.scope, principal: ctx.actor })
+    const hold = await api.holds.create({
+      key: 'hold', plan: visits([{ ...stage, startTime: '2032-01-05T13:00Z' }]),
+    })
+    await assert.rejects(createSeries({ ...ctx, constraints }, input), { code: 'owner_limit', occurrence: 2 })
+    assert.equal((await counts())[0], 1)
+    let now = clock(), reads = 0
+    const options = { ...ctx, constraints, clock: () => now,
+      pool: afterQuery(sql => { if (sql.includes("c.body->>'actor'")) reads++ }),
+      observe(event) { if (event.outcome === 'success') now = hold.expiresAt },
+      onTransaction() { throw Error('diagnostics offline') },
+    }
+    const saved = await createSeries(options, input)
+    assert.deepEqual(await createSeries(options, input), saved)
+    assert.equal((await counts())[0], 4)
+    assert.equal(reads, 1)
   })
 
   await t.test('owner quota and missing provider coverage abort all writes', async () => {
@@ -727,6 +795,43 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.equal((await cancelSeries(options, { ...cancel.command, key: 'cancel' })).occurrences.length, 3)
   })
 
+  await t.test('a service edit during common assignment aborts before creation and permits a retry', async t => {
+    const { options, request, counts } = await delegatedSetup()
+    const command = { ...request, sameAssignee: true }
+    const writer = new Pool({ connectionString: url, max: 1, idleTimeoutMillis: 0 })
+    t.after(() => writer.end())
+    const { rows: [{ pid: waiter }] } = await writer.query('SELECT pg_backend_pid() AS pid')
+    let pending
+    try {
+      await withPostgresTransaction(pool, async ({ client }) => {
+        await client.query(`UPDATE reserve_core.catalog
+          SET body=jsonb_set(body, '{duration}', '90')
+          WHERE scope=$1 AND kind='services' AND ref='other'`, [options.scope])
+        pending = createSeries({ ...options, pool: writer }, command)
+        await waitForLock(client, pending, { waiter, operation: 'common assignment behind service edit' })
+      })
+      await assert.rejects(pending, { code: 'catalog_changed', status: 409 })
+    } finally {
+      await pending?.catch(() => {})
+    }
+    assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    const created = await createSeries(options, command)
+    assert.deepEqual(await createSeries(options, command), created)
+    assert.deepEqual(await counts(), [3, 3, 3, 3, 3, 1])
+    const first = await options.storage.claim(created.occurrences[0].receipt.id)
+    assert.equal(first.lines[0].endTime, '2032-01-05T10:30:00.000Z')
+  })
+
+  await t.test('common assignee selection and creation share one locked owner read', async () => {
+    const { options, request } = await delegatedSetup()
+    let reads = 0
+    const observed = afterQuery(sql => { if (sql.includes("c.body->>'actor'")) reads++ })
+    const saved = await createSeries({ ...options, pool: observed, constraints: { maxActivePerOwner: 3 } },
+      { ...request, sameAssignee: true })
+    assert.equal(saved.occurrences.length, 3)
+    assert.equal(reads, 1)
+  })
+
   await t.test('parallel series select distinct specialists under the team locks', async () => {
     const { options, request, counts } = await delegatedSetup()
     const command = { ...request, sameAssignee: true }
@@ -892,20 +997,24 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('Fetch preview keeps one snapshot across a concurrent checkout', async () => {
     const { ctx, single } = await setup()
-    let committed = false
+    let committed = false, reads = 0
     const observedPool = afterQuery(async sql => {
+      if (sql.includes("c.body->>'actor'")) reads++
       if (!committed && sql.includes('FROM reserve_core.allocations')) {
         await single()
         committed = true
       }
     })
-    const handle = createSeriesHandler({ resolveContext: () => ({ ...ctx, pool: observedPool }) })
+    const handle = createSeriesHandler({ resolveContext: () =>
+      ({ ...ctx, pool: observedPool, constraints: { maxActivePerOwner: 100 } }) })
     const sdk = createSeriesClient({ baseURL: 'https://clinic.test/api',
       fetch: (url, init) => handle(new Request(url, init)) })
-    const preview = { rule, plan: input.plan }
+    const preview = { rule: { ...rule, count: 100 }, plan: input.plan }
     assert.equal((await sdk.preview(preview)).available, true)
     assert.equal(committed, true)
+    assert.equal(reads, 1)
     assert.equal((await sdk.preview(preview)).available, false)
+    assert.equal(reads, 2)
   })
 
   await t.test('SDK and Fetch handler exercise all eight operations against PostgreSQL', async () => {

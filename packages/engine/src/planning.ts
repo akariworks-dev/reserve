@@ -31,6 +31,15 @@ export async function prepare(
   return { options, plan, catalog, lines, from, to }
 }
 
+// A locked catalog can contain resources for other steps or old allocations.
+export function selectedResources(locked: LockedCatalog['resources'], ids: string[]) {
+  return new Map(ids.map(id => {
+    const resource = locked.get(id)
+    requireThat(resource, 'catalog_changed', 409)
+    return [id, resource] as const
+  }))
+}
+
 export async function assess(
   reader: Reader,
   prepared: Awaited<ReturnType<typeof prepare>>,
@@ -41,15 +50,7 @@ export async function assess(
   const { options, plan, catalog, lines, from, to } = prepared
   // Moves also lock the old resources. Only the proposed plan needs occupancy.
   const ids = unique([...lines.map((line) => line.resource), ...(assignment?.ids ?? [])])
-  const resources = locked
-    ? new Map(
-        ids.map((id) => {
-          const resource = locked.get(id)
-          requireThat(resource, 'catalog_changed', 409)
-          return [id, resource] as const
-        }),
-      )
-    : await reader.resources(ids)
+  const resources = locked ? selectedResources(locked, ids) : await reader.resources(ids)
   const data = await loadSnapshot(reader, resources, from, to, options, exclude, { loadWindow: assignment })
   function check(candidate: NormalizedPlan, proposed: typeof lines) {
     const issue = data.evaluate(proposed, catalog, candidate)

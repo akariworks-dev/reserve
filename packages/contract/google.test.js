@@ -44,10 +44,12 @@ test('incomplete Google responses never erase busy intervals and lost access inv
   await refresh(data)
   for (const payload of [
     { ...data, timeMin: timeMax }, { ...data, calendars: {} },
+    { ...data, calendars: { [calendarId]: { busy: [null] } } },
+    { ...data, calendars: { [calendarId]: { busy: [], errors: { some: true } } } },
     { ...data, calendars: { [calendarId]: { busy: [], errors: [{ reason: 'internalError' }] } } },
     { ...data, calendars: { [calendarId]: { busy: [{ start: '2026-02-31T12:00:00Z', end: timeMax }] } } },
   ]) {
-    await assert.rejects(refresh(payload), { code: 'calendar_unavailable' })
+    await assert.rejects(refresh(payload), { code: 'calendar_unavailable', status: 503 })
     assert.equal(store.read(binding).intervals.length, 1)
   }
   assert.equal(await refresh({ ...data, calendars: { [calendarId]: { errors: [{ reason: 'notFound' }] } } }), false)

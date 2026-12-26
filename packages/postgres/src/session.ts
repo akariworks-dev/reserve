@@ -1,11 +1,12 @@
-import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import type { QueryResultRow } from 'pg'
+import type { PostgresScope } from './index.js'
 import { ReservationError } from '@akariworks/reserve/storage'
 
 export type Query = ReturnType<typeof scoped>
 export type Body<T> = { body: T }
 export type Pending = Set<Promise<unknown>>
 
-export function scoped(db: Pool | PoolClient, scope: string) {
+export function scoped(db: Pick<PostgresScope, 'query'>, scope: string) {
   if (typeof scope !== 'string' || !scope.length || scope.length > 128) throw new TypeError('Invalid scope')
   return async <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
     return db.query<Row>(sql, [scope, ...args])

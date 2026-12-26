@@ -1,5 +1,6 @@
 import type { SeriesRule, SeriesSlot } from '@akariworks/reserve-contracts/series'
-import { ReservationError } from '@akariworks/reserve-contracts'
+import { validateSeriesRuleFields } from '@akariworks/reserve-contracts/series'
+import { requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
   addDaysToDayKey, isValidDayKey, isValidTimezone,
 } from '@akariworks/reserve/series-support'
@@ -46,8 +47,22 @@ export function localStartResolver(timeZone: string, time: string, fold: SeriesR
   }
 }
 
+// Keep replay intent independent of the installed time zone database.
+export function normalizeRule(rule: SeriesRule): Required<SeriesRule> {
+  validateSeriesRuleFields(rule)
+  const { interval = 1, fold = 'earlier', exclude = [] } = rule
+  requireThat(Array.isArray(exclude) && exclude.length < 100, 'invalid_exclusions')
+  const dates = [...exclude]
+  requireThat(dates.every(day => typeof day === 'string'), 'invalid_exclusions')
+  return { ...rule, interval, fold, exclude: dates.sort() }
+}
+
 export function previewSeries(rule: SeriesRule): SeriesSlot[] {
-  const { first, time, timeZone, frequency, count, interval = 1, fold = 'earlier', exclude = [] } = rule
+  return expandSeries(normalizeRule(rule))
+}
+
+export function expandSeries(rule: Required<SeriesRule>): SeriesSlot[] {
+  const { first, time, timeZone, frequency, count, interval, fold, exclude } = rule
   requireRule(typeof first === 'string' && isValidDayKey(first) && first >= '0100-01-01', 'first')
   requireRule(validTime(time), 'time')
   requireRule(typeof timeZone === 'string' && !/^[+-]/.test(timeZone) && isValidTimezone(timeZone), 'timeZone')
@@ -57,7 +72,7 @@ export function previewSeries(rule: SeriesRule): SeriesSlot[] {
   requireRule(Number.isInteger(interval) && interval > 0, 'interval')
   const days = interval * (frequency === 'weekly' ? 7 : 1)
   requireRule(days <= 365 && days * (count - 1) <= 365, 'interval')
-  requireRule(Array.isArray(exclude) && exclude.length < count, 'exclude')
+  requireRule(exclude.length < count, 'exclude')
   const skipped = new Set(exclude)
   requireRule(skipped.size === exclude.length, 'duplicate exclusion')
 

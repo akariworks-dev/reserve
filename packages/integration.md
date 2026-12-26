@@ -40,7 +40,7 @@ from the package root. To preview changes to a stored series, keep using
 
 ### Native time handling on the 2.0 development branch
 
-The engine and recurrence use native Temporal on Node 26.13.1 or later.
+The engine, recurrence and waitlist use native Temporal on Node 26.13.1 or later.
 This requirement applies to the development branch. The released 1.10.0
 packages retain their existing runtime support. SDK and contracts still
 exchange ISO strings. Journal timestamps retain three fractional digits.
@@ -98,7 +98,7 @@ The following table covers common migrations.
 | `@akariworks/reserve/extensions` | `bookingWindowPolicy`, `definePlugin`, `PermanentDeliveryError`, `ConfigurationError` | `ReservePlugin`, `RuleSet`, `Constraints`, `PolicySet`, `BookingPolicy`, `TransitionPolicy`, `EventConsumer` |
 | `@akariworks/reserve/storage` | `effectiveStatus` | `Storage`, `Transaction`, `Claim`, `Catalog`, `Allocation`, `Service` |
 | `@akariworks/reserve-contracts` | `operations`, `normalizePlan`, `instant` | `BookingPlan`, `BookingStep`, `Receipt`, `Engine` |
-| `@akariworks/reserve/worker` | `createEventDispatcher`, `createReserveMetrics` | `ReserveOutbox`, `DrainOptions`, `OutboxHealth`, `OutboxReport`, `QueryWork` |
+| `@akariworks/reserve/worker` | `createEventDispatcher`, `createReserveMetrics`, `createTransactionMetrics`, `isPermanentDeliveryError` | `ReserveOutbox`, `DrainOptions`, `OutboxHealth`, `OutboxReport`, `QueryWork` |
 
 All slash subpaths ship in the engine package. Applications importing
 wire contracts directly should declare `@akariworks/reserve-contracts`
@@ -1121,6 +1121,9 @@ buffers. Absence, partial coverage, future observations and stale data give
 `calendar_unavailable` (503). Both the source and definition age limits apply. An empty
 `intervals` array with valid coverage represents known availability. Release and cancellation
 can run with no providers. Final time checks use the clock after reading occupancy and quota data.
+If the clock moved backwards during these reads, the engine repeats them once because
+the database may have filtered out a hold that is still active. A second backwards
+step during the retry fails the operation with `invalid_clock`.
 
 The hold's exclusive `expiresAt` uses the earliest of its TTL, first ineligible service start
 and known policy cutoffs. With 60 minutes' notice for 09:00 the last eligible instant is
@@ -1144,6 +1147,9 @@ Unknown window fields fail at startup, including misspelled keys from object spr
 The window is disabled unless registered. It applies to every allocation
 start, with inclusive minimum and maximum elapsed minutes. A hold expires
 at the first ineligible millisecond or an earlier engine deadline.
+Search and planning use the built-in minimum notice to skip earlier candidates.
+An explicit later `notBefore` takes precedence. Wrapping the rule in a custom
+callback keeps the policy check but disables this optimization.
 
 ```ts
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
@@ -1558,8 +1564,9 @@ const reserve = createReserve({ storage, outbox: ['crm'], observe })
 
 | Instrument | Type | Labels |
 | --- | --- | --- |
-| `reserve.operations` | Counter | operation, outcome |
-| `reserve.duration` | Histogram in ms | operation, outcome |
+| `reserve.operations` | Counter | operation, outcome, joined |
+| `reserve.duration` | Histogram in ms | operation, outcome, joined |
+| `reserve.transactions` | Counter | status |
 | `reserve.conflicts` | Counter | operation, reason |
 | `reserve.query.candidates` | Count histogram | operation, stop |
 | `reserve.query.evaluations` | Count histogram | operation, stop |
@@ -1568,6 +1575,25 @@ const reserve = createReserve({ storage, outbox: ['crm'], observe })
 | `reserve.planner.units` | Count histogram | operation, stop |
 | `reserve.outbox.attempts` | Counter | outcome |
 | `reserve.outbox.duration` | Histogram in ms | outcome |
+
+The optional transaction counter belongs to the adapter that owns the transaction.
+
+```ts
+import { createTransactionMetrics } from '@akariworks/reserve/worker'
+import { createPostgresStorage } from '@akariworks/reserve-postgres'
+
+const onTransaction = createTransactionMetrics(metrics.getMeter('reservations'))
+const store = createPostgresStorage(pool, { scope, onTransaction })
+```
+
+Pass the same callback in the native series context, the waitlist options or
+Payload's `onTransaction` option. For a manually managed checkout, pass it as
+the third argument to `withPostgresScope` or `withPostgresTransaction`.
+PostgreSQL reports `committed`, `rolled_back`, `not_started` or `unknown`.
+Payload reports `commit_returned`, `not_started` or `unknown` when it owns
+the transaction. The counter ignores `returned` and `failed` from host-owned
+callbacks. Count confirmed business changes from durable events, deduplicated
+by event ID. A committed checkout may cover a replay, a read or many visits.
 
 For booking contention, filter conflicts to `operation=bookings.create` and
 `reason=slot_taken`. Compare with attempts for that operation excluding replays.

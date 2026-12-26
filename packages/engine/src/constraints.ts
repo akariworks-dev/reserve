@@ -1,14 +1,12 @@
-import { configurationFields, configurationId, setting } from './configuration.js'
+import * as rules from './domain/configurationRules.js'
+import { configurationFields, setting } from './configuration.js'
 import type { Settings } from './types.js'
 import type { Constraints, ReservePlugin } from './extensions.js'
 
 // Combine restrictions before binding storage. Only the engine acquires locks and reads facts.
-const settingsFields = [
-  'slotStepMinutes', 'pendingUntil', 'rescheduleStatus', 'holdMs', 'pendingMs', 'maxFlexibleDuration',
-] as const
-const constraintFields = [
-  'maxActivePerOwner', 'cancellationNoticeMinutes', 'rescheduleNoticeMinutes', 'requiredCalendars',
-] as const
+const settingsFields = Object.keys(rules.settings) as (keyof Settings)[]
+const constraintFields = Object.keys(rules.constraints) as (keyof Constraints)[]
+const calendarFields = Object.keys(rules.calendar) as (keyof typeof rules.calendar)[]
 const obsolete = ['rules', 'bookingPolicies', 'transitionPolicies', ...settingsFields, ...constraintFields]
 const hostOnly = [
   ...obsolete, 'settings', 'constraints', 'plugins', 'definitions', 'outbox', 'delivery',
@@ -31,25 +29,14 @@ function compileSettings(settings: Settings) {
     pendingMs,
     maxFlexibleDuration = 1440,
   } = settings
-  setting(
-    slotStepMinutes === undefined ||
-      (Number.isSafeInteger(slotStepMinutes) && slotStepMinutes > 0 && slotStepMinutes <= 1440),
-    'settings.slotStepMinutes',
-    'invalid_slot_step',
-  )
-  setting(['start', 'end'].includes(pendingUntil), 'settings.pendingUntil')
-  setting(['preserve', 'pending'].includes(rescheduleStatus), 'settings.rescheduleStatus')
-  setting(
-    pendingMs === undefined || (Number.isSafeInteger(pendingMs) && pendingMs > 0),
-    'settings.pendingMs',
-  )
-  setting(Number.isSafeInteger(holdMs) && holdMs > 0, 'settings.holdMs')
-  setting(
-    Number.isSafeInteger(maxFlexibleDuration) &&
-      maxFlexibleDuration > 0 &&
-      maxFlexibleDuration <= 1440,
-    'settings.maxFlexibleDuration',
-  )
+  const check = rules.settings
+  setting(slotStepMinutes === undefined || check.slotStepMinutes(slotStepMinutes),
+    'settings.slotStepMinutes', 'invalid_slot_step')
+  setting(check.pendingUntil(pendingUntil), 'settings.pendingUntil')
+  setting(check.rescheduleStatus(rescheduleStatus), 'settings.rescheduleStatus')
+  setting(pendingMs === undefined || check.pendingMs(pendingMs), 'settings.pendingMs')
+  setting(check.holdMs(holdMs), 'settings.holdMs')
+  setting(check.maxFlexibleDuration(maxFlexibleDuration), 'settings.maxFlexibleDuration')
 
   return { slotStepMinutes, pendingUntil, rescheduleStatus, holdMs, pendingMs, maxFlexibleDuration }
 }
@@ -72,41 +59,39 @@ export function compileConstraints(
       rescheduleNoticeMinutes = 0,
       requiredCalendars = [],
     } = entry
+    const check = rules.constraints
     if (maxActivePerOwner !== undefined) {
       setting(
-        Number.isSafeInteger(maxActivePerOwner) && maxActivePerOwner > 0,
+        check.maxActivePerOwner(maxActivePerOwner),
         path + '.maxActivePerOwner',
         'invalid_owner_limit',
       )
       limit = Math.min(limit ?? Infinity, maxActivePerOwner)
     }
     setting(
-      Number.isSafeInteger(cancellationNoticeMinutes) && cancellationNoticeMinutes >= 0,
+      check.cancellationNoticeMinutes(cancellationNoticeMinutes),
       path + '.cancellationNoticeMinutes',
       'invalid_notice',
     )
     setting(
-      Number.isSafeInteger(rescheduleNoticeMinutes) && rescheduleNoticeMinutes >= 0,
+      check.rescheduleNoticeMinutes(rescheduleNoticeMinutes),
       path + '.rescheduleNoticeMinutes',
       'invalid_notice',
     )
     cancel = Math.max(cancel, cancellationNoticeMinutes)
     move = Math.max(move, rescheduleNoticeMinutes)
     setting(
-      Array.isArray(requiredCalendars),
+      check.requiredCalendars(requiredCalendars),
       path + '.requiredCalendars',
       'invalid_calendar_requirement',
     )
     for (const [index, item] of requiredCalendars.entries()) {
       const at = path + '.requiredCalendars[' + index + ']'
-      configurationFields(item, at, ['code', 'maxAgeMs'])
-      const code = configurationId(item.code, at + '.code')
+      configurationFields(item, at, calendarFields)
+      const code = item.code
+      setting(rules.calendar.code(code), at + '.code')
       const age = item.maxAgeMs
-      setting(
-        typeof age === 'number' && Number.isSafeInteger(age) && age >= 0,
-        at + '.maxAgeMs',
-        'invalid_calendar_requirement',
-      )
+      setting(rules.calendar.maxAgeMs(age), at + '.maxAgeMs', 'invalid_calendar_requirement')
       calendars.set(code, Math.min(calendars.get(code) ?? Infinity, age))
     }
   }

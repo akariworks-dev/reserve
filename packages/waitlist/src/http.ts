@@ -2,6 +2,8 @@ import type { OwnerQueue } from './options.js'
 import type { WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
 import { fields, id, ReservationError } from '@akariworks/reserve-contracts'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
+import { entryChange } from './inputs.js'
+import { preference } from './preference.js'
 
 function json(body: unknown, status: number, headers?: Record<string, string>) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
@@ -21,7 +23,12 @@ export async function respond(request: Pick<Request, 'headers' | 'json'>,
       fields(input, ['entryId'])
       return json(await owner.get(id(input.entryId)), route.success)
     }
-    return json(await owner[route.name](input), route.success)
+    if (route.name === 'join') {
+      preference(input)
+      id(input.key)
+      return json(await owner.join(input), route.success)
+    }
+    return json(await owner[route.name](entryChange(input)), route.success)
   } catch (error) {
     if (joined) throw error
     if (error instanceof ReservationError) return json({ error: error.code }, error.status)

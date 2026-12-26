@@ -1,11 +1,11 @@
 import { bearer, discard, readJSON, valid, retry } from './http.js'
+import { graph } from './responses.js'
 import type { Binding, CalendarSource } from './index.js'
 
 // Graph returns dateTimeTimeZone with up to seven fractional digits.
 // Round outwards so a partial millisecond never opens a false gap.
-function utc(value: { dateTime?: unknown; timeZone?: unknown }, end: boolean) {
-  valid(value?.timeZone === 'UTC' && typeof value.dateTime === 'string')
-  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,7}))?Z?$/.exec(value.dateTime)
+function utc(dateTime: string, end: boolean) {
+  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,7}))?Z?$/.exec(dateTime)
   valid(match)
   const fraction = match[2] ?? ''
   const iso = match[1] + '.' + fraction.padEnd(3, '0').slice(0, 3) + 'Z'
@@ -45,17 +45,15 @@ export function microsoftSchedule(options: {
     if (response.status === 429 || response.status >= 500) return retry(response)
     if ([401, 403, 404].includes(response.status)) return { revoked: true }
     valid(response.status === 200)
-    const body = await readJSON(response)
-    valid(body && !body.error && !body['@odata.nextLink'] && Array.isArray(body.value) && body.value.length === 1)
+    const body: unknown = await readJSON(response)
+    valid(graph(body) && !body.error && !body['@odata.nextLink'])
     const schedule = body.value[0]
-    valid(typeof schedule?.scheduleId === 'string' && schedule.scheduleId.toLowerCase() === mailbox.toLowerCase())
-    valid(!schedule.error && Array.isArray(schedule.scheduleItems))
+    valid(!schedule.error && schedule.scheduleId.toLowerCase() === mailbox.toLowerCase())
     const busy = []
     for (const item of schedule.scheduleItems) {
-      if (item?.status === 'free') continue
-      valid(['busy', 'tentative', 'oof', 'workingElsewhere'].includes(item?.status))
-      const start = utc(item.start, false)
-      const end = utc(item.end, true)
+      if (item.status === 'free') continue
+      const start = utc(item.start.dateTime, false)
+      const end = utc(item.end.dateTime, true)
       valid(start < end)
       busy.push({ start, end })
     }

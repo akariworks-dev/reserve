@@ -12,6 +12,32 @@ const context = (seed = catalog()) => ({ storage: memoryStorage(seed), clock, ac
 const reasons = result => result.occurrences.map(row => row.reason ?? 'ok')
 const next = { ...stage, resource: 'staff1', startTime: '2032-01-06T09:00:00Z' }
 
+test('native series preview and creation reject the same unknown rule field', async () => {
+  const ctx = { ...context(), scope: 'series', transaction: () => assert.fail('unexpected journal access') }
+  const input = { plan, rule: { ...rule, exlude: [rule.first] } }
+  await assert.rejects(previewAvailability(context(), input), { code: 'unknown_field' })
+  await assert.rejects(executeSeries(ctx, 'create', { ...input, key: 'buy' }), { code: 'unknown_field' })
+})
+
+test('earlier proposals expire at the confirmation deadline and release quota', async () => {
+  for (const delay of [999, 1000]) {
+    const ctx = context()
+    let now = clock(), reads = 0
+    const busy = ctx.storage.busy
+    ctx.storage.busy = (...args) => {
+      if (++reads === 2) now += delay
+      return busy(...args)
+    }
+    const result = await previewAvailability({ ...ctx, clock: () => now,
+      settings: { pendingMs: 1000 }, constraints: { maxActivePerOwner: 1 } },
+    { plan, rule: { ...rule, exclude: ['2032-01-06'] } })
+    assert.deepEqual(reasons(result), delay === 999 ? ['ok', 'owner_limit'] : ['pending_expired', 'ok'])
+    assert.equal(result.occurrences[0].index, 0)
+    assert.equal('plan' in result.occurrences[0], delay === 999)
+    assert.equal(ctx.storage.inspect().claims.size, 0)
+  }
+})
+
 test('a series cannot commit bookings independently of its journal', async () => {
   const store = memoryStorage(catalog())
   const ctx = { scope: 'series', actor: 'owner', clock,
@@ -29,12 +55,29 @@ test('a series cannot commit bookings independently of its journal', async () =>
 test('native series commands reject fields from other operations before storage access', async () => {
   const ctx = { scope: 'series', actor: 'owner', clock, transaction: () => assert.fail('unexpected storage access') }
   for (const [name, input] of [
+    ['preview', { key: 'client', rule, plan }], ['get', { fromIndex: 1 }], ['previewCancellation', { shift: {} }],
     ['changeOccurrence', { shift: {} }], ['previewMove', { key: 'client' }],
     ['cancel', { shift: {} }], ['reschedule', { action: 'cancel' }],
   ]) {
     await assert.rejects(executeSeries(ctx, name, input), { code: 'unknown_field', status: 400 })
   }
   await assert.rejects(executeSeries(ctx, 'create', { key: '', rule: { owner: 'other' } }), { code: 'invalid_input' })
+})
+
+test('invalid series IDs and impossible preview ranges never open a transaction', async () => {
+  const ctx = { scope: 'series', actor: 'owner', clock, transaction: () => assert.fail('unexpected transaction') }
+  const input = { seriesId: 'bad' }
+  const shift = { time: '12:00' }
+  for (const [name, request] of [
+    ['get', input], ['previewMove', { ...input, shift }], ['previewCancellation', input],
+    ['cancel', { ...input, key: 'cancel', revision: 1, targets: [] }],
+  ]) await assert.rejects(executeSeries(ctx, name, request), { code: 'invalid_series_id', status: 400 })
+  for (const fromIndex of [-1, 0.5, 100, null]) {
+    const range = { seriesId: crypto.randomUUID(), fromIndex }
+    const error = { code: 'invalid_index', status: 400 }
+    await assert.rejects(executeSeries(ctx, 'previewCancellation', range), error)
+    await assert.rejects(executeSeries(ctx, 'previewMove', { ...range, shift }), error)
+  }
 })
 
 test('a different worker shares the booked pool, preview never writes or mutates the template', async () => {
@@ -122,6 +165,57 @@ function assignmentContext(assignment) {
   }] }] }
 }
 
+test('a common assignee preview keeps the deadline reason and original occurrence index', async () => {
+  const ctx = assignmentContext('least-loaded')
+  ctx.definitions[0].steps[0].resources.anyOf = ['staff0']
+  let now = clock()
+  const busy = ctx.storage.busy
+  ctx.storage.busy = (ids, from, ...args) => {
+    if (from >= Date.parse('2032-01-07T09:00Z')) now = clock() + 1000
+    return busy(ids, from, ...args)
+  }
+  const input = { ...delegated, rule: { ...rule, exclude: [rule.first] }, sameAssignee: true }
+  const result = await previewAvailability({ ...ctx, settings: { pendingMs: 1000 }, clock: () => now }, input)
+  assert.equal(result.available, false)
+  assert.equal(result.reason, 'pending_expired')
+  assert.equal(result.occurrences[0].index, 1)
+  assert.equal(result.occurrences[0].reason, 'pending_expired')
+})
+
+test('common assignment rejects a changed duration under lock before writing the first visit', async () => {
+  for (const returnCatalog of [true, false]) {
+    const { storage, ...settings } = assignmentContext('least-loaded')
+    let locked = false, writes = 0
+    const context = {
+      ...settings, scope: 'series',
+      transaction: (_, run) => storage.transaction(tx => {
+        const writer = {
+          ...tx,
+          async services(ids) {
+            const rows = await tx.services(ids)
+            if (locked) rows.set('visit', { ...rows.get('visit'), duration: 90 })
+            return rows
+          },
+          async lock(ids, services) {
+            locked = true
+            if (returnCatalog) return { resources: await tx.resources(ids), services: await writer.services(services) }
+          },
+          async save(claim) { writes++; await tx.save(claim) },
+        }
+        return run({
+          store: { ...writer, joined: true, transaction: work => work(writer) },
+          creation: async () => undefined,
+          saveCreation: async () => {},
+        })
+      }),
+    }
+    await assert.rejects(executeSeries(context, 'create', { ...delegated, sameAssignee: true, key: 'drift' }),
+      { code: 'catalog_changed', status: 409 })
+    assert.equal(writes, 0)
+    assert.equal(storage.inspect().claims.size, 0)
+  }
+})
+
 test('same-assignee creation supports adapters that lock without returning catalog rows', async () => {
   const { storage, ...settings } = assignmentContext('least-loaded')
   let reads = 0
@@ -204,6 +298,32 @@ test('delegated series require the trusted versioned step and reject invalid mod
   }), { code: 'definition_changed' })
 })
 
+test('common selection reloads quota and occupancy if the clock moves behind the cached read', async () => {
+  for (const limit of [false, true]) {
+    const ctx = assignmentContext('least-loaded')
+    const expiry = clock() + 1000
+    let now = expiry
+    const start = Date.parse(stage.startTime)
+    const end = start + 3600000
+    ctx.storage.ownerActivity = async (actor, readAt) => readAt >= expiry ? [] : [{
+      id: 'existing', status: 'held', expiresAt: expiry, lines: [{ endTime: new Date(end).toISOString() }],
+    }]
+    ctx.storage.busy = async (ids, from, to, readAt) => {
+      // The first worker fails on day two. The next one must recheck day one.
+      if (limit || from === start) now = expiry - 1
+      if (limit) return []
+      if (from === start + 86400000) return [{ resource: 'staff0', blockedStart: from, blockedEnd: to, units: 1 }]
+      return from <= start && readAt < expiry
+        ? [{ resource: 'staff1', blockedStart: start, blockedEnd: end, expiresAt: expiry, units: 1 }] : []
+    }
+    const result = await previewAvailability({ ...ctx, clock: () => now,
+      constraints: limit ? { maxActivePerOwner: 1 } : {} },
+    { ...delegated, rule: { ...rule, count: limit ? 1 : 2 }, sameAssignee: true })
+    assert.equal(result.available, false)
+    assert.equal(result.reason, limit ? 'owner_limit' : 'no_common_assignee')
+  }
+})
+
 test('common selection shares catalog and occupancy reads across candidates', async () => {
   const ctx = assignmentContext('least-loaded')
   const api = createReservationEngine({ storage: ctx.storage, actor: 'other', clock })
@@ -245,6 +365,13 @@ function advanceDuringRead(ctx, first, finish) {
   }
   return { ...ctx, clock: () => now }
 }
+
+test('a confirmation deadline at the exact start cannot be renewed by retrying preview', async () => {
+  const first = Date.parse(stage.startTime)
+  const ctx = advanceDuringRead(context(), first, first)
+  const result = await previewAvailability({ ...ctx, settings: { pendingUntil: 'end', pendingMs: 1 } }, { plan, rule })
+  assert.deepEqual(reasons(result), ['pending_expired', 'ok', 'ok'])
+})
 
 test('a late read drops elapsed proposals before counting quota or multi-step occupancy', async () => {
   const first = Date.parse(stage.startTime)
@@ -315,6 +442,24 @@ test('one preview reuses catalog reads while each occurrence checks live occupan
   const fresh = await previewAvailability(ctx, { rule, plan })
   assert.deepEqual(reasons(fresh), Array(3).fill('resource_unavailable'))
   assert.deepEqual(reads, { services: 2, resources: 2, busy: 103 })
+})
+
+test('preview reads only bookings at or after the requested original index', async () => {
+  const seriesId = crypto.randomUUID()
+  const reads = []
+  const occurrences = [0, 2].map(index => ({ index, receipt: { id: 'b' + index, revision: 1 } }))
+  const ctx = { scope: 'series', actor: 'owner', clock, transaction: (_, run) => run({
+    load: () => ({ intent: { rule }, revision: 1, baseline: new Map(), receipt: { seriesId, occurrences } }),
+    store: { claim: id => {
+      reads.push(id)
+      return { id, actor: 'owner', revision: 1, status: 'confirmed', expiresAt: null, plan }
+    } },
+  }) }
+  const cancel = fromIndex => executeSeries(ctx, 'previewCancellation', { seriesId, fromIndex })
+  await assert.rejects(cancel(3), { code: 'invalid_index' })
+  assert.deepEqual(reads, [])
+  assert.deepEqual((await cancel(2)).command.targets, [{ index: 2, revision: 1 }])
+  assert.deepEqual(reads, ['b2'])
 })
 
 test('batch edits use the earliest step and reject an unreadable stored start', async () => {

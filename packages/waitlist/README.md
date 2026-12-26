@@ -85,6 +85,19 @@ error. Start the next scheduled scan from the beginning after finishing
 pagination. Direct `match` calls still wait for the queue head so concurrent
 calls can fill multiple places. Payload retains its own serialization rules.
 
+The native poller pages through distinct queue keys using the existing
+`waiting_order` index. It skips the remaining members of each queue and
+rechecks the current head inside the offer transaction. This helps long
+queues at the cost of extra index lookups for short queues. Native expiry
+writes a batch of overdue entries and their events together. A failed
+event insert rolls back the batch.
+
+A poll has no caller-supplied key and creates no waitlist command receipts.
+Each offer still writes its entry, hold and outbox event in one transaction.
+Use `match` with a stable key when the caller needs to recover the exact
+receipt. Custom journals must return the stored queue key from `page` and
+serialize head selection in `next` or the surrounding transaction.
+
 A missing calendar or policy rejection leaves the first waiting entry in place. Other plans can proceed. Review persistent errors because they can block that queue. A scan expires up to the page limit of overdue offers and waiting entries whose first visit has started. The engine stops counting expired holds even before cleanup.
 
 ```js

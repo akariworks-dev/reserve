@@ -1,22 +1,23 @@
-import { ValidationError, type Payload } from 'payload'
+import { ValidationError } from 'payload'
 import { randomUUID } from 'node:crypto'
 import { ReservationError } from '@akariworks/reserve'
 import type { Catalog, Transaction } from '@akariworks/reserve/storage'
-import { identity, type Doc, type Layout, type LocalRows, type Request, type TransactionID } from './local.js'
-import { session } from './request.js'
-import { collectionTable, drizzle } from './sql.js'
+import { identity, type Doc, type Layout, type LocalRows } from './local.js'
+import { collectionTable, drizzle, standard } from './sql.js'
 
 type CatalogDoc<K extends keyof Catalog> = Doc<Catalog[K][number]> & { ref: string; layout: Layout }
 
 // Read the actual locked version on the request connection. A preceding
 // Local API lookup could go stale while waiting for a concurrent editor.
-async function lockCatalogRows<K extends keyof Catalog>(payload: Payload, req: Request, expected: TransactionID,
-  slug: string, scope: string, layout: Layout, ids: string[], exclusive: boolean, readBody: boolean) {
+async function lockCatalogRows<K extends keyof Catalog>(
+  { payload, session, scope, layout, names }: LocalRows, kind: K, ids: string[], exclusive: boolean, readBody: boolean,
+) {
   const db = payload.db
+  const slug = names[kind]
   const table = collectionTable(db, slug)
   if (!table) throw new ReservationError('catalog_lock_unavailable', 503)
   const { and, eq, inArray } = await drizzle(db)
-  const tx = await session(payload, req, expected)
+  const tx = await session.db()
   const where = and(eq(table.scope, scope), inArray(table.ref, ids))
   const columns = { ref: table.ref, layout: table.layout, ...(readBody && { body: table.body }) }
   // PostgreSQL writers use the same primary-key order as catalog edits.
@@ -28,7 +29,7 @@ async function lockCatalogRows<K extends keyof Catalog>(payload: Payload, req: R
   const locked = new Map<string, Catalog[K][number]>(rows.map(row => [row.ref, row.body]))
   if (ids.some(id => !locked.has(id))) throw new ReservationError('unknown_resource_or_service', 404)
   if (rows.length !== ids.length) throw new ReservationError('catalog_changed', 409)
-  return locked
+  return readBody ? locked : undefined
 }
 
 type CatalogStorage = Pick<Transaction,
@@ -36,7 +37,7 @@ type CatalogStorage = Pick<Transaction,
 >
 
 export function catalogStorage(rows: LocalRows): CatalogStorage {
-  const { payload, req, expected, scope, layout, names, read, find, one, update, create } = rows
+  const { payload, scope, layout, names, read, find, one, update, create } = rows
   async function catalog<K extends keyof Catalog>(kind: K, ids: string[]) {
     const direct = await read(kind)
     const docs = direct
@@ -52,11 +53,17 @@ export function catalogStorage(rows: LocalRows): CatalogStorage {
     async lock(resources, services, editing = false) {
       // Always acquire resources before services, on the same connection.
       const readBody = !editing && resources.length > 0 && services.length > 0
-      const staff = resources.length ? await lockCatalogRows<'resources'>(payload, req, expected,
-        names.resources, scope, layout, resources, true, readBody) : undefined
-      const offers = services.length ? await lockCatalogRows<'services'>(payload, req, expected,
-        names.services, scope, layout, services, editing, readBody) : undefined
-      if (readBody && staff && offers) return { resources: staff, services: offers }
+      const direct = (kind: keyof Catalog) => standard(payload.collections[names[kind]].config, kind)
+      const readStaff = readBody && direct('resources')
+      const readServices = readBody && direct('services')
+      const staff = resources.length ? await lockCatalogRows(rows, 'resources', resources, true, readStaff) : undefined
+      const offers = services.length ? await lockCatalogRows(rows, 'services', services, editing, readServices) : undefined
+      // SQL locks protect the stored rows. Resolve customized documents through
+      // Payload after both locks, using the same read path as availability.
+      if (readBody) return {
+        resources: staff && direct('resources') ? staff : await catalog('resources', resources),
+        services: offers && direct('services') ? offers : await catalog('services', services),
+      }
     },
     async replaceSchedules(resourceId, schedules, revision) {
       const row = await one<CatalogDoc<'resources'>>(names.resources, identity(scope, resourceId))

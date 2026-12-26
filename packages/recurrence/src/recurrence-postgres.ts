@@ -26,10 +26,10 @@ export async function installSeries(pool: Pool): Promise<void> {
     )`)
 }
 
-function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
+function postgres({ pool, scope, actor, onTransaction }: SeriesContext): SeriesTransaction {
   return (readOnly, work) => withPostgresScope(pool, async client => {
     if (readOnly) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-    const batch = postgresBatch(client, scope)
+    const batch = postgresBatch(client, scope, readOnly)
     const { store } = batch
     return work({
       store,
@@ -90,7 +90,7 @@ function postgres({ pool, scope, actor }: SeriesContext): SeriesTransaction {
       },
       busy: batch.busy,
     })
-  }).then(requirePostgresCommit)
+  }, onTransaction).then(requirePostgresCommit)
 }
 
 export function postgresContext(options: SeriesContext): SeriesContext & { transaction: SeriesTransaction } {
