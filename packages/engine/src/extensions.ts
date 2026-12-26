@@ -10,6 +10,15 @@ export function bookingWindowPolicy(options: Parameters<typeof windowPolicy>[0])
 export { ConfigurationError } from './configuration.js'
 export { PermanentDeliveryError } from './retry.js'
 
+// A final HTTP status settles delivery even if stream cancellation stalls or fails.
+export async function discardResponseBody(response: Response) {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // Cleanup cannot change the receiver's HTTP status.
+  }
+}
+
 export type CalendarRequirement = Readonly<{ code: string; maxAgeMs: number }>
 export type Constraints = {
   maxActivePerOwner?: number

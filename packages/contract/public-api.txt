@@ -183,6 +183,7 @@ export declare function definitions(input?: readonly BookingDefinition[]): {
         resourceIds: string[];
     }[];
 };
+export declare function discardResponseBody(response: Response): Promise<void>;
 export declare function earliestStart(rows: readonly {
     startTime: string;
 }[], epoch?: (s: string) => number): number;
@@ -1825,8 +1826,8 @@ JS CatalogCapacityError:function capacityConflicts:function createAdmin:function
 TS Admin CapacityConflict CatalogCapacityError CatalogIssue HistoricalClaim capacityConflicts createAdmin importClaims validateCatalog validateSchedules
 
 @akariworks/reserve/extensions
-JS ConfigurationError:function PermanentDeliveryError:function bookingWindowPolicy:function definePlugin:function
-TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicySet PolicyStep ReservationEvent ReservePlugin RuleSet Transition TransitionContext TransitionPolicy bookingWindowPolicy definePlugin
+JS ConfigurationError:function PermanentDeliveryError:function bookingWindowPolicy:function definePlugin:function discardResponseBody:function
+TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicySet PolicyStep ReservationEvent ReservePlugin RuleSet Transition TransitionContext TransitionPolicy bookingWindowPolicy definePlugin discardResponseBody
 
 @akariworks/reserve/series-support
 JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function createSeriesPlanner:function decisionTime:function definitions:function earliestStart:function firstBookableMs:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function

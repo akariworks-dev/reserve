@@ -10,9 +10,8 @@ import type {
   Transaction,
 } from './types.js'
 import { registerConsumers, type Handlers } from './plugins.js'
-import { configurationFields } from './configuration.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
-import { retryPolicy, isPermanentDeliveryError } from './retry.js'
+import { deliveryPolicy, isPermanentDeliveryError, type DeliveryFailure } from './retry.js'
 import { observeDelivery } from './observability.js'
 import { acknowledge, deliveryKey, independentStorage } from './outbox.js'
 
@@ -60,33 +59,18 @@ export function createEventDispatcher(consumers: readonly EventConsumer[], worke
   }
 }
 
-function deliverySettings({ delivery = {}, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>) {
-  configurationFields(delivery, 'delivery', [
-    'leaseMs',
-    'retryMs',
-    'maxRetryMs',
-    'maxAttempts',
-    'jitter',
-  ])
-  const { leaseMs = 30000, retryMs = 0 } = delivery
-  requireThat(
-    Number.isSafeInteger(leaseMs) && leaseMs > 0 && Number.isSafeInteger(retryMs) && retryMs >= 0,
-    'invalid_delivery',
-  )
-  const retry = retryPolicy(delivery)
-  return { clock, observe, retry, leaseMs, retryMs }
-}
-
-export function compileDelivery(handlers: Handlers, options: Omit<WorkerOptions, 'storage'>) {
-  const settings = deliverySettings(options)
+export function compileDelivery(handlers: Handlers, { delivery, clock = Date.now, observe }: Omit<WorkerOptions, 'storage'>) {
+  const policy = deliveryPolicy(delivery)
   if (handlers.size === 0) return
-  return (open: WorkerOptions['storage']) => createDeliveryWorker(open, handlers, settings)
+  return (open: WorkerOptions['storage']) => createDeliveryWorker(open, handlers, policy, clock, observe)
 }
 
 function createDeliveryWorker(
   open: WorkerOptions['storage'],
   handlers: Handlers,
-  { clock, observe, retry, leaseMs, retryMs }: ReturnType<typeof deliverySettings>,
+  { leaseMs, retry }: ReturnType<typeof deliveryPolicy>,
+  clock: () => number,
+  observe: WorkerOptions['observe'],
 ) {
   const time = () => clockTime(clock())
   const attempt = observeDelivery(observe, send)
@@ -140,20 +124,14 @@ function createDeliveryWorker(
       return row
     })
     if (!event) return false
-    async function finish(success: boolean, permanent = false) {
+    async function finish(outcome: 'delivered' | DeliveryFailure) {
       await store.transaction(async (tx: DeliveryWriter) => {
         await tx.lockKey('delivery', key)
         const state = await tx.delivery(key)
         requireThat(state?.status === 'leased' && state.token === token, 'delivery_lease_lost', 409)
-        const { job } = state
-        if (success) return acknowledge(tx, scope, key, time(), job)
-        if (job && !signal?.aborted) return tx.setDelivery(key, retry(job, time(), permanent))
-        const after = clockTime(time() + retryMs)
-        await tx.setDelivery(key, {
-          status: 'retry',
-          after,
-          ...(job && { job: { ...job, dueAt: after } }),
-        })
+        const now = time()
+        if (outcome === 'delivered') return acknowledge(tx, scope, key, now, state.job)
+        await tx.setDelivery(key, retry(state.job, now, outcome))
       })
     }
     // Never call external code with a DB transaction open.
@@ -161,10 +139,12 @@ function createDeliveryWorker(
       signal?.throwIfAborted()
       await handlers.get(name)!(Object.freeze({ ...event }), { scope, signal, deliveryId: key })
     } catch (error) {
-      await finish(false, isPermanentDeliveryError(error))
+      // A shutdown while waiting for the journal cannot undo an observed failure.
+      await finish(signal?.aborted ? 'interrupted' : isPermanentDeliveryError(error) ? 'permanent' : 'temporary')
+      if (polling) signal?.throwIfAborted()
       throw error
     }
-    await finish(true)
+    await finish('delivered')
     return true
   }
 
@@ -191,7 +171,8 @@ function createDeliveryWorker(
         if (await attempt(store, scope, eventId, consumer, signal, true)) result.delivered++
         else result.skipped++
       } catch (error) {
-        signal?.throwIfAborted()
+        // A failed acknowledgment or release takes precedence over shutdown.
+        if (signal?.aborted) throw error
         result.failures.push({ eventId, consumer, error })
       }
     }

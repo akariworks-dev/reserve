@@ -1473,8 +1473,11 @@ const stopped = await worker.outbox.listDeadLetters({ scope, consumer: 'crm', li
 A consumer can throw `PermanentDeliveryError` from `@akariworks/reserve/extensions` to stop immediately.
 The webhook plugin does this for HTTP 4xx except 408, 425 and 429. Network failures,
 timeouts and 5xx responses remain retryable. The budget counts failures recorded under
-the active lease. Aborted sends and worker crashes do not consume it. A successful
-send followed by a crash may be repeated. Always deduplicate by delivery ID.
+the active lease. An interrupted send does not consume it. Once a handler has
+failed, shutdown during the journal write preserves the failure classification.
+If the acknowledgment or release itself fails during shutdown, the poll rejects
+with the storage error. A successful send followed by a crash may be repeated.
+Always deduplicate by delivery ID.
 
 Stopped jobs remain in the journal and block subsequent revisions for the same
 reservation and consumer. Both polling and manual dispatch respect this stop.

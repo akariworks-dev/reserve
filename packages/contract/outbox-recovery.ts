@@ -18,7 +18,7 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
 
   const attempts: [number, string][] = []
   const audit: [number, string][] = []
-  function poll(store: Storage, send: () => void | Promise<void> = () => {}, name: 'mail' | 'audit' = 'mail') {
+  function poll(store: Storage, send: () => void | Promise<void> = () => {}, name: 'mail' | 'audit' = 'mail', signal?: AbortSignal) {
     const worker = createReserve({
       storage: () => store, clock: config.clock, delivery: { leaseMs: 100, maxAttempts: name === 'audit' ? 1 : undefined },
       plugins: [{ name: 'notify', consumers: [{
@@ -30,7 +30,7 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
         },
       }] }],
     })
-    return worker.outbox.drainOutbox!({ scope })
+    return worker.outbox.drainOutbox!({ scope, signal })
   }
   async function check(pending: number, blocked: number, leased: number, due: number) {
     const reader = createReserve({ storage: () => second, clock: config.clock })
@@ -43,18 +43,25 @@ export async function verifyOutboxRecovery(scope: string, first: Storage, second
   async function interrupt(boundary: 'before' | 'after') {
     let sent = false
     const lost = Error(boundary + ' commit')
-    const report = await poll({
+    const stop = new AbortController()
+    const pending = poll({
       ...first,
       async transaction(run) {
         const result = await first.transaction(async tx => {
           const value = await run(tx)
-          if (sent && boundary === 'before') throw lost
+          if (sent && boundary === 'before') {
+            stop.abort()
+            throw lost
+          }
           return value
         })
         if (sent) throw lost
         return result
       },
-    }, () => { sent = true })
+    }, () => { sent = true }, 'mail', stop.signal)
+    // An abort during rollback must not hide a failed acknowledgment.
+    if (boundary === 'before') return assert.rejects(pending, error => error === lost)
+    const report = await pending
     assert.equal(report.failures.length, 1)
     assert.equal(report.failures[0].error, lost)
   }
