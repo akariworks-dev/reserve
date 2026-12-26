@@ -11,6 +11,7 @@ import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-c
 import { validateBatchLimit, entryChange } from './inputs.js'
 import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
 import { delivery } from './delivery.js'
+import { windowReads } from './windowReads.js'
 
 export type EntryEvent = Parameters<Journal['enqueue']>[0]
 export type NativeJournal = Omit<Journal, 'insert' | 'save' | 'enqueue' | 'page'> & {
@@ -26,7 +27,7 @@ type Replay = { actor: string; key: string; intent: object }
 // Command implementations work on entries. The outer command owns replay and recording.
 type EntryMethods = 'read' | 'insert' | 'save' | 'next' | 'due'
 type Entries = Pick<Journal, EntryMethods | 'enqueue'> | Pick<NativeJournal, EntryMethods | 'tryNext' | 'saveExpired'>
-type Engine = (owner: string) => { api: BookingEngine; timezone: string }
+type Engine = (owner: string, waiting?: Waiting) => { api: BookingEngine; timezone: string }
 type Held = Receipt & { status: 'held'; expiresAt: number }
 
 function checkHold(hold: Receipt | null | undefined, offer?: Offer): asserts hold is Held {
@@ -79,10 +80,12 @@ function queue(
         // The journal stores heterogeneous results. The exact action and intent select T.
         if (prior) return prior.receipt as T
       }
-      function engine(owner: string) {
+      function engine(owner: string, waiting?: Waiting) {
         const request = context(owner)
         requireThat(request && typeof request === 'object' && !('then' in request && request.then), 'invalid_context')
-        const api = bind(() => store, { ...request, scope, owner, principal: owner })
+        // Custom journals and Payload may have per-read hooks.
+        const storage = waiting?.window?.additionalRanges && !('enqueue' in tx) ? windowReads(store) : store
+        const api = bind(() => storage, { ...request, scope, owner, principal: owner })
         return { api, timezone: request.timezone ?? 'UTC' }
       }
       const result = await work(tx, engine)
@@ -178,7 +181,7 @@ function queue(
         if (!row) return null
         if (diagnostic && row.joinedAt !== undefined && Number.isSafeInteger(row.joinedAt))
           diagnostic.headAgeMs = Math.max(0, now - row.joinedAt)
-        const { api, timezone } = engine(row.owner)
+        const { api, timezone } = engine(row.owner, row.state)
         const plan = await selectPlan(row.state, api, timezone, clock())
         if (!plan) {
           if (diagnostic) diagnostic.outcome = 'no_start'

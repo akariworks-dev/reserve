@@ -1,5 +1,6 @@
 import { waitlistJournal } from '../payload/waitlist-journal.js'
 import { selectPlan } from '../waitlist/preference.js'
+import { windowReads } from '../waitlist/windowReads.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bindWaitlist } from '@akariworks/reserve-waitlist/adapter'
@@ -8,6 +9,33 @@ import { clock, stage, visits } from './fixtures.ts'
 import { window, clientFor } from './waitlist-fixture.js'
 
 const plan = visits([stage])
+
+test('one multi-window attempt reuses matching reads and refreshes on a clock rewind', async () => {
+  const reads = []
+  const writer = { busy: () => 'fresh' }
+  const store = {
+    joined: true,
+    services: async ids => new Map(ids.map(id => [id, {}])),
+    busy: async (...args) => { reads.push(args); return [] },
+    ownerClaims: async (...args) => { reads.push(args); return [] },
+    transaction: work => work(writer),
+  }
+  const reader = windowReads(store)
+  const ids = ['staff0']
+  const catalog = await reader.services(['first'])
+  assert.equal(await reader.services(['first']), catalog)
+  assert.equal((await reader.services(['other'])).has('first'), false)
+  for (const now of [10, 11, 9]) {
+    await reader.busy(ids, 1, 2, now)
+    await reader.ownerActivity('a', now)
+  }
+  assert.deepEqual(reads, [[ids, 1, 2, 10, undefined], ['a', 10], [ids, 1, 2, 9, undefined], ['a', 9]])
+  await reader.busy(ids, 1, 3, 10)
+  await reader.busy(['staff1'], 1, 3, 10)
+  await reader.ownerActivity('b', 10)
+  assert.equal(reads.length, 7)
+  assert.equal(await reader.transaction(tx => tx.busy()), 'fresh')
+})
 
 test('waitlist commands reject independent booking storage before journal access', async () => {
   const worker = bindWaitlist({ scope: 'clinic', reserve: { clock } }, work => work({

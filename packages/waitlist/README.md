@@ -94,6 +94,13 @@ For a direct match pass the entire preference, including the additional ranges.
 The worker searches each remaining disjoint range in order while holding the
 queue head. If no start is available this can take up to 16 searches per entry.
 
+In the 2.0 source after RC.4, native PostgreSQL matching shares catalog
+and owner reads within that attempt. Consecutive searches for the same
+resources and buffered day range also reuse occupancy. A new day is read
+only when reached. Calendars and policies still apply per search. Creating
+the hold rechecks the plan using the original writer under lock. Payload
+and custom journals retain their per-search reads, including host hooks.
+
 ## Offer and accept
 
 After capacity changes, call `worker.match({ plan, key })` with the affected plan or run a periodic scan. The host schedules each pass. A pass attempts at most one offer per distinct plan or window. A later pass may fill additional places. Each offer commits separately.

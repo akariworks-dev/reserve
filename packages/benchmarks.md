@@ -838,3 +838,34 @@ p95 and maximum page latency in pollMs, plus the offset and elapsed milliseconds
 of each sample. These timings describe a bounded page with no capacity.
 A full sweep of distinct windows needs more pages as queue count grows.
 Use the separate contention benchmark for concurrent workers.
+
+### Waitlist cost per entry with multiple start windows
+
+After building each revision, run the same driver against a fresh disposable
+local reserve_contract database using RESERVE_TEST_PG. The label only
+identifies the build in the JSONL output.
+
+```sh
+node contract/waitlist-windows.mjs before --early > before.jsonl
+node contract/waitlist-windows.mjs after --early > after.jsonl
+```
+
+To isolate a Waitlist change, add `--baseline /path/to/previous/waitlist`.
+This imports that directory's index.js. Use only a trusted build compatible
+with the current engine and schema. The driver alternates which build runs
+first each round and labels the comparison rows `baseline`.
+
+One warm connection rotates through 1, 4 and 16 disjoint ranges per entry,
+each case in a separate scope. Each JSON line reports 60 samples after six
+warm-ups, nearest-rank p50 and p95, maximum latency in ms and distinct counts
+of client queries including transaction control. Timing covers the whole
+`poll({ limit: 1, diagnostics: true })` call.
+
+In same-day, one-minute ranges start three minutes apart, ending with the
+only scheduled start at 09:00 UTC. In booked-days, hourly ranges cover the
+last 1, 4 or 16 days of a fixed 16-day sequence of bookings. Both cases expect
+no offers until the final booking is cancelled outside timing. The optional
+early case frees the first eligible day before measuring and expects an
+offer on every poll. Decline and rejoin run between samples. Every case
+checks the selected entry and start and verifies that another poll cannot
+issue a duplicate offer.

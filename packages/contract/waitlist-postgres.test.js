@@ -431,6 +431,35 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal((await client.accept(change(offers[0]))).status, 'accepted')
   })
 
+  await t.test('native multi-window reads are scoped to one head and one covered day', async t => {
+    const { scope, a, api } = await setup()
+    const { measured, statements } = measure(t, /FROM reserve_core\.(catalog|allocations)\b/)
+    const worker = createWaitlist({ pool: measured, scope, reserve: { clock } })
+    const range = (day, hour) => ({ from: '2032-01-' + day + 'T' + hour + ':00Z',
+      to: '2032-01-' + day + 'T' + hour + ':15Z' })
+    const choice = { ...window, ...range('05', '06'), additionalRanges: [
+      range('05', '07'), range('05', '08'), range('05', '09'), range('10', '08'),
+    ] }
+    const joined = await a.join({ key: 'join', window: choice })
+    const taken = await api('public').bookings.create({ key: 'taken', plan })
+    const page = await worker.poll({ diagnostics: true })
+    assert.deepEqual(page.diagnostics.map(d => d.outcome), ['no_start'])
+    assert.equal(statements.filter(s => s.includes('FROM reserve_core.catalog')).length, 2)
+    assert.equal(statements.filter(s => s.includes('FROM reserve_core.allocations')).length, 2)
+    // A later poll must see cancellation and stop before the uncovered day.
+    await api('public').bookings.cancel({ key: 'free', id: taken.id, revision: taken.revision })
+    const limited = createWaitlist({ pool: measured, scope, reserve: { clock }, context: () => ({
+      providers: [{ code: 'local', version: 'v1', asOf: clock(), maxAgeMs: 1000, intervals: [],
+        coverage: { from: Date.parse('2032-01-05'), to: Date.parse('2032-01-06') } }],
+    }) })
+    statements.length = 0
+    const offer = await limited.match({ key: 'retry', window: choice })
+    assert.equal(offer.entryId, joined.entryId)
+    assert.equal(offer.plan.steps[0].startTime, stage.startTime)
+    // The hold checks occupancy again after locking the resources.
+    assert.equal(statements.filter(s => s.includes('FROM reserve_core.allocations')).length, 2)
+  })
+
   await t.test('touching ranges share a queue with a single window and expiry uses the final bound', async () => {
     const { queue, a, b, set } = await setup()
     const split = { ...window, to: '2032-01-05T10:00Z', additionalRanges: [
