@@ -12,6 +12,7 @@ import {
 } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, previewWithReader, seriesAssignment } from './recurrence-availability.js'
+import { seriesIdPattern, validIndex, validRevision } from './inputs.js'
 import { creationIssue } from './series-planner.js'
 import { expandSeries, normalizeRule } from './recurrence-preview.js'
 
@@ -102,12 +103,7 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
 }
 
 function validateSeriesId(seriesId: string) {
-  requireThat(typeof seriesId === 'string' &&
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(seriesId), 'invalid_series_id')
-}
-
-function validateIndex(index: number) {
-  requireThat(Number.isInteger(index) && index >= 0 && index < 100, 'invalid_index')
+  requireThat(typeof seriesId === 'string' && seriesIdPattern.test(seriesId), 'invalid_series_id')
 }
 
 async function loadSeries(journal: Pick<SeriesJournal, 'load'>, seriesId: string, offering: string | undefined, lock: boolean) {
@@ -126,7 +122,7 @@ export async function getSeries(ctx: Request, input: Input<'get'>): ReturnType<S
 
 function readSeries(ctx: Request, seriesId: string, fromIndex = 0) {
   validateSeriesId(seriesId)
-  validateIndex(fromIndex)
+  requireThat(validIndex(fromIndex), 'invalid_index')
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
     const { bookings } = ctx.api(journal.store)
@@ -150,8 +146,8 @@ export async function changeOccurrence(ctx: Request, input: Input<'changeOccurre
   validateInput('changeOccurrence', input)
   const { seriesId, index, revision, bookingRevision, action } = input
   const key = id(input.key)
-  validateIndex(index)
-  requireThat([revision, bookingRevision].every(v => Number.isSafeInteger(v) && v > 0), 'invalid_revision')
+  requireThat(validIndex(index), 'invalid_index')
+  requireThat(validRevision(revision) && validRevision(bookingRevision), 'invalid_revision')
   requireThat(action === 'reschedule' || (action === 'cancel' && input.startTime === undefined), 'invalid_action')
   const startTime = action === 'reschedule' ? instant(input.startTime) : undefined
   const intent = { index, revision, bookingRevision, action, startTime, timezone: ctx.timezone, offering: ctx.offering }
@@ -257,13 +253,12 @@ function batchCommand(input: Input<'cancel' | 'reschedule'>, moving: boolean) {
   validateInput(moving ? 'reschedule' : 'cancel', input)
   const { seriesId, revision, fromIndex = 0 } = input
   const key = id(input.key)
-  requireThat(Number.isSafeInteger(revision) && revision > 0, 'invalid_revision')
-  validateIndex(fromIndex)
+  requireThat(validRevision(revision), 'invalid_revision')
+  requireThat(validIndex(fromIndex), 'invalid_index')
   requireThat(Array.isArray(input.targets) && input.targets.length <= 100, 'invalid_targets')
   const targets = Array.from(input.targets, (row: Target & { startTime?: string }) => {
     fields(row, moving ? ['index', 'revision', 'startTime'] : ['index', 'revision'])
-    requireThat(Number.isInteger(row.index) && row.index >= fromIndex && row.index < 100 &&
-      Number.isSafeInteger(row.revision) && row.revision > 0, 'invalid_targets')
+    requireThat(validIndex(row.index, fromIndex) && validRevision(row.revision), 'invalid_targets')
     const target = { index: row.index, revision: row.revision }
     return moving ? { ...target, startTime: instant(row.startTime) } : target
   })
@@ -334,7 +329,7 @@ export async function previewSeriesMove(ctx: Request, input: Input<'previewMove'
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
   validateSeriesId(seriesId)
-  validateIndex(fromIndex)
+  requireThat(validIndex(fromIndex), 'invalid_index')
   const settings = ctx.options()
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)

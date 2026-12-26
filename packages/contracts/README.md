@@ -25,6 +25,12 @@ Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body
 | `seriesRef.schema.json` | `series.get` |
 | `seriesRange.schema.json` | `series.previewCancellation` |
 | `previewMove.schema.json` | `series.previewMove` |
+| `occurrenceChange.schema.json` | `series.changeOccurrence` |
+| `cancelSeries.schema.json` | `series.cancel` |
+| `rescheduleSeries.schema.json` | `series.reschedule` |
+| `startWindow.schema.json` | The `window` field of `waitlist.join` |
+
+These documents check structure. The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
 
 The server checks ownership, current revisions, actual series length and local times. It limits identifiers to 128 UTF-16 code units, so a client counting Unicode code points can accept a longer identifier. The SDK does not load these files.
 

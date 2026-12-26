@@ -6,9 +6,9 @@ import { Ajv2020 as Ajv } from 'ajv/dist/2020.js'
 import type { Settings } from '@akariworks/reserve'
 import type { CalendarRequirement, Constraints } from '@akariworks/reserve/extensions'
 import { createReserveFactory } from '@akariworks/reserve/adapter'
-import type { Change } from '@akariworks/reserve-contracts'
+import { instant, type Change } from '@akariworks/reserve-contracts'
 import type { SeriesApi } from '@akariworks/reserve-contracts/series'
-import type { EntryChange } from '@akariworks/reserve-contracts/waitlist'
+import type { EntryChange, StartWindow } from '@akariworks/reserve-contracts/waitlist'
 import * as commands from '../schemas/commands.ts'
 import * as config from '../schemas/configuration.ts'
 import type * as providers from '../schemas/providers.ts'
@@ -27,12 +27,21 @@ type ConfigMatches = Check<
   | Same<typeof config.constraints.Type, Constraints>
   | Same<typeof config.calendar.Type, CalendarRequirement>
 >
+// The preview always emits fromIndex. The wire API defaults a missing index to zero.
+type BatchInput<K extends 'cancel' | 'reschedule'> = Omit<
+  Parameters<SeriesApi[K]>[0],
+  'fromIndex'
+> & { fromIndex?: number }
 type CommandMatches = Check<
   | Same<typeof commands.change.Type, Change>
   | Same<typeof commands.entryChange.Type, EntryChange>
   | Same<typeof commands.seriesRef.Type, Parameters<SeriesApi['get']>[0]>
   | Same<typeof commands.seriesRange.Type, Parameters<SeriesApi['previewCancellation']>[0]>
   | Same<typeof commands.previewMove.Type, Parameters<SeriesApi['previewMove']>[0]>
+  | Same<typeof commands.occurrenceChange.Type, Parameters<SeriesApi['changeOccurrence']>[0]>
+  | Same<typeof commands.cancelSeries.Type, BatchInput<'cancel'>>
+  | Same<typeof commands.rescheduleSeries.Type, BatchInput<'reschedule'>>
+  | Same<typeof commands.startWindow.Type, StartWindow>
 >
 type ProviderMatches = Check<
   {
@@ -43,12 +52,26 @@ type ProviderMatches = Check<
 test('command documents accept wire examples and reject extra fields and invalid values', () => {
   const seriesId = crypto.randomUUID()
   const ajv = new Ajv()
+  const shift = { time: '09:00' }
+  const batch = { seriesId, key: 'k', revision: 1 }
+  const target = { index: 1, revision: 1 }
+  const startTime = '2032-02-29T09:00Z'
   const cases = {
     change: [{ id: 'a', revision: 1, key: 'k' }, { revision: 2 ** 53 }],
     entryChange: [{ entryId: 'a', revision: 1, key: 'k' }, { key: 'a\0b' }],
     seriesRef: [{ seriesId }, { seriesId: 'other' }],
     seriesRange: [{ seriesId }, { fromIndex: 100 }],
-    previewMove: [{ seriesId, shift: { time: '09:00' } }, { shift: { time: '09:00', typo: 1 } }],
+    previewMove: [{ seriesId, shift }, { shift: { ...shift, typo: 1 } }],
+    occurrenceChange: [{ ...batch, index: 1, bookingRevision: 1, action: 'cancel' }, { startTime }],
+    cancelSeries: [{ ...batch, targets: [target] }, { targets: [{ ...target, startTime }] }],
+    rescheduleSeries: [
+      { ...batch, shift, targets: [{ ...target, startTime }] },
+      { targets: [{ ...target, startTime: '2032-01-01T10:00+24:00' }] },
+    ],
+    startWindow: [
+      { from: startTime, to: '2032-03-01T09:00Z', serviceId: 's', resourceIds: ['r'] },
+      { resourceIds: ['r', 'r'] },
+    ],
   } satisfies Record<keyof typeof commands, [object, object]>
   for (const [name, [input, patch]] of Object.entries(cases)) {
     const file = new URL('../contracts/dist/commands/' + name + '.schema.json', import.meta.url)
@@ -56,6 +79,45 @@ test('command documents accept wire examples and reject extra fields and invalid
     assert.equal(validate(input), true, name)
     assert.equal(validate({ ...input, ...patch }), false, name)
     assert.equal(validate({ ...input, owner: 'other' }), false, name)
+  }
+})
+
+test('Effect checks calendar dates, every target and elapsed time across offsets', () => {
+  const seriesId = crypto.randomUUID()
+  const common = { seriesId, key: 'k', revision: 1 }
+  const target = { index: 2, revision: 1 }
+  const occurrence = { ...common, index: 2, bookingRevision: 1, action: 'reschedule' }
+  const valid = is(commands.occurrenceChange)
+  for (const startTime of ['2032-02-29T09:00Z', '0000-01-01T00:00Z', '9999-12-31T23:59Z']) {
+    assert.ok(valid({ ...occurrence, startTime }))
+    const normalized = instant(startTime)
+    assert.equal(instant(normalized), normalized)
+  }
+  for (const startTime of [
+    '2032-02-31T12:00Z',
+    '1900-02-29T12:00Z',
+    '2032-01-06T14:00+30:00',
+    '0000-01-01T00:00+01:00',
+    '9999-12-31T23:59-01:00',
+  ]) {
+    assert.ok(!valid({ ...occurrence, startTime }))
+    assert.throws(() => instant(startTime), { code: 'invalid_time' })
+  }
+  const move = { ...common, shift: { time: '12:00' }, fromIndex: 2 }
+  for (const index of [1, 2]) {
+    const targets = [
+      { ...target, index: 3 },
+      { ...target, index },
+    ]
+    assert.equal(is(commands.cancelSeries)({ ...common, fromIndex: 2, targets }), index === 2)
+    const moves = targets.map((t) => ({ ...t, startTime: '2032-02-29T09:00Z' }))
+    assert.equal(is(commands.rescheduleSeries)({ ...move, targets: moves }), index === 2)
+  }
+  const input = { serviceId: 's', resourceIds: ['r'], from: '2032-01-01T01:00+01:00' }
+  const validWindow = is(commands.startWindow)
+  assert.ok(validWindow({ ...input, to: '2032-03-29T00:00Z' }))
+  for (const to of ['2032-01-01T00:00Z', '2032-02-31T00:00Z', '2032-03-29T00:00:00.001Z']) {
+    assert.ok(!validWindow({ ...input, to }))
   }
 })
 

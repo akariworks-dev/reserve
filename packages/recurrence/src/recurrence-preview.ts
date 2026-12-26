@@ -4,6 +4,7 @@ import { requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
   addDaysToDayKey, isValidDayKey, isValidTimezone,
 } from '@akariworks/reserve/series-support'
+import { timePattern } from './inputs.js'
 
 export class SeriesRuleError extends RangeError {
   declare occurrence?: number
@@ -25,7 +26,7 @@ function requireRule(valid: unknown, reason: string, index?: number) {
 }
 
 export function validTime(value: unknown) {
-  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+  return typeof value === 'string' && timePattern.test(value)
 }
 
 export function validFold(value: unknown) {

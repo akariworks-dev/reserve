@@ -1,3 +1,5 @@
+import { canonicalInstant, instantPattern } from './time.js'
+
 // Wire protocol. Keep this package usable in the browser without the engine or CMS.
 export class ReservationError extends Error {
   constructor(
@@ -42,16 +44,9 @@ export type BookingStep = {
 export type DefinitionRef = { id: string; version: number }
 export type BookingPlan = { steps: BookingStep[]; definition?: DefinitionRef }
 export function instant(value: unknown): string {
-  requireThat(
-    typeof value === 'string' &&
-      /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(
-        value,
-      ) &&
-      Number.isFinite(Date.parse(value)) &&
-      new Date(value.slice(0, 10) + 'T00:00:00Z').toISOString().slice(0, 10) === value.slice(0, 10),
-    'invalid_time',
-  )
-  return new Date(value).toISOString()
+  const utc = typeof value === 'string' && instantPattern.test(value) && canonicalInstant(value)
+  requireThat(utc, 'invalid_time')
+  return utc
 }
 
 export type NormalizedStep = BookingStep & { guestCount: number }

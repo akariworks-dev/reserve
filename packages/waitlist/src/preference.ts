@@ -2,6 +2,7 @@ import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
 import type { Preference, Waiting } from '@akariworks/reserve-contracts/waitlist'
 import { createHash } from 'node:crypto'
 import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
+import { validWindow } from './inputs.js'
 
 export function preference(input: Preference) {
   fields(input, ['key', 'plan', 'window'])
@@ -11,8 +12,7 @@ export function preference(input: Preference) {
   const { serviceId, resourceIds, guestCount = 1, durationMinutes } = input.window
   const from = instant(input.window.from)
   const to = instant(input.window.to)
-  // Reserve two days of the planner's 90-day range for partial days and offset changes.
-  requireThat(from < to && Date.parse(to) - Date.parse(from) <= 88 * 86400000, 'invalid_range')
+  requireThat(validWindow(from, to), 'invalid_range')
   requireThat(Array.isArray(resourceIds) && resourceIds.length > 0 && resourceIds.length <= 100)
   const ids = Array.from(resourceIds, id).sort()
   requireThat(new Set(ids).size === ids.length, 'duplicate_resource')
