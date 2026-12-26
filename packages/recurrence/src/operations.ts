@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { seriesCreateFields, seriesOperations } from '@akariworks/reserve-contracts/series'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
-  createSeriesPlanner, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan, type SeriesRequest,
+  createSeriesPlanner, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan,
 } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
@@ -16,7 +16,7 @@ import { creationIssue } from './series-planner.js'
 import { expandSeries, normalizeRule } from './recurrence-preview.js'
 
 type Context = Parameters<typeof executeSeries>[0]
-type Request = SeriesRequest & Pick<Context, 'transaction'>
+type Request = ReturnType<typeof prepareSeriesRequest> & Pick<Context, 'transaction'>
 type Input<K extends keyof SeriesApi> = Parameters<SeriesApi[K]>[0]
 type Result<K extends keyof SeriesApi> = Awaited<ReturnType<SeriesApi[K]>>
 type Target = CancellationPreview['command']['targets'][number]

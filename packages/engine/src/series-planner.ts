@@ -21,10 +21,6 @@ export interface SeriesPlanner {
   rankTeam(storage: Reader | BookingStorage, plan: NormalizedPlan, autoAssign: string, lock: boolean): Promise<Team>
 }
 
-export function creationState(lines: ProposedState['lines'], now: number, options: Options): ProposedState {
-  return nextState('create', undefined, lines, now, options)
-}
-
 export function createSeriesPlanner(options: Options): SeriesPlanner {
   const { actor, clock, pendingUntil } = options
   return {
@@ -34,7 +30,7 @@ export function createSeriesPlanner(options: Options): SeriesPlanner {
       requireThat(prepared, 'plan_required', 409)
       const result = await assess(reader, prepared, undefined, undefined, assignment)
       if (result.reason) return { available: false, reason: result.reason }
-      const state = creationState(result.lines, result.now, prepared.options)
+      const state = nextState('create', undefined, result.lines, result.now, prepared.options)
       return { available: true, plan: result.plan, state }
     },
     async rankTeam(storage, plan, autoAssign, lock) {

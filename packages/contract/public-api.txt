@@ -171,7 +171,6 @@ export declare function createSeriesPlanner(options: Options): SeriesPlanner;
 export declare function createTransactionMetrics(meter: Pick<Meter, 'createCounter'>): ({ status }: {
     status: TransactionStatus;
 }) => void;
-export declare function creationState(lines: ProposedState['lines'], now: number, options: Options): ProposedState;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
 export declare function definitions(input?: readonly BookingDefinition[]): {
     select: (offering?: string) => Offering | undefined;
@@ -218,7 +217,15 @@ export declare function prepare(reader: Reader, plan: NormalizedPlan, options: O
     from: number;
     to: number;
 }>;
-export declare function prepareSeriesRequest(input: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> & SeriesInput): SeriesRequest;
+export declare function prepareSeriesRequest(input: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> & SeriesInput): {
+    options: () => Options;
+    api: (storage: BookingStorage) => Engine;
+    actor: string;
+    timezone: string;
+    offering: string | undefined;
+    clock: () => number;
+    observe: import("./observability.js").ReserveObserver | undefined;
+};
 export declare function ranked(assignment: Assignment, facts: Facts, resources: Map<string, Resource>): string[];
 export declare function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPlan;
 export declare function snapshot(reader: Reader, resources: Map<string, Resource>, from: number, to: number, options: Options, exclude?: string | Claim, loadWindow?: {
@@ -785,15 +792,6 @@ export type SeriesInput = Pick<RequestContext, 'timezone' | 'providers' | 'offer
     actor: string;
     scope?: string;
     requestPolicies?: RequestContext['policies'];
-};
-export type SeriesRequest = {
-    options: () => Options;
-    api: (storage: BookingStorage) => Engine;
-    actor: string;
-    timezone: string;
-    offering: string | undefined;
-    clock: () => number;
-    observe: ReserveOptions['observe'];
 };
 export type Settings = {
     slotStepMinutes?: number;
@@ -1637,7 +1635,7 @@ type Replay<T> = {
     matches: boolean;
     receipt: T;
 } | undefined;
-type Request = SeriesRequest & Pick<Context, 'transaction'>;
+type Request = ReturnType<typeof prepareSeriesRequest> & Pick<Context, 'transaction'>;
 
 @akariworks/reserve-recurrence/adapter
 JS executePreparedSeries:function executeSeries:function
@@ -1828,8 +1826,8 @@ JS ConfigurationError:function PermanentDeliveryError:function bookingWindowPoli
 TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicySet PolicyStep ReservationEvent ReservePlugin RuleSet Transition TransitionContext TransitionPolicy bookingWindowPolicy definePlugin
 
 @akariworks/reserve/series-support
-JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function createSeriesPlanner:function creationState:function definitions:function earliestStart:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
-TS SeriesPlanner SeriesRequest addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview createSeriesPlanner creationState definitions earliestStart getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
+JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function createSeriesPlanner:function definitions:function earliestStart:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
+TS SeriesPlanner addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview createSeriesPlanner definitions earliestStart getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
 JS ReservationError:function assertClaimState:function checkReplay:function effectiveStatus:function indexesCapacity:function

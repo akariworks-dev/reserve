@@ -4,7 +4,7 @@ import type { SeriesInput, SeriesPreview, SeriesSlot } from '@akariworks/reserve
 import type { Settings } from './context.js'
 import { id, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
 import {
-  createSeriesPlanner, prepareSeriesRequest, shiftPlan, type SeriesPlanner, type SeriesRequest,
+  createSeriesPlanner, prepareSeriesRequest, shiftPlan, type SeriesPlanner,
 } from '@akariworks/reserve/series-support'
 import { evaluateSeries } from './series-planner.js'
 import { previewSeries } from './recurrence-preview.js'
@@ -22,7 +22,8 @@ export function previewAvailability(context: Settings & { storage: Reader }, inp
   return previewWithReader(() => prepareSeriesRequest(context).options(), input, context.storage)
 }
 
-export async function previewWithReader(resolve: SeriesRequest['options'], input: SeriesInput, storage: Reader): Promise<SeriesPreview> {
+export async function previewWithReader(resolve: ReturnType<typeof prepareSeriesRequest>['options'],
+  input: SeriesInput, storage: Reader): Promise<SeriesPreview> {
   const slots = previewSeries(input.rule)
   const planner = createSeriesPlanner(resolve())
   const plan = normalizePlan(input.plan)

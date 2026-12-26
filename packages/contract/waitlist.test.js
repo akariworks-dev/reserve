@@ -114,6 +114,20 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   await installWaitlist(pool)
   await installWaitlist(pool)
 
+  function measure(t, pattern) {
+    const measured = new Pool({ connectionString: url, max: 1, statement_timeout: 2000 })
+    t.after(() => measured.end())
+    const statements = []
+    measured.on('connect', client => {
+      const query = client.query.bind(client)
+      client.query = (sql, ...args) => {
+        if (typeof sql === 'string' && pattern.test(sql)) statements.push(sql)
+        return query(sql, ...args)
+      }
+    })
+    return { measured, statements }
+  }
+
   async function setup(capacity = 1, pendingMs) {
     const scope = randomUUID()
     const storage = createPostgresStorage(pool, { scope })
@@ -322,8 +336,8 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.equal((await match('three')).entryId, second.entryId)
   })
 
-  await t.test('poll selects distinct queues, skips expired and foreign rows and leaves no replay keys', async () => {
-    const { scope, queue, a, b, set } = await setup()
+  await t.test('poll selects distinct queues, skips expired and foreign rows and does no replay I/O', async t => {
+    const { scope, queue, a, b, set, reserve } = await setup()
     const other = await setup()
     await other.a.join({ plan, key: 'foreign' })
     for (let i = 0; i < 5; i++) {
@@ -337,16 +351,17 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     const { rows } = await pool.query(`SELECT queue, entry_id FROM reserve_waitlist.entries
       WHERE scope=$1 AND owner_id='priority' AND due_at>$2 ORDER BY queue`, [scope, Date.parse(stage.startTime)])
     assert.equal(rows.length, 4)
-    const first = await queue.poll({ limit: 2 })
+    const { measured, statements } = measure(t, /reserve_waitlist\.commands/)
+    const worker = createWaitlist({ pool: measured, scope, reserve })
+    const first = await worker.poll({ limit: 2 })
     assert.equal(first.expired.length, 2)
     assert.equal(first.after, rows[1].queue)
-    const second = await queue.poll({ after: first.after, limit: 3 })
+    const second = await worker.poll({ after: first.after, limit: 3 })
     assert.equal(second.after, null)
     assert.deepEqual([...first.errors, ...second.errors], [])
     assert.deepEqual([...first.offers, ...second.offers].map(o => o.entryId), rows.map(r => r.entry_id))
-    assert.deepEqual((await queue.poll()).offers, [])
-    const records = await pool.query("SELECT command_key FROM reserve_waitlist.commands WHERE scope=$1 AND actor=''", [scope])
-    assert.deepEqual(records.rows, [])
+    assert.deepEqual((await worker.poll()).offers, [])
+    assert.deepEqual(statements, [])
     assert.equal((await pool.query(`SELECT event_id FROM reserve_waitlist.outbox
       WHERE scope=$1 AND status='offered'`, [scope])).rowCount, 4)
   })
@@ -358,16 +373,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     const later = await a.join({ key: 'later', plan: visits([{ ...stage, startTime: '2032-01-05T11:00Z' }]) })
     const now = Date.parse('2032-01-05T11:00Z')
     set(now)
-    const measured = new Pool({ connectionString: url, max: 1, statement_timeout: 2000 })
-    t.after(() => measured.end())
-    const writes = []
-    measured.on('connect', client => {
-      const run = client.query.bind(client)
-      client.query = (sql, ...args) => {
-        if (typeof sql === 'string' && sql.includes('INSERT INTO reserve_waitlist.outbox')) writes.push(sql)
-        return run(sql, ...args)
-      }
-    })
+    const { measured, statements } = measure(t, /INSERT INTO reserve_waitlist\.outbox/)
     const worker = createWaitlist({ pool: measured, scope, reserve: { clock: () => now } })
     const client = await pool.connect()
     try {
@@ -377,7 +383,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       const expired = await worker.expire({ key: 'batch' })
       assert.deepEqual(expired.map(r => r.entryId), [second.entryId, later.entryId])
       assert.deepEqual(await worker.expire({ key: 'batch' }), expired)
-      assert.equal(writes.length, 1)
+      assert.equal(statements.length, 1)
       assert.equal((await pool.query(`SELECT event_id FROM reserve_waitlist.outbox
         WHERE scope=$1 AND revision=2 AND status='expired'`, [scope])).rowCount, 2)
     } finally {
@@ -500,17 +506,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
 
   await t.test('each transition writes its entry and event together exactly once across replays', async t => {
     const { scope, reserve } = await setup()
-    const measured = new Pool({ connectionString: url, max: 1 })
-    t.after(() => measured.end())
-    const writes = []
-    measured.on('connect', client => {
-      const query = client.query.bind(client)
-      client.query = (sql, ...args) => {
-        if (typeof sql === 'string' && /(?:INSERT INTO|UPDATE) reserve_waitlist\.(entries|outbox)/.test(sql))
-          writes.push(sql)
-        return query(sql, ...args)
-      }
-    })
+    const { measured, statements } = measure(t, /(?:INSERT INTO|UPDATE) reserve_waitlist\.(entries|outbox)/)
     const queue = createWaitlist({ pool: measured, scope, reserve })
     const owner = queue.forOwner('customer')
     const join = () => owner.join({ key: 'join', plan })
@@ -522,8 +518,8 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await join(), entry)
     assert.deepEqual(await match(), offer)
     assert.deepEqual(await accept(), result)
-    assert.equal(writes.length, 3)
-    for (const sql of writes) {
+    assert.equal(statements.length, 3)
+    for (const sql of statements) {
       assert.match(sql, /reserve_waitlist\.entries/)
       assert.match(sql, /INSERT INTO reserve_waitlist\.outbox/)
     }
@@ -539,23 +535,14 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   await t.test('a delivery uses one outbox statement to lease and one to finish', async t => {
     const { scope, a, reserve } = await setup()
     await a.join({ key: 'join', plan })
-    const measured = new Pool({ connectionString: url, max: 1 })
-    t.after(() => measured.end())
-    let statements = 0
-    measured.on('connect', client => {
-      const query = client.query.bind(client)
-      client.query = (sql, ...args) => {
-        if (typeof sql === 'string' && sql.includes('reserve_waitlist.outbox')) statements++
-        return query(sql, ...args)
-      }
-    })
+    const { measured, statements } = measure(t, /reserve_waitlist\.outbox/)
     const worker = createWaitlist({ pool: measured, scope, reserve,
       webhook: { endpoint: 'https://test.invalid/hook', secret: 'example-signing-key',
         fetch: async () => new Response(null, { status: 204 }) } })
     assert.equal((await worker.drain({ limit: 1 })).delivered, 1)
-    assert.equal(statements, 2)
+    assert.equal(statements.length, 2)
     assert.equal((await worker.drain({ limit: 1 })).delivered, 0)
-    assert.equal(statements, 3)
+    assert.equal(statements.length, 3)
   })
 
   await t.test('a locked event blocks its own successor but leaves other entries deliverable', async t => {

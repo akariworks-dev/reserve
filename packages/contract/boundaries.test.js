@@ -73,7 +73,7 @@ test('standalone imports respect package boundaries, declared dependencies and p
 })
 
 test('recurrence delegates booking decisions and team ranking to the engine', () => {
-  const internal = new Set(['prepare', 'assess', 'assignmentFor', 'snapshot', 'ranked', 'creationState'])
+  const internal = new Set(['prepare', 'assess', 'assignmentFor', 'snapshot', 'ranked'])
   const dir = resolve(root, 'recurrence/src')
   for (const file of readdirSync(dir).filter(name => name.endsWith('.ts'))) {
     const source = ts.createSourceFile(file, readFileSync(resolve(dir, file), 'utf8'), ts.ScriptTarget.Latest)
