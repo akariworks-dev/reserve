@@ -11,8 +11,16 @@ export function activeVisit(claim: OwnerActivity, now: number) {
   return occupiesCapacity(claim, now) && claim.lines.some(line => Date.parse(line.endTime) > now)
 }
 
+type OwnerLimitCheck = {
+  now: number
+  limit: number
+  incoming: number
+  exclude?: string
+}
+
 export function exceedsOwnerLimit(
-  claims: OwnerActivity[], now: number, limit: number, incoming: number, exclude?: string,
+  claims: readonly OwnerActivity[],
+  { now, limit, incoming, exclude }: OwnerLimitCheck,
 ) {
   let total = incoming
   if (total > limit) return true

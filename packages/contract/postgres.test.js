@@ -1,4 +1,5 @@
 import { postgresContext, installSeries } from '../recurrence/recurrence-postgres.js'
+import { verifyOwnerQuotas } from './postgres-owner.js'
 import { verifyDayLocks } from './postgres-days.js'
 import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyPostgresBoundary } from './postgres-boundary.ts'
@@ -445,79 +446,7 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
     assert.deepEqual(await importPayload3Export(host, input),
       { dryRun: false, batches: 2, planned: 0, inserted: 0, unchanged: 501 })
   })
-  await t.test('owner activity reads stay scoped and honor overridden claim reads', async () => {
-    const scope = randomUUID()
-    const store = storage(scope)
-    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
-    const api = createReserve({ clock, storage }).forRequest({ scope, principal: 'owner' })
-    const { id } = await api.bookings.create({ key: 'quota', plan: visits([stage]) })
-    const claim = await store.claim(id)
-    assert.deepEqual(await store.ownerActivity('owner', clock()), [{
-      id, status: claim.status, expiresAt: claim.expiresAt,
-      lines: claim.lines.map(({ endTime }) => ({ endTime })),
-    }])
-    assert.deepEqual(await store.ownerActivity('other', clock()), [])
-    assert.deepEqual(await storage(randomUUID()).ownerActivity('owner', clock()), [])
-    const decorated = { ...store, ownerClaims: async () => [] }
-    assert.deepEqual(await decorated.ownerActivity('owner', clock()), [])
-  })
-  await t.test('historical imports recheck the owner quota after a concurrent booking commits', async () => {
-    const scope = randomUUID()
-    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
-    const limited = storage => createReserve({
-      storage, clock, constraints: { maxActivePerOwner: 3 }, plugins: [{ name: 'clinic-limit', constraints: { maxActivePerOwner: 1 } }],
-    })
-    const batch = { scope, grants: { importClaims: true }, claims: [historical()] }
-    assert.equal((await limited(storage).importClaims(batch)).planned, 1)
-    const started = Promise.withResolvers()
-    let pending
-    await withPostgresTransaction(pool, async first => {
-      await limited(first.storage).forRequest({ scope, principal: 'owner' }).bookings.create({
-        key: 'other-room', plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]),
-      })
-      pending = withPostgresTransaction(pool, async second => {
-        await second.client.query("SET LOCAL lock_timeout='5s'")
-        started.resolve((await second.client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid)
-        return limited(second.storage).importClaims({ ...batch, dryRun: false })
-      })
-      pending.catch(error => started.reject(error))
-      const waiter = await started.promise
-      await waitForLock(first.client, pending, { waiter, operation: 'import quota', advisory: true })
-    })
-    await assert.rejects(pending, { code: 'owner_limit' })
-    assert.equal(await storage(scope).claim('old'), undefined)
-  })
-  await t.test('the third visit locks the patient across rooms and SQL sessions', async () => {
-    const scope = randomUUID()
-    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
-    const request = {scope, principal: 'patient'}
-    const limited = storage => createReserve({storage, clock, constraints: { maxActivePerOwner: 3 }})
-    const book = (api, hour, resource) => api.bookings.create({
-      key: hour + resource,
-      plan: visits([{ service: 'other', resource, startTime: '2032-01-05T' + hour + ':00Z' }]),
-    })
-    for (const hour of ['09','10']) await book(limited(storage).forRequest(request), hour, 'staff0')
-    const started = Promise.withResolvers()
-    let pending
-    await withPostgresTransaction(pool, async first => {
-      await book(limited(first.storage).forRequest(request), '11', 'staff0')
-      pending = withPostgresTransaction(pool, async second => {
-        await second.client.query("SET LOCAL lock_timeout='5s'")
-        started.resolve((await second.client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid)
-        return book(limited(second.storage).forRequest({
-          scope, principal: 'reception', owner: 'patient', grants: {actForOwner:true},
-        }), '11', 'staff1')
-      })
-      pending.catch(error => started.reject(error))
-      const pid = await started.promise
-      await waitForLock(first.client, pending, { waiter: pid, operation: 'owner quota', advisory: true })
-    })
-    await assert.rejects(pending, {code:'owner_limit'})
-    for (const table of ['claims','commands','events']) {
-      const result = await pool.query('SELECT * FROM reserve_core.'+table+' WHERE scope=$1', [scope])
-      assert.equal(result.rowCount,3)
-    }
-  })
+  await t.test('owner quotas', t => verifyOwnerQuotas(t, pool))
   await t.test('competing workers promote blocked jobs once and retain replay receipts after drain', async () => {
     const scope = randomUUID()
     await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())

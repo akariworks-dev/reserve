@@ -1,4 +1,5 @@
 import type { Busy, Catalog, Claim, Reader, ClaimState } from '@akariworks/reserve/storage'
+import { ownerBound } from './schema.js'
 import type { Query, Body } from './session.js'
 
 // Series moves exclude all still-pending visits in one scoped read.
@@ -8,12 +9,22 @@ type SeriesReader = {
 
 export type { SeriesReader }
 
-// Allocation bounds include buffers. Recheck visit ends and expiry in the engine.
+// Probe allocations per surviving claim. OFFSET 0 prevents a semi-join
+// from scanning the entire scope when a frequent owner has few active visits.
+// The engine still checks unbuffered ends and expiry at decision time.
 const ownerFilter = `FROM reserve_core.claims c
-  WHERE c.scope=$1 AND c.body->>'actor'=$2 AND EXISTS (
-    SELECT 1 FROM reserve_core.allocations a
-    WHERE a.scope=c.scope AND a.claim=c.ref AND a.high>$3 AND (a.expires IS NULL OR a.expires>$3)
-  )`
+  WHERE c.scope = $1
+    AND c.body->>'actor' = $2
+    AND c.body->>'status' NOT IN ('cancelled', 'released')
+    AND ${ownerBound}(c.body) > $3
+    AND EXISTS (
+      SELECT 1 FROM reserve_core.allocations a
+      WHERE a.scope = c.scope
+        AND a.claim = c.ref
+        AND a.high > $3
+        AND (a.expires IS NULL OR a.expires > $3)
+      OFFSET 0
+    )`
 
 export function reader(query: Query): SeriesReader & Reader {
   async function catalog<K extends keyof Catalog>(kind: K, ids: string[]) {
@@ -33,8 +44,10 @@ export function reader(query: Query): SeriesReader & Reader {
       // A decorator may overlay extra visits or further restrict the owner.
       if (this?.ownerClaims && this.ownerClaims !== ownerClaims) return this.ownerClaims(actor, now)
       const { rows } = await query<ClaimState & { id: string; ends: string[] }>(`
-        SELECT c.body->>'id' AS id, c.body->>'status' AS status, c.body->'expiresAt' AS "expiresAt",
-          jsonb_path_query_array(c.body, '$.lines[*].endTime') AS ends
+        SELECT c.body->>'id' AS id,
+               c.body->>'status' AS status,
+               c.body->'expiresAt' AS "expiresAt",
+               jsonb_path_query_array(c.body, '$.lines[*].endTime') AS ends
         ${ownerFilter}`, actor, now)
       return rows.map(({ ends, ...claim }) => ({ ...claim, lines: ends.map(endTime => ({ endTime })) }))
     },

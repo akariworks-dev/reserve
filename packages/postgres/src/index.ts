@@ -6,48 +6,7 @@ import { joinedReader, openWriter } from './queries.js'
 import { reader, type SeriesReader } from './reader.js'
 import { scoped, track } from './session.js'
 
-// Run explicitly during provisioning. These tables are independent of Payload.
-export async function installPostgres(pool: Pool | PoolClient): Promise<void> {
-  await pool.query(`
-    CREATE SCHEMA IF NOT EXISTS reserve_core;
-    CREATE TABLE IF NOT EXISTS reserve_core.catalog (
-      scope text NOT NULL, kind text NOT NULL, ref text NOT NULL, body jsonb NOT NULL,
-      PRIMARY KEY (scope, kind, ref)
-    );
-    CREATE TABLE IF NOT EXISTS reserve_core.claims (
-      scope text NOT NULL, ref text NOT NULL, revision bigint NOT NULL, body jsonb NOT NULL,
-      PRIMARY KEY (scope, ref)
-    );
-    CREATE INDEX IF NOT EXISTS claims_owner ON reserve_core.claims (scope, (body->>'actor'));
-    CREATE TABLE IF NOT EXISTS reserve_core.deliveries (
-      scope text NOT NULL, key text NOT NULL, body jsonb NOT NULL,
-      PRIMARY KEY (scope, key)
-    );
-    CREATE INDEX IF NOT EXISTS deliveries_head ON reserve_core.deliveries (
-      scope, (body->'job'->>'consumer'), (body->'job'->>'claimId'), ((body->'job'->>'revision')::bigint)
-    ) WHERE body ? 'job';
-    -- Blocked and dead jobs stay in deliveries_head until promoted or resumed.
-    CREATE INDEX IF NOT EXISTS deliveries_due ON reserve_core.deliveries (
-      scope, ((body->'job'->>'dueAt')::bigint), key
-    ) WHERE body ? 'job' AND (body->'job'->>'dueAt')::bigint IS NOT NULL;
-    CREATE TABLE IF NOT EXISTS reserve_core.allocations (
-      scope text NOT NULL, claim text NOT NULL, resource text NOT NULL, low bigint NOT NULL,
-      high bigint NOT NULL, units bigint NOT NULL, expires bigint,
-      CHECK (low < high AND units > 0),
-      FOREIGN KEY (scope, claim) REFERENCES reserve_core.claims (scope, ref)
-    );
-    CREATE INDEX IF NOT EXISTS allocations_busy ON reserve_core.allocations (scope, resource, high, low);
-    CREATE INDEX IF NOT EXISTS allocations_claim ON reserve_core.allocations (scope, claim);
-    CREATE TABLE IF NOT EXISTS reserve_core.commands (
-      scope text NOT NULL, principal text NOT NULL, key text NOT NULL, body jsonb NOT NULL,
-      PRIMARY KEY (scope, principal, key)
-    );
-    CREATE TABLE IF NOT EXISTS reserve_core.events (
-      scope text NOT NULL, event_id text NOT NULL, claim text NOT NULL, revision bigint NOT NULL,
-      body jsonb NOT NULL, PRIMARY KEY (scope, event_id), UNIQUE (scope, claim, revision)
-    );
-  `)
-}
+export { installPostgres } from './schema.js'
 
 // A host can include its own SQL in the same checkout. Any failed engine
 // command marks the transaction for rollback, even if the host caught it.

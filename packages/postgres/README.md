@@ -16,6 +16,11 @@ install `@types/pg@^8.20.0` as a development dependency.
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 ```
 
+When upgrading an existing 2.0 RC database, run the updated `installPostgres(pool)`
+during a maintenance window before deploying the reader. Owner queries require
+the new `reserve_core.owner_activity_upper_bound_v1(jsonb)` function. Building the owner
+activity index can block writes.
+
 Use matching Reserve versions across your application. For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). This package ships ES modules and TypeScript declarations.
 
 [Documentation](https://akariworks.dev/reserve/) · [PostgreSQL](https://akariworks.dev/reserve/postgres/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/postgres) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

@@ -125,7 +125,9 @@ export async function loadSnapshot(
   const now = decisionTime(options)
   const moving = typeof exclude === 'object' ? exclude : undefined
   if (moving) requireTransition(moving, 'reschedule', now, options)
-  const ownerLimitReached = limit !== undefined && exceedsOwnerLimit(claims, now, limit, 1, excludedId)
+  const ownerLimitReached = limit !== undefined && exceedsOwnerLimit(claims, {
+    now, limit, incoming: 1, exclude: excludedId,
+  })
   for (const requirement of [
     ...options.requiredCalendars,
     ...(options.definition?.requiredCalendars ?? []),

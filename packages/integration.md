@@ -536,6 +536,25 @@ options. Reserve rejects flat settings and constraints, including
 | Native waitlist, Payload waitlist and custom queue journal | `reserve.constraints.maxActivePerOwner` |
 | Request authorizer or per-owner waitlist context | Configure the limit on the writer before binding the request |
 
+For native PostgreSQL, run the updated `installPostgres(pool)` with the
+schema owner **before deploying the new reader**. Both owner reads require
+`reserve_core.owner_activity_upper_bound_v1(jsonb)`. Check the runtime role's EXECUTE
+privilege if the database restricts default function grants. Schedule a
+maintenance window for an existing database because building
+`claims_owner_activity_v1` can block writes. The installer leaves an existing
+`claims_owner` index intact for older readers. Keep it through the rollback
+window and review other queries before retiring it.
+
+Treat the bound function and its index as a versioned pair. The installer
+rejects a conflicting function body or an invalid index with the same name.
+For a new calculation, provision a new pair before switching readers.
+Replacing a function in place leaves previously indexed values unchanged.
+
+The index calculates a time bound when a claim changes. This increases
+write cost and helps most when owners have many past visits. The bound
+includes cleanup time. Only the engine decides whether a visit still counts
+against the quota.
+
 Storage adapters may implement `Reader.ownerActivity` to avoid loading full
 claims for quota checks. Return one entry per claim with all unbuffered line
 ends, including simultaneous steps. Keep the same scope, owner and transaction

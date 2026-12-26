@@ -189,12 +189,9 @@ export async function importClaims(
         // Keep the original sorted lock and read order, including on partial replay.
         for (const owner of owners) {
           const incoming = counts.get(owner)
-          if (incoming)
-            requireThat(
-              !exceedsOwnerLimit(await ownerActivity(tx, owner, now), now, limit, incoming),
-              'owner_limit',
-              409,
-            )
+          if (!incoming) continue
+          const claims = await ownerActivity(tx, owner, now)
+          requireThat(!exceedsOwnerLimit(claims, { now, limit, incoming }), 'owner_limit', 409)
         }
       }
       await checkCapacity(tx, catalog, additions, now)
