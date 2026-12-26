@@ -1,4 +1,0 @@
-mode,rounds,cycles,deliveries,cycles_s_min,cycles_s_median,cycles_s_max,p50_ms,p95_ms,deliveries_s_median,rounds_faster_than_pg,rounds_lower_p95_than_pg
-pg,12,480,4800,13.01,29.405,38.24,252.125,334.055,241.675,,
-prepared,12,480,4800,24.7,34.365,49.85,227.735,270.41,326.36,10,10
-mysql,12,480,4800,12.78,16.285,26.39,451.6,579.06,165.475,1,0

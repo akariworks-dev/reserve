@@ -1,2 +1,0 @@
-{"mode":"delete","node":"v26.13.1","sqlite":"3.45.1","journal":"delete","sync":2,"integrity":"ok","foreignKeyErrors":0,"replay":true,"rolledBack":true,"delivered":2,"checks":6,"outboxRecovery":true}
-{"mode":"wal","node":"v26.13.1","sqlite":"3.45.1","journal":"wal","sync":2,"integrity":"ok","foreignKeyErrors":0,"replay":true,"rolledBack":true,"delivered":2,"checks":6,"outboxRecovery":true}
