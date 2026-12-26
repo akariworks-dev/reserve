@@ -65,6 +65,35 @@ const waiting = await customer.join({ window, key: windowKey })
 
 The service, time bounds, sorted resource IDs, party size and optional `durationMinutes` determine queue membership. Overlapping windows have independent priority orders. A tentative search result must pass the engine's hold checks before the owner can receive an offer.
 
+### Several start ranges, one entry (2.0 RC.4)
+
+Supply up to 15 additional ranges for the same service, resources, duration
+and guest count. The first from/to pair also participates. For example, a
+customer can accept a morning or an afternoon visit, with a gap at lunch.
+
+```js
+const alternatives = {
+  ...window,
+  additionalRanges: [
+    { from: '2032-01-05T15:00:00+01:00', to: '2032-01-05T17:00:00+01:00' },
+  ],
+}
+const entry = await customer.join({ key: alternativesKey, window: alternatives })
+```
+
+All ranges together, including gaps, must fit in 88 elapsed days. Matching
+uses the earliest available start in the union. Normalization converts to
+UTC, sorts by start and merges touching or overlapping ranges. A single
+merged range retains the original queue and replay identity. Waiting ends
+at the final upper bound. An offer has its own hold deadline. Closing that
+offer closes the entry. Separate join keys can still create separate entries.
+
+Upgrade every reader and worker before sending the new field. Older workers
+reject it and can leave that queue unprocessed. No new table is required.
+For a direct match pass the entire preference, including the additional ranges.
+The worker searches each remaining disjoint range in order while holding the
+queue head. If no start is available this can take up to 16 searches per entry.
+
 ## Offer and accept
 
 After capacity changes, call `worker.match({ plan, key })` with the affected plan or run a periodic scan. The host schedules each pass. A pass attempts at most one offer per distinct plan or window. A later pass may fill additional places. Each offer commits separately.
@@ -84,6 +113,27 @@ process other queues on the page. A deferred queue produces no offer or
 error. Start the next scheduled scan from the beginning after finishing
 pagination. Direct `match` calls still wait for the queue head so concurrent
 calls can fill multiple places. Payload retains its own serialization rules.
+
+For a per-queue explanation use `worker.poll({ diagnostics: true })`.
+This is a real scan that can expire entries and create offers. Each row in
+`page.diagnostics` gives the queue key and one outcome. Default pages
+omit this property. Treat queue keys as internal and avoid using them as
+unbounded metric labels.
+
+| Outcome | Meaning |
+|---|---|
+| offered | A hold and its offer were saved. |
+| no_start | Search returned no eligible start in the allowed ranges. |
+| slot_taken | The engine rejected the hold because capacity was taken. |
+| deferred | No head could be acquired. A lock, expiry or a concurrent change can cause this. |
+| error | The row includes the reservation error code, also present in page.errors. |
+
+When the adapter supplies a join timestamp, headAgeMs reports elapsed
+milliseconds since that entry joined, measured when attempting to read it.
+This is not the time spent waiting for a database lock. Track repeated errors
+and age by scope and queue on the host. A failing calendar source does not
+grant permission to skip the first person. No owner, plan or entry identifier
+is included in diagnostics.
 
 The native poller pages through distinct queue keys using the existing
 `waiting_order` index. It skips the remaining members of each queue and

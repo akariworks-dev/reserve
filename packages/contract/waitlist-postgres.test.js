@@ -334,7 +334,8 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       await client.query('SELECT 1 FROM reserve_waitlist.entries WHERE scope=$1 AND entry_id=$2 FOR UPDATE',
         [scope, head.entryId])
       const scan = createWaitlist({ pool: bounded, scope, reserve: { clock } })
-      const page = await scan.poll()
+      const page = await scan.poll({ diagnostics: true })
+      assert.deepEqual(page.diagnostics.map(d => d.outcome).sort(), ['deferred', 'offered'])
       assert.deepEqual(page.errors, [])
       assert.deepEqual(page.offers.map(row => row.entryId), [other.entryId])
       assert.deepEqual(await a.get(lower.entryId), lower)
@@ -402,6 +403,84 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     const entry = await a.join({ key: 'join', plan })
     assert.equal((await a.leave(change(entry))).status, 'withdrawn')
     assert.equal(await match('empty'), null)
+  })
+
+  await t.test('one intention across disjoint starts skips gaps and never creates two holds', async () => {
+    const { a, queue, api, scope, events } = await setup()
+    const client = clientFor(a)
+    const range = (from, to) => ({ from: '2032-01-05T' + from + 'Z', to: '2032-01-05T' + to + 'Z' })
+    const early = range('09:00', '10:00')
+    const late = range('13:00', '14:00')
+    const input = { key: 'multi', window: { ...window, ...late, additionalRanges: [early] } }
+    const joined = await client.join(input)
+    assert.equal(joined.window.from, stage.startTime)
+    assert.equal(joined.window.additionalRanges.length, 1)
+    const reordered = { ...window, ...early, additionalRanges: [late, range('13:00', '13:30')] }
+    assert.deepEqual(await client.join({ key: 'multi', window: reordered }), joined)
+    await assert.rejects(client.join({ key: 'multi', window }), { code: 'key_reused' })
+    await api('public').bookings.create({ key: 'taken', plan })
+    const results = await Promise.all([
+      queue.match({ key: 'first', window: reordered }), queue.match({ ...input, key: 'second' }),
+      queue.poll().then(page => page.offers[0]),
+    ])
+    const offers = results.filter(Boolean)
+    assert.equal(offers.length, 1)
+    assert.equal(offers[0].plan.steps[0].startTime, '2032-01-05T13:00:00.000Z')
+    assert.deepEqual(await events(), ['waiting', 'offered'])
+    assert.equal((await pool.query("SELECT ref FROM reserve_core.claims WHERE scope=$1 AND body->>'status'='held'", [scope])).rowCount, 1)
+    assert.equal((await client.accept(change(offers[0]))).status, 'accepted')
+  })
+
+  await t.test('touching ranges share a queue with a single window and expiry uses the final bound', async () => {
+    const { queue, a, b, set } = await setup()
+    const split = { ...window, to: '2032-01-05T10:00Z', additionalRanges: [
+      { from: '2032-01-05T11:00+01:00', to: window.to },
+    ] }
+    const joined = await a.join({ key: 'join', window: split })
+    assert.deepEqual(await a.join({ key: 'join', window }), joined)
+    assert.equal((await queue.match({ key: 'offer', window })).entryId, joined.entryId)
+    await a.decline({ key: 'decline', entryId: joined.entryId, revision: 2 })
+    const later = { from: '2032-01-07T09:00Z', to: '2032-01-07T10:00Z' }
+    const input = { window: { ...window, additionalRanges: [later] }, key: 'later' }
+    const entry = await b.join(input)
+    set(Date.parse(window.to))
+    assert.deepEqual(await queue.expire({ key: 'still-waiting' }), [])
+    set(Date.parse(later.to))
+    const [expired] = await queue.expire({ key: 'expired' })
+    assert.equal(expired.entryId, entry.entryId)
+    assert.deepEqual(expired.window, entry.window)
+  })
+
+  await t.test('poll separates an occupied fixed plan from a window without a start', async () => {
+    const { queue, a, api } = await setup()
+    await api('public').bookings.create({ key: 'reserved', plan })
+    await a.join({ key: 'exact', plan })
+    await a.join({ key: 'flex', window: { ...window, to: '2032-01-05T10:00Z' } })
+    const page = await queue.poll({ diagnostics: true })
+    assert.deepEqual(page.errors, [])
+    assert.deepEqual(page.offers, [])
+    assert.deepEqual(page.diagnostics.map(d => d.outcome).sort(), ['no_start', 'slot_taken'])
+  })
+
+  await t.test('the head stays first through calendar failures and its age is observable', async () => {
+    const { scope, reserve, set } = await setup()
+    const source = { code: 'calendar', version: 'v1', maxAgeMs: 1000, intervals: [], coverage: 'complete' }
+    const worker = createWaitlist({ pool, scope, reserve: { ...reserve,
+      constraints: { requiredCalendars: [{ code: source.code, maxAgeMs: source.maxAgeMs }] } },
+      context: owner => ({ providers: owner === 'blocked' ? [] : [{ ...source, asOf: reserve.clock() }] }) })
+    const head = worker.forOwner('blocked', 10)
+    const entry = await head.join({ key: 'first', plan })
+    const next = await worker.forOwner('next').join({ key: 'second', plan })
+    for (const headAgeMs of [5000, 10000]) {
+      set(clock() + headAgeMs)
+      const page = await worker.poll({ diagnostics: true })
+      assert.deepEqual(page.offers, [])
+      assert.deepEqual(page.diagnostics, [{ queue: page.errors[0].queue, outcome: 'error', headAgeMs, code: 'calendar_unavailable' }])
+    }
+    await head.leave(change(entry))
+    const page = await worker.poll({ diagnostics: true })
+    assert.equal(page.offers[0].entryId, next.entryId)
+    assert.equal(page.diagnostics[0].outcome, 'offered')
   })
 
   await t.test('HTTP client finds the earliest available start in a half-open window', async () => {

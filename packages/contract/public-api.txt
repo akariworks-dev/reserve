@@ -1419,6 +1419,10 @@ export type SeriesView = SeriesRevision & {
 export type StartWindow = {
     from: string;
     to: string;
+    additionalRanges?: {
+        from: string;
+        to: string;
+    }[];
     serviceId: string;
     resourceIds: string[];
     guestCount?: number;
@@ -1729,7 +1733,7 @@ export declare function verifyStorage(storage: Storage): Promise<void>;
 
 @akariworks/reserve-waitlist
 JS createWaitlist:function createWaitlistHandler:function installWaitlist:function waitlistOwnerInTransaction:function
-TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations waitlistOwnerInTransaction
+TS Accepted Closed EntryChange Join Offer OwnerQueue Preference QueueDiagnostic StartWindow Waiting Waitlist WaitlistApi WaitlistEntry WaitlistOptions createWaitlist createWaitlistHandler installWaitlist waitlistOperations waitlistOwnerInTransaction
 
 @akariworks/reserve-waitlist declarations
 export declare function bindWaitlist(options: WaitlistOptions, transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist;
@@ -1761,6 +1765,7 @@ export interface Journal {
     next(queue: string, now: number): Promise<{
         owner: string;
         state: Waiting;
+        joinedAt?: number;
     } | undefined>;
     due(now: number, limit: number): Promise<Row[]>;
     page(after: string, now: number, limit: number): Promise<{
@@ -1784,7 +1789,9 @@ export interface Waitlist {
     poll(input?: {
         after?: string;
         limit?: number;
+        diagnostics?: boolean;
     }): Promise<{
+        diagnostics?: QueueDiagnostic[];
         expired: Closed<'expired'>[];
         offers: Offer[];
         errors: {
@@ -1806,6 +1813,12 @@ export interface WaitlistOptions {
 }
 export type OwnerQueue = Omit<WaitlistApi, 'get'> & {
     get(entryId: string): Promise<WaitlistEntry>;
+};
+export type QueueDiagnostic = {
+    queue: string;
+    outcome: 'offered' | 'deferred' | 'no_start' | 'slot_taken' | 'error';
+    headAgeMs?: number;
+    code?: string;
 };
 type Event = Pick<WaitlistEntry, 'entryId' | 'revision' | 'status'> & {
     eventId: string;

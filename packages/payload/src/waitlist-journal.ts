@@ -8,7 +8,7 @@ type Delivery = {
   kind: 'blocked' | 'deliver' | 'finished'
   body: { event: Parameters<Journal['enqueue']>[0]; attempts: number; token?: string; outcome?: string }
 }
-type Row = { id: string | number; queueRef?: string } & (Command | Entry | Delivery)
+type Row = { id: string | number; queueRef?: string; joinedAt?: number } & (Command | Entry | Delivery)
 type Context = {
   identity(...parts: (string | number)[]): string
   one(key: string): Promise<Row | undefined>
@@ -63,7 +63,7 @@ export function waitlistJournal(store: Journal['store'], { identity, one, insert
     },
     async next(queue, now) {
       const [row] = await list({ ...waiting(now), queueRef: eq(queue) }, ['-priority', 'joinedAt', 'entryRef'], 1)
-      return row && waitingEntry(row)
+      return row && { ...waitingEntry(row), joinedAt: row.joinedAt }
     },
     async due(now, limit) {
       const rows = await list({ kind: { in: ['waiting', 'offered'] }, dueAt: { less_than_equal: now } },

@@ -158,3 +158,27 @@ test('waitlist windows stop at local midnight across DST and skipped civil dates
     } } }, timezone, Date.parse(from) - 1)
   }
 })
+
+test('multi-window joins reject ambiguous or unbounded ranges before storage', async () => {
+  const owner = bindWaitlist({ scope: 'clinic' }, () => assert.fail('unexpected transaction')).forOwner('a')
+  const range = { from: window.from, to: window.to }
+  for (const additionalRanges of [null, [], Array(16).fill(range), [null], Array(2),
+    [{ ...range, to: range.from }], [{ ...range, from: '2031-09-10T09:00Z' }],
+    [{ ...range, to: '2032-05-01T10:00Z' }], [{ ...range, serviceId: 'other' }]]) {
+    await assert.rejects(owner.join({ key: 'join', window: { ...window, additionalRanges } }),
+      e => ['invalid_range', 'invalid_input', 'unknown_field'].includes(e.code))
+  }
+})
+
+test('poll diagnostics report a missed head without disclosing owner context or changing default pages', async () => {
+  const key = 'b'.repeat(64)
+  const worker = bindWaitlist({ scope: 'clinic', reserve: { clock } }, work => work({
+    store: { joined: true }, due: async () => [], page: async () => [{ queue: key }], next: async () => undefined,
+  }))
+  const empty = { expired: [], offers: [], errors: [], after: null }
+  assert.deepEqual(await worker.poll(), empty)
+  assert.deepEqual(await worker.poll({ diagnostics: false }), empty)
+  assert.deepEqual(await worker.poll({ diagnostics: true }),
+    { ...empty, diagnostics: [{ queue: key, outcome: 'deferred' }] })
+  await assert.rejects(worker.poll({ diagnostics: 'true' }), { code: 'invalid_input' })
+})

@@ -48,7 +48,9 @@ These documents check structure. For example, `autoAssign` requires a plan defin
 
 Use `normalizePlan` to prepare a plan for comparison. It preserves step order, sorts each step's resource IDs, defaults `guestCount` to 1 and converts times to UTC. The server and Effect check step ID uniqueness and the limit of 16 resource selections **across all steps**. JSON Schema only limits each resource list.
 
-The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
+An optional `window.additionalRanges` accepts 1 to 15 more `{ from, to }` pairs for the same service, resources, duration and guest count. The primary range and all additional ranges form one set of allowed starts. Ranges may arrive in any order, overlap or touch. Each includes its start and excludes its end.
+
+The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), each range ends after it starts, and the earliest start and latest end span at most 88 elapsed days including gaps. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
 
 Search ranges include `from`, exclude `to` and span at most 90 calendar days. In `findPlans`, omit `steps` only when the server supplies a booking definition. The first step cannot specify a dependency or gap. The schema uses `prefixItems` for that step and `items` for the remaining steps. With Ajv 2020, set `strictTuples: false` for this document to allow the variable-length tuple. A step selects one resource from an ordered `anyOf` list or every resource in an `allOf` team. The server and Effect also check dependencies on earlier steps, gap bounds and the combined resource limits. Service-specific durations and availability depend on the catalog and caller permissions.
 

@@ -76,9 +76,15 @@ export async function testHostAcceptance(payload, layout) {
   await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(catalog())
   const worker = createPayloadWaitlist(payload, options)
   const customer = worker.forOwner(trusted.owner)
-  const plan = visits([stage])
-  const { entryId } = await customer.join({ plan, key: 'join' })
-  const offer = await worker.match({ plan, key: 'offer' })
+  const window = { serviceId: 'visit', resourceIds: [stage.resource],
+    from: '2032-01-05T05:00Z', to: '2032-01-05T06:00Z',
+    additionalRanges: [{ from: '2032-01-05T12:00Z', to: '2032-01-05T13:00Z' }] }
+  const { entryId } = await customer.join({ window, key: 'join' })
+  const page = await worker.poll({ diagnostics: true })
+  assert.equal(page.diagnostics[0].headAgeMs, 0)
+  assert.equal(page.diagnostics[0].outcome, 'offered')
+  const [offer] = page.offers
+  assert.equal(offer.plan.steps[0].startTime, '2032-01-05T12:00:00.000Z')
   const command = { entryId, revision: offer.revision, key: 'accept' }
   const links = async req => (await payload.count({
     collection: 'visit-links', req, overrideAccess: true,

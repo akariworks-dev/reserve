@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import type { BookingPlan } from '@akariworks/reserve-contracts'
 import { withPostgresScope } from '@akariworks/reserve-postgres'
-import { createWaitlist, waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
+import { createWaitlist, waitlistOwnerInTransaction, type QueueDiagnostic, type StartWindow } from '@akariworks/reserve-waitlist'
 
 export async function example(pool: Pool, plan: BookingPlan, owner: string) {
   const reserve = { settings: { holdMs: 300000, pendingMs: 120000 } }
@@ -20,6 +20,13 @@ export async function example(pool: Pool, plan: BookingPlan, owner: string) {
   }
   // @ts-expect-error Worker operations are not part of the customer interface.
   await client.match({ key: 'offer', plan })
+}
+
+export async function flexibleStarts(pool: Pool, owner: string, window: StartWindow, from: string, to: string) {
+  const worker = createWaitlist({ pool, scope: 'clinic' })
+  await worker.forOwner(owner).join({ key: 'flexible', window: { ...window, additionalRanges: [{ from, to }] } })
+  const page = await worker.poll({ diagnostics: true })
+  return page.diagnostics?.map((row: QueueDiagnostic) => [row.queue, row.outcome, row.headAgeMs])
 }
 
 export function rejectWorkerOptions(pool: Pool) {

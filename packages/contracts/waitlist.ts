@@ -3,6 +3,7 @@ import type { BookingPlan, NormalizedPlan, Receipt } from './index.js'
 export type StartWindow = {
   from: string
   to: string
+  additionalRanges?: { from: string; to: string }[]
   serviceId: string
   resourceIds: string[]
   guestCount?: number

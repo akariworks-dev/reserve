@@ -147,6 +147,33 @@ test('command documents accept wire examples and reject extra fields and invalid
   }
 })
 
+test('waitlist start ranges share service fields and one 88-day horizon', () => {
+  const primary = { serviceId: 's', resourceIds: ['r'], from: '2032-02-01T10:00Z', to: '2032-02-01T11:00Z' }
+  const first = { from: '2032-01-01T01:00+01:00', to: '2032-01-01T01:30+01:00' }
+  const last = { from: '2032-03-28T23:00Z', to: '2032-03-29T00:00Z' }
+  const range = { from: primary.to, to: '2032-02-01T12:00Z' }
+  const window = document('startWindow')
+  const join = document('join')
+  const valid = is(commands.join)
+  for (const additionalRanges of [[range], [last, range, first], Array(15).fill(range)]) {
+    const body = { window: { ...primary, additionalRanges }, key: 'k' }
+    assert.ok(window(body.window))
+    assert.ok(join(body))
+    assert.ok(valid(body))
+  }
+  for (const additionalRanges of [[], Array(16).fill(range), [{ from: first.from }], [{ ...range, serviceId: 's' }]]) {
+    const body = { window: { ...primary, additionalRanges }, key: 'k' }
+    assert.ok(!window(body.window))
+    assert.ok(!join(body))
+  }
+  for (const additionalRanges of [
+    [], Array(16).fill(range), [{ ...first, to: first.from }], [{ ...last, to: primary.to }],
+    [{ ...range, from: '2032-02-31T10:00Z' }], [{ ...last, to: '2032-03-29T00:00:00.001Z' }, first],
+  ]) {
+    assert.ok(!valid({ window: { ...primary, additionalRanges }, key: 'k' }))
+  }
+})
+
 test('findPlans documents allow dependencies only after the first step', () => {
   const validate = document('findPlans')
   const range = { from: '2032-01-01', to: '2032-01-02' }

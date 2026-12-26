@@ -2,7 +2,7 @@ import type { Pool, QueryResultRow } from 'pg'
 import type { Storage } from '@akariworks/reserve/storage'
 import type { EntryEvent, NativeJournal } from './operations.js'
 import type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
-export type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
+export type { OwnerQueue, QueueDiagnostic, WaitlistOptions, Waitlist } from './options.js'
 export type * from '@akariworks/reserve-contracts/waitlist'
 import { requirePostgresCommit, withPostgresScope, type withPostgresTransaction, type PostgresScope, type PostgresObserver } from '@akariworks/reserve-postgres'
 import { bindQueue as bindWaitlist } from './operations.js'
@@ -127,7 +127,7 @@ function journal(client: Pick<PostgresScope, 'query'>, store: Storage, scope: st
     tryNext(queue, now) {
       // Select exactly one head before skipping locks. If it is locked or has
       // changed state, defer the whole queue instead of bypassing priority.
-      return one<Single<'next'>>(`SELECT state, owner_id AS owner FROM reserve_waitlist.entries
+      return one<Single<'next'>>(`SELECT state, owner_id AS owner, joined_at::float8 AS "joinedAt" FROM reserve_waitlist.entries
         WHERE scope=$1 AND entry_id=(SELECT entry_id ${waitingHead})
           AND queue=$2 AND state->>'status'='waiting' AND due_at>$3
         FOR UPDATE SKIP LOCKED`, queue, now)

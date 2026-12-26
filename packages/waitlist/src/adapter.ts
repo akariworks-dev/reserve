@@ -14,7 +14,7 @@ export interface Journal {
   insert(state: Waiting, owner: string, queue: string, priority: number, joined: number, due: number): Promise<unknown>
   save(state: WaitlistEntry, hold: Row['hold']): Promise<unknown>
   enqueue(event: Event): Promise<unknown>
-  next(queue: string, now: number): Promise<{ owner: string; state: Waiting } | undefined>
+  next(queue: string, now: number): Promise<{ owner: string; state: Waiting; joinedAt?: number } | undefined>
   due(now: number, limit: number): Promise<Row[]>
   page(after: string, now: number, limit: number): Promise<{ queue: string; state: Waiting }[]>
   claim(now: number, until: number, token: string): Promise<{ event: Event; current: string; attempts: number } | undefined>

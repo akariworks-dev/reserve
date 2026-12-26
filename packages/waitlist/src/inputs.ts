@@ -12,8 +12,25 @@ export function validateBatchLimit(limit: number) {
   requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
 }
 
+export const maxAdditionalRanges = 15
+
+// Bound the whole search horizon, including gaps and ranges before the primary one.
 // Reserve two days of the planner's 90-day range for partial days and offset changes.
-export function validWindow(from: string, to: string) {
-  const duration = Date.parse(to) - Date.parse(from)
-  return duration > 0 && duration <= 88 * 86400000
+export function validWindow(from: string, to: string, additionalRanges?: readonly { from: string; to: string }[]) {
+  let first = Date.parse(from)
+  let last = Date.parse(to)
+  if (!(first < last)) return false
+  if (additionalRanges !== undefined) {
+    if (!Array.isArray(additionalRanges) || !additionalRanges.length || additionalRanges.length > maxAdditionalRanges)
+      return false
+    for (const range of additionalRanges) {
+      if (!range) return false
+      const start = Date.parse(range.from)
+      const end = Date.parse(range.to)
+      if (!(start < end)) return false
+      first = Math.min(first, start)
+      last = Math.max(last, end)
+    }
+  }
+  return last - first <= 88 * 86400000
 }

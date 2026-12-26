@@ -3,7 +3,7 @@ import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
 import type { Receipt } from '@akariworks/reserve-contracts'
 import type { Closed, EntryChange, Join, Offer, Waiting, WaitlistEntry } from '@akariworks/reserve-contracts/waitlist'
 import type { Journal } from './adapter.js'
-import type { OwnerQueue, Waitlist, WaitlistOptions } from './options.js'
+import type { OwnerQueue, QueueDiagnostic, Waitlist, WaitlistOptions } from './options.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { clockTime, ConfigurationError, createBookingFactory } from '@akariworks/reserve/adapter'
@@ -168,16 +168,22 @@ function queue(
     return matchEntry(queueId(choice), { actor: '', key: input.key, intent: { action: 'match', ...choice } })
   }
 
-  async function matchEntry(queue: string, replay: Replay | null): Promise<Offer | null> {
+  async function matchEntry(queue: string, replay: Replay | null, diagnostic?: QueueDiagnostic): Promise<Offer | null> {
     try {
       return await command(replay, async (tx, engine) => {
+        const now = clock()
         const row = !replay && 'tryNext' in tx && typeof tx.tryNext === 'function'
-          ? await tx.tryNext(queue, clock())
-          : await tx.next(queue, clock())
+          ? await tx.tryNext(queue, now)
+          : await tx.next(queue, now)
         if (!row) return null
+        if (diagnostic && row.joinedAt !== undefined && Number.isSafeInteger(row.joinedAt))
+          diagnostic.headAgeMs = Math.max(0, now - row.joinedAt)
         const { api, timezone } = engine(row.owner)
         const plan = await selectPlan(row.state, api, timezone, clock())
-        if (!plan) return null
+        if (!plan) {
+          if (diagnostic) diagnostic.outcome = 'no_start'
+          return null
+        }
         const hold = await api.holds.create({ plan, key: randomUUID() })
         checkHold(hold)
         return save(tx, { entryId: row.state.entryId, plan, status: 'offered',
@@ -185,7 +191,10 @@ function queue(
       })
     } catch (error) {
       // A failed engine command aborts the joined transaction. Retry only after rollback.
-      if (error instanceof ReservationError && error.code === 'slot_taken') return null
+      if (error instanceof ReservationError && error.code === 'slot_taken') {
+        if (diagnostic) diagnostic.outcome = 'slot_taken'
+        return null
+      }
       throw error
     }
   }
@@ -210,7 +219,9 @@ function queue(
   }
 
   async function poll(input: Parameters<Waitlist['poll']>[0] = {}) {
-    fields(input, ['after', 'limit'])
+    fields(input, ['after', 'limit', 'diagnostics'])
+    requireThat(input.diagnostics === undefined || typeof input.diagnostics === 'boolean')
+    const diagnostics: QueueDiagnostic[] | undefined = input.diagnostics ? [] : undefined
     const { after = '', limit = 25 } = input
     requireThat(typeof after === 'string' && (after === '' || /^[a-f0-9]{64}$/.test(after)))
     validateBatchLimit(limit)
@@ -219,15 +230,25 @@ function queue(
     const offers = []
     const errors = []
     for (const { queue } of rows) {
+      // A missed head may have changed, expired or been locked since paging.
+      const detail: QueueDiagnostic | undefined = diagnostics && { queue, outcome: 'deferred' }
       try {
-        const offer = await matchEntry(queue, null)
-        if (offer) offers.push(offer)
+        const offer = await matchEntry(queue, null, detail)
+        if (offer) {
+          if (detail) detail.outcome = 'offered'
+          offers.push(offer)
+        }
       } catch (error) {
         if (!(error instanceof ReservationError)) throw error
+        if (detail) {
+          detail.outcome = 'error'
+          detail.code = error.code
+        }
         errors.push({ queue, code: error.code })
       }
+      if (detail) diagnostics?.push(detail)
     }
-    return { expired, offers, errors, after: rows.length === limit ? rows[limit - 1].queue : null }
+    return { expired, offers, errors, ...(diagnostics && { diagnostics }), after: rows.length === limit ? rows[limit - 1].queue : null }
   }
 
   return { forOwner, match, expire, poll, drain: delivery(transaction, scope, clock, webhook) }
