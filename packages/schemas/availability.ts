@@ -1,35 +1,19 @@
 import * as S from 'effect/Schema'
-import { ReservationError } from '@akariworks/reserve-contracts'
 import {
   maxConstraintMinutes,
   requirements,
   selections,
   validateRange,
 } from '../engine/dist/requirements.js'
-import { DAY_KEY_RE } from '../engine/dist/utilities/timezoneUtils.js'
+import { absent, accepts, day } from './inputs.ts'
 import { id, instant, integer, resourceIds } from './values.ts'
 
-// Keep calendar, dependency and aggregate limits in the engine's input parsers.
-function accepts<T>(parse: (input: T) => unknown) {
-  return S.makeFilter<T>((input) => {
-    try {
-      parse(input)
-      return true
-    } catch (error) {
-      if (error instanceof ReservationError) return error.code
-      throw error
-    }
-  })
-}
-
-const day = S.String.check(S.isPattern(DAY_KEY_RE))
 const query = {
   range: S.Struct({ from: day, to: day }).check(accepts(validateRange)),
   notBefore: S.optionalKey(instant),
   excludeReservationId: S.optionalKey(id),
 }
 
-const absent = S.optionalKey(S.Never)
 const team = resourceIds(16)
 const resources = S.Union([
   S.Struct({
@@ -37,7 +21,7 @@ const resources = S.Union([
     allOf: absent,
   }),
   S.Struct({ allOf: team, anyOf: absent }),
-])
+]).annotate({ identifier: 'Selection' })
 const alternatives = S.mutable(S.Array(S.Struct({ id, resources: team }))).check(
   S.isBetweenLength(1, 100),
 )
@@ -82,7 +66,17 @@ const requirement = S.Union([
     maxGapMinutes: absent,
   }),
 ])
-const steps = S.mutable(S.Array(requirement)).check(S.isBetweenLength(1, 16), accepts(requirements))
+const first = S.Struct({
+  ...step,
+  after: absent,
+  parallelWith: absent,
+  minGapMinutes: absent,
+  maxGapMinutes: absent,
+})
+const steps = S.mutable(S.TupleWithRest(S.Tuple([first]), [requirement])).check(
+  S.isMaxLength(16),
+  accepts(requirements),
+)
 
 export const findPlans = S.Struct({
   ...query,

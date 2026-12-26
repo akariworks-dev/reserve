@@ -21,6 +21,7 @@ Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body
 | File | Operations |
 | --- | --- |
 | `bookingPlan.schema.json` | The `plan` field shared by booking, hold, availability, series and waitlist operations |
+| `bookingRef.schema.json` | `bookings.get` |
 | `create.schema.json` | `bookings.create`, `holds.create` |
 | `convert.schema.json` | `holds.convert` |
 | `check.schema.json` | `availability.check` |
@@ -29,9 +30,12 @@ Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body
 | `evaluate.schema.json` | `availability.evaluate` |
 | `previewReschedule.schema.json` | `bookings.previewReschedule` |
 | `reschedule.schema.json` | `bookings.reschedule` |
+| `entryRef.schema.json` | `waitlist.get` |
 | `join.schema.json` | `waitlist.join` |
 | `change.schema.json` | `bookings.confirm`, `bookings.cancel`, `holds.release` |
 | `entryChange.schema.json` | `waitlist.accept`, `waitlist.decline`, `waitlist.leave` |
+| `previewSeries.schema.json` | `series.preview` |
+| `createSeries.schema.json` | `series.create` |
 | `seriesRef.schema.json` | `series.get` |
 | `seriesRange.schema.json` | `series.previewCancellation` |
 | `previewMove.schema.json` | `series.previewMove` |
@@ -46,7 +50,9 @@ Use `normalizePlan` to prepare a plan for comparison. It preserves step order, s
 
 The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
 
-Search ranges include `from`, exclude `to` and span at most 90 calendar days. In `findPlans`, omit `steps` only when the server supplies a booking definition. A step selects one resource from an ordered `anyOf` list or every resource in an `allOf` team. The server and Effect also check dependencies on earlier steps, gap bounds and the combined resource limits. Service-specific durations and availability depend on the catalog and caller permissions.
+Search ranges include `from`, exclude `to` and span at most 90 calendar days. In `findPlans`, omit `steps` only when the server supplies a booking definition. The first step cannot specify a dependency or gap. The schema uses `prefixItems` for that step and `items` for the remaining steps. With Ajv 2020, set `strictTuples: false` for this document to allow the variable-length tuple. A step selects one resource from an ordered `anyOf` list or every resource in an `allOf` team. The server and Effect also check dependencies on earlier steps, gap bounds and the combined resource limits. Service-specific durations and availability depend on the catalog and caller permissions.
+
+For series previews and creation, `sameAssignee` requires `autoAssign` and a plan definition. The server and Effect expand new series to check the 365-day span, excluded dates and local starts in the requested time zone. JSON Schema checks the shape and individual limits of the rule. For example, a weekly series allows up to 53 dates or a gap of up to 52 weeks. The combined span still needs validation.
 
 The server checks ownership, current revisions, actual series length and local times. It limits identifiers to 128 UTF-16 code units, so a client counting Unicode code points can accept a longer identifier. The SDK does not load these files.
 
