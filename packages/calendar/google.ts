@@ -50,10 +50,10 @@ export function googleFreeBusy(options: {
     valid(!data?.error && data?.calendars && Object.hasOwn(data.calendars, calendarId))
     valid(timestamp(data.timeMin, true) <= coverage.from && timestamp(data.timeMax) >= coverage.to)
     const calendar = data.calendars[calendarId]
-    if (calendar?.errors?.some?.((e: { reason?: string }) => e?.reason === 'notFound'))
-      return { revoked: true }
-    valid(calendar && (calendar.errors === undefined || (Array.isArray(calendar.errors) && !calendar.errors.length)))
-    valid(Array.isArray(calendar.busy))
+    valid(calendar && (calendar.errors === undefined || Array.isArray(calendar.errors)))
+    const { errors = [] } = calendar
+    if (errors.some((e: { reason?: string }) => e?.reason === 'notFound')) return { revoked: true }
+    valid(errors.length === 0 && Array.isArray(calendar.busy))
     const busy = calendar.busy.map((item: { start: string; end: string }) => ({
       start: timestamp(item?.start), end: timestamp(item?.end, true),
     }))
