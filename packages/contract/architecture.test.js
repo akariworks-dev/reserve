@@ -8,12 +8,31 @@ import { createReserve } from '@akariworks/reserve'
 import { createEventDispatcher } from '@akariworks/reserve/worker'
 import { operations } from '@akariworks/reserve-contracts'
 import { createReserveClient } from '@akariworks/reserve-sdk'
+import { createSeriesHandler } from '@akariworks/reserve-recurrence'
+import { createWaitlistHandler } from '@akariworks/reserve-waitlist'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const identity = { scope: 'alpha', principal: 'customer' }
 const request = { ...query, resources: { allOf: ['staff0', 'staff1'] }, projection: 'first' }
 const parallel = visits([stage, { ...stage, resource: 'staff1' }])
+
+test('series and waitlist return invalid_json for throwing and rejecting body readers', async () => {
+  for (const [path, handle] of [
+    ['series', createSeriesHandler({ resolveContext: () => ({}) })],
+    ['waitlist', createWaitlistHandler({ resolveOwner: () => ({}) })],
+  ]) {
+    for (const json of [() => { throw new SyntaxError() }, async () => { throw new SyntaxError() }]) {
+      const request = new Request('https://clinic.test/api/reserve/' + path + '/get', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      })
+      request.json = json
+      const response = await handle(request)
+      assert.equal(response.status, 400)
+      assert.deepEqual(await response.json(), { error: 'invalid_json' })
+    }
+  }
+})
 
 test('capacityConflicts reports future peaks only for the requested resources', () => {
   const rows = [

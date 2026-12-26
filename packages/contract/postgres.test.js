@@ -20,6 +20,11 @@ import { importPayload3Export } from '../examples/payload3-import.js'
 import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const url = process.env.RESERVE_TEST_PG
+test('native PostgreSQL rejects invalid scopes before querying the pool', () => {
+  for (const scope of ['', 'a\0b', 'x'.repeat(129)])
+    assert.throws(() => createPostgresStorage({}, { scope }), { name: 'TypeError', message: 'Invalid scope' })
+})
+
 test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE_TEST_PG' }, async t => {
   const target = new URL(url)
   assert.equal(target.hostname, '127.0.0.1')
