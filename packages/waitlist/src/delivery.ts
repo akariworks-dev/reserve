@@ -1,6 +1,7 @@
 import type { Journal, Waitlist, WaitlistOptions } from './adapter.js'
 import { randomUUID } from 'node:crypto'
-import { requireThat } from '@akariworks/reserve-contracts'
+import { validateBatchLimit } from './inputs.js'
+import { fields, requireThat } from '@akariworks/reserve-contracts'
 import { createWebhookSender } from '@akariworks/reserve-webhooks'
 import { isPermanentDeliveryError } from '@akariworks/reserve/worker'
 
@@ -11,9 +12,11 @@ export function delivery(
   webhook: WaitlistOptions['webhook'],
 ): Waitlist['drain'] {
   const send = webhook && createWebhookSender(webhook)
-  return async ({ limit = 25, signal } = {}) => {
+  return async (input = {}) => {
     requireThat(send, 'webhook_not_configured')
-    requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
+    fields(input, ['limit', 'signal'])
+    const { limit = 25, signal } = input
+    validateBatchLimit(limit)
     const result = { delivered: 0, skipped: 0, retry: 0, stopped: 0, lost: 0 }
     for (let i = 0; i < limit; i++) {
       signal?.throwIfAborted()

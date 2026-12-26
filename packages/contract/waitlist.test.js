@@ -66,14 +66,22 @@ test('shutdown during a waitlist claim settles the token before returning withou
 })
 
 test('waitlist rejects invalid inputs before acquiring a connection', async () => {
-  const queue = createWaitlist({ scope: 'clinic' })
+  const queue = bindWaitlist({
+    scope: 'clinic', webhook: { endpoint: 'https://receiver.test/events', secret: 'example-signing-key' },
+  }, () => assert.fail('unexpected transaction'))
   assert.throws(() => queue.forOwner(''), { code: 'invalid_input' })
   assert.throws(() => queue.forOwner('a', 1.5), { code: 'invalid_input' })
   const a = queue.forOwner('a')
+  await assert.rejects(a.get(''), { code: 'invalid_input' })
   await assert.rejects(a.join({ plan, key: 'join', priority: 3 }), { code: 'unknown_field' })
   await assert.rejects(a.join({ plan: { steps: [] }, key: 'join' }), { code: 'invalid_input' })
   await assert.rejects(a.accept({ entryId: 'x', revision: 0, key: 'x' }), { code: 'invalid_input' })
-  await assert.rejects(queue.expire({ key: 'x', limit: 101 }), { code: 'invalid_input' })
+  for (const name of ['poll', 'drain', 'expire']) {
+    const input = name === 'expire' ? { key: 'x' } : {}
+    await assert.rejects(queue[name]({ ...input, limt: 1 }), { code: 'unknown_field' })
+    for (const limit of [null, 0, 1.5, 101])
+      await assert.rejects(queue[name]({ ...input, limit }), { code: 'invalid_input' })
+  }
 })
 
 const window = { serviceId: 'visit', resourceIds: ['staff1', 'staff0'],
@@ -93,6 +101,15 @@ test('waitlist HTTP routes restrict actions and reject untrusted fields', async 
     await assert.rejects(custom[name]({ owner: 'other' }), { code: 'unknown_field', status: 400 })
     await assert.rejects(custom[name](null), { code: 'invalid_input', status: 400 })
   }
+  const invalid = { code: 'invalid_input', status: 400 }
+  for (const name of ['accept', 'decline', 'leave']) {
+    const input = { entryId: 'e', revision: 1, key: 'k' }
+    for (const patch of [{ entryId: '' }, { revision: 0 }, { revision: 2 ** 53 }, { key: '' }])
+      await assert.rejects(custom[name]({ ...input, ...patch }), invalid)
+  }
+  await assert.rejects(custom.join({ plan: { steps: [] }, key: 'a' }), invalid)
+  await assert.rejects(custom.join({ window, key: '' }), invalid)
+  await assert.rejects(custom.join({ window: { ...window, to: window.from }, key: 'a' }), { code: 'invalid_range' })
   await assert.rejects(clientFor(null).get({ entryId: 'x' }), { status: 401 })
   await assert.rejects(client.get({ entryId: 'x', owner: 'other' }), { code: 'unknown_field' })
   await assert.rejects(client.join({ window, key: 'a', scope: 'other' }), { code: 'unknown_field' })

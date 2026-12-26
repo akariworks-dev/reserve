@@ -1,8 +1,9 @@
 import type { OwnerQueue } from './options.js'
 import type { WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
-import { id, ReservationError } from '@akariworks/reserve-contracts'
+import { fields, id, ReservationError } from '@akariworks/reserve-contracts'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
-import { validateFields } from './preference.js'
+import { entryChange } from './inputs.js'
+import { preference } from './preference.js'
 
 function json(body: unknown, status: number, headers?: Record<string, string>) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
@@ -18,11 +19,16 @@ export async function respond(request: Pick<Request, 'headers' | 'json'>,
     const owner = await resolveOwner(request, route.name)
     if (!owner) throw new ReservationError('unauthorized', 401)
     const input = await request.json().catch(() => { throw new ReservationError('invalid_json', 400) })
-    validateFields(route.name, input)
     if (route.name === 'get') {
+      fields(input, ['entryId'])
       return json(await owner.get(id(input.entryId)), route.success)
     }
-    return json(await owner[route.name](input), route.success)
+    if (route.name === 'join') {
+      preference(input)
+      id(input.key)
+      return json(await owner.join(input), route.success)
+    }
+    return json(await owner[route.name](entryChange(input)), route.success)
   } catch (error) {
     if (joined) throw error
     if (error instanceof ReservationError) return json({ error: error.code }, error.status)

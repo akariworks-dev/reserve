@@ -101,9 +101,16 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
   })
 }
 
-async function loadSeries(journal: Pick<SeriesJournal, 'load'>, seriesId: string, offering: string | undefined, lock: boolean) {
+function validateSeriesId(seriesId: string) {
   requireThat(typeof seriesId === 'string' &&
     /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(seriesId), 'invalid_series_id')
+}
+
+function validateIndex(index: number) {
+  requireThat(Number.isInteger(index) && index >= 0 && index < 100, 'invalid_index')
+}
+
+async function loadSeries(journal: Pick<SeriesJournal, 'load'>, seriesId: string, offering: string | undefined, lock: boolean) {
   const series = await journal.load(seriesId, lock)
   requireThat(series, 'not_found', 404)
   // The adapter stores the creation intent as an opaque object.
@@ -117,17 +124,21 @@ export async function getSeries(ctx: Request, input: Input<'get'>): ReturnType<S
   return readSeries(ctx, input.seriesId)
 }
 
-function readSeries(ctx: Request, seriesId: string) {
+function readSeries(ctx: Request, seriesId: string, fromIndex = 0) {
+  validateSeriesId(seriesId)
+  validateIndex(fromIndex)
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
     const { bookings } = ctx.api(journal.store)
-    return seriesView(series, bookings)
+    return seriesView(series, bookings, fromIndex)
   })
 }
 
-async function seriesView({ intent, receipt, revision, baseline }: Loaded, bookings: Engine['bookings']): Promise<SeriesView> {
+async function seriesView({ intent, receipt, revision, baseline }: Loaded, bookings: Engine['bookings'], fromIndex: number): Promise<SeriesView> {
+  requireThat(fromIndex < intent.rule.count, 'invalid_index')
   const occurrences = []
   for (const { index, day, startTime, receipt: original } of receipt.occurrences) {
+    if (index < fromIndex) continue
     const booking = await bookings.get({ id: original.id })
     const exception = isException(baseline.get(index) ?? original, booking)
     occurrences.push({ index, day, originalStartTime: startTime, booking, exception })
@@ -139,7 +150,7 @@ export async function changeOccurrence(ctx: Request, input: Input<'changeOccurre
   validateInput('changeOccurrence', input)
   const { seriesId, index, revision, bookingRevision, action } = input
   const key = id(input.key)
-  requireThat(Number.isInteger(index) && index >= 0 && index < 100, 'invalid_index')
+  validateIndex(index)
   requireThat([revision, bookingRevision].every(v => Number.isSafeInteger(v) && v > 0), 'invalid_revision')
   requireThat(action === 'reschedule' || (action === 'cancel' && input.startTime === undefined), 'invalid_action')
   const startTime = action === 'reschedule' ? instant(input.startTime) : undefined
@@ -163,6 +174,7 @@ async function editSeries<T extends Edit>(
   apply: (series: Loaded, bookings: Engine['bookings'], next: SeriesRevision, journal: Pick<SeriesJournal, 'store' | 'busy'>) =>
     Promise<{ result: T; verify?: () => void }>,
 ): Promise<T> {
+  validateSeriesId(seriesId)
   return ctx.transaction(false, async journal => {
     const { store } = journal
     requireThat(store?.joined === true, 'joined_storage_required', 503)
@@ -213,20 +225,18 @@ function eligibleStart(booking: BookingView, exception: boolean, now: number) {
 export async function previewCancellation(ctx: Request, input: Input<'previewCancellation'>): ReturnType<SeriesApi['previewCancellation']> {
   validateInput('previewCancellation', input)
   const { seriesId, fromIndex = 0 } = input
-  const series = await readSeries(ctx, seriesId)
-  const { targets, skipped } = selectRange(series, fromIndex, ctx.clock())
+  const series = await readSeries(ctx, seriesId, fromIndex)
+  const { targets, skipped } = selectRange(series, ctx.clock())
   return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
 }
 
-function selectRange(series: SeriesView, fromIndex: number, now: number, shift?: ReturnType<typeof normalizeShift>) {
+function selectRange(series: SeriesView, now: number, shift?: ReturnType<typeof normalizeShift>) {
   const { rule } = series
-  requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < rule.count, 'invalid_index')
   const resolve = shift && moveResolver(rule.timeZone, shift, now)
   const targets: Target[] = []
   const skipped: CancellationPreview['skipped'] = []
   const moves: Move[] = []
   for (const { index, booking, exception } of series.occurrences) {
-    if (index < fromIndex) continue
     const start = eligibleStart(booking, exception, now)
     if (typeof start === 'string') {
       skipped.push({ index, reason: start })
@@ -248,7 +258,7 @@ function batchCommand(input: Input<'cancel' | 'reschedule'>, moving: boolean) {
   const { seriesId, revision, fromIndex = 0 } = input
   const key = id(input.key)
   requireThat(Number.isSafeInteger(revision) && revision > 0, 'invalid_revision')
-  requireThat(Number.isInteger(fromIndex) && fromIndex >= 0 && fromIndex < 100, 'invalid_index')
+  validateIndex(fromIndex)
   requireThat(Array.isArray(input.targets) && input.targets.length <= 100, 'invalid_targets')
   const targets = Array.from(input.targets, (row: Target & { startTime?: string }) => {
     fields(row, moving ? ['index', 'revision', 'startTime'] : ['index', 'revision'])
@@ -323,11 +333,13 @@ export async function previewSeriesMove(ctx: Request, input: Input<'previewMove'
   validateInput('previewMove', input)
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
+  validateSeriesId(seriesId)
+  validateIndex(fromIndex)
   const settings = ctx.options()
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
-    const view = await seriesView(series, ctx.api(journal.store).bookings)
-    const { moves, skipped } = selectRange(view, fromIndex, ctx.clock(), shift)
+    const view = await seriesView(series, ctx.api(journal.store).bookings, fromIndex)
+    const { moves, skipped } = selectRange(view, ctx.clock(), shift)
     const targets = moves.map(({ index, revision, startTime }) => ({ index, revision, startTime }))
     const command = { seriesId, revision: view.revision, fromIndex, targets, shift }
     const preview = moveOperation(ctx, journal, moves, settings)
@@ -362,8 +374,8 @@ export async function rescheduleSeries(ctx: Request, input: Input<'reschedule'>)
   const intent = { action: 'rescheduleSeries', revision, fromIndex, shift, targets,
     timezone: ctx.timezone, offering: ctx.offering }
   return editSeries(ctx, seriesId, key, intent, async (series, bookings, next, journal) => {
-    const view = await seriesView(series, bookings)
-    const { moves } = selectRange(view, fromIndex, ctx.clock(), shift)
+    const view = await seriesView(series, bookings, fromIndex)
+    const { moves } = selectRange(view, ctx.clock(), shift)
     requireThat(moves.length === targets.length && moves.every(({ index, revision, startTime }, i) => {
       const target = targets[i]
       return target.index === index && target.revision === revision &&

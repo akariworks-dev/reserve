@@ -2,12 +2,23 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import Ajv from 'ajv/dist/2020.js'
 import standaloneCode from 'ajv/dist/standalone/index.js'
 import * as S from 'effect/Schema'
+import * as commands from './commands.ts'
 import * as config from './configuration.ts'
 import * as providers from './providers.ts'
 
 function document(shape, onExcessProperty) {
   const { schema, definitions } = S.toJsonSchemaDocument(shape, { onExcessProperty })
   return { $schema: 'https://json-schema.org/draft/2020-12/schema', ...schema, $defs: definitions }
+}
+
+// Client tooling only. The HTTP registry checks field names before authorization.
+await mkdir('contracts/dist/commands', { recursive: true })
+for (const [name, shape] of Object.entries(commands)) {
+  const schema = document(shape, 'error')
+  await writeFile(
+    'contracts/dist/commands/' + name + '.schema.json',
+    JSON.stringify(schema, null, 2) + '\n',
+  )
 }
 
 // Keep the engine's UTF-16 identifier limit and report errors at the original plugin and row.

@@ -6,6 +6,10 @@ import { Ajv2020 as Ajv } from 'ajv/dist/2020.js'
 import type { Settings } from '@akariworks/reserve'
 import type { CalendarRequirement, Constraints } from '@akariworks/reserve/extensions'
 import { createReserveFactory } from '@akariworks/reserve/adapter'
+import type { Change } from '@akariworks/reserve-contracts'
+import type { SeriesApi } from '@akariworks/reserve-contracts/series'
+import type { EntryChange } from '@akariworks/reserve-contracts/waitlist'
+import * as commands from '../schemas/commands.ts'
 import * as config from '../schemas/configuration.ts'
 import type * as providers from '../schemas/providers.ts'
 import type * as guards from '../calendar/responses.js'
@@ -23,11 +27,37 @@ type ConfigMatches = Check<
   | Same<typeof config.constraints.Type, Constraints>
   | Same<typeof config.calendar.Type, CalendarRequirement>
 >
+type CommandMatches = Check<
+  | Same<typeof commands.change.Type, Change>
+  | Same<typeof commands.entryChange.Type, EntryChange>
+  | Same<typeof commands.seriesRef.Type, Parameters<SeriesApi['get']>[0]>
+  | Same<typeof commands.seriesRange.Type, Parameters<SeriesApi['previewCancellation']>[0]>
+  | Same<typeof commands.previewMove.Type, Parameters<SeriesApi['previewMove']>[0]>
+>
 type ProviderMatches = Check<
   {
     [K in keyof typeof providers]: Same<(typeof providers)[K]['Type'], Guarded<(typeof guards)[K]>>
   }[keyof typeof providers]
 >
+
+test('command documents accept wire examples and reject extra fields and invalid values', () => {
+  const seriesId = crypto.randomUUID()
+  const ajv = new Ajv()
+  const cases = {
+    change: [{ id: 'a', revision: 1, key: 'k' }, { revision: 2 ** 53 }],
+    entryChange: [{ entryId: 'a', revision: 1, key: 'k' }, { key: 'a\0b' }],
+    seriesRef: [{ seriesId }, { seriesId: 'other' }],
+    seriesRange: [{ seriesId }, { fromIndex: 100 }],
+    previewMove: [{ seriesId, shift: { time: '09:00' } }, { shift: { time: '09:00', typo: 1 } }],
+  } satisfies Record<keyof typeof commands, [object, object]>
+  for (const [name, [input, patch]] of Object.entries(cases)) {
+    const file = new URL('../contracts/dist/commands/' + name + '.schema.json', import.meta.url)
+    const validate = ajv.compile(JSON.parse(readFileSync(file, 'utf8')))
+    assert.equal(validate(input), true, name)
+    assert.equal(validate({ ...input, ...patch }), false, name)
+    assert.equal(validate({ ...input, owner: 'other' }), false, name)
+  }
+})
 
 test('configuration documents reject unknown fields and keep the engine limits', () => {
   const ajv = new Ajv()

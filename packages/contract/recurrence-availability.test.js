@@ -64,6 +64,22 @@ test('native series commands reject fields from other operations before storage 
   await assert.rejects(executeSeries(ctx, 'create', { key: '', rule: { owner: 'other' } }), { code: 'invalid_input' })
 })
 
+test('invalid series IDs and impossible preview ranges never open a transaction', async () => {
+  const ctx = { scope: 'series', actor: 'owner', clock, transaction: () => assert.fail('unexpected transaction') }
+  const input = { seriesId: 'bad' }
+  const shift = { time: '12:00' }
+  for (const [name, request] of [
+    ['get', input], ['previewMove', { ...input, shift }], ['previewCancellation', input],
+    ['cancel', { ...input, key: 'cancel', revision: 1, targets: [] }],
+  ]) await assert.rejects(executeSeries(ctx, name, request), { code: 'invalid_series_id', status: 400 })
+  for (const fromIndex of [-1, 0.5, 100, null]) {
+    const range = { seriesId: crypto.randomUUID(), fromIndex }
+    const error = { code: 'invalid_index', status: 400 }
+    await assert.rejects(executeSeries(ctx, 'previewCancellation', range), error)
+    await assert.rejects(executeSeries(ctx, 'previewMove', { ...range, shift }), error)
+  }
+})
+
 test('a different worker shares the booked pool, preview never writes or mutates the template', async () => {
   const ctx = context()
   await createReservationEngine(ctx).bookings.create({ key: 'existing', plan: visits([next]) })
@@ -426,6 +442,24 @@ test('one preview reuses catalog reads while each occurrence checks live occupan
   const fresh = await previewAvailability(ctx, { rule, plan })
   assert.deepEqual(reasons(fresh), Array(3).fill('resource_unavailable'))
   assert.deepEqual(reads, { services: 2, resources: 2, busy: 103 })
+})
+
+test('preview reads only bookings at or after the requested original index', async () => {
+  const seriesId = crypto.randomUUID()
+  const reads = []
+  const occurrences = [0, 2].map(index => ({ index, receipt: { id: 'b' + index, revision: 1 } }))
+  const ctx = { scope: 'series', actor: 'owner', clock, transaction: (_, run) => run({
+    load: () => ({ intent: { rule }, revision: 1, baseline: new Map(), receipt: { seriesId, occurrences } }),
+    store: { claim: id => {
+      reads.push(id)
+      return { id, actor: 'owner', revision: 1, status: 'confirmed', expiresAt: null, plan }
+    } },
+  }) }
+  const cancel = fromIndex => executeSeries(ctx, 'previewCancellation', { seriesId, fromIndex })
+  await assert.rejects(cancel(3), { code: 'invalid_index' })
+  assert.deepEqual(reads, [])
+  assert.deepEqual((await cancel(2)).command.targets, [{ index: 2, revision: 1 }])
+  assert.deepEqual(reads, ['b2'])
 })
 
 test('batch edits use the earliest step and reject an unreadable stored start', async () => {

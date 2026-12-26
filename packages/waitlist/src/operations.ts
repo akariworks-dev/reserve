@@ -8,7 +8,8 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { ConfigurationError, createBookingFactory } from '@akariworks/reserve/adapter'
 import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { choiceOf, deadline, preference, queueId, selectPlan, validateFields } from './preference.js'
+import { validateBatchLimit, entryChange } from './inputs.js'
+import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
 import { delivery } from './delivery.js'
 
 export type EntryEvent = Parameters<Journal['enqueue']>[0]
@@ -109,7 +110,7 @@ function queue(
     id(owner)
     requireThat(Number.isInteger(priority) && Math.abs(priority) <= 2147483647)
     async function read(tx: Pick<Journal, 'read'>, entryId: string, lock: boolean) {
-      const row = await tx.read(owner, id(entryId), lock)
+      const row = await tx.read(owner, entryId, lock)
       requireThat(row, 'not_found', 404)
       return row
     }
@@ -118,10 +119,7 @@ function queue(
     function transition(action: 'leave'): OwnerQueue['leave']
     function transition(action: 'accept' | 'decline' | 'leave') {
       return async (input: EntryChange) => {
-        validateFields(action, input)
-        const { entryId, revision, key } = input
-        id(entryId)
-        requireThat(Number.isSafeInteger(revision) && revision > 0)
+        const { entryId, revision, key } = entryChange(input)
         return command({ actor: owner, key, intent: { action, entryId, revision } }, async (tx, engine) => {
           const { state, hold } = await read(tx, entryId, true)
           requireThat(state.revision === revision, 'stale_revision', 409)
@@ -159,7 +157,10 @@ function queue(
           return state
         })
       },
-      get: entryId => transaction(async tx => (await read(tx, entryId, false)).state),
+      async get(entryId) {
+        id(entryId)
+        return transaction(async tx => (await read(tx, entryId, false)).state)
+      },
       accept: transition('accept'),
       decline: transition('decline'),
       leave: transition('leave'),
@@ -195,8 +196,8 @@ function queue(
 
   async function expire(input: Parameters<Waitlist['expire']>[0]) {
     fields(input, ['key', 'limit'])
-    const limit = input.limit ?? 50
-    requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
+    const { limit = 50 } = input
+    validateBatchLimit(limit)
     return command({ actor: '', key: input.key, intent: { action: 'expire', limit } }, tx => expireDue(tx, limit))
   }
 
@@ -212,9 +213,11 @@ function queue(
     return expired
   }
 
-  async function poll({ after = '', limit = 25 } = {}) {
+  async function poll(input: Parameters<Waitlist['poll']>[0] = {}) {
+    fields(input, ['after', 'limit'])
+    const { after = '', limit = 25 } = input
     requireThat(typeof after === 'string' && (after === '' || /^[a-f0-9]{64}$/.test(after)))
-    requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
+    validateBatchLimit(limit)
     const expired = await transaction(tx => expireDue(tx, limit))
     const rows = await transaction(tx => tx.page(after, clock(), limit))
     const offers = []
