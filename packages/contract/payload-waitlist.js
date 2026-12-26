@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { payloadTransport } from './payload-transport.ts'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
-import { createPayloadWaitlist, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
+import { commitTransaction, initTransaction, killTransaction } from 'payload'
+import { localRequest } from '../payload/request.js'
+import { acceptVisit } from '../examples/checkout/payload-waitlist.ts'
+import { createPayloadWaitlist, waitlistOwnerInTransaction, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
 import { catalog, clock, stage, visits } from './fixtures.ts'
 
@@ -64,4 +67,62 @@ export async function testWaitlist(payload, layout) {
   assert.equal(result.delivered, 4)
   assert.equal(result.skipped, 2)
   assert.deepEqual(sent.filter(e => e.entryId === entryId).map(e => e.status), ['waiting', 'accepted'])
+}
+
+export async function testHostAcceptance(payload, layout) {
+  const scope = randomUUID()
+  const options = { scope, layout, collectionPrefix, reserve }
+  const trusted = { ...options, owner: 'customer' }
+  await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(catalog())
+  const worker = createPayloadWaitlist(payload, options)
+  const customer = worker.forOwner(trusted.owner)
+  const plan = visits([stage])
+  const { entryId } = await customer.join({ plan, key: 'join' })
+  const offer = await worker.match({ plan, key: 'offer' })
+  const command = { entryId, revision: offer.revision, key: 'accept' }
+  const links = async req => (await payload.count({
+    collection: 'visit-links', req, overrideAccess: true,
+    where: { entryRef: { equals: JSON.stringify([scope, entryId]) } },
+  })).totalDocs
+
+  const req = await localRequest(payload)
+  const lost = { code: 'transaction_lost', status: 503 }
+  assert.throws(() => waitlistOwnerInTransaction(req, trusted), lost)
+  async function transaction(work) {
+    assert(await initTransaction(req))
+    try {
+      const result = await work()
+      await commitTransaction(req)
+      return result
+    } catch (error) {
+      await killTransaction(req)
+      throw error
+    }
+  }
+
+  for (const other of [{ owner: 'other' }, { scope: randomUUID() }]) {
+    await assert.rejects(transaction(() =>
+      waitlistOwnerInTransaction(req, { ...trusted, ...other }).accept(command)), { code: 'not_found' })
+  }
+  let stale
+  const failure = Error('host rejected visit')
+  await assert.rejects(transaction(async () => {
+    stale = waitlistOwnerInTransaction(req, trusted)
+    assert.deepEqual(Object.keys(stale).sort(), ['accept', 'get'])
+    assert.deepEqual(await stale.get(entryId), offer)
+    const result = await acceptVisit(req, trusted, command)
+    assert.equal(result.accepted.booking.status, 'pending')
+    assert.equal((await stale.get(entryId)).status, 'accepted')
+    assert.equal(await links(req), 1)
+    throw failure
+  }), failure)
+  assert.equal(await links(), 0)
+  assert.deepEqual(await customer.get(entryId), offer)
+  await assert.rejects(transaction(() => stale.accept(command)), lost)
+
+  const save = () => transaction(() => acceptVisit(req, trusted, command))
+  const result = await save()
+  assert.deepEqual(await customer.get(entryId), result.accepted)
+  assert.deepEqual(await save(), result)
+  assert.equal(await links(), 1)
 }

@@ -71,4 +71,40 @@ Use `createSeriesClient` from `@akariworks/reserve-sdk/series` for the eight POS
 
 Install the matching version of `@akariworks/reserve-waitlist`. Register `waitlistPlugin` from `@akariworks/reserve-payload/waitlist` once alongside the booking or series plugin. Use the same layout and collection prefix. Migrate the private waitlist collection before enabling the five customer routes. See the [Payload waitlist example](https://akariworks.dev/reserve/waitlist/#payload-3-and-4) for authorization and worker setup.
 
+### Accept an offer in an existing Payload transaction (2.0 source)
+
+Use the server-only helper when acceptance must commit together with an
+application document. Authorize the owner and scope on the server first.
+Use the same collection prefix, layout, Reserve configuration and owner
+context as the worker. The helper does not call the route authorizer.
+
+```ts
+import { waitlistOwnerInTransaction } from '@akariworks/reserve-payload/waitlist'
+
+// Inside an active transaction owned by the application.
+const customer = waitlistOwnerInTransaction(req, {
+  scope, owner, collectionPrefix, layout, reserve, context,
+})
+const accepted = await customer.accept({ entryId, revision, key })
+await saveVisitOnce(req, scope, accepted.entryId, accepted.booking.id)
+```
+
+The host implements `saveVisitOnce`. Pass the same request to every Local
+API operation and enforce uniqueness per scope and booking ID. Do not
+create a second booking. A replay returns the original acceptance receipt,
+which can show a pending booking even after a later confirmation.
+
+The returned object exposes only `get(entryId)` and `accept(command)`.
+Missing or replaced sessions fail with `transaction_lost`. Await every
+operation. The host must roll back on any error, including validation
+failures. Only the host commits. After an uncertain commit, retry with the
+same command key and a new binding in a fresh transaction. Send messages
+only after commit. If the application requires its own document, deny
+alternate acceptance routes in `authorizeWaitlist` so clients cannot
+bypass this workflow.
+
+See `packages/examples/checkout/payload-waitlist.ts` in the source tree
+for a private application collection and replay-safe link. The adapter
+does not register that collection or require a schema migration for this helper.
+
 [Documentation](https://akariworks.dev/reserve/) · [Payload adapter](https://akariworks.dev/reserve/payload/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/payload) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

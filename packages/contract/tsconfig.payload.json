@@ -11,6 +11,7 @@
     "benchmark.ts",
     "payload-transport.ts",
     "../examples/checkout/payload.ts",
+    "../examples/checkout/payload-waitlist.ts",
     "layout-benchmark.ts",
     "planning-postgres.ts",
     "availability-reads.ts",

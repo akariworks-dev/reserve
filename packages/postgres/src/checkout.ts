@@ -9,13 +9,25 @@ export type PostgresOutcome<T> = (
   | { status: 'not_started' | 'rolled_back' | 'unknown'; cause: unknown }
 ) & { cleanup: readonly CleanupFailure[] }
 
-export async function checkout<T>(pool: Pool, work: Work<T>): Promise<PostgresOutcome<T>> {
+export type CheckoutTiming = {
+  waitMs: number
+  acquired: boolean
+  heldMs: number | null
+  commitMs: number | null
+}
+
+export async function checkout<T>(pool: Pool, work: Work<T>, timing?: CheckoutTiming): Promise<PostgresOutcome<T>> {
+  const started = timing ? performance.now() : 0
   let client: PoolClient
   try {
     client = await pool.connect()
   } catch (cause) {
     return { status: 'not_started', cause, cleanup: [] }
+  } finally {
+    if (timing) timing.waitMs = performance.now() - started
   }
+  const acquiredAt = timing ? started + timing.waitMs : 0
+  if (timing) timing.acquired = true
   const cleanup: CleanupFailure[] = []
   let state: 'starting' | 'active' | 'closing' | 'committed' | 'rolled_back' = 'starting'
   let broken = false
@@ -39,7 +51,13 @@ export async function checkout<T>(pool: Pool, work: Work<T>): Promise<PostgresOu
     checkFailure()
     // Once COMMIT is submitted a lost response must never trigger ROLLBACK or reuse.
     state = 'closing'
-    const end = await client.query('COMMIT')
+    const committing = timing ? performance.now() : 0
+    let end
+    try {
+      end = await client.query('COMMIT')
+    } finally {
+      if (timing) timing.commitMs = performance.now() - committing
+    }
     if (end.command === 'ROLLBACK') state = 'rolled_back'
     if (end.command !== 'COMMIT') throw new ReservationError('transaction_lost', 503)
     state = 'committed'
@@ -60,6 +78,7 @@ export async function checkout<T>(pool: Pool, work: Work<T>): Promise<PostgresOu
     return { status, cause: primary, cleanup }
   } finally {
     client.removeListener('error', disconnected)
+    if (timing) timing.heldMs = performance.now() - acquiredAt
     try {
       client.release(broken || (state !== 'committed' && state !== 'rolled_back'))
     } catch (cause) {

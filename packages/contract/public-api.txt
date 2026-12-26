@@ -577,6 +577,11 @@ export type CreationLine = Pick<Busy, 'resource' | 'blockedStart' | 'blockedEnd'
 export type CreationLock = (lines: readonly CreationLine[]) => Promise<LockedCatalog | void>;
 export type CreationWriter = BookingWriter & {
     lockCreation?: CreationLock;
+    readCreation?(principal: string, key: string, ids: string[]): Promise<{
+        command?: CommandRecord;
+        services?: LockedCatalog['services'];
+    }>;
+    insertAndRecord?(claim: Claim, key: string, row: CommandRecord, event: ReservationEvent): Promise<void>;
 };
 export type DayOfWeek = 'fri' | 'mon' | 'sat' | 'sun' | 'thu' | 'tue' | 'wed';
 export type DeadLetter = {
@@ -1491,6 +1496,9 @@ export declare function reservationPlugin(options: BookingRoutes): (config: Conf
 export declare function reservationSeriesPlugin(options: Parameters<typeof reservationPlugin>[0] & {
     authorizeSeries(req: PayloadRequest, operation: keyof SeriesApi, input: unknown): SeriesPrincipal | null | Promise<SeriesPrincipal | null>;
 }): ReturnType<typeof reservationPlugin>;
+export declare function waitlistOwnerInTransaction(req: PayloadRequest, options: Options & Omit<WaitlistOptions, 'webhook'> & {
+    owner: string;
+}): Pick<ReturnType<Waitlist['forOwner']>, 'get' | 'accept'>;
 export declare function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'> & {
     authorizeWaitlist(req: PayloadRequest, operation: keyof WaitlistApi): Actor | null | Promise<Actor | null>;
 }): (config: Config) => Config;
@@ -1530,17 +1538,19 @@ JS reservationSeriesPlugin:function
 TS SeriesPrincipal reservationSeriesPlugin
 
 @akariworks/reserve-payload/waitlist
-JS createPayloadWaitlist:function waitlistPlugin:function
-TS Actor createPayloadWaitlist waitlistPlugin
+JS createPayloadWaitlist:function waitlistOwnerInTransaction:function waitlistPlugin:function
+TS Actor createPayloadWaitlist waitlistOwnerInTransaction waitlistPlugin
 
 @akariworks/reserve-postgres
 JS createPostgresStorage:function installPostgres:function readLockedQueueHeads:function requirePostgresCommit:function withPostgresScope:function withPostgresTransaction:function
 TS PostgresObserver PostgresOutcome PostgresScope createPostgresStorage installPostgres readLockedQueueHeads requirePostgresCommit withPostgresScope withPostgresTransaction
 
 @akariworks/reserve-postgres declarations
-export declare function createPostgresStorage(pool: Pool, options: {
+export declare function createPostgresStorage(pool: Pool, options: NativeOptions & {
     scope: string;
-    locking?: 'resource' | 'resource-day';
+    locking?: 'resource' | 'resource-day' | 'resource-time';
+    combineReads?: boolean;
+    combineWrites?: boolean;
     onTransaction?: PostgresObserver;
 }): Storage;
 export declare function installPostgres(pool: Pool | PoolClient): Promise<void>;
@@ -1555,6 +1565,12 @@ export interface PostgresScope {
     query<Row extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
     storage(scope: string): SeriesReader & Storage;
 }
+export type CheckoutTiming = {
+    waitMs: number;
+    acquired: boolean;
+    heldMs: number | null;
+    commitMs: number | null;
+};
 export type PostgresObserver = (event: {
     status: PostgresOutcome<unknown>['status'];
 }) => void;
@@ -1575,6 +1591,10 @@ export type QueueRef = {
 type CleanupFailure = {
     phase: 'rollback' | 'release';
     cause: unknown;
+};
+type NativeOptions = {
+    prepared?: boolean;
+    onCheckout?: (sample: CheckoutTiming) => void;
 };
 type SeriesReader = {
     busy(ids: string[], from: number, to: number, now: number, exclude: Set<string>): Promise<Busy[]>;

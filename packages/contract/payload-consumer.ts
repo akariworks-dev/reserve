@@ -61,10 +61,19 @@ reservationSeriesPlugin({
     ? { scope: 'org', principal: String(req.user.id) } : null,
 })
 
-import { waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
+import { waitlistOwnerInTransaction, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 waitlistPlugin({
   authorizeWaitlist: req => req.user ? { scope: 'org', principal: String(req.user.id), priority: 1 } : null,
 })
 
 // @ts-expect-error Payload uses the same nested settings as the host
 reservationPlugin({ authorize: () => null, holdMs: 300000 })
+
+declare const hostRequest: import('payload').PayloadRequest
+const customer = waitlistOwnerInTransaction(hostRequest, { scope: 'org', owner: 'customer', layout: 'indexed' })
+void customer.get('entry')
+void customer.accept({ entryId: 'entry', revision: 2, key: 'accept' })
+// @ts-expect-error A joined owner cannot schedule new offers.
+void customer.match
+// @ts-expect-error An explicit, trusted owner is required.
+waitlistOwnerInTransaction(hostRequest, { scope: 'org' })

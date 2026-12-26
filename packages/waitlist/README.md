@@ -185,11 +185,18 @@ transaction. Leave later revisions blocked. A stale token must change nothing.
 
 ## Verify
 
-From `packages/`, run `npm run check` and then `node --test contract/waitlist.test.js` with `RESERVE_TEST_PG` pointing to a disposable local PostgreSQL database named `reserve_contract` on `127.0.0.1`.
+From `packages/`, run `npm run check` and then `node --test contract/waitlist.test.js contract/waitlist-postgres.test.js` with `RESERVE_TEST_PG` pointing to a disposable local PostgreSQL database named `reserve_contract` on `127.0.0.1`.
 
 [Documentation](https://akariworks.dev/reserve/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/waitlist) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)
 
 ## Accept an offer in the host transaction
+
+For a Payload request with an active transaction, import
+`waitlistOwnerInTransaction` from `@akariworks/reserve-payload/waitlist`.
+The application authorizes the owner and must roll back on errors.
+See the Payload adapter README for the application document example.
+
+### Native PostgreSQL
 
 Use `waitlistOwnerInTransaction` when
 the application needs to save a booking reference or schedule work atomically

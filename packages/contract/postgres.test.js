@@ -34,9 +34,116 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   t.after(() => pool.end())
   await installTestPostgres(pool)
   await installTestPostgres(pool)
-  await t.test('resource-day locking', t => verifyDayLocks(t, pool))
+  await t.test('resource, day and time lock compatibility', t => verifyDayLocks(t, pool))
+  await t.test('time locks serialize overlapping, offset visits across staff sharing three units', async () => {
+    const scope = randomUUID()
+    const setup = catalog(16)
+    setup.resources.find(r => r.id === 'pool').quantity = 3
+    const store = createPostgresStorage(pool, { scope, locking: 'resource-time', prepared: true })
+    const host = createReserve({ clock, storage: () => store, settings: { slotStepMinutes: 5 } })
+    await host.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(setup)
+    const attempt = i => host.forRequest({ scope, principal: 'customer-' + i, timezone: 'UTC' })
+      .bookings.create({ key: 'race', plan: visits([{ ...stage, resource: 'staff' + i,
+        startTime: new Date(Date.parse(stage.startTime) + (i % 10) * 300000).toISOString() }]) })
+    const results = await Promise.allSettled(Array.from({ length: 16 }, (_, i) => attempt(i)))
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 3)
+    assert.equal(results.filter(r => r.reason?.code === 'slot_taken').length, 13)
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'fulfilled') assert.deepEqual(await attempt(i), result.value)
+    }
+    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM reserve_core.allocations
+      WHERE scope=$1 AND resource='pool'`, [scope])
+    assert.equal(rows[0].n, 3)
+  })
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('a failed creation event leaves no claim, allocations or receipt and allows retry', async () => {
+    const scope = randomUUID()
+    const ids = ['one', 'collision', 'two', 'collision', 'retry', 'ok']
+    const store = createPostgresStorage(pool, { scope, prepared: true, combineReads: true, locking: 'resource-day' })
+    const host = createReserve({ storage: () => store, clock, newId: () => ids.shift(), outbox: ['mail'] })
+    await host.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const api = host.forRequest({ scope, principal: 'staff' })
+    await api.bookings.create({ key: 'first', plan: visits([stage]) })
+    const input = { key: 'second', plan: visits([{ ...stage, startTime: '2032-01-05T11:00:00Z' }]) }
+    await assert.rejects(api.holds.create(input), { code: '23505' })
+    await store.transaction(async tx => {
+      assert.equal(await tx.claim('two'), undefined)
+      assert.equal(await tx.command('staff', 'second'), undefined)
+      assert.equal((await tx.event('collision')).id, 'one')
+    })
+    const [row] = (await pool.query('SELECT count(*)::int AS n FROM reserve_core.allocations WHERE scope=$1 AND claim=$2',
+      [scope, 'two'])).rows
+    assert.equal(row.n, 0)
+    const receipt = await api.holds.create(input)
+    assert.equal(receipt.id, 'retry')
+    assert.deepEqual(await api.holds.create(input), receipt)
+    assert.equal((await host.outbox.inspectOutbox({ scope, consumer: 'mail' })).pending, 2)
+  })
+  await t.test('combined and separate creation serialize the last unit and replay the winner', async () => {
+    const scope = randomUUID()
+    const hosts = [
+      { locking: 'resource-time', prepared: true, combineReads: true },
+      { locking: 'resource-day', prepared: true, combineReads: true },
+      { locking: 'resource-time', combineReads: false },
+      { locking: 'resource', combineWrites: false },
+      { locking: 'resource' },
+    ].map(options => createReserve({ clock, storage: () => createPostgresStorage(pool, { scope, ...options }) }))
+    await hosts[0].forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const attempt = i => hosts[i % hosts.length].forRequest({ scope, principal: 'staff-' + i })
+      .bookings.create({ key: 'last', plan: visits([{ ...stage, resource: 'staff' + (i % 2) }]) })
+    const results = await Promise.allSettled(Array.from({ length: 24 }, (_, i) => attempt(i)))
+    const winner = results.findIndex(r => r.status === 'fulfilled')
+    assert(winner >= 0)
+    assert.equal(results.filter(r => r.reason?.code === 'slot_taken').length, 23)
+    assert.deepEqual(await attempt(winner), results[winner].value)
+    const { rows } = await pool.query('SELECT resource FROM reserve_core.allocations WHERE scope=$1 ORDER BY resource', [scope])
+    assert.deepEqual(rows.map(row => row.resource), ['pool', 'staff' + (winner % 2)])
+  })
+  await t.test('a combined read is provisional and replay ignores later catalog changes', async () => {
+    const scope = randomUUID()
+    const store = createPostgresStorage(pool, { scope, combineReads: true })
+    const input = { key: 'revision', plan: visits([stage]) }
+    const request = { scope, principal: 'customer' }
+    const host = createReserve({ storage: () => store, clock })
+    await host.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const changing = { ...store, singleCreate: work => store.singleCreate(tx => {
+      const lock = tx.lock
+      tx.lock = async (...args) => {
+        await pool.query(`UPDATE reserve_core.catalog SET body=jsonb_set(body, '{duration}', '45')
+          WHERE scope=$1 AND kind='services' AND ref='visit'`, [scope])
+        return lock.apply(tx, args)
+      }
+      return work(tx)
+    }) }
+    const first = createReserve({ storage: () => changing, clock }).forRequest(request)
+    await assert.rejects(first.bookings.create(input), { code: 'catalog_changed' })
+    const api = host.forRequest(request)
+    const receipt = await api.bookings.create(input)
+    assert.equal((await store.claim(receipt.id)).lines[0].endTime, '2032-01-05T09:45:00.000Z')
+    await pool.query(`DELETE FROM reserve_core.catalog WHERE scope=$1 AND kind='services'`, [scope])
+    assert.deepEqual(await api.bookings.create(input), receipt)
+    await assert.rejects(api.bookings.create({ ...input, plan: visits([{ ...stage, service: 'other' }]) }),
+      { code: 'key_reused' })
+  })
+  await t.test('single-create decorators keep control of reads, claim and journal writes', async () => {
+    const scope = randomUUID()
+    const store = createPostgresStorage(pool, { scope, combineReads: true })
+    const calls = []
+    const decorated = { ...store, singleCreate: work => store.singleCreate(tx => {
+      assert.equal({ ...tx }.insertAndRecord, undefined)
+      assert.equal({ ...tx }.readCreation, undefined)
+      for (const name of ['command', 'services', 'save', 'record', 'enqueue']) {
+        const original = tx[name]
+        tx[name] = (...args) => { calls.push(name); return original.call(tx, ...args) }
+      }
+      return work(tx)
+    }) }
+    const host = createReserve({ storage: () => decorated, clock })
+    await host.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    await host.forRequest({ scope, principal: 'customer' }).bookings.create({ key: 'new', plan: visits([stage]) })
+    assert.deepEqual(calls, ['command', 'services', 'save', 'record', 'enqueue'])
+  })
   await t.test('a conflicting event rolls back the combined journal insert', async () => {
     const store = storage(randomUUID())
     const receipt = { id: 'claim', revision: 1, status: 'pending', expiresAt: null }

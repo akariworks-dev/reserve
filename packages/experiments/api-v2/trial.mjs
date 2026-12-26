@@ -113,6 +113,8 @@ function trial(tmp) {
   assert.equal(json(join(cwd, 'node_modules/payload/package.json')).version.split('.')[0], major)
   const checks = join(cwd, 'contract')
   copy(join(root, 'examples/payload3-import.js'), join(cwd, 'examples/payload3-import.js'))
+  copy(join(root, 'examples/checkout/payload-waitlist.ts'), join(cwd, 'examples/checkout/payload-waitlist.ts'))
+  copy(join(root, 'contract/waitlist-fixture.js'), join(checks, 'waitlist-fixture.js'))
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
   for (const file of ['postgres-setup.ts', 'postgres-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
@@ -134,6 +136,8 @@ function trial(tmp) {
       .replaceAll("'../payload/request.js'", "'../node_modules/@akariworks/reserve-payload/request.js'")
     if (file === 'waitlist.test')
       source = source.replace('../engine/dist/retry.js?waitlist', '../../lean/error.js')
+        .replace('../waitlist/preference.js', '../node_modules/@akariworks/reserve-waitlist/preference.js')
+        .replace('../payload/waitlist-journal.js', '../node_modules/@akariworks/reserve-payload/waitlist-journal.js')
     write(join(checks, file + '.js'), source)
   }
   copy(join(import.meta.dirname, 'compare.mjs'), join(cwd, 'compare.mjs'))

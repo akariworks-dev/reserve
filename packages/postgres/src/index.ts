@@ -1,8 +1,8 @@
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg'
 import { bindStorageMethods, ReservationError, type Storage } from '@akariworks/reserve/storage'
 export type { PostgresOutcome } from './checkout.js'
-import { checkout, type PostgresOutcome } from './checkout.js'
-import { openWriter } from './queries.js'
+import { checkout, type CheckoutTiming, type PostgresOutcome } from './checkout.js'
+import { openWriter, type CreationOptions } from './queries.js'
 import { reader, type SeriesReader } from './reader.js'
 import { lockedQueueHeads, type QueueRef } from './outbox.js'
 import { scoped, guard } from './session.js'
@@ -48,8 +48,41 @@ export function withPostgresScope<T>(
   return run(pool, (_, scope) => work(scope), onTransaction)
 }
 
+type NativeOptions = {
+  prepared?: boolean
+  onCheckout?: (sample: CheckoutTiming) => void
+}
+
+// Only the adapter's own SQL is eligible. A name identifies the same text on
+// every connection. node-postgres prepares it on first use in each session.
+const names = new Map<string, string>()
+function preparedSession(client: PoolClient): Pick<PostgresScope, 'query'> {
+  return {
+    query<Row extends QueryResultRow>(text: string, values?: unknown[]) {
+      let name = names.get(text)
+      if (!name) {
+        name = 'reserve_' + crypto.randomUUID()
+        names.set(text, name)
+      }
+      return client.query<Row>({ name, text, values })
+    },
+  }
+}
+
+// Report only after release. Neither synchronous throws nor rejected
+// observer promises may replace the transaction outcome.
+function notify<T>(observer: (sample: T) => void, sample: T) {
+  try {
+    void Promise.resolve(observer(sample)).catch(() => {})
+  } catch {
+    // Diagnostic callbacks are best effort.
+  }
+}
+
 async function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScope) => Promise<T>,
-  onTransaction?: PostgresObserver, singleCreate = false) {
+  onTransaction?: PostgresObserver, native?: NativeOptions, creation?: CreationOptions) {
+  const timing: CheckoutTiming | undefined = native?.onCheckout
+    ? { waitMs: 0, acquired: false, heldMs: null, commitMs: null } : undefined
   const outcome = await checkout(pool, async (client, connected, fail) => {
     let open = true
     let writers = 0
@@ -66,13 +99,13 @@ async function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScop
       return await work(client, {
         query,
         storage(scope) {
-          const query = scoped(client, scope)
+          const query = scoped(native?.prepared ? preparedSession(client) : client, scope)
           return {
             joined: true,
             ...bindStorageMethods(reader(query), checked),
             async transaction(run) {
               if (!usable()) throw new ReservationError('transaction_lost', 503)
-              const writer = openWriter(query, usable, pending, fail, singleCreate)
+              const writer = openWriter(query, usable, pending, fail, creation)
               writers++
               try {
                 const result = await run(writer.tx)
@@ -102,34 +135,49 @@ async function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScop
       // Drain issued operations, never an arbitrary host callback suspended between queries.
       if (pending.size) await Promise.allSettled(pending)
     }
-  })
-  if (onTransaction) {
-    try {
-      void Promise.resolve(onTransaction({ status: outcome.status })).catch(() => {})
-    } catch {
-      // Diagnostics cannot change the checkout result.
-    }
-  }
+  }, timing)
+  if (timing && native?.onCheckout) notify(native.onCheckout, timing)
+  if (onTransaction) notify(onTransaction, { status: outcome.status })
   return outcome
 }
 
-export function createPostgresStorage(pool: Pool, options: {
+// Resolve standalone creation capabilities once. Joined transactions never
+// receive this configuration, even when they share the same pool.
+function creationOptions(options: Partial<CreationOptions>): CreationOptions | undefined {
+  const { locking = 'resource', combineWrites = true, combineReads = false } = options
+  if (typeof combineReads !== 'boolean' || typeof combineWrites !== 'boolean')
+    throw new TypeError('Expected boolean PostgreSQL write options')
+  if (locking !== 'resource' && locking !== 'resource-day' && locking !== 'resource-time')
+    throw new TypeError('Invalid locking mode')
+  if (locking === 'resource' && !combineWrites && !combineReads) return
+  return { locking, combineWrites, combineReads }
+}
+
+export function createPostgresStorage(pool: Pool, options: NativeOptions & {
   scope: string
-  locking?: 'resource' | 'resource-day'
+  locking?: 'resource' | 'resource-day' | 'resource-time'
+  combineReads?: boolean
+  combineWrites?: boolean
   onTransaction?: PostgresObserver
 }): Storage {
-  const { scope, locking = 'resource', onTransaction } = options
-  if (locking !== 'resource' && locking !== 'resource-day') throw new TypeError('Invalid locking mode')
+  const { scope, onTransaction, prepared, onCheckout } = options
+  const creation = creationOptions(options)
+  if (prepared !== undefined && typeof prepared !== 'boolean')
+    throw new TypeError('Expected boolean PostgreSQL write options')
+  if (onCheckout !== undefined && typeof onCheckout !== 'function') throw new TypeError('Invalid checkout observer')
+  const native = { prepared, onCheckout }
   const store: Storage = {
     ...bindStorageMethods(reader(scoped(pool, scope))),
-    transaction: work => withPostgresTransaction(pool, ({ storage }) => storage(scope).transaction(work), onTransaction),
+    transaction: async work => requirePostgresCommit(
+      await run(pool, (_, tx) => tx.storage(scope).transaction(work), onTransaction, native),
+    ),
   }
-  if (locking === 'resource-day') {
+  if (creation) {
     // A decorator that overrides transaction must never be bypassed.
     const original = store.transaction
     const singleCreate: NonNullable<Storage['singleCreate']> = async function (this: Storage, work) {
       if (this !== store || this.transaction !== original) return this.transaction(work)
-      return requirePostgresCommit(await run(pool, (_, tx) => tx.storage(scope).transaction(work), onTransaction, true))
+      return requirePostgresCommit(await run(pool, (_, tx) => tx.storage(scope).transaction(work), onTransaction, native, creation))
     }
     Object.defineProperty(store, 'singleCreate', { value: singleCreate })
   }

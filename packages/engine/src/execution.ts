@@ -54,7 +54,7 @@ export function bindOperations(
     }
     const command = prepare()
     if (storage.singleCreate && !command.autoAssign && (command.action === 'create' || command.action === 'hold')) {
-      return storage.singleCreate(tx => executeCommand(tx, options, command, details, tx.lockCreation?.bind(tx)))
+      return storage.singleCreate(tx => executeCommand(tx, options, command, details, true))
     }
     return storage.transaction((tx) => executeCommand(tx, options, command, details))
   }

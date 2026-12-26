@@ -5,6 +5,7 @@ import type { Options } from './index.js'
 
 import { ConfigurationError, assertRequestFields } from '@akariworks/reserve/adapter'
 import { createWaitlistFactory, respond } from '@akariworks/reserve-waitlist/adapter'
+import { ReservationError } from '@akariworks/reserve-contracts'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 import { waitlistCollection } from './collections.js'
 import { createPayloadStorage, routeStorage } from './storage.js'
@@ -36,6 +37,21 @@ export function createPayloadWaitlist(payload: Payload, options: Options & Waitl
   const { scope, ...config } = options
   const { settings, factory } = configure(config)
   return bind(factory, scope, createPayloadStorage(payload, { scope, ...settings }))
+}
+
+// Borrow only the transaction already active on this request. The host
+// authorizes the owner, awaits each operation and rolls back on any error.
+export function waitlistOwnerInTransaction(
+  req: PayloadRequest,
+  options: Options & Omit<WaitlistOptions, 'webhook'> & { owner: string },
+): Pick<ReturnType<Waitlist['forOwner']>, 'get' | 'accept'> {
+  const route = routeStorage(req)
+  if (!route.joined) throw new ReservationError('transaction_lost', 503)
+  const { scope, owner, ...config } = options
+  const { settings, factory } = configure(config)
+  const queue = bind(factory, scope, route.storage({ ...settings, scope }))
+  const { get, accept } = queue.forOwner(owner)
+  return { get, accept }
 }
 
 // Apply once alongside the existing booking or series plugin.

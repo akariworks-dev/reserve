@@ -191,8 +191,22 @@ transaction advisory locks for each scope, resource and UTC day touched by
 a buffered allocation, including required pools. An interval ending exactly
 at midnight excludes the next day. Two disjoint visits on one UTC day can
 still wait. Above 64 distinct keys the entire command uses resource locks.
-Existing resource writers conflict with the shared locks, so the two modes
-can coexist. Keep READ COMMITTED for the fresh occupancy read after a wait.
+For a single busy day, `locking: 'resource-time'` takes shared advisory
+locks on the same UTC day keys, then exclusive advisory locks on all
+five-minute UTC buckets touched by each buffered resource interval.
+For example, 09:00–09:05 and 09:05–09:10 can proceed independently
+without buffers. Two disjoint visits inside one bucket can still wait.
+A 60-minute visit starting on a grid boundary uses 12 time keys plus
+one shared day key per resource. Keep the bucket width and hash namespace
+identical across deployments. Changing either during a rolling upgrade
+could allow concurrent overlapping writes.
+
+The adapter determines the lock set before issuing SQL. If day and time
+keys together exceed 64, it uses exclusive day locks instead. If more
+than 64 days are required across resources, it locks resource rows.
+Resource writers conflict with the shared row locks. Day writers conflict
+with the shared day locks. This allows all three modes to coexist.
+Keep READ COMMITTED for the fresh occupancy read after a wait.
 
 Automatic assignment, changes, generic storage transactions and host
 transactions retain resource locks. This prevents a joined create followed
@@ -1423,7 +1437,30 @@ ROLLBACK;
 Use `COMMIT` in place of `ROLLBACK` for the reviewed migration. Verify polling
 and retire the legacy index during maintenance to avoid paying for both on writes.
 
+### Combined command reads
+
+For a standalone fixed-resource creation without an owner quota,
+`CreationWriter.readCreation` may return the existing command or the
+requested services. The engine calls it after acquiring the command lock.
+Keep that lock in a separate statement so a waiting request sees the
+winner's commit. The preliminary services only determine which rows to
+lock. The engine validates the locked catalog again before checking capacity.
+Replay requires only the command. A decorator that overrides `command`
+or `services` should omit this capability or intercept it too.
+
 ### Combined command writes
+
+For standalone bookings and holds with explicit resources, a
+`CreationWriter` can implement `insertAndRecord` to insert the claim,
+allocations, command receipt and event atomically. PostgreSQL enables
+this by default. Capacity is read in a separate statement after locking
+so READ COMMITTED sees the latest committed allocations. Delivery
+scheduling still runs in the same transaction. Joined transactions,
+automatic assignment and transitions keep their existing write path.
+
+If a decorator intercepts any of these writes, omit the capability or
+intercept it too. Set `combineWrites: false` on native storage when custom
+triggers depend on separate statements. This option needs no migration.
 
 A writer may implement `recordAndEnqueue` to persist the command receipt
 and its event together under the same transaction. Use the event principal

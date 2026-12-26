@@ -5,6 +5,7 @@ import type { Pool } from 'pg'
 
 type Phase = 'checkout' | 'begin' | 'commit' | 'rollback' | 'advisory'
   | 'ownerLock' | 'commandLock' | 'dayGate' | 'poolQuery'
+  | 'creationRead' | 'combinedWrite' | 'commandRead' | 'catalogRead' | 'busyRead' | 'journalWrite'
   | 'queueLock' | 'entryLock' | 'catalogLock' | 'rowLock' | 'writeSql' | 'otherSql'
 type Stages = Partial<Record<Phase, number>>
 
@@ -26,6 +27,12 @@ function phase(sql: string, values?: unknown[]): Phase {
     }
     return 'rowLock'
   }
+  if (/^WITH prior_command AS/i.test(sql)) return 'creationRead'
+  if (/^WITH saved AS/i.test(sql) && sql.includes('INSERT INTO reserve_core.commands')) return 'combinedWrite'
+  if (/^WITH recorded AS/i.test(sql)) return 'journalWrite'
+  if (/^SELECT body FROM reserve_core\.commands/i.test(sql)) return 'commandRead'
+  if (/^SELECT ref, body FROM reserve_core\.catalog/i.test(sql)) return 'catalogRead'
+  if (/^SELECT resource, low, high, units, expires FROM reserve_core\.allocations/i.test(sql)) return 'busyRead'
   if (/^\s*(INSERT|UPDATE|DELETE|WITH saved AS)\b/i.test(sql)) return 'writeSql'
   return 'otherSql'
 }
@@ -82,15 +89,15 @@ function measuredPool(pool: Pool, sample: Stages, origin: number, spans: Span[],
         on: client.on.bind(client),
         removeListener: client.removeListener.bind(client),
         release: client.release.bind(client),
-        async query(sql: string, values?: unknown[]) {
-          const key = phase(sql, values)
+        async query(sql: string | { text: string; name: string; values?: unknown[] }, values?: unknown[]) {
+          const key = typeof sql === 'string' ? phase(sql, values) : phase(sql.text, sql.values)
           if (trace && key === 'commit') {
             if (trace.startedAt !== undefined) throw Error('Commit tracing requires a single transaction')
             trace.startedAt = Date.now()
           }
           const before = performance.now()
           try {
-            return await client.query(sql, values)
+            return await (typeof sql === 'string' ? client.query(sql, values) : client.query(sql))
           } finally {
             record(key, before)
           }

@@ -1,4 +1,4 @@
-import { dayKeys } from '../postgres/locking.js'
+import { dayKeys, timeKeys } from '../postgres/locking.js'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Client, Pool, type PoolClient, type QueryResult } from 'pg'
@@ -331,10 +331,60 @@ test('combined writes respect an in-place journal decorator', async t => {
   assert.equal(commands.filter(sql => sql.startsWith('INSERT INTO reserve_core.')).length, 2)
 })
 
+test('checkout timing runs after release and observer failures do not replace results', async t => {
+  const { pool, releases } = fixture(t)
+  const samples: { waitMs: number; acquired: boolean; heldMs: number | null; commitMs: number | null; released: number }[] = []
+  const store = createPostgresStorage(pool, { scope: 'test', onCheckout(sample) {
+    samples.push({ ...sample, released: releases.length })
+    if (samples.length === 1) throw Error('exporter failed')
+    return Promise.reject(Error('offline'))
+  } })
+  assert.equal(await store.transaction(async () => 'ok'), 'ok')
+  const success = samples[0]!
+  assert.equal(success.released, 1)
+  assert(success.heldMs !== null && success.commitMs !== null && success.heldMs >= success.commitMs)
+  const cause = Error('cannot connect')
+  t.mock.method(pool, 'connect', async () => { throw cause })
+  await assert.rejects(store.transaction(async () => {}), e => e === cause)
+  assert.deepEqual(samples.map(s => s.acquired), [true, false])
+  assert.equal(samples[1]?.heldMs, null)
+  assert.equal(samples[1]?.commitMs, null)
+  assert(samples.every(s => Number.isFinite(s.waitMs) && s.waitMs >= 0))
+})
+
+for (const stage of ['BEGIN', 'work', 'COMMIT']) {
+  test('checkout reports an acquired client after failure during ' + stage, async t => {
+    const cause = Error(stage)
+    const { pool, releases } = fixture(t, sql => {
+      if (sql.startsWith(stage)) throw cause
+    })
+    const samples: { acquired: boolean; heldMs: number | null; commitMs: number | null }[] = []
+    const store = createPostgresStorage(pool, { scope: 'test', onCheckout: s => samples.push(s) })
+    await assert.rejects(store.transaction(async () => {
+      if (stage === 'work') throw cause
+    }), error => error === cause)
+    assert.equal(releases.length, 1)
+    assert.equal(samples.length, 1)
+    const { acquired, heldMs, commitMs } = samples[0]!
+    assert(acquired && heldMs !== null && heldMs >= 0)
+    if (stage === 'COMMIT') assert(commitMs !== null && commitMs >= 0 && commitMs <= heldMs)
+    else assert.equal(commitMs, null)
+  })
+}
+
 test('day locking belongs only to a dedicated native checkout', async t => {
   const { pool } = fixture(t)
   const scope = 'test'
-  assert.equal(createPostgresStorage(pool, { scope }).singleCreate, undefined)
+  assert.equal(createPostgresStorage(pool, { scope, combineWrites: false }).singleCreate, undefined)
+  const standard = createPostgresStorage(pool, { scope })
+  assert.ok(standard.singleCreate)
+  await assert.rejects(standard.singleCreate(async tx => {
+    assert.equal(tx.lockCreation, undefined)
+    assert.ok(tx.insertAndRecord)
+    assert.equal(tx.readCreation, undefined)
+    throw Error('end probe')
+  }), /end probe/)
+  await standard.transaction(async tx => assert.equal('insertAndRecord' in tx, false))
   const store = createPostgresStorage(pool, { scope, locking: 'resource-day' })
   assert.ok(store.singleCreate)
   assert.equal({ ...store }.singleCreate, undefined)
@@ -369,4 +419,30 @@ test('UTC lock keys count distinct buffered resource days and fall back above 64
     ['["pool",-1]', '["pool",0]', '["staff",0]'])
   assert.equal(dayKeys([line('staff', 1, 1)]), undefined)
   assert.equal(dayKeys([line('staff', 0, Infinity)]), undefined)
+})
+
+test('time keys cover buffered half-open intervals in stable order within the shared day budget', () => {
+  const size = 300_000
+  const line = (resource: string, blockedStart: number, blockedEnd: number) =>
+    ({ resource, service: 'visit', blockedStart, blockedEnd })
+  const keys = (...lines: ReturnType<typeof line>[]) => timeKeys(lines, dayKeys(lines)!)
+  const staff = line('staff', 0, size)
+  const pool = line('pool', -1, 1)
+  assert.deepEqual(keys(staff, pool, staff), ['["pool",-1]', '["pool",0]', '["staff",0]'])
+  assert.deepEqual(keys(pool, staff), keys(staff, pool))
+  assert.deepEqual(keys(line('staff', size, size + 1)), ['["staff",1]'])
+  assert.deepEqual(keys(line('staff', size - 1, size + 1)), ['["staff",0]', '["staff",1]'])
+  assert.equal(keys(line('staff', 0, 63 * size))?.length, 63)
+  assert.equal(keys(line('staff', 0, 63 * size + 1)), undefined)
+  assert.equal(keys(line('staff', -1, 62 * size)), undefined)
+})
+
+test('native creation options reject malformed runtime values before checkout', t => {
+  const { pool, commands } = fixture(t)
+  for (const invalid of [{ locking: 'time' }, { combineReads: 1 }, { combineWrites: null },
+    { prepared: 'false' }, { onCheckout: true }]) {
+    const options = { scope: 'test', ...invalid } as unknown as Parameters<typeof createPostgresStorage>[1]
+    assert.throws(() => createPostgresStorage(pool, options), TypeError)
+  }
+  assert.deepEqual(commands, [])
 })

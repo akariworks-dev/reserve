@@ -19,7 +19,7 @@ export async function loadChange(
   reader: Reader,
   options: Options,
   command: Change,
-  catalog?: LockedCatalog,
+  catalog?: Partial<LockedCatalog>,
 ) {
   const old = await current(reader, command, options)
   const plan = resolvePlan(command, old)

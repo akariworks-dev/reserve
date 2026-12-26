@@ -3,7 +3,8 @@ import { verifySeriesOccupancy } from './series-occupancy.ts'
 import { verifyOutboxRecovery } from './outbox-recovery.ts'
 import { storageChecks } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
-import { configureWaitlist, testWaitlist } from './payload-waitlist.js'
+import { visitLinks } from '../examples/checkout/payload-waitlist.ts'
+import { configureWaitlist, testWaitlist, testHostAcceptance } from './payload-waitlist.js'
 import { configureSeries, testSeries } from './payload-series.js'
 import { localRequest, transactions } from '../payload/request.js'
 import { commitTransaction, initTransaction, killTransaction, ValidationError } from 'payload'
@@ -31,7 +32,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   // Keep the HTTP principal and the seeded indexed catalog in the same fresh scope.
   const alpha = randomUUID()
   const beta = randomUUID()
-  const payload = await start([...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
+  const payload = await start([visitLinks, ...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   // libSQL detaches its connection on each transaction. Keep one idle
   // handle alive so GC cannot drop the shared in-memory database between
   // requests. A deferred transaction takes no lock until its first query.
@@ -535,6 +536,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   })
   for (const [scope, layout] of [[alpha, 'indexed'], [beta, 'embedded']]) {
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
+    await t.test(layout + ' waitlist acceptance and CMS link share the host transaction', () => testHostAcceptance(payload, layout))
     await t.test(layout + ' transactional series and SDK', t => testSeries(payload, layout, t))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()

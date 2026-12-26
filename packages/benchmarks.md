@@ -12,6 +12,281 @@ create schemas, change data and retain fixtures. Keep these workloads off produc
 export RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract
 ```
 
+## Native PostgreSQL scale profiles
+
+After setting `RESERVE_TEST_PG` as above, use a fresh database for each run.
+The generator retains synthetic claims, allocations and bookings. Use a
+dedicated runner and an identical storage configuration for comparisons.
+
+| Profile | Staff | Synthetic claims | Clients | Connection cap | Days | Steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 10 | 1,000 | 1 | 1 | 1 | 1 |
+| medium | 100 | 100,000 | 25 | 25 | 30 | 3 |
+| large | 1,000 | 1,000,000 | 100 | 32 | 90 | 8 |
+
+```sh
+RESERVE_REPORT=small.json npm run test:performance -- small
+# On a fresh database with the same profile
+RESERVE_REPORT=next.json RESERVE_BASELINE=small.json npm run test:performance -- small
+```
+
+Reports use exclusive creation. Pick a new filename for each run.
+Each worker queries one staff member. Synthetic allocations block noon on
+alternate days. Search checks every day's slot count. Planning checks the
+first contiguous plan. Writes target distinct days. A separate race for
+one slot must produce exactly one booking. Synthetic history exercises the
+interval index and does not simulate full application records or HTTP traffic.
+
+Each operation warms up with at least 10 calls and one per client. Measured
+batches contain at least 100 calls and two per client. Latency percentiles
+are milliseconds and include pool checkout. RSS is the Node process snapshot
+after the batch. Lock statement time includes transport and execution of
+lock-bearing SQL, so it cannot isolate server lock waits. Evaluations report
+the engine's query counter. SQL budgets are 3 statements per search or plan
+and 8 per booking (7 with `RESERVE_COMBINE_READS=1`). An optional baseline rejects p95 growth above 25% by
+default. Set `RESERVE_P95_TOLERANCE` to a nonnegative fraction to adjust it.
+
+The Reserve lifecycle and scale workflow runs nightly, on demand and before
+publication. It uploads one JSON artifact per profile for 30 days. Correctness
+and SQL budgets always apply. To enforce calibrated p95 limits, set the
+repository variable `RESERVE_P95_LIMITS` to a JSON object keyed by
+`small`, `medium` and `large`. Each value must provide positive millisecond
+limits for `search`, `plan` and `book`. Leave it unset until repeated runs
+on comparable workers establish normal variance.
+
+## Concurrent PostgreSQL writes
+
+Run `npm run benchmark:writes:postgres` in a fresh disposable database
+using the URL above. The driver installs native storage and seeds 1,000
+staff and one million synthetic claims. It retains all rows. It emits one
+JSON header followed by one JSON record per batch. For machine-readable
+output after building, use `node contract/write-profile.mjs > writes.jsonl`.
+
+The default comparison runs twice, reversing the order on alternate passes.
+Each worker submits one standalone fixed-resource booking at a time for
+a different UTC day. The spread case uses a separate staff member per
+worker. The shared case uses one staff member across all workers. The
+benchmark leaves the default isolation and durability settings intact.
+
+| Workload | Clients | Pool limit | Locking |
+| --- | --- | --- | --- |
+| Spread | 1, 8, 32, 100 | 32 | resource |
+| Spread | 100 | 8, 16, 64 | resource |
+| Shared | 32 | 32 | resource, resource-day |
+
+For a longer comparison of pool limits 16, 32 and 64 at 100 clients,
+run `RESERVE_WRITE_SAMPLES=1000 npm run benchmark:writes:postgres -- sustained`.
+The same sample count applies to every batch within a run.
+
+Use `RESERVE_WRITE_WAL=1 npm run benchmark:writes:postgres -- group` on
+an isolated local cluster to compare `commit_delay` of 0 and 1000 µs
+with 100 workers and 16 connections. The experiment sets these values
+only for the worker sessions, requires permission to set `commit_delay`,
+and checks `commit_siblings=5`, `synchronous_commit=on` and `fsync=on`.
+Compare total latency and throughput alongside WAL sync counts. PostgreSQL
+can group commits even at zero delay.
+
+Use `npm run benchmark:writes:postgres -- reads` to compare separate
+and combined receipt and service reads (8 and 7 statements respectively)
+at 100 clients and pool limits 16, 32 and 64. Set `RESERVE_READ_POOL`
+to one of those limits to repeat just that comparison. The `creationRead` phase
+replaces `commandRead` and `catalogRead`. Use `npm run benchmark:writes:postgres -- locks`
+to compare resource and resource-day locking on one shared staff member
+with distinct days and 32 clients on 32 connections. Both locking modes
+use `combineReads: true` for this comparison.
+
+### One employee on one day
+
+Run `RESERVE_WRITE_REPEATS=4 node contract/write-profile.mjs same-day > day.jsonl`
+after building, then `node contract/write-summary.mjs day.jsonl`. Use a
+disposable local database with enough connections for 64 workers plus
+the observer. The driver adds a short service and retains the bookings.
+Each wave starts on a fresh date, for staff0 alone from 09:00 UTC. The
+first wave with eight clients warms each pool and is excluded. No request
+retries. Each pass tests the following simultaneous requests.
+
+| Requests | Slots | Minutes | Expected wins | Expected slot_taken |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 8 | 60 | 8 | 0 |
+| 96 | 96 | 5 | 96 | 0 |
+| 100 | 8 | 60 | 8 | 92 |
+| 100 | 1 | 60 | 1 | 99 |
+
+The sequence starts with 32 connections and resource locks, then increases
+to 64, then enables resource-day locks, then combined reads. Combined
+writes stay enabled. Alternate passes reverse both configuration and
+scenario order. All slots for the employee share the same UTC day lock.
+The driver checks stored intervals and claim IDs after each wave.
+Unexpected errors, mismatched counts or unexpected connection churn
+fail the benchmark. The raw trace contains only synthetic data.
+
+For this profile, wave sizes are fixed and `RESERVE_WRITE_SAMPLES` does
+not control the number of requests. Summary percentiles use individual
+request timings across passes, including separate accepted and taken
+distributions. The `lock` duration includes the entire catalog locking
+statement. It overlaps `held` and includes transport and scheduling time.
+`elapsedByPass` measures wall time until all requests settle, excluding
+database verification. Do not equate requests per second with successful
+bookings per second when capacity is exhausted.
+
+### Compare time locks on one employee
+
+Run `RESERVE_WRITE_REPEATS=6 node contract/write-profile.mjs resource-time > time.jsonl`
+then `node contract/write-summary.mjs time.jsonl`. This pilot uses the four
+same-day waves above for each of the three lock modes. Compare modes
+within each configuration. The 32-connection pool uses separate receipt
+and service reads, while 64 connections use combined reads. Both use
+combined writes. The six passes balance the six configurations across
+positions and consecutive pairs. Each pass reverses the previous wave
+order and starts with an unmeasured eight-client warm-up per configuration.
+
+With five-minute bucket locks, disjoint visits can proceed concurrently.
+A 60-minute visit uses more advisory locks than a five-minute visit.
+The 100-to-one race deliberately keeps all contenders in the same buckets.
+Check pool checkout and lock statement time separately before choosing a
+mode. The lock statement metric includes shared day and exclusive time
+locks for `resource-time`. Distinct requests use distinct command keys.
+
+### Repeated same-day traffic with 32 connections
+
+Run `RESERVE_WRITE_REPEATS=6 node contract/write-profile.mjs resource-time-32 > extended.jsonl`
+then `node contract/write-summary.mjs extended.jsonl`. Both variants use
+a 32-connection pool, combined writes and separate reads. Only the lock
+mode changes, between `resource` and `resource-time`. Each pass runs
+both variants in alternating order. A pool is warmed once with eight
+bookings and reused for four blocks of four waves. Each wave starts on
+a fresh day for the same worker. The next wave begins after verification.
+These are repeated bursts, with no background arrivals during verification.
+
+| Clients | Slots | Workload | Expected slot_taken |
+| ---: | ---: | --- | ---: |
+| 96 | 96 | Five minutes each | 0 |
+| 16 | 16 | Mixed durations including cleanup | 0 |
+| 96 | 16 | Six clients per buffered slot | 80 |
+| 96 | 1 | One hour, one winner | 95 |
+
+The buffered schedule repeats a two-hour cycle four times. Appointments
+last 5, 15, 30 and 45 minutes with 5, 5, 10 and 5 minutes of cleanup.
+Stored intervals must cover the entire shift with no overlap or gap.
+`elapsedByPass` contains one value per block in pass order, including all
+responses. Compare matched blocks and inspect accepted and rejected
+latencies separately. This profile fixes wave sizes independently of
+`RESERVE_WRITE_SAMPLES`.
+
+### Multiple Reserve processes sharing one PostgreSQL database
+
+Run this profile on a disposable test host. Use a fresh local
+`reserve_contract` database as described above. The driver installs the
+schema, seeds one million historical records and keeps all writes.
+Allow 32 worker connections plus the observer and room for PostgreSQL
+administration. Record the CPU, storage, PostgreSQL version and connection
+budget when comparing hosts. Do not point the benchmark at live data.
+
+```sh
+npm run build
+RESERVE_WRITE_REPEATS=4 node contract/write-profile.mjs instances > instances.jsonl
+node contract/write-summary.mjs instances.jsonl > instances-summary.json
+```
+
+The driver forks Node.js processes on the same host and uses the four
+scenarios from the 32-connection comparison. Each configuration warms
+its pools, then runs two blocks of four waves. Four passes balance the
+position and predecessor of each configuration. The total limit is
+always 32, with separate reads and combined writes.
+
+| Processes | Pool per process | Lock mode |
+| ---: | ---: | --- |
+| 1 | 32 | resource-time |
+| 4 | 8 | resource |
+| 4 | 8 | resource on workers 0 and 2, resource-time on workers 1 and 3 |
+| 4 | 8 | resource-time |
+
+Requests are prepared before the start signal. The elapsed time includes
+the start signal and result transfer. Individual durations are measured
+in each process. Repeated contenders for the same slot rotate across
+processes. After each wave the driver checks the committed allocations
+and retries one winning command on the next process outside the timer.
+The retry must return the original ID without a new occupancy check or
+combined write. A mixed run represents simultaneous use of both lock
+modes in one code version. It does not simulate network partitions or
+different deployed binary versions.
+
+### Mixed traffic
+
+Use `npm run benchmark:writes:postgres -- mixed` to test 100 clients
+at pool limits 32 and 64 with both lock modes and both read paths.
+One in five requests books the same staff member. Eight consecutive
+visits for that person use different hours of one day, starting at
+09:00 UTC. The other requests use a separate staff member per worker
+and different days. The mix follows the request index so slow responses
+cannot reduce the shared fraction. All slots are distinct. This measures
+contention between valid writes, without capacity rejections. Compare
+`groups.shared` and `groups.independent` for customer latency and the
+effect on unrelated requests. `mean.lockStatement` includes the entire
+catalog locking statement, including network and scheduling time.
+
+To aggregate one completed run, save the driver's JSONL directly with
+`node contract/write-profile.mjs mixed > mixed.jsonl` after building.
+Run `node contract/write-summary.mjs mixed.jsonl` for per-variant JSON.
+It divides total operations by total measured seconds, reports mean
+checkout and held time in ms and keeps each pass's p95 separate. Run
+this command once per input file. For a longer comparison use
+`RESERVE_WRITE_SAMPLES=800` and at least two passes. The mixed experiment
+performs eight batches per pass plus warm-up.
+
+Use `npm run benchmark:writes:postgres -- combined` to compare
+`combineWrites: false` (9 statements) with combined writes (8 statements).
+This comparison disables combined reads in both variants.
+The `combinedWrite` phase replaces `writeSql` and `journalWrite`.
+These counts include BEGIN and COMMIT for the benchmark fixture.
+
+Use `npm run benchmark:writes:postgres -- prepared` to compare unnamed
+and named parameterized statements on 32 connections with 100 workers.
+The adapter toggles `prepared` with combined writes enabled. This experiment requires stable
+per-session prepared statements. Review pooling proxies before applying
+this approach to a deployment.
+
+- `RESERVE_WRITE_SAMPLES` sets measured writes per batch (100–5000, default 300).
+- `RESERVE_WRITE_REPEATS` sets passes (1–10, default 2).
+- `RESERVE_PROFILE_SCOPE` reuses a fixture from the JSON header on the same
+  disposable database. Run comparisons serially. The driver chooses dates
+  after the last stored allocation and keeps the previous batches.
+- `RESERVE_WRITE_WAL=1` adds cluster-wide WAL and checkpoint deltas on
+  PostgreSQL 16–19 with `track_wal_io_timing=on`. The driver requests a
+  statistics flush on each worker session before and after the batch,
+  outside the timer. Use an isolated cluster. Background writes can still
+  contribute. WAL sync time is cumulative across backends and does not
+  measure the time any individual client spends in COMMIT.
+- `RESERVE_PG_STATEMENTS=1` adds database-wide deltas from an existing
+  `pg_stat_statements` extension. Use a dedicated database without concurrent
+  jobs. Enable `pg_stat_statements.track_planning` for the optional planning
+  metric. The driver never resets counters or changes cluster configuration.
+
+Each batch opens up to the smaller of the pool limit and client count,
+warms up for at least one operation per worker and rejects new connections
+during measurement. `held` measures the interval from acquisition to
+release. It includes all SQL phases, COMMIT and work between statements.
+Do not add it to the phase durations. `checkout` times the promise returned by `pool.connect()`
+including scheduling. `checkoutPercent` uses mean checkout divided by mean
+end-to-end latency. The batch includes its initial ramp and final drain.
+Use more samples to approximate sustained traffic. Never add per-stage
+percentiles. Use `atP95` to inspect the actual operation at the 95th percentile.
+
+Times are milliseconds. Statement phases include transport, driver and
+event-loop delays. `catalogLock` and `dayGate` include complete catalog SQL.
+`waits` counts observations of active backends about every 25 ms plus probe
+time. These are neither durations nor counts of distinct blocked operations.
+`maxLockAgeMs` is the longest observed pending lock age by type. The optional
+server execution and planning counters overlap client timings. `outside`
+is elapsed time outside the measured checkout and query spans.
+`afterCommandLock` and `afterCatalogLock` run from the corresponding lock
+response to the COMMIT response. The intervals overlap. These are client
+timings, since PostgreSQL acquires and releases locks inside the statements.
+
+Compare the [locking modes](./integration.md#experimental-postgresql-locking-in-20)
+with your own mix of shared resources, dates, buffers and host transactions.
+In particular, two appointments on the same UTC day can still serialize.
+
 ## Choosing a workload
 
 | Question | Command |
@@ -469,3 +744,97 @@ call count. The SQL check includes the unmeasured warm-up. The exit trap
 removes the worker and disposable PostgreSQL container with its anonymous
 volume. Check Docker after an abrupt VM shutdown or forced termination.
 Keep reports as needed and remove old runs manually.
+
+### Mixed API traffic across Node processes
+
+Run from packages after building, with RESERVE_TEST_PG pointing to a fresh,
+disposable local reserve_contract database per history size. Provisioning
+requires permission to issue CHECKPOINT. Keep the hardware idle otherwise.
+
+```sh
+node contract/traffic-seed.mjs 10 # or 1
+node contract/traffic.mjs matrix 100 > matrix.jsonl
+node contract/traffic.mjs soak 200 > soak.jsonl
+```
+
+The last argument is the first day offset from 2032-01-05. Never reuse
+overlapping dates in scope load. The fixture has 1000 staff, one historical
+allocation per staff per day and synthetic claim bodies. It measures the cost
+of indexed history, not the cost of loading full historical appointments.
+The fixed clock keeps holds alive. The selected service is one hour long.
+Each wave advances one day. Readers target the same staff as writers, but
+new bookings and holds deliberately have distinct slots. Use the same-day
+tests separately for races over a single slot.
+
+Each process warms its pool, creates transition inputs and runs an untimed
+wave. Each measured wave schedules 1600 calls in a bounded queue split across
+processes. Peak concurrency is the client count and drops as the wave drains.
+The mix is 55% one-day summary search, 15% check, 10% book, 8% hold,
+5% confirm, 4% reschedule and 3% cancel. Transitions consume real revisions
+from preceding waves. A failed operation or a replacement connection aborts
+the run. Each JSON line records elapsed milliseconds including IPC, throughput
+and nearest-rank percentiles in ms. Wait, held and commit refer only to the
+480 write transactions. Held includes commit. Never sum their percentiles.
+The matrix varies one factor at a time around 100 clients, 4 processes and
+32 pooled connections, with three measured waves per case. The soak uses
+the baseline until measured wave durations total at least 900 seconds.
+
+#### Alternating process and admission pilot
+
+Use a fresh traffic fixture as above. The pilot additionally requires Linux
+cgroup v2 and PostgreSQL 19 with track_wal_io_timing enabled.
+
+```sh
+node contract/traffic.mjs pilot 100 > pilot.jsonl
+```
+
+The first eight windows run 225 measured seconds each, then finish the
+current wave. Use 100 clients with 2 then 4 processes, 500 clients with
+4 then 2, then reverse the order. The total worker pool stays at 32.
+A separate observer connection reads PostgreSQL and cgroup counters between
+waves. Each window uses new warmed workers and advances by the number of
+waves plus two days for setup. Do not mix the following four short windows
+with the first eight in reports.
+
+The last four windows run 60 measured seconds each with 500 clients and
+2 processes. Compare admission caps 0, 32, 32, 0 in that order. Zero means
+unlimited. Each capped process admits up to 16 API calls at a time in FIFO
+order and queues the rest. The latency clock starts before admission.
+The queue does not reject or shed load. This is a benchmark-only policy.
+All operation metrics include admission. The wait metric still starts at
+the transaction's request for a PostgreSQL connection. Reads and writes
+are reported separately. A failed operation aborts the pilot.
+
+Subtract the first before snapshot from the final after snapshot per
+window. Counters are cumulative and may lag, especially around checkpoints.
+CPU is shared cgroup time, including the database when it shares the cgroup.
+WAL write and sync times are cumulative backend times, not transaction
+latencies. Use commit for observed transaction commit response times.
+
+### Waitlist page cost versus queue depth and distinct windows
+
+After building the packages, point RESERVE_TEST_PG to a fresh, disposable
+local PostgreSQL database named reserve_contract on 127.0.0.1. From packages:
+
+```sh
+node contract/waitlist-scale.mjs > waitlist-scale.jsonl
+```
+
+The driver creates a fresh scope per case and retains the data. For each of
+1,000, 10,000 and 100,000 waiting entries it compares 100 equal-depth queues
+with one distinct window per entry. All windows include the same 09:00 UTC
+start on a one-hour shift already occupied by a real booking. The fixture
+uses the built waitlist normalizer, queue keys and deadlines. It bulk inserts
+waiting entries, join receipts and events. The reported seedMs covers that
+work, ANALYZE and cursor preparation, outside the poll timings.
+
+One warm connection runs two untimed polls and 21 measured polls of 25 queues
+at evenly spaced offsets across the ordered keys. Each poll checks 25 owners
+and must return the expected cursor with no errors, expirations or offers.
+After timing, cancelling the booking must yield exactly one offer for the
+first queue's highest-priority entry. Each JSON line contains the scope,
+entry count, queue count, depth, page size, setup time, nearest-rank p50 and
+p95 and maximum page latency in pollMs, plus the offset and elapsed milliseconds
+of each sample. These timings describe a bounded page with no capacity.
+A full sweep of distinct windows needs more pages as queue count grows.
+Use the separate contention benchmark for concurrent workers.

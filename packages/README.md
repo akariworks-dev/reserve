@@ -48,6 +48,45 @@ Run [benchmarks](./benchmarks.md) separately on a dedicated worker.
 
 The engine compiles from `engine/src` in strict TypeScript mode. It imports the browser-safe contracts and Node standard library. The [dependency test](./contract/boundaries.test.js) checks imports between packages. `npm run pack:local` packs ten local archives on this branch and checks SDK and core installations outside this workspace. The resulting engine uses ES modules and needs no CMS runtime. The workspace includes a TypeScript consumer check and Node contracts. The normal suite uses disposable SQLite.
 
+### Focused test runs
+
+The following commands work from this directory and the repository root.
+Each command builds the workspace first. After a build, use
+`node contract/groups.mjs core` here to rerun a group without rebuilding.
+Run `npm test` before submitting changes. It also checks TypeScript consumers
+and verifies that every test file belongs to exactly one group.
+
+| Command | Coverage |
+| --- | --- |
+| `npm run test:core` | Availability, capacity, planning, time zones, recurrence and reservation state |
+| `npm run test:contracts` | SDK, transport, configuration, policies, delivery, calendar fixtures and diagnostics |
+| `npm run test:integration` | Clinic, storage and Payload 4 with a disposable local PostgreSQL database as described below |
+| `npm run test:architecture` | Dependencies, API snapshots and declaration boundaries |
+| `npm run test:release` | Documentation examples, archive checks, registry, versioning and tags |
+| `npm run test:mutation` | Four targeted changes to capacity, hold expiry, service buffers and conflicts |
+| `npm run test:performance -- small` | Native PostgreSQL [scale profiles](./benchmarks.md) |
+| `npm run test:calendar -- google --local` | Read a real busy interval using a local calendar fixture |
+
+The default suite uses SQLite for Payload when `RESERVE_TEST_PG` is unset.
+CI runs the integration group with `--sqlite` first and exercises database
+contracts separately. Keep the two Payload majors on separate databases.
+The root suite additionally runs the Payload 3 compatibility workspace.
+
+For model testing, run `RESERVE_MODEL_RUNS=1000 node contract/lifecycle-model.test.js`
+after building. Each seed drives 32 operations. Failures report the seed, step,
+slot and action. The default 12 histories run on every pull request. The
+mutation runner checks an unmodified baseline, then changes one expression
+in memory per process and requires a specific test to fail. Update the
+mutation targets when compiled expressions change.
+
+Calendar fixture tests use simulated responses. For a live check, put
+`BUSY_START` and `BUSY_END` in the repository's ignored `.env.local` as UTC
+timestamps with milliseconds. Use a single busy interval with five free minutes
+on either side. For Google set `GOOGLE_CALENDAR_ID` and `GOOGLE_ACCESS_TOKEN`.
+For Microsoft set `MICROSOFT_MAILBOX` and `MICROSOFT_ACCESS_TOKEN` and replace
+`google` with `microsoft`. Omit `--local` to read process variables instead.
+Use a dedicated test calendar. Live credentials are never required in CI.
+
 ### PostgreSQL development and CI
 
 Use PostgreSQL 19 for new local fixtures. The tested compatibility range

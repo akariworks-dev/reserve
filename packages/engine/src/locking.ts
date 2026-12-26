@@ -1,15 +1,16 @@
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { LockingReader } from './capabilities.js'
 import type { Change } from './parseCommand.js'
-import type { CreationLock, Options } from './types.js'
+import type { CreationLock, LockedCatalog, Options } from './types.js'
 import { loadChange } from './change.js'
 import { fingerprint } from './plan.js'
 import { unique } from './rules.js'
 
 // The first read only determines the lock set. Always re-read the claim. Use
 // catalog rows from the locking statements or read them again under the locks.
-export async function lockChange(tx: LockingReader, options: Options, command: Change, lockCreation?: CreationLock) {
-  const { old, prepared, assignment } = await loadChange(tx, options, command)
+export async function lockChange(tx: LockingReader, options: Options, command: Change,
+  lockCreation?: CreationLock, initialServices?: LockedCatalog['services']) {
+  const { old, prepared, assignment } = await loadChange(tx, options, command, { services: initialServices })
   const proposed = prepared?.lines ?? []
   const union = [...(old?.lines ?? []), ...proposed]
   const catalog = !old && !assignment && lockCreation

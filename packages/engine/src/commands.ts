@@ -1,6 +1,6 @@
 import { id, requireThat, type BookingView, type MoveInput } from '@akariworks/reserve-contracts'
 import type { LockingReader } from './capabilities.js'
-import type { CreationLock, Reader, Options } from './types.js'
+import type { CreationLock, LockedCatalog, Reader, Options } from './types.js'
 import type { Claim } from './lifecycle.js'
 import { parseChange, type Change } from './parseCommand.js'
 import { evaluateChange, loadChange } from './change.js'
@@ -43,8 +43,9 @@ export async function previewReschedule(reader: Reader, options: Options, input:
   return { status, expiresAt, plan }
 }
 
-export async function applyCommand(tx: LockingReader, options: Options, command: Change, lockCreation?: CreationLock) {
-  const change = await lockChange(tx, options, command, lockCreation)
+export async function applyCommand(tx: LockingReader, options: Options, command: Change,
+  lockCreation?: CreationLock, initialServices?: LockedCatalog['services']) {
+  const change = await lockChange(tx, options, command, lockCreation, initialServices)
   const { now, plan, next } = await evaluateChange(tx, change)
   const { old, prepared } = change
   const saved = prepared && plan ? bindPlan(prepared.options, plan) : old?.plan

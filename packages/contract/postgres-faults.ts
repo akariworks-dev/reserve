@@ -42,6 +42,35 @@ export async function testPostgresFaults(t: TestContext, pool: Pool, url: string
     }
   }
 
+  await t.test('a timed-out burst can replay across pools without duplicating appointments or jobs', async t => {
+    const request = await setup()
+    const blocked = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 1000 })
+    t.after(() => blocked.end())
+    const attempts = Array.from({ length: 100 }, (_, i) =>
+      input('burst-' + i % 8, 'staff0', String(9 + i % 8).padStart(2, '0')))
+    const statuses: string[] = []
+    function apiFor(db: Pool) {
+      return createReserve({ ...config, storage: scope => createPostgresStorage(db, {
+        scope, locking: 'resource-time', onTransaction: event => statuses.push(event.status),
+      }) }).forRequest(request)
+    }
+    const primary = apiFor(blocked)
+    const held = await blocked.connect()
+    try {
+      await Promise.all(attempts.map(book => assert.rejects(primary.bookings.create(book), /timeout/i)))
+      assert.deepEqual(statuses, Array(100).fill('not_started'))
+      await counts(request.scope, 0)
+    } finally {
+      held.release()
+    }
+    const fallback = apiFor(pool)
+    const receipts = await Promise.all(attempts.map(book => fallback.bookings.create(book)))
+    assert.equal(new Set(receipts.map(r => r.id)).size, 8)
+    for (const [i, receipt] of receipts.entries()) assert.deepEqual(receipt, receipts[i % 8])
+    assert.deepEqual(await primary.bookings.create(attempts[0]), receipts[0])
+    await counts(request.scope, 8)
+  })
+
   await t.test('scoped SQL and booking share rollback, replay and committed state', async () => {
     const request = await setup()
     const book = input('scoped')

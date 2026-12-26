@@ -170,7 +170,17 @@ export type CreationLine = Pick<Busy, 'resource' | 'blockedStart' | 'blockedEnd'
 
 export type CreationLock = (lines: readonly CreationLine[]) => Promise<LockedCatalog | void>
 
-export type CreationWriter = BookingWriter & { lockCreation?: CreationLock }
+export type CreationWriter = BookingWriter & {
+  lockCreation?: CreationLock
+  /** Read after the command lock. Services only determine the initial lock set. */
+  readCreation?(principal: string, key: string, ids: string[]): Promise<{
+    command?: CommandRecord
+    services?: LockedCatalog['services']
+  }>
+  /** Atomically insert a new claim, its allocations, the command receipt and event.
+   * Omit on decorators that intercept any of those writes. */
+  insertAndRecord?(claim: Claim, key: string, row: CommandRecord, event: ReservationEvent): Promise<void>
+}
 
 export interface BookingStorage extends Reader {
   /** Optional dedicated checkout for one new booking or hold with fixed resources.
