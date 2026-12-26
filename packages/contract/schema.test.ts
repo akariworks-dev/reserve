@@ -6,9 +6,19 @@ import { Ajv2020 as Ajv } from 'ajv/dist/2020.js'
 import type { Settings } from '@akariworks/reserve'
 import type { CalendarRequirement, Constraints } from '@akariworks/reserve/extensions'
 import { createReserveFactory } from '@akariworks/reserve/adapter'
-import { instant, type Change } from '@akariworks/reserve-contracts'
+import {
+  instant,
+  normalizePlan,
+  type BookingPlan,
+  type Change,
+  type Convert,
+  type Create,
+  type DefinitionRef,
+  type Evaluate,
+  type MoveInput,
+} from '@akariworks/reserve-contracts'
 import type { SeriesApi } from '@akariworks/reserve-contracts/series'
-import type { EntryChange, StartWindow } from '@akariworks/reserve-contracts/waitlist'
+import type { EntryChange, Join, StartWindow } from '@akariworks/reserve-contracts/waitlist'
 import * as commands from '../schemas/commands.ts'
 import * as config from '../schemas/configuration.ts'
 import type * as providers from '../schemas/providers.ts'
@@ -33,6 +43,17 @@ type BatchInput<K extends 'cancel' | 'reschedule'> = Omit<
   'fromIndex'
 > & { fromIndex?: number }
 type CommandMatches = Check<
+  | Same<typeof commands.bookingPlan.Type, BookingPlan>
+  | Same<typeof commands.evaluate.Type, Evaluate>
+  | Same<
+      typeof commands.create.Type,
+      Create &
+        ({ autoAssign?: never } | { autoAssign: string; plan: { definition: DefinitionRef } })
+    >
+  | Same<typeof commands.convert.Type, Convert>
+  | Same<typeof commands.previewReschedule.Type, MoveInput>
+  | Same<typeof commands.reschedule.Type, MoveInput & { key: string }>
+  | Same<typeof commands.join.Type, Join>
   | Same<typeof commands.change.Type, Change>
   | Same<typeof commands.entryChange.Type, EntryChange>
   | Same<typeof commands.seriesRef.Type, Parameters<SeriesApi['get']>[0]>
@@ -56,8 +77,19 @@ test('command documents accept wire examples and reject extra fields and invalid
   const batch = { seriesId, key: 'k', revision: 1 }
   const target = { index: 1, revision: 1 }
   const startTime = '2032-02-29T09:00Z'
+  const step = { id: 's', serviceId: 'v', startTime, resourceIds: ['r'] }
+  const plan = { steps: [step] }
+  const ref = { id: 'a', revision: 1 }
+  const change = { ...ref, key: 'k' }
   const cases = {
-    change: [{ id: 'a', revision: 1, key: 'k' }, { revision: 2 ** 53 }],
+    bookingPlan: [plan, { steps: [{ ...step, resourceIds: ['r', 'r'] }] }],
+    create: [{ key: 'k', plan }, { autoAssign: 's' }],
+    evaluate: [{ plan }, { excludeReservationId: '' }],
+    convert: [change, { plan: null }],
+    previewReschedule: [{ ...ref, startTime }, { plan }],
+    reschedule: [{ ...change, plan }, { startTime }],
+    join: [{ key: 'k', plan }, { plan: { steps: [{ ...step, owner: 'other' }] } }],
+    change: [change, { revision: 2 ** 53 }],
     entryChange: [{ entryId: 'a', revision: 1, key: 'k' }, { key: 'a\0b' }],
     seriesRef: [{ seriesId }, { seriesId: 'other' }],
     seriesRange: [{ seriesId }, { fromIndex: 100 }],
@@ -79,6 +111,38 @@ test('command documents accept wire examples and reject extra fields and invalid
     assert.equal(validate(input), true, name)
     assert.equal(validate({ ...input, ...patch }), false, name)
     assert.equal(validate({ ...input, owner: 'other' }), false, name)
+  }
+})
+
+test('plan schemas preserve step identity and the resource limit across steps', () => {
+  const step = {
+    id: 'a',
+    serviceId: 's',
+    startTime: '2032-01-05T10:00+01:00',
+    resourceIds: ['z', 'a'],
+  }
+  const next = { ...step, id: 'b' }
+  const plan = { steps: [step, next] }
+  const valid = is(commands.bookingPlan)
+  assert.ok(valid(plan))
+  assert.ok(!is(commands.create)({ plan, key: 'k', autoAssign: 'a' }))
+  assert.ok(
+    is(commands.create)({
+      plan: { ...plan, definition: { id: 'd', version: 1 } },
+      key: 'k',
+      autoAssign: 'a',
+    }),
+  )
+  for (const [second, code] of [
+    [{ ...next, id: 'a' }, 'duplicate_step'],
+    [
+      { ...next, resourceIds: Array.from({ length: 15 }, (_, i) => String(i)) },
+      'too_many_resources',
+    ],
+  ] as const) {
+    const input = { steps: [step, second] }
+    assert.ok(!valid(input))
+    assert.throws(() => normalizePlan(input), { code })
   }
 })
 

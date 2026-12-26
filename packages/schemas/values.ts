@@ -1,4 +1,5 @@
 import * as S from 'effect/Schema'
+import { canonicalInstant, instantPattern } from '../contracts/time.ts'
 
 export const integer = (minimum: number, maximum = Number.MAX_SAFE_INTEGER) =>
   S.Int.check(S.isBetween({ minimum, maximum }))
@@ -7,4 +8,9 @@ export const integer = (minimum: number, maximum = Number.MAX_SAFE_INTEGER) =>
 export const id = S.String.check(
   S.isPattern(/^[^\0]{1,128}$/u),
   S.makeFilter((value) => value.length <= 128),
+)
+
+export const instant = S.String.check(
+  S.isPattern(instantPattern),
+  S.makeFilter((value) => canonicalInstant(value) !== null),
 )

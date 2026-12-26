@@ -20,6 +20,13 @@ Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body
 
 | File | Operations |
 | --- | --- |
+| `bookingPlan.schema.json` | The `plan` field shared by booking, hold, availability, series and waitlist operations |
+| `create.schema.json` | `bookings.create`, `holds.create` |
+| `convert.schema.json` | `holds.convert` |
+| `evaluate.schema.json` | `availability.evaluate` |
+| `previewReschedule.schema.json` | `bookings.previewReschedule` |
+| `reschedule.schema.json` | `bookings.reschedule` |
+| `join.schema.json` | `waitlist.join` |
 | `change.schema.json` | `bookings.confirm`, `bookings.cancel`, `holds.release` |
 | `entryChange.schema.json` | `waitlist.accept`, `waitlist.decline`, `waitlist.leave` |
 | `seriesRef.schema.json` | `series.get` |
@@ -30,7 +37,11 @@ Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body
 | `rescheduleSeries.schema.json` | `series.reschedule` |
 | `startWindow.schema.json` | The `window` field of `waitlist.join` |
 
-These documents check structure. The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
+These documents check structure. For example, `autoAssign` requires a plan definition and a reschedule takes exactly one of `plan` or `startTime`.
+
+Use `normalizePlan` to prepare a plan for comparison. It preserves step order, sorts each step's resource IDs, defaults `guestCount` to 1 and converts times to UTC. The server and Effect check step ID uniqueness and the limit of 16 resource selections **across all steps**. JSON Schema only limits each resource list.
+
+The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
 
 The server checks ownership, current revisions, actual series length and local times. It limits identifiers to 128 UTF-16 code units, so a client counting Unicode code points can accept a longer identifier. The SDK does not load these files.
 

@@ -6,12 +6,12 @@ import type {
 import type { Edit, executeSeries, SeriesJournal } from './adapter.js'
 import { randomUUID } from 'node:crypto'
 import { seriesCreateFields, seriesOperations } from '@akariworks/reserve-contracts/series'
-import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
+import { fields, id, instant, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
   createSeriesPlanner, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan,
 } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
-import { chooseCommonAssignee, previewWithReader, seriesAssignment } from './recurrence-availability.js'
+import { chooseCommonAssignee, previewWithReader, seriesTemplate } from './recurrence-availability.js'
 import { seriesIdPattern, validIndex, validRevision } from './inputs.js'
 import { creationIssue } from './series-planner.js'
 import { expandSeries, normalizeRule } from './recurrence-preview.js'
@@ -44,8 +44,8 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
   fields(input, seriesCreateFields)
   const key = id(input.key)
   const rule = normalizeRule(input.rule)
-  const plan = normalizePlan(input.plan)
-  const assignment = seriesAssignment(input, plan)
+  const template = seriesTemplate(input)
+  const { plan, ...assignment } = template
   const intent = { rule, plan, offering, timezone, ...assignment }
 
   return transaction(false, async journal => {
@@ -56,8 +56,8 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
 
     // Replays use the stored instants even if time zone data changed.
     const slots = expandSeries(rule)
-    const common = assignment.sameAssignee
-      ? await chooseCommonAssignee(store, createSeriesPlanner(ctx.options()), { plan, ...assignment }, slots, true)
+    const common = template.sameAssignee
+      ? await chooseCommonAssignee(store, createSeriesPlanner(ctx.options()), template, slots, true)
       : undefined
     if (common?.reason === 'pending_expired') {
       const row = common.occurrences.find(item => !item.available && item.reason === 'pending_expired')

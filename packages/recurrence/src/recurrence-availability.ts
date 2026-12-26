@@ -9,13 +9,15 @@ import {
 import { evaluateSeries } from './series-planner.js'
 import { previewSeries } from './recurrence-preview.js'
 
-export function seriesAssignment({ autoAssign, sameAssignee }: SeriesInput, plan: NormalizedPlan) {
+export function seriesTemplate(input: SeriesInput) {
+  const plan = normalizePlan(input.plan)
+  const { autoAssign, sameAssignee } = input
   if (autoAssign === undefined) {
     requireThat(sameAssignee === undefined, 'invalid_assignment')
-    return {}
+    return { plan }
   }
   requireThat(plan.definition && (sameAssignee === undefined || typeof sameAssignee === 'boolean'), 'invalid_assignment')
-  return { autoAssign: id(autoAssign), sameAssignee: sameAssignee ?? false }
+  return { plan, autoAssign: id(autoAssign), sameAssignee: sameAssignee ?? false }
 }
 
 export function previewAvailability(context: Settings & { storage: Reader }, input: SeriesInput) {
@@ -26,10 +28,9 @@ export async function previewWithReader(resolve: ReturnType<typeof prepareSeries
   input: SeriesInput, storage: Reader): Promise<SeriesPreview> {
   const slots = previewSeries(input.rule)
   const planner = createSeriesPlanner(resolve())
-  const plan = normalizePlan(input.plan)
-  const assignment = seriesAssignment(input, plan)
-  if (!assignment.sameAssignee) return evaluateSeries(storage, planner, slots, plan, assignment.autoAssign)
-  return chooseCommonAssignee(storage, planner, { plan, ...assignment }, slots, false)
+  const template = seriesTemplate(input)
+  if (template.sameAssignee) return chooseCommonAssignee(storage, planner, template, slots, false)
+  return evaluateSeries(storage, planner, slots, template.plan, template.autoAssign)
 }
 
 // Both paths pass a normalized plan. Creation requests locks only after receipt replay.
