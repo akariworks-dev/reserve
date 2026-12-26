@@ -1,6 +1,7 @@
 // Version-matched planning primitives for the optional recurrence adapter.
 export { earliestStart, meetsNotice } from './domain/time.js'
 export { prepareSeriesRequest } from './factory.js'
+export { createSeriesPlanner, type SeriesPlanner } from './series-planner.js'
 export { definitions } from './definitions.js'
 export { assignmentFor, ranked } from './assignment.js'
 export { calendarFacts, snapshot } from './facts.js'

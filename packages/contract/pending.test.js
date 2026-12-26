@@ -125,6 +125,18 @@ test('only host rules control expiration and a trusted request can confirm', asy
   assert.equal((await worker.bookings.confirm(confirm)).status, 'confirmed')
 })
 
+test('a second clock rewind stops availability after one reread', async () => {
+  const { engine, storage, set } = setup()
+  let reads = 0
+  storage.busy = async () => {
+    assert.ok(++reads <= 2)
+    set(clock() - reads)
+    return []
+  }
+  await assert.rejects(engine().availability.evaluate({ plan }), { code: 'invalid_clock' })
+  assert.equal(reads, 2)
+})
+
 test('unsafe timestamps roll back instead of persisting an imprecise deadline', async () => {
   const { api, storage } = setup({ settings: { pendingMs: Number.MAX_SAFE_INTEGER } })
   await assert.rejects(api.bookings.create({ plan, key: 'a' }), { code: 'invalid_clock' })

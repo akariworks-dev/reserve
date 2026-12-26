@@ -1,4 +1,5 @@
+export { isPermanentDeliveryError } from './retry.js'
 export { createEventDispatcher } from './events.js'
-export { createReserveMetrics } from './metrics.js'
+export { createReserveMetrics, createTransactionMetrics } from './metrics.js'
 export type { QueryWork } from './queryWork.js'
 export type { DrainOptions, OutboxHealth, OutboxReport, ReserveOutbox } from './types.js'

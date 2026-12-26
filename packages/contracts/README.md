@@ -14,4 +14,35 @@ import type { BookingPlan, Receipt } from '@akariworks/reserve-contracts'
 
 Use matching Reserve versions across your application. For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). This package ships ES modules and TypeScript declarations.
 
+### Command schemas in the 2.0 RC source build
+
+Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body in an editor or API client.
+
+| File | Operations |
+| --- | --- |
+| `bookingPlan.schema.json` | The `plan` field shared by booking, hold, availability, series and waitlist operations |
+| `create.schema.json` | `bookings.create`, `holds.create` |
+| `convert.schema.json` | `holds.convert` |
+| `evaluate.schema.json` | `availability.evaluate` |
+| `previewReschedule.schema.json` | `bookings.previewReschedule` |
+| `reschedule.schema.json` | `bookings.reschedule` |
+| `join.schema.json` | `waitlist.join` |
+| `change.schema.json` | `bookings.confirm`, `bookings.cancel`, `holds.release` |
+| `entryChange.schema.json` | `waitlist.accept`, `waitlist.decline`, `waitlist.leave` |
+| `seriesRef.schema.json` | `series.get` |
+| `seriesRange.schema.json` | `series.previewCancellation` |
+| `previewMove.schema.json` | `series.previewMove` |
+| `occurrenceChange.schema.json` | `series.changeOccurrence` |
+| `cancelSeries.schema.json` | `series.cancel` |
+| `rescheduleSeries.schema.json` | `series.reschedule` |
+| `startWindow.schema.json` | The `window` field of `waitlist.join` |
+
+These documents check structure. For example, `autoAssign` requires a plan definition and a reschedule takes exactly one of `plan` or `startTime`.
+
+Use `normalizePlan` to prepare a plan for comparison. It preserves step order, sorts each step's resource IDs, defaults `guestCount` to 1 and converts times to UTC. The server and Effect check step ID uniqueness and the limit of 16 resource selections **across all steps**. JSON Schema only limits each resource list.
+
+The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
+
+The server checks ownership, current revisions, actual series length and local times. It limits identifiers to 128 UTF-16 code units, so a client counting Unicode code points can accept a longer identifier. The SDK does not load these files.
+
 [Documentation](https://akariworks.dev/reserve/) · [HTTP API](https://akariworks.dev/reserve/rest-api/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/contracts) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

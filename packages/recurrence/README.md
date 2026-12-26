@@ -28,7 +28,24 @@ const result = await previewAvailability({ actor, storage }, input)
 `previewSeries` expands a rule without storage. `previewAvailability`
 accepts a `PreviewContext` with a scoped `Reader`. It checks the proposed
 visits without reserving capacity. The host chooses the actor and storage.
-The result can become stale before the booking transaction.
+Both helpers reject unknown rule fields. Preview uses the same confirmation
+deadline as creation and reports `pending_expired` on an earlier proposal
+whose deadline passed while evaluating later visits. The final creation check
+retains the `past` error and original occurrence index for an elapsed deadline.
+Preview results can become stale before the booking transaction.
+
+When `sameAssignee` is enabled, the engine ranks the team on the first
+included date. The series checks each candidate against all included dates.
+During creation, if a catalog edit changes the proposed allocations while
+the transaction waits for locks, creation fails with `catalog_changed`
+(HTTP 409) before writing any visits. Refresh availability before retrying.
+A previously committed command still replays its saved receipt.
+
+With an owner quota, the native PostgreSQL HTTP preview reads owner activity
+once per repeatable-read snapshot. Creation reads it under the owner lock and
+adds each successful visit to that transaction's activity. The engine rechecks
+expiry and visit ends at every decision and reloads activity if the clock moves
+behind the cached read. Edits and other transactions read their own state.
 
 No PostgreSQL driver or Node declarations are needed for this import.
 The package still installs the Reserve PostgreSQL adapter for native

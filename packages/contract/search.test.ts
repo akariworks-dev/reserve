@@ -5,6 +5,15 @@ import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, visits } from './fixtures.ts'
 
+test('search rejects missing list items before matching resources', async () => {
+  const { availability } = createReservationEngine({ storage: memoryStorage(catalog()), actor: 'owner', clock })
+  const { range, serviceId } = query
+  const sparse = Array<never>(1)
+  for (const selection of [{ resources: { anyOf: sparse } }, { resources: { allOf: sparse } }, { alternatives: sparse }]) {
+    await assert.rejects(availability.search({ range, serviceId, ...selection }), { code: 'invalid_input', status: 400 })
+  }
+})
+
 test('fixed alternatives match exact checks, including vetoes, buffered pools and both DST shifts', async () => {
   const seed = catalog(4)
   Object.assign(seed.services[0], {

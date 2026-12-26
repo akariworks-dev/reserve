@@ -1,13 +1,37 @@
+import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 import { ReservationError } from '@akariworks/reserve'
 import { indexesCapacity, type Claim, type OwnerActivity, type Transaction } from '@akariworks/reserve/storage'
 import { identity, equals, type Doc, type LocalRows } from './local.js'
-import { session } from './request.js'
-import { collectionTable, drizzle, hasHooks } from './sql.js'
+import { collectionTable, drizzle, hasHooks, standard } from './sql.js'
 
 type Claims = Required<Pick<Transaction, 'ownerClaims' | 'ownerActivity' | 'claim' | 'save'>>
 
+// Only a read-only series view can share claim rows. Edits must still reload
+// each visit after waiting for locks. Keep each lookup inside the live session.
+export function seriesClaims({ payload, names, scope, read, checked }: LocalRows, fallback: Transaction['claim']) {
+  let cached: { series: SeriesCreated; claims: Map<string, Claim | undefined> } | undefined
+  return checked(async (id: string, series?: SeriesCreated) => {
+    if (!series || series.occurrences.length < 2 || series.occurrences.length > 100) return fallback(id)
+    if (cached?.series !== series) {
+      const direct = await read('claims')
+      if (!direct) return fallback(id)
+      const { table, select, ops: { inArray } } = direct
+      const keys = series.occurrences.map(({ receipt }) => identity(scope, receipt.id))
+      const rows = await select({ identity: table.identity, body: table.body }, inArray(table.identity, keys))
+      const claims = new Map<string, Claim | undefined>(keys.map(key => [key, undefined]))
+      for (const row of rows) claims.set(row.identity, row.body)
+      cached = { series, claims }
+    } else if (!standard(payload.collections[names.claims].config, 'claims')) {
+      cached = undefined
+      return fallback(id)
+    }
+    const key = identity(scope, id)
+    return cached.claims.has(key) ? cached.claims.get(key) : fallback(id)
+  })
+}
+
 export function claimStorage(rows: LocalRows): Claims {
-  const { payload, req, expected, scope, layout, names, checked, read, find, one, remove, update, create } = rows
+  const { payload, session, scope, layout, names, checked, read, find, one, remove, update, create } = rows
   const removeAllocations = checked(async (ref: string, count: number) => {
     const collection = names.allocations
     const inconsistent = () => new ReservationError('inconsistent_allocations', 503)
@@ -23,7 +47,7 @@ export function claimStorage(rows: LocalRows): Claims {
     const table = collectionTable(payload.db, collection)
     if (!table) throw inconsistent()
     const { and, eq } = await drizzle(payload.db)
-    const tx = await session(payload, req, expected)
+    const tx = await session.db()
     const where = and(eq(table.scope, scope), eq(table.claimRef, ref))
     const columns = { id: table.id }
     // The two Drizzle builders have incompatible generic overloads. Narrow
@@ -60,9 +84,14 @@ export function claimStorage(rows: LocalRows): Claims {
       rows = await select({ body: table.body }, gt(table.high, now),
         or(eq(table.ownerRef, owner), and(isNull(table.ownerRef), eq(storedActor, actor))))
     } else {
+      // A read hook can transform the owner after the stored lookup key
+      // was generated. Only use that key when the actor is unchanged.
+      const config = payload.collections[names.claims].config
+      const transforms = config.hooks?.beforeRead?.length || config.hooks?.afterRead?.length ||
+        config.fields.some(field => 'name' in field && field.name === 'body' && 'hooks' in field && field.hooks?.afterRead?.length)
       rows = await find(names.claims, {
         high: { greater_than: now },
-        or: [{ ownerRef: equals(owner) }, { ownerRef: { exists: false } }],
+        ...(!transforms && { or: [{ ownerRef: equals(owner) }, { ownerRef: { exists: false } }] }),
       })
     }
     return rows.values().map(row => row.body).filter(body => body.actor === actor).toArray()

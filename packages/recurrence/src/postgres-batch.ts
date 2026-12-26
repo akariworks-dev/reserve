@@ -1,15 +1,15 @@
-import type { PostgresScope } from '@akariworks/reserve-postgres'
+import { readLockedQueueHeads, type PostgresScope } from '@akariworks/reserve-postgres'
 import { ReservationError } from '@akariworks/reserve-contracts'
 import type {
-  Claim, CommandRecord, DeliveryJob, DeliveryState, ReservationEvent, Resource, Service, BookingStorage, BookingWriter,
+  Claim, CommandRecord, OwnerActivity, DeliveryState, ReservationEvent, Resource, Service, BookingStorage, BookingWriter,
 } from '@akariworks/reserve/storage'
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 
 import type { Edit } from './adapter.js'
 import { subset } from './catalog.js'
 
-// Writers may reuse only rows locked by this transaction.
-export function postgresBatch(client: PostgresScope, scope: string) {
+// Read-only batches use a repeatable snapshot. Writers may reuse only locked rows.
+export function postgresBatch(client: PostgresScope, scope: string, readOnly: boolean) {
   const base = client.storage(scope)
   const locked = new Set<string>()
   const resources = new Map<string, Resource>()
@@ -23,6 +23,10 @@ export function postgresBatch(client: PostgresScope, scope: string) {
     lockKey: string
     build: Parameters<NonNullable<BookingWriter['appendDeliveries']>>[2]
   }[] = []
+  // The advisory lock lives until the outer PostgreSQL checkout completes,
+  // including across the team selection and individual booking callbacks.
+  let ownerLock: string | undefined
+  let activity: { actor: string; readAt: number; rows: OwnerActivity[] } | undefined
   let series: SeriesCreated | undefined
   let claims: Map<string, Claim> | undefined
 
@@ -50,8 +54,34 @@ export function postgresBatch(client: PostgresScope, scope: string) {
       const writer: BookingWriter = {
         // Keep batch-local methods inside the same lifetime as the SQL writer.
         ownerClaims: tx.ownerClaims, resources: tx.resources, busy: tx.busy,
-        lockCommand: tx.lockCommand, lockKey: tx.lockKey, command: tx.command,
-        save: tx.save, queueHead: tx.queueHead,
+        lockCommand: tx.lockCommand, command: tx.command, queueHead: tx.queueHead,
+        async lockKey(kind, key) {
+          check()
+          await tx.lockKey(kind, key)
+          if (kind === 'owner') ownerLock = key
+        },
+        // Only a new series adds visits monotonically under one owner lock.
+        // Retain deadlines and ends so the engine can reassess each visit at its decision time.
+        async ownerActivity(actor, now) {
+          check()
+          if (!tx.ownerActivity) return tx.ownerClaims(actor, now)
+          if (series || (!readOnly && ownerLock !== actor)) return tx.ownerActivity(actor, now)
+          if (!activity || actor !== activity.actor || now < activity.readAt) {
+            activity = { actor, readAt: now, rows: await tx.ownerActivity(actor, now) }
+          }
+          return activity.rows
+        },
+        async save(claim) {
+          check()
+          await tx.save(claim)
+          if (!activity || series || claim.revision !== 1 || claim.status !== 'pending' ||
+              claim.actor !== activity.actor || ownerLock !== claim.actor) {
+            activity = undefined
+            return
+          }
+          const { id, status, expiresAt, lines } = claim
+          activity.rows.push({ id, status, expiresAt, lines: lines.map(({ endTime }) => ({ endTime })) })
+        },
         async claim(id) {
           check()
           return claims && !afterLock ? claims.get(id) : tx.claim(id)
@@ -99,27 +129,10 @@ export function postgresBatch(client: PostgresScope, scope: string) {
 
   async function prepareDeliveries(result: SeriesCreated | Edit) {
     if (!pending.length) return
-    // Keep the same keys and visit/consumer order as individual appends.
-    await client.query(`
-      SELECT pg_advisory_xact_lock(hashtextextended(
-        json_build_array('reserve_core.keys', $1::text, 'outbox'::text, q.key)::text, 0))
-      FROM unnest($2::text[]) WITH ORDINALITY AS q(key, n) ORDER BY q.n`,
-    [scope, pending.map(q => q.lockKey)])
-    // A worker can acknowledge a predecessor while the lock statement waits.
-    // Obtain a fresh READ COMMITTED snapshot before building any successor.
-    const { rows } = await client.query<{ head: DeliveryJob | null }>(`
-      SELECT (
-        SELECT body->'job' FROM reserve_core.deliveries
-        WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=q.consumer
-          AND body->'job'->>'claimId'=q.claim_id
-        ORDER BY (body->'job'->>'revision')::bigint LIMIT 1
-      ) AS head
-      FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS q(claim_id, consumer, n)
-      ORDER BY q.n`, [scope, pending.map(q => q.claimId), pending.map(q => q.consumer)])
-    if (rows.length !== pending.length) throw new ReservationError('inconsistent_outbox', 503)
+    const heads = await readLockedQueueHeads(client, scope, pending)
     for (const [i, { consumer, build }] of pending.entries()) {
       try {
-        deliveries.push(build(consumer, rows[i].head ?? undefined))
+        deliveries.push(build(consumer, heads[i]))
       } catch (error) {
         if (error instanceof ReservationError && 'occurrences' in result) {
           const slot = result.occurrences.find(row => row.receipt.id === pending[i].claimId)
@@ -132,7 +145,13 @@ export function postgresBatch(client: PostgresScope, scope: string) {
 
   return {
     busy: base.busy,
-    store: { ...base, claim, transaction },
+    store: {
+      ...base, claim, transaction,
+      // Team selection reads outside a writer callback. Enter the live checkout
+      // even for a cache hit, just like claim() above.
+      ownerActivity: (actor: string, now: number) =>
+        transaction(tx => tx.ownerActivity!(actor, now)),
+    },
     setSeries(receipt: SeriesCreated) { series = receipt },
     async flush(result: SeriesCreated | Edit) {
       if (!commands.length) return

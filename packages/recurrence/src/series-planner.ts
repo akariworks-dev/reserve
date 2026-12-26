@@ -1,82 +1,83 @@
-import type { Busy, Claim, LockedCatalog, Reader, Storage } from '@akariworks/reserve/storage'
+import type { Claim, Reader } from '@akariworks/reserve/storage'
 import type { NormalizedPlan } from '@akariworks/reserve-contracts'
-import { subset } from './catalog.js'
-import { requireThat } from '@akariworks/reserve-contracts'
-import { assignmentFor, ranked, snapshot, shiftPlan, prepare, assess } from '@akariworks/reserve/series-support'
+import type { SeriesPreview, SeriesSlot } from '@akariworks/reserve-contracts/series'
+import { requireThat, ReservationError } from '@akariworks/reserve-contracts'
+import { shiftPlan, type SeriesPlanner } from '@akariworks/reserve/series-support'
+import { previewCatalog } from './catalog.js'
+import { proposals } from './proposals.js'
 
-export type Options = Parameters<typeof prepare>[2]
-
-// Resolve the assignment from the prepared definition, including after a lock wait.
-async function resolveVisit(reader: Reader, options: Options, plan: NormalizedPlan,
-  autoAssign?: string, services?: LockedCatalog['services']) {
-  const prepared = await prepare(reader, plan, options, undefined, services)
-  return { prepared, assignment: assignmentFor(prepared, autoAssign) }
+export function creationIssue(startTime: string, expiresAt: number | null, now: number, pendingUntil: SeriesPlanner['pendingUntil']) {
+  const start = Date.parse(startTime)
+  if (start < now || (start === now && pendingUntil === 'start')) return 'past'
+  if (expiresAt !== null && expiresAt <= now) return 'pending_expired'
 }
 
-export async function assessVisit(reader: Reader, options: Options, template: NormalizedPlan,
-  startTime: string, autoAssign?: string) {
-  const plan = shiftPlan(template, startTime)
-  const { prepared, assignment } = await resolveVisit(reader, options, plan, autoAssign)
-  return assess(reader, prepared, undefined, undefined, assignment)
-}
-
-// Rank once on the first included visit. Keep the read cache local to this search.
-export async function rankTeam(storage: Reader | Storage, options: Options, template: NormalizedPlan,
-  startTime: string, autoAssign: string, lock: boolean) {
-  const first = shiftPlan(template, startTime)
-  let visit = await resolveVisit(storage, options, first, autoAssign)
-  requireThat(visit.assignment, 'invalid_assignment')
-  const ids = [...new Set([...visit.assignment.ids, ...visit.prepared.lines.map(line => line.resource)])]
-  let resources: LockedCatalog['resources']
-  if (lock) {
-    requireThat('transaction' in storage, 'invalid_storage')
-    const catalog = await storage.transaction(async tx => {
-      await tx.lockKey('owner', options.actor)
-      const services = [...visit.prepared.catalog.keys()]
-      // Some adapters acquire the locks without returning catalog rows.
-      // Keep fallback reads on that same transaction after the wait.
-      return await tx.lock(ids, services) ?? {
-        services: await tx.services(services), resources: await tx.resources(ids),
+export async function evaluateSeries(storage: Reader, planner: SeriesPlanner, slots: SeriesSlot[],
+  template: NormalizedPlan, autoAssign?: string, stopOnConflict = false): Promise<SeriesPreview> {
+  // Later reads can cross the start of an earlier proposal. Its allocations
+  // and quota may have changed later results, so rebuild the whole overlay once.
+  for (let attempt = 0; ; attempt++) {
+    const { occurrences, accepted } = await evaluatePass(storage, planner, slots, template, autoAssign, stopOnConflict)
+    const result: SeriesPreview = { available: accepted.size === slots.length, occurrences }
+    if (stopOnConflict && !result.available) return { available: false, occurrences: [] }
+    const now = planner.clock()
+    requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    let elapsed: SeriesSlot | undefined
+    for (const [i, row] of result.occurrences.entries()) {
+      if (!row.available) continue
+      const { index, day, startTime } = row
+      const reason = creationIssue(startTime, accepted.get(index)!.expiresAt, now, planner.pendingUntil)
+      if (reason === 'past') {
+        elapsed = row
+        break
       }
-    })
-    visit = await resolveVisit(storage, options, first, autoAssign, catalog.services)
-    resources = catalog.resources
-    requireThat(ids.every(id => resources.has(id)) &&
-      visit.prepared.lines.every(line => resources.has(line.resource)), 'catalog_changed', 409)
-  } else {
-    resources = await storage.resources(ids)
-    requireThat(ids.every(key => resources.has(key)), 'unknown_resource_or_service', 404)
+      // Retrying here would silently grant the proposal a new confirmation window.
+      if (reason) {
+        result.available = false
+        result.occurrences[i] = { index, day, startTime, available: false, reason }
+      }
+    }
+    if (!elapsed) return result
+    if (stopOnConflict) return { available: false, occurrences: [] }
+    if (attempt) {
+      throw Object.assign(new ReservationError('past', 409), { occurrence: elapsed.index })
+    }
   }
-  const { prepared, assignment } = visit
-  requireThat(assignment, 'invalid_assignment')
-  const reader = teamReader(storage, prepared.catalog, resources)
-  const facts = await snapshot(reader, resources, prepared.from, prepared.to, prepared.options, undefined, assignment)
-  return { reader, index: assignment.index, candidates: ranked(assignment, facts, resources) }
 }
 
-// Share only underlying reads within one search. Candidate-specific proposed
-// allocations and owner counts are held by evaluateSeries, never in this cache.
-function teamReader(storage: Reader, catalog: LockedCatalog['services'], resources: LockedCatalog['resources']): Reader {
-  const team = [...resources.keys()]
-  const windows = new Map<string, Busy[]>()
-  let claims: Promise<Claim[]> | undefined
-  return {
+async function evaluatePass(storage: Reader, planner: SeriesPlanner, slots: SeriesSlot[],
+  template: NormalizedPlan, autoAssign: string | undefined, stopOnConflict: boolean) {
+  const { actor } = planner
+  const accepted = new Map<number, Claim>()
+  const overlay = proposals()
+  // Only successful proposals contribute to future occupancy and owner limits.
+  const reader: Reader = {
     claim: id => storage.claim(id),
-    services: async () => catalog,
-    async resources(ids) {
-      const selected = subset(resources, ids)
-      requireThat(selected, 'catalog_changed', 409)
-      return selected
+    ...previewCatalog(storage),
+    async ownerClaims(owner, now) {
+      return [...await storage.ownerClaims(owner, now), ...accepted.values()]
     },
-    ownerClaims: (actor, now) => claims ??= storage.ownerClaims(actor, now),
+    async ownerActivity(owner, now) {
+      const current = await (storage.ownerActivity?.(owner, now) ?? storage.ownerClaims(owner, now))
+      return [...current, ...accepted.values()]
+    },
     async busy(ids, from, to, now) {
-      const key = from + ':' + to
-      let rows = windows.get(key)
-      if (!rows) {
-        rows = await storage.busy(team, from, to, now)
-        windows.set(key, rows)
-      }
-      return rows.filter(row => ids.includes(row.resource))
+      return overlay.merge(await storage.busy(ids, from, to, now), ids, from, to, now)
     },
   }
+
+  const occurrences: SeriesPreview['occurrences'] = []
+  for (const slot of slots) {
+    const visit = await planner.propose(reader, shiftPlan(template, slot.startTime), autoAssign)
+    if (!visit.available) {
+      if (stopOnConflict) break
+      occurrences.push({ ...slot, available: false, reason: visit.reason })
+      continue
+    }
+    const { plan, state } = visit
+    accepted.set(slot.index, { id: 'preview-' + slot.index, revision: 1, actor, ...state })
+    overlay.add(state)
+    occurrences.push({ ...slot, available: true, plan })
+  }
+  return { accepted, occurrences }
 }

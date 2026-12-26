@@ -66,9 +66,15 @@ export interface SeriesApi {
 const template = ['rule', 'plan', 'autoAssign', 'sameAssignee'] as const
 const range = ['seriesId', 'fromIndex'] as const
 const batch = [...range, 'key', 'revision', 'targets'] as const
+export const seriesCreateFields = Object.freeze([...template, 'key'] as const)
+
+export function validateSeriesRuleFields(rule: unknown) {
+  fields(rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
+}
+
 const routes = {
   preview: template,
-  create: [...template, 'key'],
+  create: seriesCreateFields,
   get: ['seriesId'],
   changeOccurrence: ['seriesId', 'index', 'key', 'revision', 'bookingRevision', 'action', 'startTime'],
   previewCancellation: range,
@@ -85,7 +91,7 @@ export const seriesOperations = Object.freeze((Object.keys(routes) as (keyof Ser
     validate(input: unknown) {
       fields(input, routes[name])
       if (name === 'preview' || name === 'create') {
-        fields(input.rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
+        validateSeriesRuleFields(input.rule)
       }
     },
   }),

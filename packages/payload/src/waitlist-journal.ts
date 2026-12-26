@@ -76,11 +76,18 @@ export function waitlistJournal(store: Journal['store'], { identity, one, insert
     async page(after, now, limit) {
       const result = []
       while (result.length < limit) {
-        const [row] = await list({ ...waiting(now), ...(after && { queueRef: { greater_than: after } }) }, 'queueRef', 1)
-        if (!row) break
-        if (!row.queueRef || row.queueRef === after) throw Error('Invalid waitlist cursor')
-        after = row.queueRef
-        result.push({ queue: after, state: waitingEntry(row).state })
+        const cursor = after
+        const rows = await list({ ...waiting(now), ...(cursor && { queueRef: { greater_than: cursor } }) },
+          'queueRef', limit - result.length)
+        if (!rows.length) break
+        // Several entries can share a queue. Skip its entire tail on the next
+        // read. next() still resolves the priority head under the scope lock.
+        for (const row of rows) {
+          if (!row.queueRef || row.queueRef === cursor) throw Error('Invalid waitlist cursor')
+          if (row.queueRef === after) continue
+          after = row.queueRef
+          result.push({ queue: after, state: waitingEntry(row).state })
+        }
       }
       return result
     },

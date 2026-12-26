@@ -1,3 +1,5 @@
+import { canonicalInstant, instantPattern } from './time.js'
+
 // Wire protocol. Keep this package usable in the browser without the engine or CMS.
 export class ReservationError extends Error {
   constructor(
@@ -42,20 +44,21 @@ export type BookingStep = {
 export type DefinitionRef = { id: string; version: number }
 export type BookingPlan = { steps: BookingStep[]; definition?: DefinitionRef }
 export function instant(value: unknown): string {
-  requireThat(
-    typeof value === 'string' &&
-      /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(
-        value,
-      ) &&
-      Number.isFinite(Date.parse(value)) &&
-      new Date(value.slice(0, 10) + 'T00:00:00Z').toISOString().slice(0, 10) === value.slice(0, 10),
-    'invalid_time',
-  )
-  return new Date(value).toISOString()
+  const utc = typeof value === 'string' && instantPattern.test(value) && canonicalInstant(value)
+  requireThat(utc, 'invalid_time')
+  return utc
 }
 
 export type NormalizedStep = BookingStep & { guestCount: number }
 export type NormalizedPlan = { steps: NormalizedStep[]; definition?: DefinitionRef }
+
+const stepFields = [
+  'id', 'serviceId', 'resourceIds', 'guestCount', 'startTime', 'endTime', 'durationMinutes',
+] as const satisfies readonly (keyof BookingStep)[]
+
+function positiveInteger(value: number) {
+  return Number.isSafeInteger(value) && value > 0
+}
 
 export function normalizePlan(input: BookingPlan): NormalizedPlan {
   fields(input, ['steps', 'definition'])
@@ -63,7 +66,7 @@ export function normalizePlan(input: BookingPlan): NormalizedPlan {
   if (input.definition !== undefined) {
     fields(input.definition, ['id', 'version'])
     const { version } = input.definition
-    requireThat(Number.isSafeInteger(version) && version > 0, 'invalid_definition')
+    requireThat(positiveInteger(version), 'invalid_definition')
     definition = { id: id(input.definition.id), version }
   }
   const { steps } = input
@@ -73,25 +76,13 @@ export function normalizePlan(input: BookingPlan): NormalizedPlan {
   return {
     ...(definition ? { definition } : {}),
     steps: Array.from(steps, (step) => {
-      fields(step, [
-        'id',
-        'serviceId',
-        'resourceIds',
-        'guestCount',
-        'startTime',
-        'endTime',
-        'durationMinutes',
-      ])
+      fields(step, stepFields)
       const stepId = id(step.id)
       requireThat(!ids.has(stepId), 'duplicate_step')
       ids.add(stepId)
       const { guestCount = 1, durationMinutes, endTime, resourceIds } = step
-      requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
-      requireThat(
-        durationMinutes === undefined ||
-          (Number.isSafeInteger(durationMinutes) && durationMinutes > 0),
-        'invalid_duration',
-      )
+      requireThat(positiveInteger(guestCount))
+      requireThat(durationMinutes === undefined || positiveInteger(durationMinutes), 'invalid_duration')
       requireThat(Array.isArray(resourceIds) && resourceIds.length > 0)
       count += resourceIds.length
       requireThat(count <= 16, 'too_many_resources')

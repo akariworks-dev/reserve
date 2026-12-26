@@ -2,11 +2,12 @@ import * as operations from './operations.js'
 import { postgresContext } from './recurrence-postgres.js'
 
 import type { JournalContext } from './context.js'
+import type { PostgresObserver } from '@akariworks/reserve-postgres'
 import type { Pool } from 'pg'
 import type { SeriesApi } from '@akariworks/reserve-contracts/series'
 export type * from '@akariworks/reserve-contracts/series'
 
-export type SeriesContext = JournalContext & { pool: Pool }
+export type SeriesContext = JournalContext & { pool: Pool; onTransaction?: PostgresObserver }
 type Call<K extends keyof SeriesApi> =
   (context: SeriesContext, input: Parameters<SeriesApi[K]>[0]) => ReturnType<SeriesApi[K]>
 export { installSeries } from './recurrence-postgres.js'

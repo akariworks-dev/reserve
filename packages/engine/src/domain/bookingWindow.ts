@@ -1,5 +1,18 @@
 import type { BookingPolicy } from '../extensions.js'
 
+// The registry copies policy objects but retains the original callback. A
+// custom policy with the same code must never inherit a scheduling bound.
+const notice = new WeakMap<BookingPolicy['allows'], number>()
+
+export function noticeCutoff(policies: readonly BookingPolicy[], now: number) {
+  let earliest = now
+  for (const { allows } of policies) {
+    const ms = notice.get(allows)
+    if (ms !== undefined) earliest = Math.max(earliest, now + ms)
+  }
+  return earliest
+}
+
 // Both boundaries use elapsed minutes, including across time zone changes.
 export function withinWindow(startMs: number, nowMs: number, minimum: number, maximum?: number) {
   const minutes = (startMs - nowMs) / 60_000
@@ -23,7 +36,7 @@ export function bookingWindowPolicy({
   ) {
     throw new RangeError('Invalid booking window in minutes')
   }
-  return {
+  const policy: BookingPolicy = {
     allows: ({ allocations, nowMs }) =>
       allocations.every(({ startMs }) => {
         return withinWindow(startMs, nowMs, minimumNoticeMinutes, maximumAdvanceMinutes)
@@ -32,4 +45,6 @@ export function bookingWindowPolicy({
     holdUntil: (firstStartMs) => firstStartMs - minimumNoticeMinutes * 60000 + 1,
     code: 'booking_window',
   }
+  if (minimumNoticeMinutes) notice.set(policy.allows, minimumNoticeMinutes * 60_000)
+  return policy
 }

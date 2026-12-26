@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createReserve, ReservationError } from '@akariworks/reserve'
 import { createReservationEngine } from '@akariworks/reserve/adapter'
-import { createReserveMetrics } from '@akariworks/reserve/worker'
+import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
+import { createReserveMetrics, createTransactionMetrics } from '@akariworks/reserve/worker'
 import { memoryStorage } from '@akariworks/reserve-testing'
 import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
@@ -207,8 +208,8 @@ test('OpenTelemetry instruments use bounded labels and count conflicts separatel
   await reserve.outbox.dispatch({ scope, event: store.inspect().events[0] })
   const labels = (name) => points.filter((p) => p.name === name).map((p) => p.labels)
   assert.deepEqual(labels('reserve.operations'), [
-    { operation: 'bookings.create', outcome: 'success' },
-    { operation: 'bookings.create', outcome: 'conflict' },
+    { operation: 'bookings.create', outcome: 'success', joined: 'false' },
+    { operation: 'bookings.create', outcome: 'conflict', joined: 'false' },
   ])
   assert.deepEqual(labels('reserve.conflicts'), [
     { operation: 'bookings.create', reason: 'slot_taken' },
@@ -382,4 +383,38 @@ test('opaque writer failures preserve rejection identity and roll back the comma
     assert.deepEqual(store.inspect(), before)
     assert.deepEqual(events.map(event => event.reason), ['internal_error'])
   }
+})
+
+test('search and planning skip entire days excluded by built-in booking notice', async () => {
+  const lower = '2032-01-11T09:00:00.000Z'
+  const minimumNoticeMinutes = (Date.parse(lower) - clock()) / 60000
+  const seed = catalog(20)
+  const store = memoryStorage(seed)
+  const resources = { anyOf: seed.resources.slice(0, 20).map(row => row.id) }
+  const range = { from: '2032-01-05', to: '2032-01-12' }
+  const policy = bookingWindowPolicy({ minimumNoticeMinutes })
+  let work
+  const availability = booking => createReserve({
+    clock, storage: () => store, settings: { slotStepMinutes: 1 }, policies: { booking: [booking] },
+    observe(event) { work = event.query },
+  }).forRequest(context).availability
+  const api = availability(policy)
+  const input = { range, serviceId: 'other', resources, projection: 'first' }
+  assert.equal((await api.search(input))[0].startTime, lower)
+  assert.equal(work.evaluations, 1)
+  const steps = [{ id: 'one', serviceId: 'other', resources }]
+  assert.equal((await api.findPlans({ range, steps, limit: 1 }))[0].startTime, lower)
+  assert.equal(work.evaluations, 1)
+  const custom = availability({ ...policy, allows: () => true })
+  assert.equal((await custom.search(input))[0].startTime, stage.startTime)
+})
+
+test('transaction metrics keep unknown outcomes distinct and skip host callbacks', () => {
+  const points = []
+  const observe = createTransactionMetrics({
+    createCounter: name => ({ add: (value, labels) => points.push([name, value, labels]) }),
+  })
+  for (const status of ['returned', 'failed', 'unknown', 'not_started', 'commit_returned']) observe({ status })
+  assert.deepEqual(points, ['unknown', 'not_started', 'commit_returned'].map(status =>
+    ['reserve.transactions', 1, { status }]))
 })

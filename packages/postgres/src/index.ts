@@ -4,17 +4,20 @@ export type { PostgresOutcome } from './checkout.js'
 import { checkout, type PostgresOutcome } from './checkout.js'
 import { joinedReader, openWriter } from './queries.js'
 import { reader, type SeriesReader } from './reader.js'
+import { lockedQueueHeads, type QueueRef } from './outbox.js'
 import { scoped, track } from './session.js'
 
 export { installPostgres } from './schema.js'
+
+export type PostgresObserver = (event: { status: PostgresOutcome<unknown>['status'] }) => void
 
 // A host can include its own SQL in the same checkout. Any failed engine
 // command marks the transaction for rollback, even if the host caught it.
 export async function withPostgresTransaction<T>(pool: Pool, work: (context: {
   client: PoolClient
   storage(scope: string): SeriesReader & Storage
-}) => Promise<T>): Promise<T> {
-  return requirePostgresCommit(await run(pool, (client, { storage }) => work({ client, storage })))
+}) => Promise<T>, onTransaction?: PostgresObserver): Promise<T> {
+  return requirePostgresCommit(await run(pool, (client, { storage }) => work({ client, storage }), onTransaction))
 }
 
 // For adapters exposing a throwing API. A lost commit response still requires
@@ -32,15 +35,22 @@ export interface PostgresScope {
   storage(scope: string): SeriesReader & Storage
 }
 
+// Batch writers must use the same live checkout for the subsequent inserts.
+export function readLockedQueueHeads(client: PostgresScope, scope: string, queues: readonly QueueRef[]) {
+  return lockedQueueHeads(scoped(client, scope), queues)
+}
+
 export function withPostgresScope<T>(
   pool: Pool,
   work: (scope: PostgresScope) => Promise<T>,
+  onTransaction?: PostgresObserver,
 ): Promise<PostgresOutcome<T>> {
-  return run(pool, (_, scope) => work(scope))
+  return run(pool, (_, scope) => work(scope), onTransaction)
 }
 
-function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScope) => Promise<T>, singleCreate = false) {
-  return checkout(pool, async (client, connected, fail) => {
+async function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScope) => Promise<T>,
+  onTransaction?: PostgresObserver, singleCreate = false) {
+  const outcome = await checkout(pool, async (client, connected, fail) => {
     let open = true
     let writers = 0
     const pending = new Set<Promise<unknown>>()
@@ -97,24 +107,33 @@ function run<T>(pool: Pool, work: (client: PoolClient, scope: PostgresScope) => 
       if (pending.size) await Promise.allSettled(pending)
     }
   })
+  if (onTransaction) {
+    try {
+      void Promise.resolve(onTransaction({ status: outcome.status })).catch(() => {})
+    } catch {
+      // Diagnostics cannot change the checkout result.
+    }
+  }
+  return outcome
 }
 
 export function createPostgresStorage(pool: Pool, options: {
   scope: string
   locking?: 'resource' | 'resource-day'
+  onTransaction?: PostgresObserver
 }): Storage {
-  const { scope, locking = 'resource' } = options
+  const { scope, locking = 'resource', onTransaction } = options
   if (locking !== 'resource' && locking !== 'resource-day') throw new TypeError('Invalid locking mode')
   const store: Storage = {
     ...reader(scoped(pool, scope)),
-    transaction: work => withPostgresTransaction(pool, ({ storage }) => storage(scope).transaction(work)),
+    transaction: work => withPostgresTransaction(pool, ({ storage }) => storage(scope).transaction(work), onTransaction),
   }
   if (locking === 'resource-day') {
     // A decorator that overrides transaction must never be bypassed.
     const original = store.transaction
     const singleCreate: NonNullable<Storage['singleCreate']> = async function (this: Storage, work) {
       if (this !== store || this.transaction !== original) return this.transaction(work)
-      return requirePostgresCommit(await run(pool, (_, tx) => tx.storage(scope).transaction(work), true))
+      return requirePostgresCommit(await run(pool, (_, tx) => tx.storage(scope).transaction(work), onTransaction, true))
     }
     Object.defineProperty(store, 'singleCreate', { value: singleCreate })
   }

@@ -2,7 +2,7 @@ import { MINUTE_MS } from './domain/units.js'
 import type { PlannedLine, Allocation } from './domain/claim.js'
 export type { PlannedLine, Allocation } from './domain/claim.js'
 import { computeEndTime, earliestStart, visitEpoch } from './domain/time.js'
-import { instant, requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
+import { requireThat, type NormalizedPlan, type NormalizedStep } from '@akariworks/reserve-contracts'
 
 export type TimeWindow = { start: number; end: number }
 export type StepWindow = TimeWindow & { date: string; step: NormalizedStep }
@@ -119,7 +119,12 @@ export function fingerprint(lines: (PlannedLine & { units?: number })[], withUni
 
 export function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPlan {
   const delta = Date.parse(startTime) - earliestStart(plan.steps)
-  const shift = (at: string) => instant(new Date(Date.parse(at) + delta).toISOString())
+  const shift = (at: string) => {
+    const shifted = new Date(Date.parse(at) + delta)
+    const year = shifted.getUTCFullYear()
+    requireThat(year >= 0 && year <= 9999, 'invalid_time')
+    return shifted.toISOString()
+  }
   return {
     ...plan,
     steps: plan.steps.map((step) => ({

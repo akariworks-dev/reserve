@@ -1,7 +1,6 @@
 import { ReservationError } from '@akariworks/reserve'
-import type { DeliveryState, ReservationEvent, Transaction } from '@akariworks/reserve/storage'
+import type { DeliveryJob, DeliveryState, ReservationEvent, Transaction } from '@akariworks/reserve/storage'
 import { identity, equals, type Doc, type LocalRows } from './local.js'
-import { session } from './request.js'
 import { collectionTable, drizzle } from './sql.js'
 
 type Outbox = Pick<Transaction,
@@ -9,7 +8,7 @@ type Outbox = Pick<Transaction,
 >
 
 export function outboxStorage(rows: LocalRows): Outbox {
-  const { payload, req, expected, scope, names, local, one, update, create } = rows
+  const { payload, session, scope, names, find, one, update, create } = rows
   async function deliveryQuery(consumer: string) {
     const db = payload.db
     const table = collectionTable(db, names.deliveries)
@@ -17,7 +16,7 @@ export function outboxStorage(rows: LocalRows): Outbox {
       throw new ReservationError('outbox_stats_unavailable', 503)
     }
     const { sql, and, eq } = await drizzle(db)
-    const tx = await session(payload, req, expected)
+    const tx = await session.db()
     const status = db.name === 'sqlite'
       ? sql`json_extract(${table.body}, '$.status')`
       : sql`(${table.body}->>'status')`
@@ -26,18 +25,14 @@ export function outboxStorage(rows: LocalRows): Outbox {
   }
   return {
     async queueHead(consumer, claimId) {
-      const { docs } = await payload.find({
-        ...local, collection: names.deliveries, limit: 1, sort: 'jobRevision',
-        where: { scope: equals(scope), queueRef: equals(identity(consumer, claimId)) },
-      })
-      return docs[0]?.body.job
+      const [row] = await find<Doc<DeliveryState>>(names.deliveries,
+        { queueRef: equals(identity(consumer, claimId)) }, { limit: 1, sort: 'jobRevision' })
+      return row && 'job' in row.body ? row.body.job : undefined
     },
     async dueDeliveries(consumers, now, limit) {
-      const { docs } = await payload.find({
-        ...local, collection: names.deliveries, limit, sort: ['dueAt', 'identity'],
-        where: { scope: equals(scope), consumerRef: { in: consumers.map(name => identity(name)) },
-          dueAt: { less_than_equal: now } },
-      })
+      const docs = await find<Doc<{ job: DeliveryJob }>>(names.deliveries,
+        { consumerRef: { in: consumers.map(name => identity(name)) }, dueAt: { less_than_equal: now } },
+        { limit, sort: ['dueAt', 'identity'] })
       return docs.map(doc => doc.body.job)
     },
     async deadLetters(consumer, limit) {

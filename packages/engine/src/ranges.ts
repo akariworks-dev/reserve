@@ -4,6 +4,7 @@ import { durationFor, type Service, type TimeWindow } from './plan.js'
 import { candidates, firstBookableMs, slotStep, type Seek } from './domain/time.js'
 import type { NormalizedStep, Search } from '@akariworks/reserve-contracts'
 import type { Reader, Options, Resource } from './types.js'
+import { noticeCutoff } from './domain/bookingWindow.js'
 import { selectionDenial } from './policies.js'
 import { validateService } from './rules.js'
 import { current, loadSnapshot } from './facts.js'
@@ -59,7 +60,11 @@ export function rangeService(
 export type Snapshot = Awaited<ReturnType<typeof loadSnapshot>>
 
 export function rangeCutoff(data: Snapshot, options: Options, notBefore: number) {
-  return Math.max(notBefore, firstBookableMs(data.now, options.pendingUntil))
+  return Math.max(
+    notBefore,
+    firstBookableMs(data.now, options.pendingUntil),
+    noticeCutoff(options.policies.booking, data.now),
+  )
 }
 
 export function eligibleSelection(

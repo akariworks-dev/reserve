@@ -22,7 +22,17 @@ when none of the requested resources are busy.
 Standard PostgreSQL and SQLite collections use Drizzle for catalog, claim,
 owner quota and occupancy reads. Collections with hooks, field read hooks or
 extra fields keep using the Payload Local API. Both paths use the host's
-transaction when joined.
+transaction when joined. Reserve tracks the original session and its database
+connection. Replacing either under the same transaction ID causes
+`transaction_lost`. The host remains responsible for rolling back its transaction.
+
+When a booking locks a customized service or resource, Reserve reads the
+document through the Local API under that lock. Preview and booking therefore
+apply the same read hooks. If the claims collection has a `beforeRead` or
+`afterRead` hook, or its `body` field has an `afterRead` hook, a quota check
+may need to load all claims in the scope whose stored end is in the future.
+Reserve filters by actor after the hooks run. Measure this cost on large
+calendars before enabling these hooks.
 
 Quota checks also include older claims with a missing `ownerRef`. Reserve
 checks their stored actor before counting them. No backfill is required for
@@ -49,6 +59,11 @@ const reservations = reservationSeriesPlugin({
 Booking and series share the configuration compiled at registration. Omit `grants` and `externalBusy` from series authorization results. Supply both authorization functions in your application and add `reservations` to Payload's plugins. Derive tenant and owner from authenticated server state. Series operations require the owner and do not support acting on another user's behalf. Apply your CSRF and request size checks at the host boundary.
 
 Generate and apply a Payload migration for the hidden `<collectionPrefix>-series` collection (default `reserve-series`) before accepting requests. Back it up with all other Reserve collections. Both indexed and embedded layouts use the same Payload transaction for receipts, bookings and outbox events. A host that passes an active transaction owns its isolation level and must roll it back if the handler throws. SQLite requires transactions enabled.
+
+For a read-only series view with 2 to 100 visits, Reserve loads the booking
+documents from a standard claims collection in one query. Loading the series
+record is a separate query. The engine still checks each visit in series order.
+Edits and customized claims collections retain individual reads.
 
 Use `createSeriesClient` from `@akariworks/reserve-sdk/series` for the eight POST routes under `/api/reserve/series/`. The native PostgreSQL `installSeries` setup is separate and unnecessary for Payload.
 

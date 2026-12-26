@@ -43,16 +43,13 @@ export function parseChange(action: Action, input: CommandInput): Change {
   const claimId = id(input.id)
   const { revision } = input
   requireThat(revision !== undefined && Number.isSafeInteger(revision) && revision > 0)
-  if (action === 'reschedule') {
-    if (input.startTime !== undefined) {
-      requireThat(input.plan === undefined)
-      return { action, claimId, revision, startTime: instant(input.startTime) }
-    }
-    requireThat(input.plan !== undefined)
-    return { action, claimId, revision, plan: normalizePlan(input.plan) }
+  if (action === 'reschedule' && input.startTime !== undefined) {
+    requireThat(input.plan === undefined)
+    return { action, claimId, revision, startTime: instant(input.startTime) }
   }
-  if (action === 'convert' && input.plan !== undefined) {
-    return { action, claimId, revision, plan: normalizePlan(input.plan) }
+  if (action === 'reschedule' || action === 'convert') {
+    if (input.plan !== undefined) return { action, claimId, revision, plan: normalizePlan(input.plan) }
+    requireThat(action === 'convert')
   }
   return { action, claimId, revision }
 }

@@ -29,14 +29,29 @@ test('exact interval, authorized fixed duration, hold, conversion and move agree
   await assert.rejects(e.holds.convert({ ...ref(hold), key: 'buy', plan: visits([{ ...stage, startTime: slot.startTime }]) }),
     { code: 'hold_mismatch' })
   const receipt = await e.holds.convert({ ...ref(hold), key: 'buy', plan: visits(stages) })
+  const equivalent = visits([{ ...stages[0], guestCount: 1, startTime: slot.startTime }])
+  assert.deepEqual(await e.holds.convert({ ...ref(hold), key: 'buy', plan: equivalent }), receipt)
   const preview = { ...input, excludeReservationId: receipt.id }
   assert.deepEqual(await e.availability.check(preview), slot)
   const other = createReservationEngine({ ...options, actor: 'b' })
   await assert.rejects(other.availability.search({ ...query, excludeReservationId: receipt.id }), { code: 'not_found' })
   const moved = await e.bookings.reschedule({ ...ref(receipt), key: 'move',
     plan: visits([{ ...stages[0], startTime: '2032-01-05T12:15Z' }]) })
+  assert.deepEqual(await e.bookings.reschedule({ ...ref(receipt), key: 'move',
+    plan: visits([{ ...stages[0], guestCount: 1, startTime: '2032-01-05T13:15+01:00' }]) }), moved)
   assert.deepEqual((await storage.claim(moved.id)).lines.map(l => l.endTime),
     Array(2).fill('2032-01-05T13:00:00.000Z'))
+})
+
+test('time-only moves shift both endpoints and keep the result readable as a plan', async () => {
+  const e = createReservationEngine({ storage: memoryStorage(catalog()), actor: 'a', clock })
+  const plan = visits([{ ...stage, endTime: '2032-01-05T10:00Z' }])
+  const booking = await e.bookings.create({ key: 'create', plan })
+  const preview = startTime => e.bookings.previewReschedule({ ...ref(booking), startTime })
+  const [step] = (await preview('2032-01-05T13:00+01:00')).plan.steps
+  assert.equal(step.startTime, '2032-01-05T12:00:00.000Z')
+  assert.equal(step.endTime, '2032-01-05T13:00:00.000Z')
+  await assert.rejects(preview('9999-12-31T23:59Z'), { code: 'invalid_time' })
 })
 
 test('unknown fields and invalid instants never silently change the request', async () => {

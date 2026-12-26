@@ -44,6 +44,8 @@ test('Graph sends one UTC schedule query, retries throttling and discards privat
 })
 
 test('Graph treats only explicit free events as available', async () => {
+  const free = reply({ value: [{ ...schedule, scheduleItems: [{ status: 'free' }] }] })
+  assert.deepEqual((await free({ binding, coverage })).busy, [])
   for (const status of ['free', 'busy', 'tentative', 'oof', 'workingElsewhere']) {
     const source = reply({ value: [{ ...schedule, scheduleItems: [{ ...item, status }] }] })
     assert.equal((await source({ binding, coverage })).busy.length, status === 'free' ? 0 : 1)
@@ -56,6 +58,7 @@ test('partial schedules, malformed times and errors preserve the previous snapsh
   const refresh = data => store.refresh(binding, coverage, reply(data))
   await refresh({ value: [schedule] })
   for (const bad of [
+    { value: [schedule], error: {} }, { value: [{ ...schedule, scheduleItems: [{ status: 'busy' }] }] },
     { value: [] }, { value: [schedule, schedule] }, { value: [schedule], '@odata.nextLink': 'partial' },
     { value: [{ ...schedule, error: { responseCode: 'ErrorCalendarViewRangeTooBig' } }] },
     { value: [{ ...schedule, scheduleId: 'other' }] }, { value: [{ scheduleId: mailbox }] },

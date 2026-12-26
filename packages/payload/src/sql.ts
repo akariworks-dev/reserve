@@ -1,6 +1,6 @@
 import { collectionNames, reservationCollections } from './collections.js'
-import { session } from './request.js'
-import type { Payload, PayloadRequest } from 'payload'
+import type { Session } from './session.js'
+import type { Payload } from 'payload'
 import { ReservationError } from '@akariworks/reserve'
 
 export function collectionTable(db: Payload['db'], slug: string) {
@@ -27,7 +27,7 @@ const systemFields = new Set(['id', 'createdAt', 'updatedAt', 'createdBy', 'upda
 
 // Hooks can inspect siblings and change expiry. Check the live configuration
 // before each read, including fields added by host plugins.
-function standard(config: Collection, kind: ReadKind) {
+export function standard(config: Collection, kind: ReadKind) {
   if (hasHooks(config) || config.defaultSort || config.timestamps === false || config.trash || config.versions?.drafts ||
       ('select' in config && config.select)) return false
   const expected = fields.get(defaults[kind])
@@ -44,7 +44,7 @@ function standard(config: Collection, kind: ReadKind) {
 }
 
 export function scopedReads(payload: Payload, scope: string, names: ReturnType<typeof collectionNames>,
-  req: PayloadRequest | undefined, expected: PayloadRequest['transactionID']) {
+  session?: Session) {
   return async (kind: ReadKind) => {
     const db = payload.db
     const slug = names[kind]
@@ -54,7 +54,7 @@ export function scopedReads(payload: Payload, scope: string, names: ReturnType<t
     if (!table) return
     const ops = await drizzle(db)
     // Never switch to the pool if the original request session has expired.
-    const tx = req ? await session(payload, req, expected) : undefined
+    const tx = await session?.db()
     function select<K extends string>(columns: Record<K, typeof table.id>, ...filters: Parameters<typeof ops.and>) {
       const where = ops.and(ops.eq(table.scope, scope), ...filters)
       const order = ops.desc(table.createdAt)

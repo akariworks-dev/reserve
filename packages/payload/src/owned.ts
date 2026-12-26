@@ -1,4 +1,5 @@
 import { commitTransaction, initTransaction, killTransaction, type PayloadRequest } from 'payload'
+import { captureSession, type Session } from './session.js'
 import { ReservationError } from '@akariworks/reserve'
 
 export type PayloadTransactionEvent =
@@ -19,7 +20,7 @@ export function report(observe: Observer | undefined, event: PayloadTransactionE
 }
 
 export async function owned<R>(
-  req: PayloadRequest, work: (id: PayloadRequest['transactionID']) => Promise<R>, observe?: Observer,
+  req: PayloadRequest, work: (session: Session) => Promise<R>, observe?: Observer,
 ) {
   const { payload } = req
   try {
@@ -29,15 +30,14 @@ export async function owned<R>(
     throw error
   }
   const id = req.transactionID
-  const current = () => id != null && typeof id !== 'object' ? payload.db.sessions?.[id] : undefined
-  const original = current()
+  const original = captureSession(payload, req, id)
   const owns = () => req.payload === payload && req.transactionID === id
   let phase: 'work' | 'commit' = 'work'
   try {
-    if (!original) throw new ReservationError('transaction_lost', 503)
-    const result = await work(id)
+    if (!original.active()) throw new ReservationError('transaction_lost', 503)
+    const result = await work(original)
     // Drizzle silently returns if the session has already been removed.
-    if (!owns() || original !== current()) throw new ReservationError('transaction_lost', 503)
+    if (!owns() || !original.active()) throw new ReservationError('transaction_lost', 503)
     phase = 'commit'
     await commitTransaction(req)
     report(observe, { owner: 'reserve', status: 'commit_returned' })
@@ -45,7 +45,7 @@ export async function owned<R>(
   } catch (error) {
     let rollback: 'requested' | 'failed' | 'skipped' = 'skipped'
     try {
-      if (original && current() === original) {
+      if (original.active()) {
         // Payload can swallow a rollback failure. Only report the request.
         rollback = 'requested'
         await killTransaction(owns() ? req : { payload, transactionID: id })

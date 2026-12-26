@@ -1,8 +1,7 @@
 import { ReservationError } from '@akariworks/reserve-contracts'
-import { previewWithReader } from './recurrence-availability.js'
 import { SeriesRuleError } from './recurrence-preview.js'
 import {
-  seriesContext, createSeries, getSeries, changeOccurrence, previewCancellation,
+  seriesContext, preview, createSeries, getSeries, changeOccurrence, previewCancellation,
   cancelSeries, previewSeriesMove, rescheduleSeries,
 } from './operations.js'
 
@@ -35,9 +34,7 @@ type Handlers = {
 }
 
 const operations: Handlers = {
-  preview: (context, input) => context.transaction(true, ({ store }) =>
-    previewWithReader(context.options, input, store)),
-  create: createSeries, get: getSeries, changeOccurrence, previewCancellation,
+  preview, create: createSeries, get: getSeries, changeOccurrence, previewCancellation,
   cancel: cancelSeries, previewMove: previewSeriesMove, reschedule: rescheduleSeries,
 }
 

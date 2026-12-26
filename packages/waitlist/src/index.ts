@@ -4,7 +4,7 @@ import type { EntryEvent, NativeJournal } from './operations.js'
 import type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
 export type { OwnerQueue, WaitlistOptions, Waitlist } from './options.js'
 export type * from '@akariworks/reserve-contracts/waitlist'
-import { requirePostgresCommit, withPostgresScope, type withPostgresTransaction, type PostgresScope } from '@akariworks/reserve-postgres'
+import { requirePostgresCommit, withPostgresScope, type withPostgresTransaction, type PostgresScope, type PostgresObserver } from '@akariworks/reserve-postgres'
 import { bindQueue as bindWaitlist } from './operations.js'
 export { createWaitlistHandler } from './http.js'
 
@@ -41,11 +41,11 @@ export async function installWaitlist(pool: Pool): Promise<void> {
       (scope, due_at, event_id) WHERE due_at IS NOT NULL;`)
 }
 
-export function createWaitlist(options: WaitlistOptions & { pool: Pool }): Waitlist {
-  const { pool, ...config } = options
+export function createWaitlist(options: WaitlistOptions & { pool: Pool; onTransaction?: PostgresObserver }): Waitlist {
+  const { pool, onTransaction, ...config } = options
   const { scope } = config
   return bindWaitlist(config, work =>
-    withPostgresScope(pool, tx => work(journal(tx, tx.storage(scope), scope))).then(requirePostgresCommit))
+    withPostgresScope(pool, tx => work(journal(tx, tx.storage(scope), scope)), onTransaction).then(requirePostgresCommit))
 }
 
 // Start the joined operation before input validation. Even a rejection before
@@ -136,10 +136,32 @@ function journal(client: Pick<PostgresScope, 'query'>, store: Storage, scope: st
       return rows<Awaited<ReturnType<NativeJournal['due']>>[number]>(`SELECT state FROM reserve_waitlist.entries WHERE scope=$1 AND due_at <= $2
         ORDER BY due_at, entry_id LIMIT $3 FOR UPDATE SKIP LOCKED`, now, limit)
     },
+    async saveExpired(batch) {
+      // due() already locked these entries. Keep the receipt in deadline order
+      // in the caller, independent of the order of UPDATE ... RETURNING.
+      const saved = await rows<{ event_id: string }>(`WITH saved AS (
+        UPDATE reserve_waitlist.entries e SET state=b.state, hold=NULL, due_at=NULL
+        FROM jsonb_to_recordset($2::jsonb) AS b("eventId" uuid, state jsonb)
+        WHERE e.scope=$1 AND e.entry_id=b.state->>'entryId'
+        RETURNING e.scope, e.entry_id, e.state, b."eventId" AS event_id
+      )
+      INSERT INTO reserve_waitlist.outbox (scope, entry_id, event_id, revision, status)
+      SELECT scope, entry_id, event_id, (state->>'revision')::integer, state->>'status' FROM saved
+      RETURNING event_id`, JSON.stringify(batch))
+      if (saved.length !== batch.length) throw new Error('Incomplete waitlist expiry batch')
+    },
     page(after, now, limit) {
-      return rows<Awaited<ReturnType<NativeJournal['page']>>[number]>(`SELECT DISTINCT ON (queue) queue, state FROM reserve_waitlist.entries
-        WHERE scope=$1 AND queue>$2 AND state->>'status'='waiting' AND due_at>$3
-        ORDER BY queue, priority DESC, joined_at, entry_id LIMIT $4`, after, now, limit)
+      // Seek past each queue in waiting_order. Reading every member of a
+      // popular queue here is unnecessary. tryNext locks its live head later.
+      return rows<{ queue: string }>(`WITH RECURSIVE page(queue, n) AS (
+        SELECT $2::text, 0
+        UNION ALL
+        SELECT head.queue, page.n+1 FROM page CROSS JOIN LATERAL (
+          SELECT queue FROM reserve_waitlist.entries
+          WHERE scope=$1 AND queue>page.queue AND state->>'status'='waiting' AND due_at>$3
+          ORDER BY queue LIMIT 1
+        ) head WHERE page.n<$4
+      ) SELECT queue FROM page WHERE n>0 ORDER BY n`, after, now, limit)
     },
     async claim(now, until, token) {
       // Lock only the earliest unfinished revision per entry. Return the

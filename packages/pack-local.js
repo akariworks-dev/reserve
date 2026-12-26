@@ -40,10 +40,17 @@ try {
     const compiled = manifest.files.includes('dist')
     const target = join(staging, name)
     await mkdir(target)
-    for (const file of await readdir(name)) {
-      if (file === 'package.json' || file.endsWith('.js') || file.endsWith('.d.ts')) {
-        await copyFile(join(name, file), join(target, file))
+    await copyFile(join(name, 'package.json'), join(target, 'package.json'))
+    if (!compiled) {
+      // Root outputs survive incremental builds. Only stage current modules
+      // and the two handwritten declarations that have no JS counterpart.
+      const files = { recurrence: ['context.d.ts'], waitlist: ['options.d.ts'] }[name] ?? []
+      for (const source of await readdir(join(name, 'src'))) {
+        if (!source.endsWith('.ts') || source.endsWith('.d.ts')) continue
+        const stem = source.slice(0, -3)
+        files.push(stem + '.js', stem + '.d.ts')
       }
+      for (const file of files) await copyFile(join(name, file), join(target, file))
     }
     await copyFile(join(name, 'README.md'), join(target, 'README.md'))
     await copyFile('../LICENSE', join(target, 'LICENSE'))

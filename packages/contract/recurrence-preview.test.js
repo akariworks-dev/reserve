@@ -6,6 +6,12 @@ const rule = {
   first: '2027-03-21', time: '09:00', timeZone: 'Europe/Warsaw', frequency: 'weekly', count: 3,
 }
 
+test('missing exclusions fail like explicit undefined dates', () => {
+  for (const exclude of [Array(1), [undefined]]) {
+    assert.throws(() => previewSeries({ ...rule, exclude }), { code: 'invalid_exclusions' })
+  }
+})
+
 test('weekly visits retain local time across DST', () => {
   assert.deepEqual(previewSeries(rule).map(row => row.startTime), [
     '2027-03-21T08:00:00.000Z', '2027-03-28T07:00:00.000Z', '2027-04-04T07:00:00.000Z',

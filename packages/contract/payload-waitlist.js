@@ -38,11 +38,17 @@ export async function testWaitlist(payload, layout) {
   const { entryId } = joined
   await assert.rejects(client({ scope, principal: 'other' }).get({ entryId }), { status: 404 })
   const later = await sdk.join({ key: 'other', plan: visits([{ ...stage, startTime: '2032-01-05T14:00Z' }]) })
+  const commands = async () => (await payload.count({
+    collection: collectionPrefix + '-waitlist', overrideAccess: true,
+    where: { scope: { equals: scope }, kind: { equals: 'command' } },
+  })).totalDocs
+  assert.equal(await commands(), 2)
   const first = await worker.poll({ limit: 1 })
   assert.ok(first.after)
   const second = await worker.poll({ after: first.after })
   assert.deepEqual([...first.errors, ...second.errors], [])
   assert.equal(first.offers.length + second.offers.length, 2)
+  assert.equal(await commands(), 2)
   const [offer, other] = await Promise.all([sdk.get({ entryId }), sdk.get({ entryId: later.entryId })])
   assert.deepEqual([offer.entryId, other.entryId], [entryId, later.entryId])
   assert.equal(offer.status, 'offered')
