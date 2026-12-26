@@ -1,5 +1,9 @@
 # @akariworks/reserve-contracts
 
+## 2.0.0-rc.2
+
+- Align the package version with the Reserve workspace.
+
 ## 2.0.0-rc.1
 
 - Align the package version with the Reserve workspace.

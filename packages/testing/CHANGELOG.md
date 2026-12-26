@@ -1,5 +1,13 @@
 # @akariworks/reserve-testing
 
+## 2.0.0-rc.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@2.0.0-rc.2
+  - @akariworks/reserve-contracts@2.0.0-rc.2
+
 ## 2.0.0-rc.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-sdk",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "type": "module",
   "exports": {
     ".": {
@@ -17,7 +17,7 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve-contracts": "2.0.0-rc.1"
+    "@akariworks/reserve-contracts": "2.0.0-rc.2"
   },
   "license": "MIT",
   "files": [

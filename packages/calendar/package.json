@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-calendar",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "type": "module",
   "exports": {
     ".": {
@@ -29,8 +29,8 @@
     "dist"
   ],
   "dependencies": {
-    "@akariworks/reserve": "2.0.0-rc.1",
-    "@akariworks/reserve-contracts": "2.0.0-rc.1"
+    "@akariworks/reserve": "2.0.0-rc.2",
+    "@akariworks/reserve-contracts": "2.0.0-rc.2"
   },
   "description": "Import calendar availability and mirror confirmed Reserve bookings to Google Calendar and Outlook.",
   "homepage": "https://akariworks.dev/reserve/",
