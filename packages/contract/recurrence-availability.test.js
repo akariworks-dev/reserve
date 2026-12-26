@@ -55,6 +55,7 @@ test('a series cannot commit bookings independently of its journal', async () =>
 test('native series commands reject fields from other operations before storage access', async () => {
   const ctx = { scope: 'series', actor: 'owner', clock, transaction: () => assert.fail('unexpected storage access') }
   for (const [name, input] of [
+    ['preview', { key: 'client', rule, plan }], ['get', { fromIndex: 1 }], ['previewCancellation', { shift: {} }],
     ['changeOccurrence', { shift: {} }], ['previewMove', { key: 'client' }],
     ['cancel', { shift: {} }], ['reschedule', { action: 'cancel' }],
   ]) {

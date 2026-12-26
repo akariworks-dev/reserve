@@ -2,7 +2,6 @@ import { MINUTE_MS } from './domain/units.js'
 import type { CompiledDefinition } from './definitions.js'
 import type { NormalizedPlan, PlanRequirement, Search } from '@akariworks/reserve-contracts'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
-import { unique } from './rules.js'
 import type { TimeWindow } from './plan.js'
 
 const MAX_PLAN_STEPS = 16
@@ -12,9 +11,9 @@ type Selection = { alternativeId?: string; resources: string[] }
 
 function members(list: string[], max = 16, ranked = false) {
   requireThat(Array.isArray(list) && list.length > 0 && list.length <= max)
-  const ids = unique(list.map(id))
-  requireThat(ids.length === list.length, 'duplicate_resource')
-  return ranked ? [...list] : ids
+  const ids = Array.from(list, id)
+  requireThat(new Set(ids).size === ids.length, 'duplicate_resource')
+  return ranked ? ids : ids.sort()
 }
 
 export function selections(input: Pick<Search, 'resources' | 'alternatives'>): Selection[] {
@@ -26,7 +25,7 @@ export function selections(input: Pick<Search, 'resources' | 'alternatives'>): S
         alternatives.length > 0 &&
         alternatives.length <= 100,
     )
-    const groups = alternatives.map((group) => {
+    const groups = Array.from(alternatives, (group) => {
       fields(group, ['id', 'resources'])
       return { alternativeId: id(group.id), resources: members(group.resources) }
     })

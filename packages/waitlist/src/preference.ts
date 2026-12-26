@@ -1,10 +1,19 @@
 import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
-import type { Preference, Waiting } from '@akariworks/reserve-contracts/waitlist'
+import type { Preference, Waiting, WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
 import { createHash } from 'node:crypto'
 import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
 
+const change = ['entryId', 'revision', 'key'] as const
+const inputFields = {
+  join: ['key', 'plan', 'window'], get: ['entryId'], accept: change, decline: change, leave: change,
+} as const satisfies { [K in keyof WaitlistApi]: readonly (keyof Parameters<WaitlistApi[K]>[0])[] }
+
+export function validateFields(operation: keyof WaitlistApi, input: unknown) {
+  fields(input, inputFields[operation])
+}
+
 export function preference(input: Preference) {
-  fields(input, ['key', 'plan', 'window'])
+  validateFields('join', input)
   requireThat((input.plan === undefined) !== (input.window === undefined))
   if (input.plan !== undefined) return { plan: normalizePlan(input.plan) }
   fields(input.window, ['from', 'to', 'serviceId', 'resourceIds', 'guestCount', 'durationMinutes'])

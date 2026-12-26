@@ -62,7 +62,7 @@ function normalizeClaim(input: HistoricalClaim, pendingUntil: string): Claim {
       input.lines.length <= 528,
     'invalid_import',
   )
-  const lines = input.lines.map(allocation)
+  const lines = Array.from(input.lines, allocation)
   requireThat(
     lines.every((l) => (l.stepId === undefined) === (lines[0].stepId === undefined)) &&
       new Set(lines.map((l) => JSON.stringify([l.resource, l.stepId ?? l.startTime]))).size ===
@@ -156,8 +156,8 @@ export async function importClaims(
       ['start', 'end'].includes(pendingUntil),
     'invalid_import',
   )
-  const batch = claims.map((row) => normalizeClaim(row, pendingUntil))
-  requireThat(unique(batch.map((row) => row.id)).length === batch.length, 'duplicate_claim')
+  const batch = Array.from(claims, (row) => normalizeClaim(row, pendingUntil))
+  requireThat(new Set(batch.map((row) => row.id)).size === batch.length, 'duplicate_claim')
   return storage.transaction(async (tx: ImportWriter) => {
     const additions: Claim[] = []
     const lines = batch.flatMap((row) => row.lines)

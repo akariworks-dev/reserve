@@ -11,7 +11,7 @@ import {
   createSeriesPlanner, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan,
 } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
-import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
+import { chooseCommonAssignee, previewWithReader, seriesAssignment } from './recurrence-availability.js'
 import { creationIssue } from './series-planner.js'
 import { expandSeries, normalizeRule } from './recurrence-preview.js'
 
@@ -23,13 +23,18 @@ type Target = CancellationPreview['command']['targets'][number]
 type Move = SeriesMovePreview['command']['targets'][number] & { id: string; start: number; destination: number }
 type Loaded = Awaited<ReturnType<typeof loadSeries>>
 
-function validateEdit<K extends 'changeOccurrence' | 'cancel' | 'reschedule' | 'previewMove'>(name: K, input: Input<K>) {
+function validateInput<K extends keyof SeriesApi>(name: K, input: Input<K>) {
   seriesOperations.find(route => route.name === name)!.validate(input)
 }
 
 export function seriesContext(options: Context): Request {
   id(options.scope)
   return { transaction: options.transaction.bind(options), ...prepareSeriesRequest(options) }
+}
+
+export async function preview(ctx: Request, input: Input<'preview'>): ReturnType<SeriesApi['preview']> {
+  validateInput('preview', input)
+  return ctx.transaction(true, ({ store }) => previewWithReader(ctx.options, input, store))
 }
 
 export async function createSeries(ctx: Request, input: Input<'create'>): ReturnType<SeriesApi['create']> {
@@ -107,7 +112,12 @@ async function loadSeries(journal: Pick<SeriesJournal, 'load'>, seriesId: string
   return { ...series, intent }
 }
 
-export async function getSeries(ctx: Request, { seriesId }: Input<'get'>): ReturnType<SeriesApi['get']> {
+export async function getSeries(ctx: Request, input: Input<'get'>): ReturnType<SeriesApi['get']> {
+  validateInput('get', input)
+  return readSeries(ctx, input.seriesId)
+}
+
+function readSeries(ctx: Request, seriesId: string) {
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
     const { bookings } = ctx.api(journal.store)
@@ -126,7 +136,7 @@ async function seriesView({ intent, receipt, revision, baseline }: Loaded, booki
 }
 
 export async function changeOccurrence(ctx: Request, input: Input<'changeOccurrence'>): ReturnType<SeriesApi['changeOccurrence']> {
-  validateEdit('changeOccurrence', input)
+  validateInput('changeOccurrence', input)
   const { seriesId, index, revision, bookingRevision, action } = input
   const key = id(input.key)
   requireThat(Number.isInteger(index) && index >= 0 && index < 100, 'invalid_index')
@@ -200,8 +210,10 @@ function eligibleStart(booking: BookingView, exception: boolean, now: number) {
   return start <= now ? 'started' : start
 }
 
-export async function previewCancellation(ctx: Request, { seriesId, fromIndex = 0 }: Input<'previewCancellation'>): ReturnType<SeriesApi['previewCancellation']> {
-  const series = await getSeries(ctx, { seriesId })
+export async function previewCancellation(ctx: Request, input: Input<'previewCancellation'>): ReturnType<SeriesApi['previewCancellation']> {
+  validateInput('previewCancellation', input)
+  const { seriesId, fromIndex = 0 } = input
+  const series = await readSeries(ctx, seriesId)
   const { targets, skipped } = selectRange(series, fromIndex, ctx.clock())
   return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
 }
@@ -232,7 +244,7 @@ function selectRange(series: SeriesView, fromIndex: number, now: number, shift?:
 }
 
 function batchCommand(input: Input<'cancel' | 'reschedule'>, moving: boolean) {
-  validateEdit(moving ? 'reschedule' : 'cancel', input)
+  validateInput(moving ? 'reschedule' : 'cancel', input)
   const { seriesId, revision, fromIndex = 0 } = input
   const key = id(input.key)
   requireThat(Number.isSafeInteger(revision) && revision > 0, 'invalid_revision')
@@ -308,7 +320,7 @@ export async function cancelSeries(ctx: Request, input: Input<'cancel'>): Return
 }
 
 export async function previewSeriesMove(ctx: Request, input: Input<'previewMove'>): ReturnType<SeriesApi['previewMove']> {
-  validateEdit('previewMove', input)
+  validateInput('previewMove', input)
   const { seriesId, fromIndex = 0 } = input
   const shift = normalizeShift(input.shift)
   const settings = ctx.options()

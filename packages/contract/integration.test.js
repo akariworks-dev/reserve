@@ -96,6 +96,13 @@ test('expired pending claims cannot move by default and transition vetoes see th
   assert.deepEqual(await staff.bookings.reschedule(move), next)
 })
 
+test('import rejects missing claims and allocations before a transaction', async () => {
+  const storage = { transaction: () => assert.fail('unexpected transaction') }
+  for (const claims of [Array(1), [{ ...historical(), lines: Array(1) }]]) {
+    await assert.rejects(importClaims(storage, { claims, pendingUntil: 'end' }), { code: 'invalid_input' })
+  }
+})
+
 test('import is atomic, checks future capacity and keeps historical windows without emitting events', async () => {
   const storage = memoryStorage(catalog())
   const one = historical()

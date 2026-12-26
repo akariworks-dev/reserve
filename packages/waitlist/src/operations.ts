@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { ConfigurationError, createBookingFactory } from '@akariworks/reserve/adapter'
 import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
+import { choiceOf, deadline, preference, queueId, selectPlan, validateFields } from './preference.js'
 import { delivery } from './delivery.js'
 
 export type EntryEvent = Parameters<Journal['enqueue']>[0]
@@ -118,7 +118,7 @@ function queue(
     function transition(action: 'leave'): OwnerQueue['leave']
     function transition(action: 'accept' | 'decline' | 'leave') {
       return async (input: EntryChange) => {
-        fields(input, ['entryId', 'revision', 'key'])
+        validateFields(action, input)
         const { entryId, revision, key } = input
         id(entryId)
         requireThat(Number.isSafeInteger(revision) && revision > 0)

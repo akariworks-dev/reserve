@@ -51,9 +51,10 @@ export function localStartResolver(timeZone: string, time: string, fold: SeriesR
 export function normalizeRule(rule: SeriesRule): Required<SeriesRule> {
   validateSeriesRuleFields(rule)
   const { interval = 1, fold = 'earlier', exclude = [] } = rule
-  requireThat(Array.isArray(exclude) && exclude.length < 100 &&
-    exclude.every(day => typeof day === 'string'), 'invalid_exclusions')
-  return { ...rule, interval, fold, exclude: [...exclude].sort() }
+  requireThat(Array.isArray(exclude) && exclude.length < 100, 'invalid_exclusions')
+  const dates = [...exclude]
+  requireThat(dates.every(day => typeof day === 'string'), 'invalid_exclusions')
+  return { ...rule, interval, fold, exclude: dates.sort() }
 }
 
 export function previewSeries(rule: SeriesRule): SeriesSlot[] {

@@ -87,6 +87,12 @@ function clientFor(owner) {
 test('waitlist HTTP routes restrict actions and reject untrusted fields', async () => {
   const owner = createWaitlist({ scope: 'clinic' }).forOwner('a')
   const client = clientFor(owner)
+  const names = ['get', 'join', 'accept', 'decline', 'leave']
+  const custom = clientFor(Object.fromEntries(names.map(name => [name, () => assert.fail('unexpected queue call')])))
+  for (const name of names) {
+    await assert.rejects(custom[name]({ owner: 'other' }), { code: 'unknown_field', status: 400 })
+    await assert.rejects(custom[name](null), { code: 'invalid_input', status: 400 })
+  }
   await assert.rejects(clientFor(null).get({ entryId: 'x' }), { status: 401 })
   await assert.rejects(client.get({ entryId: 'x', owner: 'other' }), { code: 'unknown_field' })
   await assert.rejects(client.join({ window, key: 'a', scope: 'other' }), { code: 'unknown_field' })
