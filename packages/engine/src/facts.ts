@@ -1,3 +1,4 @@
+import { clockTime } from './domain/clock.js'
 import { isEpochMs } from './domain/units.js'
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
 import { requireThat } from '@akariworks/reserve-contracts'
@@ -76,9 +77,7 @@ export async function current(
 }
 
 export function decisionTime(options: Pick<Options, 'clock'>) {
-  const now = options.clock()
-  requireThat(isEpochMs(now), 'invalid_clock')
-  return now
+  return clockTime(options.clock())
 }
 
 // Lifetime: one query or one locked transaction attempt.

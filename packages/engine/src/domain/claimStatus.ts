@@ -1,3 +1,4 @@
+import { clockTime } from './clock.js'
 import { MAX_EPOCH_MS } from './units.js'
 import { indexesCapacity, type ClaimState } from './claim.js'
 import type { Busy } from '../types.js'
@@ -8,7 +9,7 @@ export function effectiveStatus(claim: Receipt, nowMs: number) {
 }
 
 function statusAt(claim: Pick<Receipt, 'status' | 'expiresAt'>, nowMs: number) {
-  requireThat(Number.isSafeInteger(nowMs), 'invalid_clock')
+  clockTime(nowMs)
   return (claim.status === 'held' || claim.status === 'pending') &&
     claim.expiresAt !== null &&
     claim.expiresAt <= nowMs

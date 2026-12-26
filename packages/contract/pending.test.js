@@ -137,10 +137,15 @@ test('a second clock rewind stops availability after one reread', async () => {
   assert.equal(reads, 2)
 })
 
-test('unsafe timestamps roll back instead of persisting an imprecise deadline', async () => {
-  const { api, storage } = setup({ settings: { pendingMs: Number.MAX_SAFE_INTEGER } })
-  await assert.rejects(api.bookings.create({ plan, key: 'a' }), { code: 'invalid_clock' })
-  assert.equal(storage.inspect().events.length, 0)
+test('unsafe and out-of-range pending deadlines roll back before persistence', async () => {
+  const max = 8_640_000_000_000_000
+  for (const pendingMs of [max + 1 - clock(), Number.MAX_SAFE_INTEGER]) {
+    const { api, storage } = setup({ settings: { pendingMs } })
+    await assert.rejects(api.bookings.create({ plan, key: 'a' }), { code: 'invalid_clock' })
+    assert.equal(storage.inspect().events.length, 0)
+  }
+  const { api } = setup({ settings: { pendingMs: max - clock() } })
+  assert.equal((await api.bookings.create({ plan, key: 'a' })).expiresAt, max)
 })
 
 test('one millisecond windows expire on the next tick even with an active hold', async () => {

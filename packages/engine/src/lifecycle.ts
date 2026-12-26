@@ -1,3 +1,4 @@
+import { clockTime } from './domain/clock.js'
 import { earliestStart, meetsNotice } from './domain/time.js'
 import { effectiveStatus } from './domain/claimStatus.js'
 import { requireThat } from '@akariworks/reserve-contracts'
@@ -84,9 +85,7 @@ function pendingExpiry(
     old?.status === 'pending' && old.expiresAt !== null && old.expiresAt > now
       ? old.expiresAt
       : Infinity
-  const expiry = Math.min(now + options.pendingMs, previous, start ?? Infinity)
-  requireThat(Number.isSafeInteger(expiry), 'invalid_clock')
-  return expiry
+  return clockTime(Math.min(now + options.pendingMs, previous, start ?? Infinity))
 }
 
 export function nextState(

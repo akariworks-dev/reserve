@@ -168,6 +168,21 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       a: queue.forOwner('a'), b: queue.forOwner('b') }
   }
 
+  await t.test('an invalid join time writes no event and leaves the key reusable', async () => {
+    const { a, events, set } = await setup()
+    const input = { key: 'join', plan }
+    for (const now of [-8_640_000_000_000_001, 8_640_000_000_000_001]) {
+      set(now)
+      await assert.rejects(a.join(input), { code: 'invalid_clock' })
+    }
+    assert.deepEqual(await events(), [])
+    set(clock())
+    const result = await a.join(input)
+    set(Number.MAX_SAFE_INTEGER)
+    assert.deepEqual(await a.join(input), result)
+    assert.deepEqual(await events(), ['waiting'])
+  })
+
   await t.test('empty matches remain retryable while empty expiry batches replay', async () => {
     const { a, match, queue, events, set } = await setup()
     assert.equal(await match('retry'), null)
@@ -676,8 +691,11 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
         return new Response(null, { status: 204 })
       } } })
     await a.join({ key: 'join', plan })
-    set(Number.MAX_SAFE_INTEGER)
-    await assert.rejects(worker.drain(), { code: 'invalid_clock' })
+    for (const now of [Number.MAX_SAFE_INTEGER, 8_640_000_000_000_000 - 89_999]) {
+      set(now)
+      await assert.rejects(worker.drain(), { code: 'invalid_clock' })
+    }
+    assert.deepEqual(ids, [])
     set(clock())
     assert.equal((await worker.drain()).retry, 1)
     set(clock() + 1000)

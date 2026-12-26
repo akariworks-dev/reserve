@@ -1,3 +1,4 @@
+import { clockTime } from './domain/clock.js'
 import type { DeliveryWriter, LeaseWriter } from './capabilities.js'
 import type {
   DrainOptions,
@@ -87,12 +88,7 @@ function createDeliveryWorker(
   handlers: Handlers,
   { clock, observe, retry, leaseMs, retryMs }: ReturnType<typeof deliverySettings>,
 ) {
-  function time(offset = 0) {
-    const now = clock() + offset
-    requireThat(Number.isSafeInteger(now), 'invalid_clock')
-    return now
-  }
-
+  const time = () => clockTime(clock())
   const attempt = observeDelivery(observe, send)
 
   async function send(
@@ -134,8 +130,7 @@ function createDeliveryWorker(
       const now = time()
       requireThat(state?.status !== 'leased' || state.until <= now, 'delivery_in_progress', 409)
       requireThat(state?.status !== 'retry' || state.after <= now, 'retry_later', 409)
-      const until = now + leaseMs
-      requireThat(Number.isSafeInteger(until), 'invalid_clock')
+      const until = clockTime(now + leaseMs)
       await tx.setDelivery(key, {
         status: 'leased',
         token,
@@ -153,7 +148,7 @@ function createDeliveryWorker(
         const { job } = state
         if (success) return acknowledge(tx, scope, key, time(), job)
         if (job && !signal?.aborted) return tx.setDelivery(key, retry(job, time(), permanent))
-        const after = time(retryMs)
+        const after = clockTime(time() + retryMs)
         await tx.setDelivery(key, {
           status: 'retry',
           after,
