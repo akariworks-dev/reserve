@@ -167,6 +167,11 @@ export declare function createReservationEngine(input: EngineOptions): Engine;
 export declare function createReserve(config: ReserveOptions): Host;
 export declare function createReserveFactory(config: Omit<ReserveOptions, 'storage'>): (storage: ReserveOptions['storage']) => import("./types.js").Reserve;
 export declare function createReserveMetrics(meter: Meter): ReserveObserver;
+export declare function createSeriesPlanner(options: Options): SeriesPlanner;
+export declare function createTransactionMetrics(meter: Pick<Meter, 'createCounter'>): ({ status }: {
+    status: TransactionStatus;
+}) => void;
+export declare function creationState(lines: ProposedState['lines'], now: number, options: Options): ProposedState;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
 export declare function definitions(input?: readonly BookingDefinition[]): {
     select: (offering?: string) => Offering | undefined;
@@ -201,6 +206,7 @@ export declare function importClaims(storage: Storage, input: {
     unchanged: number;
 }>;
 export declare function indexesCapacity(state: ClaimState): boolean;
+export declare function isPermanentDeliveryError(error: unknown): boolean;
 export declare function isValidDayKey(dayKey: string): boolean;
 export declare function isValidTimezone(timeZone: null | string | undefined): timeZone is string;
 export declare function meetsNotice(start: number, now: number, minutes: number): boolean;
@@ -212,15 +218,7 @@ export declare function prepare(reader: Reader, plan: NormalizedPlan, options: O
     from: number;
     to: number;
 }>;
-export declare function prepareSeriesRequest(input: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> & SeriesInput): {
-    options: () => Options;
-    api: (storage: BookingStorage) => Engine;
-    actor: string;
-    timezone: string;
-    offering: string | undefined;
-    clock: () => number;
-    observe: import("./observability.js").ReserveObserver | undefined;
-};
+export declare function prepareSeriesRequest(input: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> & SeriesInput): SeriesRequest;
 export declare function ranked(assignment: Assignment, facts: Facts, resources: Map<string, Resource>): string[];
 export declare function shiftPlan(plan: NormalizedPlan, startTime: string): NormalizedPlan;
 export declare function snapshot(reader: Reader, resources: Map<string, Resource>, from: number, to: number, options: Options, exclude?: string | Claim, loadWindow?: {
@@ -417,6 +415,13 @@ export interface Resource {
 export interface RuleSet {
     constraints?: Constraints;
     policies?: PolicySet;
+}
+export interface SeriesPlanner {
+    readonly actor: string;
+    readonly clock: () => number;
+    readonly pendingUntil: 'start' | 'end';
+    propose(reader: Reader, plan: NormalizedPlan, autoAssign?: string): Promise<Visit>;
+    rankTeam(storage: Reader | BookingStorage, plan: NormalizedPlan, autoAssign: string, lock: boolean): Promise<Team>;
 }
 export interface Service {
     catalogRevision?: number;
@@ -781,6 +786,15 @@ export type SeriesInput = Pick<RequestContext, 'timezone' | 'providers' | 'offer
     scope?: string;
     requestPolicies?: RequestContext['policies'];
 };
+export type SeriesRequest = {
+    options: () => Options;
+    api: (storage: BookingStorage) => Engine;
+    actor: string;
+    timezone: string;
+    offering: string | undefined;
+    clock: () => number;
+    observe: ReserveOptions['observe'];
+};
 export type Settings = {
     slotStepMinutes?: number;
     holdMs?: number;
@@ -882,6 +896,20 @@ type Rejection = {
 type SearchWork = Counts & {
     kind: 'search';
     stop: 'complete' | 'limit' | 'output_limit' | 'error';
+};
+type Team = {
+    reader: Reader;
+    index: number;
+    candidates: string[];
+};
+type TransactionStatus = 'committed' | 'rolled_back' | 'unknown' | 'not_started' | 'commit_returned' | 'returned' | 'failed';
+type Visit = {
+    available: false;
+    reason: string;
+} | {
+    available: true;
+    plan: NormalizedPlan;
+    state: ProposedState;
 };
 type VisitTimes = Readonly<{
     startMs: number;
@@ -1020,6 +1048,13 @@ export declare const operations: readonly Readonly<{
     success: 200 | 201;
     validate(input: unknown): void;
 }>[];
+export declare const seriesCreateFields: readonly [
+    "rule",
+    "plan",
+    "autoAssign",
+    "sameAssignee",
+    "key"
+];
 export declare const seriesOperations: readonly Readonly<{
     name: keyof SeriesApi;
     path: string;
@@ -1041,6 +1076,7 @@ export declare function mapOperations<T>(bind: (route: (typeof operations)[numbe
 };
 export declare function normalizePlan(input: BookingPlan): NormalizedPlan;
 export declare function requireThat(value: unknown, code?: string, status?: number): asserts value;
+export declare function validateSeriesRuleFields(rule: unknown): void;
 export interface Engine {
     availability: {
         findPlans(input: FindPlans): Promise<PlanOffer[]>;
@@ -1425,8 +1461,8 @@ type Target = {
 };
 
 @akariworks/reserve-contracts/series
-JS seriesOperations:object
-TS CancellationPreview OccurrenceChange SeriesApi SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView seriesOperations
+JS seriesCreateFields:object seriesOperations:object validateSeriesRuleFields:function
+TS CancellationPreview OccurrenceChange SeriesApi SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView seriesCreateFields seriesOperations validateSeriesRuleFields
 
 @akariworks/reserve-contracts/waitlist
 JS waitlistOperations:object
@@ -1494,25 +1530,30 @@ JS createPayloadWaitlist:function waitlistPlugin:function
 TS Actor createPayloadWaitlist waitlistPlugin
 
 @akariworks/reserve-postgres
-JS createPostgresStorage:function installPostgres:function requirePostgresCommit:function withPostgresScope:function withPostgresTransaction:function
-TS PostgresOutcome PostgresScope createPostgresStorage installPostgres requirePostgresCommit withPostgresScope withPostgresTransaction
+JS createPostgresStorage:function installPostgres:function readLockedQueueHeads:function requirePostgresCommit:function withPostgresScope:function withPostgresTransaction:function
+TS PostgresObserver PostgresOutcome PostgresScope createPostgresStorage installPostgres readLockedQueueHeads requirePostgresCommit withPostgresScope withPostgresTransaction
 
 @akariworks/reserve-postgres declarations
 export declare function createPostgresStorage(pool: Pool, options: {
     scope: string;
     locking?: 'resource' | 'resource-day';
+    onTransaction?: PostgresObserver;
 }): Storage;
 export declare function installPostgres(pool: Pool | PoolClient): Promise<void>;
+export declare function readLockedQueueHeads(client: PostgresScope, scope: string, queues: readonly QueueRef[]): Promise<(import("@akariworks/reserve/storage").DeliveryJob | undefined)[]>;
 export declare function requirePostgresCommit<T>(result: PostgresOutcome<T>): T;
-export declare function withPostgresScope<T>(pool: Pool, work: (scope: PostgresScope) => Promise<T>): Promise<PostgresOutcome<T>>;
+export declare function withPostgresScope<T>(pool: Pool, work: (scope: PostgresScope) => Promise<T>, onTransaction?: PostgresObserver): Promise<PostgresOutcome<T>>;
 export declare function withPostgresTransaction<T>(pool: Pool, work: (context: {
     client: PoolClient;
     storage(scope: string): SeriesReader & Storage;
-}) => Promise<T>): Promise<T>;
+}) => Promise<T>, onTransaction?: PostgresObserver): Promise<T>;
 export interface PostgresScope {
     query<Row extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
     storage(scope: string): SeriesReader & Storage;
 }
+export type PostgresObserver = (event: {
+    status: PostgresOutcome<unknown>['status'];
+}) => void;
 export type PostgresOutcome<T> = ({
     status: 'committed';
     value: T;
@@ -1521,6 +1562,11 @@ export type PostgresOutcome<T> = ({
     cause: unknown;
 }) & {
     cleanup: readonly CleanupFailure[];
+};
+export type QueueRef = {
+    claimId: string;
+    consumer: string;
+    lockKey: string;
 };
 type CleanupFailure = {
     phase: 'rollback' | 'release';
@@ -1532,7 +1578,7 @@ type SeriesReader = {
 
 @akariworks/reserve-recurrence
 JS cancelSeries:function changeOccurrence:function createSeries:function createSeriesHandler:function getSeries:function installSeries:function previewCancellation:function previewSeriesMove:function rescheduleSeries:function
-TS CancellationPreview OccurrenceChange SeriesApi SeriesContext SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView cancelSeries changeOccurrence createSeries createSeriesHandler getSeries installSeries previewCancellation previewSeriesMove rescheduleSeries seriesOperations
+TS CancellationPreview OccurrenceChange SeriesApi SeriesContext SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView cancelSeries changeOccurrence createSeries createSeriesHandler getSeries installSeries previewCancellation previewSeriesMove rescheduleSeries seriesCreateFields seriesOperations validateSeriesRuleFields
 
 @akariworks/reserve-recurrence declarations
 export declare const cancelSeries: Call<'cancel'>;
@@ -1577,6 +1623,7 @@ export type PreviewContext = Settings & {
 };
 export type SeriesContext = JournalContext & {
     pool: Pool;
+    onTransaction?: PostgresObserver;
 };
 export type Settings = Pick<ReserveOptions, 'clock' | 'plugins' | 'policies' | 'definitions' | 'settings' | 'constraints' | 'observe'> & Pick<RequestContext, 'timezone' | 'providers' | 'offering'> & {
     actor: string;
@@ -1590,7 +1637,7 @@ type Replay<T> = {
     matches: boolean;
     receipt: T;
 } | undefined;
-type Request = ReturnType<typeof prepareSeriesRequest> & Pick<Context, 'transaction'>;
+type Request = SeriesRequest & Pick<Context, 'transaction'>;
 
 @akariworks/reserve-recurrence/adapter
 JS executePreparedSeries:function executeSeries:function
@@ -1632,7 +1679,7 @@ type Client = {
 
 @akariworks/reserve-sdk/series
 JS ReserveApiError:function createSeriesClient:function
-TS CancellationPreview OccurrenceChange ReserveApiError SeriesApi SeriesClient SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView createSeriesClient seriesOperations
+TS CancellationPreview OccurrenceChange ReserveApiError SeriesApi SeriesClient SeriesCreated SeriesInput SeriesMovePreview SeriesPreview SeriesRange SeriesRef SeriesRevision SeriesRule SeriesShift SeriesSlot SeriesView createSeriesClient seriesCreateFields seriesOperations validateSeriesRuleFields
 
 @akariworks/reserve-sdk/waitlist
 JS ReserveApiError:function createWaitlistClient:function
@@ -1664,6 +1711,7 @@ TS Accepted Closed EntryChange Join Offer OwnerQueue Preference StartWindow Wait
 export declare function bindWaitlist(options: WaitlistOptions, transaction: <T>(work: (tx: Journal) => Promise<T>) => Promise<T>): Waitlist;
 export declare function createWaitlist(options: WaitlistOptions & {
     pool: Pool;
+    onTransaction?: PostgresObserver;
 }): Waitlist;
 export declare function createWaitlistFactory(config: Omit<WaitlistOptions, 'scope'>): (scope: string, transaction: Parameters<typeof bindWaitlist>[1]) => Waitlist;
 export declare function createWaitlistHandler(options: {
@@ -1780,13 +1828,13 @@ JS ConfigurationError:function PermanentDeliveryError:function bookingWindowPoli
 TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicySet PolicyStep ReservationEvent ReservePlugin RuleSet Transition TransitionContext TransitionPolicy bookingWindowPolicy definePlugin
 
 @akariworks/reserve/series-support
-JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function definitions:function earliestStart:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
-TS addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview definitions earliestStart getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
+JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function createSeriesPlanner:function creationState:function definitions:function earliestStart:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
+TS SeriesPlanner SeriesRequest addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview createSeriesPlanner creationState definitions earliestStart getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
 JS ReservationError:function assertClaimState:function checkReplay:function effectiveStatus:function indexesCapacity:function
 TS Allocation BookingStorage BookingWriter Busy Catalog Claim ClaimState CommandJournal CommandRecord CreationLine CreationLock CreationWriter DeadLetter DeliveryJob DeliveryState LockedCatalog OutboxStats OwnerActivity Reader ReservationError ReservationEvent Resource Schedule Service Storage Transaction assertClaimState checkReplay effectiveStatus indexesCapacity
 
 @akariworks/reserve/worker
-JS createEventDispatcher:function createReserveMetrics:function
-TS DrainOptions OutboxHealth OutboxReport QueryWork ReserveOutbox createEventDispatcher createReserveMetrics
+JS createEventDispatcher:function createReserveMetrics:function createTransactionMetrics:function isPermanentDeliveryError:function
+TS DrainOptions OutboxHealth OutboxReport QueryWork ReserveOutbox createEventDispatcher createReserveMetrics createTransactionMetrics isPermanentDeliveryError

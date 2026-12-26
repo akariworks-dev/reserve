@@ -12,16 +12,19 @@ import { choiceOf, deadline, preference, queueId, selectPlan } from './preferenc
 import { delivery } from './delivery.js'
 
 export type EntryEvent = Parameters<Journal['enqueue']>[0]
-export type NativeJournal = Omit<Journal, 'insert' | 'save' | 'enqueue'> & {
+export type NativeJournal = Omit<Journal, 'insert' | 'save' | 'enqueue' | 'page'> & {
+  page(...args: Parameters<Journal['page']>): Promise<{ queue: string }[]>
+  saveExpired(batch: { eventId: string; state: Closed<'expired'> }[]): Promise<void>
   tryNext: Journal['next']
   insert(event: EntryEvent, ...args: Parameters<Journal['insert']>): Promise<void>
   save(event: EntryEvent, ...args: Parameters<Journal['save']>): Promise<void>
 }
 
 type Transaction = Journal | NativeJournal
+type Replay = { actor: string; key: string; intent: object }
 // Command implementations work on entries. The outer command owns replay and recording.
 type EntryMethods = 'read' | 'insert' | 'save' | 'next' | 'due'
-type Entries = Pick<Journal, EntryMethods | 'enqueue'> | Pick<NativeJournal, EntryMethods | 'tryNext'>
+type Entries = Pick<Journal, EntryMethods | 'enqueue'> | Pick<NativeJournal, EntryMethods | 'tryNext' | 'saveExpired'>
 type Engine = (owner: string) => { api: BookingEngine; timezone: string }
 type Held = Receipt & { status: 'held'; expiresAt: number }
 
@@ -66,16 +69,18 @@ function queue(
   clock: (offset?: number) => number,
   webhook: WaitlistOptions['webhook'],
 ): Waitlist {
-  function command<T>(actor: string, key: string, intent: object,
-    work: (tx: Entries, engine: Engine) => Promise<T>): Promise<T> {
-    id(key)
+  // Only callers with a stable key can retry a command. Polling still owns
+  // a separate transaction for each offer and locks the current queue head.
+  function command<T>(replay: Replay | null, work: (tx: Entries, engine: Engine) => Promise<T>): Promise<T> {
+    if (replay) id(replay.key)
     return transaction(async tx => {
       const { store } = tx
       requireThat(store?.joined === true, 'joined_storage_required', 503)
-      const prior = checkReplay(await tx.replay(actor, key), row => isDeepStrictEqual(row.intent, intent))
-      if (prior) {
+      if (replay) {
+        const { actor, key, intent } = replay
+        const prior = checkReplay(await tx.replay(actor, key), row => isDeepStrictEqual(row.intent, intent))
         // The journal stores heterogeneous results. The exact action and intent select T.
-        return prior.receipt as T
+        if (prior) return prior.receipt as T
       }
       function engine(owner: string) {
         const request = context(owner)
@@ -84,7 +89,7 @@ function queue(
         return { api, timezone: request.timezone ?? 'UTC' }
       }
       const result = await work(tx, engine)
-      if (result !== null) await tx.record(actor, key, intent, result)
+      if (replay && result !== null) await tx.record(replay.actor, replay.key, replay.intent, result)
       return result
     })
   }
@@ -117,7 +122,7 @@ function queue(
         const { entryId, revision, key } = input
         id(entryId)
         requireThat(Number.isSafeInteger(revision) && revision > 0)
-        return command(owner, key, { action, entryId, revision }, async (tx, engine) => {
+        return command({ actor: owner, key, intent: { action, entryId, revision } }, async (tx, engine) => {
           const { state, hold } = await read(tx, entryId, true)
           requireThat(state.revision === revision, 'stale_revision', 409)
           const next = { entryId, ...choiceOf(state), revision: revision + 1 }
@@ -140,7 +145,7 @@ function queue(
     return {
       async join(input) {
         const choice = preference(input)
-        return command(owner, input.key, { action: 'join', ...choice }, async tx => {
+        return command({ actor: owner, key: input.key, intent: { action: 'join', ...choice } }, async tx => {
           const joined = clock()
           const due = deadline(choice)
           requireThat(due > joined, 'visit_started', 409)
@@ -161,12 +166,15 @@ function queue(
     }
   }
 
-  async function matchEntry(input: Join, polling: boolean): Promise<Offer | null> {
+  async function match(input: Join) {
     const choice = preference(input)
+    return matchEntry(queueId(choice), { actor: '', key: input.key, intent: { action: 'match', ...choice } })
+  }
+
+  async function matchEntry(queue: string, replay: Replay | null): Promise<Offer | null> {
     try {
-      return await command('', input.key, { action: 'match', ...choice }, async (tx, engine) => {
-        const queue = queueId(choice)
-        const row = polling && 'tryNext' in tx && typeof tx.tryNext === 'function'
+      return await command(replay, async (tx, engine) => {
+        const row = !replay && 'tryNext' in tx && typeof tx.tryNext === 'function'
           ? await tx.tryNext(queue, clock())
           : await tx.next(queue, clock())
         if (!row) return null
@@ -189,14 +197,17 @@ function queue(
     fields(input, ['key', 'limit'])
     const limit = input.limit ?? 50
     requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
-    return command('', input.key, { action: 'expire', limit }, tx => expireDue(tx, limit))
+    return command({ actor: '', key: input.key, intent: { action: 'expire', limit } }, tx => expireDue(tx, limit))
   }
 
   async function expireDue(tx: Entries, limit: number) {
-    const expired: Closed<'expired'>[] = []
-    for (const { state } of await tx.due(clock(), limit)) {
-      expired.push(await save(tx, { entryId: state.entryId, ...choiceOf(state),
-        revision: state.revision + 1, status: 'expired' }))
+    const expired = (await tx.due(clock(), limit)).map(({ state }): Closed<'expired'> => ({
+      entryId: state.entryId, ...choiceOf(state), revision: state.revision + 1, status: 'expired',
+    }))
+    if (expired.length > 1 && 'saveExpired' in tx) {
+      await tx.saveExpired(expired.map(state => ({ state, eventId: randomUUID() })))
+    } else {
+      for (const state of expired) await save(tx, state)
     }
     return expired
   }
@@ -208,9 +219,9 @@ function queue(
     const rows = await transaction(tx => tx.page(after, clock(), limit))
     const offers = []
     const errors = []
-    for (const { queue, state } of rows) {
+    for (const { queue } of rows) {
       try {
-        const offer = await matchEntry({ key: randomUUID(), ...choiceOf(state) }, true)
+        const offer = await matchEntry(queue, null)
         if (offer) offers.push(offer)
       } catch (error) {
         if (!(error instanceof ReservationError)) throw error
@@ -220,5 +231,5 @@ function queue(
     return { expired, offers, errors, after: rows.length === limit ? rows[limit - 1].queue : null }
   }
 
-  return { forOwner, match: input => matchEntry(input, false), expire, poll, drain: delivery(transaction, scope, clock, webhook) }
+  return { forOwner, match, expire, poll, drain: delivery(transaction, scope, clock, webhook) }
 }

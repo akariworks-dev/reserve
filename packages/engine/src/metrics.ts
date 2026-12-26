@@ -10,6 +10,18 @@ type Meter = {
   ): { record(value: number, labels: Labels): void }
 }
 
+// Payload can only confirm that its commit call returned. A host-owned
+// callback returning or failing says nothing about the enclosing transaction.
+type TransactionStatus = 'committed' | 'rolled_back' | 'unknown' | 'not_started' | 'commit_returned' | 'returned' | 'failed'
+
+export function createTransactionMetrics(meter: Pick<Meter, 'createCounter'>) {
+  const transactions = meter.createCounter('reserve.transactions')
+  return ({ status }: { status: TransactionStatus }) => {
+    if (status === 'returned' || status === 'failed') return
+    transactions.add(1, { status })
+  }
+}
+
 export function createReserveMetrics(meter: Meter): ReserveObserver {
   const calls = meter.createCounter('reserve.operations')
   const duration = meter.createHistogram('reserve.duration', { unit: 'ms' })
@@ -29,7 +41,8 @@ export function createReserveMetrics(meter: Meter): ReserveObserver {
       return
     }
     const { operation, outcome } = event
-    const labels = { operation, outcome }
+    // A joined success can still roll back with its enclosing transaction.
+    const labels = { operation, outcome, joined: String(event.joined) }
     calls.add(1, labels)
     duration.record(event.durationMs, labels)
     if (event.query) {

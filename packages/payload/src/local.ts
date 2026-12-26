@@ -1,12 +1,12 @@
 import type { Payload, PayloadRequest, Where } from 'payload'
 import { createHash } from 'node:crypto'
 import type { collectionNames } from './collections.js'
+import type { Session } from './session.js'
 import type { Guard } from './request.js'
 import type { Options } from './index.js'
 import { scopedReads } from './sql.js'
 
 export type Request = PayloadRequest | undefined
-export type TransactionID = PayloadRequest['transactionID']
 export type Layout = NonNullable<Options['layout']>
 export type Doc<T> = { id: string | number; body: T }
 
@@ -14,14 +14,19 @@ export const identity = (...parts: (string | number)[]) => createHash('sha256').
 export const equals = (value: string) => ({ equals: value })
 
 export function localRows(payload: Payload, scope: string, req: Request, layout: Layout,
-  names: ReturnType<typeof collectionNames>, expected: TransactionID, checked: Guard) {
-  const read = scopedReads(payload, scope, names, req, expected)
+  names: ReturnType<typeof collectionNames>, session: Session, checked: Guard) {
+  const read = scopedReads(payload, scope, names, req ? session : undefined)
   const local = { overrideAccess: true, depth: 0, req }
-  async function find<Row>(collection: string, filters: Where) {
-    const { docs } = await payload.find({
-      ...local, collection, pagination: false, limit: 0,
-      where: { scope: equals(scope), ...filters },
-    })
+  type Page = { limit: number; sort: string | string[] }
+  const query = (collection: string, filters: Where, page?: Page) => payload.find({
+    ...local, collection, ...(page ?? { pagination: false, limit: 0 }),
+    where: { ...filters, scope: equals(scope) },
+  })
+  // Hooks on a previous read may have changed the request. Unbound readers
+  // intentionally use the pool. Joined reads must re-enter the same session.
+  const list = req ? checked(query) : query
+  async function find<Row>(collection: string, filters: Where, page?: Page) {
+    const { docs } = await list(collection, filters, page)
     // Dynamic prefixed slugs have no generated host collection type.
     return docs as Row[]
   }
@@ -36,7 +41,7 @@ export function localRows(payload: Payload, scope: string, req: Request, layout:
     payload.update({ ...local, collection, id, data }))
   const remove = checked((collection: string, id: string | number) =>
     payload.delete({ ...local, collection, id }))
-  return { payload, scope, req, layout, names, expected, checked, read, local, find, one, create, update, remove }
+  return { payload, scope, layout, names, session, checked, read, find, one, create, update, remove }
 }
 
 export type LocalRows = ReturnType<typeof localRows>

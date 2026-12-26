@@ -1,3 +1,4 @@
+import { ReservationError } from '@akariworks/reserve/storage'
 import type { DeadLetter, DeliveryJob, DeliveryState, ReservationEvent, Transaction } from '@akariworks/reserve/storage'
 import type { Query, Body, guarded } from './session.js'
 
@@ -59,6 +60,30 @@ export function outbox(query: Query): Outbox {
   }
 }
 
+export type QueueRef = { claimId: string; consumer: string; lockKey: string }
+
+export async function lockedQueueHeads(query: Query, pending: readonly QueueRef[]) {
+  // Keep the same keys and visit/consumer order as individual appends.
+  await query(`
+    SELECT pg_advisory_xact_lock(hashtextextended(
+      json_build_array('reserve_core.keys', $1::text, 'outbox'::text, q.key)::text, 0))
+    FROM unnest($2::text[]) WITH ORDINALITY AS q(key, n) ORDER BY q.n`,
+  pending.map(q => q.lockKey))
+  // A worker can acknowledge a predecessor while the lock statement waits.
+  // Obtain a fresh READ COMMITTED snapshot before building any successor.
+  const { rows } = await query<{ head: DeliveryJob | null }>(`
+    SELECT (
+      SELECT body->'job' FROM reserve_core.deliveries
+      WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=q.consumer
+        AND body->'job'->>'claimId'=q.claim_id
+      ORDER BY (body->'job'->>'revision')::bigint LIMIT 1
+    ) AS head
+    FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS q(claim_id, consumer, n)
+    ORDER BY q.n`, pending.map(q => q.claimId), pending.map(q => q.consumer))
+  if (rows.length !== pending.length) throw new ReservationError('inconsistent_outbox', 503)
+  return rows.map(({ head }) => head ?? undefined)
+}
+
 export function outboxCapabilities(tx: Transaction, { query, watch }: ReturnType<typeof guarded>) {
   // Only the original writer opts in. A spread wrapper may override setDelivery
   // and must retain the per-row path.
@@ -70,20 +95,8 @@ export function outboxCapabilities(tx: Transaction, { query, watch }: ReturnType
       const { key, body } = build(consumer, await tx.queueHead(consumer, claimId))
       return tx.setDelivery(key, body)
     }
-    // Preserve the engine's lock order and the exact single-consumer lock namespace.
-    await query(`SELECT pg_advisory_xact_lock(hashtextextended(
-      json_build_array('reserve_core.keys', $1::text, 'outbox'::text, q.key)::text, 0))
-      FROM unnest($2::text[]) WITH ORDINALITY AS q(key, n) ORDER BY q.n`,
-    queues.map(q => q.lockKey))
-    // READ COMMITTED must see acknowledgments that committed while we waited.
-    const { rows } = await query<{ consumer: string; head: DeliveryJob | null }>(`SELECT q.consumer, (
-        SELECT body->'job' FROM reserve_core.deliveries
-        WHERE scope=$1 AND body ? 'job' AND body->'job'->>'consumer'=q.consumer
-          AND body->'job'->>'claimId'=$2
-        ORDER BY (body->'job'->>'revision')::bigint LIMIT 1
-      ) AS head FROM unnest($3::text[]) WITH ORDINALITY AS q(consumer, n) ORDER BY q.n`,
-    claimId, queues.map(q => q.consumer))
-    const entries = rows.map(({ consumer, head }) => build(consumer, head ?? undefined))
+    const heads = await lockedQueueHeads(query, queues.map(queue => ({ claimId, ...queue })))
+    const entries = queues.map(({ consumer }, i) => build(consumer, heads[i]))
     await query(`INSERT INTO reserve_core.deliveries (scope, key, body)
       SELECT $1, key, body FROM jsonb_to_recordset($2::jsonb) AS d(key text, body jsonb)
       ON CONFLICT (scope, key) DO UPDATE SET body=EXCLUDED.body`, JSON.stringify(entries))

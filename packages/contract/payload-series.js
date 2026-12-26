@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { initTransaction, killTransaction } from 'payload'
+import { localRequest } from '../payload/request.js'
 import { payloadTransport } from './payload-transport.ts'
 import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
 import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
@@ -115,6 +117,38 @@ export async function testSeries(payload, layout, t) {
   assert.deepEqual(created, replay)
   await assert.rejects(sdk.create({ ...command, rule: { ...rule, count: 2 } }), { code: 'key_reused' })
   const { seriesId } = created
+  await t.test('series views batch standard claims in journal order and honor live read hooks', async t => {
+    const req = await localRequest(payload)
+    await initTransaction(req)
+    const joined = createPayloadStorage(payload, { scope, layout, collectionPrefix, req })
+    const key = (collectionPrefix + '-claims').replaceAll('-', '_')
+    const table = payload.db.tables[payload.db.tableNameMap.get(key) ?? key]
+    const { hooks } = payload.collections[collectionPrefix + '-claims'].config
+    const original = hooks.afterRead
+    let retained
+    const ids = created.occurrences.map(row => row.receipt.id)
+    try {
+      const session = payload.db.sessions[await req.transactionID].db
+      const select = t.mock.method(session, 'select')
+      const claims = () => select.mock.calls.filter(({ arguments: [columns] }) => columns?.body === table.body).length
+      await joined.seriesTransaction(owner.principal, true, async journal => {
+        await journal.load(seriesId, false)
+        retained = journal.store.claim
+        for (const id of ids) assert.equal((await retained(id)).id, id)
+        assert.equal(claims(), 1)
+        hooks.afterRead = [({ doc }) => ({ ...doc, body: { ...doc.body, custom: true } })]
+        for (const id of ids) assert.equal((await retained(id)).custom, true)
+        assert.equal(claims(), 1)
+      })
+      await assert.rejects(retained(ids[0]), { code: 'transaction_lost' })
+    } finally {
+      hooks.afterRead = original
+      await killTransaction(req)
+    }
+    const view = await sdk.get({ seriesId })
+    assert.deepEqual(view.occurrences.map(row => row.booking.id), ids)
+  })
+
   for (const other of [{ ...owner, principal: 'other' }, { ...owner, scope: 'other' }])
     await assert.rejects(createSeriesClient(transport(other)).get({ seriesId }), { status: 404 })
   const change = { seriesId, revision: 1, index: 0, bookingRevision: 1, action: 'reschedule',

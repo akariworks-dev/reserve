@@ -5,15 +5,18 @@ import type {
 } from '@akariworks/reserve-contracts/series'
 import type { Edit, executeSeries, SeriesJournal } from './adapter.js'
 import { randomUUID } from 'node:crypto'
-import { seriesOperations } from '@akariworks/reserve-contracts/series'
+import { seriesCreateFields, seriesOperations } from '@akariworks/reserve-contracts/series'
 import { fields, id, instant, normalizePlan, requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan } from '@akariworks/reserve/series-support'
+import {
+  createSeriesPlanner, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan, type SeriesRequest,
+} from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, seriesAssignment } from './recurrence-availability.js'
-import { previewSeries } from './recurrence-preview.js'
+import { creationIssue } from './series-planner.js'
+import { expandSeries, normalizeRule } from './recurrence-preview.js'
 
 type Context = Parameters<typeof executeSeries>[0]
-type Request = ReturnType<typeof prepareSeriesRequest> & Pick<Context, 'transaction'>
+type Request = SeriesRequest & Pick<Context, 'transaction'>
 type Input<K extends keyof SeriesApi> = Parameters<SeriesApi[K]>[0]
 type Result<K extends keyof SeriesApi> = Awaited<ReturnType<SeriesApi[K]>>
 type Target = CancellationPreview['command']['targets'][number]
@@ -32,13 +35,9 @@ export function seriesContext(options: Context): Request {
 export async function createSeries(ctx: Request, input: Input<'create'>): ReturnType<SeriesApi['create']> {
   const { transaction, timezone, offering, api, clock } = ctx
   // Native creation checks the key before nested rule fields. HTTP checks both field sets first.
-  fields(input, ['key', 'rule', 'plan', 'autoAssign', 'sameAssignee'])
+  fields(input, seriesCreateFields)
   const key = id(input.key)
-  fields(input.rule, ['first', 'time', 'timeZone', 'frequency', 'count', 'interval', 'fold', 'exclude'])
-  const { interval = 1, fold = 'earlier', exclude = [] } = input.rule
-  requireThat(Array.isArray(exclude) && exclude.length < 100 &&
-    exclude.every(day => typeof day === 'string'), 'invalid_exclusions')
-  const rule = { ...input.rule, interval, fold, exclude: [...exclude].sort() }
+  const rule = normalizeRule(input.rule)
   const plan = normalizePlan(input.plan)
   const assignment = seriesAssignment(input, plan)
   const intent = { rule, plan, offering, timezone, ...assignment }
@@ -50,10 +49,14 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
     if (previous) return previous.receipt
 
     // Replays use the stored instants even if time zone data changed.
-    const slots = previewSeries(rule)
+    const slots = expandSeries(rule)
     const common = assignment.sameAssignee
-      ? await chooseCommonAssignee(store, ctx.options(), { plan, ...assignment }, slots, true)
+      ? await chooseCommonAssignee(store, createSeriesPlanner(ctx.options()), { plan, ...assignment }, slots, true)
       : undefined
+    if (common?.reason === 'pending_expired') {
+      const row = common.occurrences.find(item => !item.available && item.reason === 'pending_expired')
+      throw Object.assign(new ReservationError('past', 409), { occurrence: row?.index })
+    }
     if (common) requireThat(common.available, common.reason, 409)
     const { bookings } = api(store)
     const seriesId = randomUUID()
@@ -80,8 +83,10 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
     // start boundary and check after the journal write, before returning.
     const now = clock()
     requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    const { pendingUntil } = ctx.options()
     for (const { index, startTime, receipt } of occurrences) {
-      if (Date.parse(startTime) < now || effectiveStatus(receipt, now) === 'expired') {
+      // Keep the existing public creation error for both elapsed deadlines.
+      if (creationIssue(startTime, receipt.expiresAt, now, pendingUntil)) {
         const error = new ReservationError('past', 409)
         Object.assign(error, { occurrence: index })
         throw error

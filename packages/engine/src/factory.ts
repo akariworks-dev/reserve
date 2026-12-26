@@ -102,13 +102,23 @@ export type SeriesInput = Pick<RequestContext, 'timezone' | 'providers' | 'offer
 const seriesFields = new Set([
   'settings', 'constraints', 'plugins', 'policies', 'definitions', 'outbox', 'observe', 'clock',
   'scope', 'actor', 'timezone', 'providers', 'offering', 'requestPolicies',
-  'storage', 'transaction', 'pool',
+  'storage', 'transaction', 'pool', 'onTransaction',
 ])
+
+export type SeriesRequest = {
+  options: () => Options
+  api: (storage: BookingStorage) => Engine
+  actor: string
+  timezone: string
+  offering: string | undefined
+  clock: () => number
+  observe: ReserveOptions['observe']
+}
 
 // A series can bind both the journal and a move overlay. Resolve request facts
 // only after receipt replay and share them across those bindings.
 export function prepareSeriesRequest(input: Omit<ReserveOptions, 'storage' | 'delivery' | 'newId'> &
-  SeriesInput) {
+  SeriesInput): SeriesRequest {
   for (const key of Object.keys(input)) setting(seriesFields.has(key), key, 'unknown_field')
   const {
     settings, constraints, plugins, policies, definitions, outbox, observe, clock = Date.now,

@@ -34,7 +34,7 @@ export async function loadChange(
   }
 }
 
-type LoadedChange = Awaited<ReturnType<typeof loadChange>>
+export type LoadedChange = Awaited<ReturnType<typeof loadChange>>
 
 export async function evaluateChange(
   reader: Reader,

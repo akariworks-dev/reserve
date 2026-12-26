@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import type { Claim } from '@akariworks/reserve/storage'
 import type { SeriesJournal } from '@akariworks/reserve-recurrence/adapter'
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 import type { Receipt } from '@akariworks/reserve-contracts'
@@ -10,6 +11,7 @@ type Body = Series | RecordBody<Edit>
 type Document = { id: string | number; body: Body }
 type Context = Pick<SeriesJournal, 'store' | 'busy' | 'resources'> & {
   lockSeries(key: string): Promise<void>
+  viewClaim?(id: string, series?: SeriesCreated): Promise<Claim | undefined>
   actor: string
   identity(...parts: string[]): string
   find(filter: { identity: { equals: string } } | { ref: { equals: string } }): Promise<Document | undefined>
@@ -25,10 +27,13 @@ function replay<T>(previous: RecordBody<T>, intent: object) {
 }
 
 // A creation stores the current baseline. Edit receipts are immutable.
-export function seriesJournal({ store, actor, identity, find, insert, update, resources, busy, lockSeries }: Context): SeriesJournal {
+export function seriesJournal({
+  store, actor, identity, find, insert, update, resources, busy, lockSeries, viewClaim,
+}: Context): SeriesJournal {
   let current: { id: Document['id']; body: Series } | undefined
   return {
-    store, resources, busy,
+    store: viewClaim ? { ...store, claim: id => viewClaim(id, current?.body.receipt) } : store,
+    resources, busy,
     async creation(key, intent) {
       const command = identity('create', actor, key)
       await lockSeries(command)

@@ -2,18 +2,7 @@ import type { Journal, Waitlist, WaitlistOptions } from './adapter.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat } from '@akariworks/reserve-contracts'
 import { createWebhookSender } from '@akariworks/reserve-webhooks'
-
-// Resolve the marker across engine copies. A hostile thrown object must never
-// prevent finishing the lease or turn a retryable failure into a permanent one.
-const permanent = Symbol.for('@akariworks/reserve/PermanentDeliveryError')
-
-function isPermanentDeliveryError(error: unknown): boolean {
-  try {
-    return error instanceof Error && permanent in error && error[permanent] === true
-  } catch {
-    return false
-  }
-}
+import { isPermanentDeliveryError } from '@akariworks/reserve/worker'
 
 export function delivery(
   transaction: <T>(work: (tx: Pick<Journal, 'claim' | 'finish'>) => Promise<T>) => Promise<T>,

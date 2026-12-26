@@ -1,7 +1,7 @@
 import type { MoveInput, Receipt } from '@akariworks/reserve-contracts'
 import type { SeriesShift } from '@akariworks/reserve-contracts/series'
 import type { Reader, BookingWriter } from '@akariworks/reserve/storage'
-import type { prepareSeriesRequest } from '@akariworks/reserve/series-support'
+import type { SeriesRequest } from '@akariworks/reserve/series-support'
 import type { SeriesJournal } from './adapter.js'
 import { previewCatalog } from './catalog.js'
 import { randomUUID } from 'node:crypto'
@@ -34,11 +34,11 @@ export function moveResolver(timeZone: string, shift: Required<SeriesShift>, now
 // Preview excludes every original allocation and stages successful proposals.
 // During commit SQL takes over each moved visit as soon as its save succeeds.
 type MoveArgs = [
-  ctx: ReturnType<typeof prepareSeriesRequest>,
+  ctx: SeriesRequest,
   journal: Pick<SeriesJournal, 'store' | 'busy'>,
   moves: Pick<MoveInput, 'id'>[],
 ]
-type PreviewOptions = Parameters<typeof createMovePreview>[1]
+type PreviewOptions = ReturnType<SeriesRequest['options']>
 
 export function moveOperation(...args: MoveArgs): (input: MoveInput) => Promise<Receipt>
 export function moveOperation(...args: [...MoveArgs, PreviewOptions]):

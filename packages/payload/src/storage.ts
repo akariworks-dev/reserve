@@ -1,13 +1,14 @@
 import type { Payload, PayloadRequest } from 'payload'
 import type { Catalog, Claim, OwnerActivity, CommandRecord, Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
 import { catalogStorage } from './catalog.js'
-import { claimStorage } from './claims.js'
+import { claimStorage, seriesClaims } from './claims.js'
 import { outboxStorage } from './outbox.js'
-import { localRows, identity, equals, type Doc, type Layout, type Request, type TransactionID } from './local.js'
+import { localRows, identity, type Doc, type Layout, type Request } from './local.js'
 import type { Options } from './index.js'
 import type { waitlistJournal } from './waitlist-journal.js'
 import { seriesJournal } from './journal.js'
-import { type Guard, session, transactions } from './request.js'
+import { type Guard, transactions } from './request.js'
+import { captureSession, type Session } from './session.js'
 import { ReservationError } from '@akariworks/reserve'
 
 import { occupancy } from './occupancy.js'
@@ -19,15 +20,15 @@ type SeriesRows = Parameters<typeof seriesJournal>[0]
 type Writer = Transaction & {
   ownerActivity(actor: string, now: number): Promise<OwnerActivity[]>
   waitlist(): Promise<WaitlistRows>
-  series(actor: string, store: Storage): Promise<ReturnType<typeof seriesJournal>>
+  series(actor: string, store: Storage, readOnly: boolean): Promise<ReturnType<typeof seriesJournal>>
 }
 type WaitlistRow = NonNullable<Awaited<ReturnType<WaitlistRows['one']>>>
 type SeriesRow = NonNullable<Awaited<ReturnType<SeriesRows['find']>>>
 
 function context(payload: Payload, scope: string, req: Request, layout: Layout,
-  names: ReturnType<typeof collectionNames>, expected: TransactionID, checked: Guard): Writer {
-  const rows = localRows(payload, scope, req, layout, names, expected, checked)
-  const { read, find, local, one, create, update } = rows
+  names: ReturnType<typeof collectionNames>, session: Session, checked: Guard): Writer {
+  const rows = localRows(payload, scope, req, layout, names, session, checked)
+  const { read, find, one, create, update } = rows
   // The journal can outlive the method that created it. Check the original
   // request again on every call into the Local API.
   function journalRows(collection: string) {
@@ -43,7 +44,7 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     if (payload.db.name === 'sqlite') return
     if (payload.db.name !== 'postgres') throw new ReservationError('lock_unavailable', 503)
     const { sql } = await import('@payloadcms/db-postgres/drizzle')
-    const tx = await session(payload, req, expected)
+    const tx = await session.db()
     if (!('execute' in tx)) throw new ReservationError('transaction_lost', 503)
     const encoded = JSON.stringify([collection, scope, owner, key])
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${encoded}::text, 0))`)
@@ -58,18 +59,15 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
       const collection = names.waitlist
       return {
         ...journalRows(collection),
-        one: checked((key: string) => one<WaitlistRow>(collection, key)),
-        list: checked(async (where, sort, limit) => {
-          const { docs } = await payload.find({ ...local, collection, limit, sort,
-            where: { ...where, scope: equals(scope) } })
-          return docs as WaitlistRow[]
-        }),
+        one: key => one<WaitlistRow>(collection, key),
+        list: (where, sort, limit) => find<WaitlistRow>(collection, where, { sort, limit }),
       }
     },
-    async series(actor, store) {
+    async series(actor, store, readOnly) {
       return seriesJournal({
         ...journalRows(names.series), store, actor,
-        find: checked(async filters => (await find<SeriesRow>(names.series, filters))[0]),
+        viewClaim: readOnly ? seriesClaims(rows, id => store.claim(id)) : undefined,
+        find: async filters => (await find<SeriesRow>(names.series, filters))[0],
         lockSeries: checked(key => advisoryLock(names.claims, 'series', key)),
         busy: checked(busy),
         resources: checked(async ids => {
@@ -99,21 +97,22 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
 export function routeStorage(req: PayloadRequest) {
   const { payload, transactionID } = req
   const joined = transactionID != null
+  const original = joined ? captureSession(payload, req, transactionID) : undefined
   return {
     joined,
     storage: (options: Options & { scope: string }) =>
-      createPayloadStorage(payload, { ...options, req: joined ? req : undefined }, transactionID),
+      createPayloadStorage(payload, { ...options, req: joined ? req : undefined }, original),
   }
 }
 
 export function createPayloadStorage(payload: Payload, {
   scope, layout = 'embedded', serialize = false, onTransaction, req: host, collectionPrefix,
-}: Options & { scope: string; req?: PayloadRequest }, originalID?: TransactionID) {
+}: Options & { scope: string; req?: PayloadRequest }, original?: Session) {
   const names = collectionNames(collectionPrefix)
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
-  const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, expected, checked) => {
-    const api = context(payload, scope, req, layout, names, expected, checked)
+  const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, session, checked) => {
+    const api = context(payload, scope, req, layout, names, session, checked)
     // Every method on this object returns a promise. The guard preserves
     // each signature, but Object.entries erases the key-to-method mapping.
     const writer = req === undefined ? api
@@ -125,13 +124,13 @@ export function createPayloadStorage(payload: Payload, {
       return ownerActivity(actor, now)
     }
     return writer
-  }, originalID, onTransaction)
+  }, original, onTransaction)
   const { services, resources, busy, claim, ownerClaims, ownerActivity } = reader
   const admin = createAdmin({ ...reader, transaction })
   return {
     joined: host !== undefined, services, resources, busy, claim, ownerClaims, ownerActivity, transaction,
     seriesTransaction<T>(actor: string, readOnly: boolean, work: (journal: ReturnType<typeof seriesJournal>) => Promise<T>) {
-      return transaction(async (tx, join) => work(await tx.series(actor, join())), readOnly)
+      return transaction(async (tx, join) => work(await tx.series(actor, join(), readOnly)), readOnly)
     },
     setSchedules: (resourceId: string, schedules: Schedule[], revision: number) => admin.schedules.replace({ resourceId, schedules, revision }),
     syncCatalog: admin.catalog.apply,
