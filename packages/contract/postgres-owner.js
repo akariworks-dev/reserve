@@ -18,14 +18,19 @@ export async function verifyOwnerQuotas(t, pool) {
     const api = reserve.forRequest({ scope, principal: 'owner' })
     const { id } = await api.bookings.create({ key: 'quota', plan: visits([stage]) })
     const claim = await store.claim(id)
-    assert.deepEqual(await store.ownerActivity('owner', clock()), [{
+    const projected = [{
       id, status: claim.status, expiresAt: claim.expiresAt,
       lines: claim.lines.map(({ endTime }) => ({ endTime })),
-    }])
+    }]
     assert.deepEqual(await store.ownerActivity('other', clock()), [])
     assert.deepEqual(await storage(randomUUID()).ownerActivity('owner', clock()), [])
-    const decorated = { ...store, ownerClaims: async () => [] }
-    assert.deepEqual(await decorated.ownerActivity('owner', clock()), [])
+    const check = async reader => {
+      assert.deepEqual(await reader.ownerActivity('owner', clock()), projected)
+      const decorated = { ...reader, ownerClaims: async () => [] }
+      assert.deepEqual(await decorated.ownerActivity('owner', clock()), [])
+    }
+    await check(store)
+    await store.transaction(check)
   })
   await t.test('owner history uses the latest allocation and the exclusive expiry boundary', async () => {
     const store = storage(randomUUID())

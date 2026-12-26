@@ -41,8 +41,6 @@ export function reader(query: Query): SeriesReader & Reader {
     services: ids => catalog('services', ids),
     ownerClaims,
     async ownerActivity(actor, now) {
-      // A decorator may overlay extra visits or further restrict the owner.
-      if (this?.ownerClaims && this.ownerClaims !== ownerClaims) return this.ownerClaims(actor, now)
       const { rows } = await query<ClaimState & { id: string; ends: string[] }>(`
         SELECT c.body->>'id' AS id,
                c.body->>'status' AS status,

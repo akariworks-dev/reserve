@@ -5,6 +5,7 @@ import { ReservationError } from '@akariworks/reserve/storage'
 export type Query = ReturnType<typeof scoped>
 export type Body<T> = { body: T }
 export type Pending = Set<Promise<unknown>>
+export type Fail = (cause: unknown) => void
 
 export function scoped(db: Pick<PostgresScope, 'query'>, scope: string) {
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0'))
@@ -14,7 +15,7 @@ export function scoped(db: Pick<PostgresScope, 'query'>, scope: string) {
   }
 }
 
-export function track<R>(operation: Promise<R>, pending: Pending, host?: Pending, fail?: (cause: unknown) => void) {
+function track<R>(operation: Promise<R>, pending: Pending, fail: Fail, host?: Pending) {
   pending.add(operation)
   host?.add(operation)
   const done = () => {
@@ -22,20 +23,23 @@ export function track<R>(operation: Promise<R>, pending: Pending, host?: Pending
     host?.delete(operation)
   }
   operation.then(done, cause => {
-    fail?.(cause)
+    fail(cause)
     done()
   })
   return operation
 }
 
-export function guarded(query: Query, active: () => boolean, pending: Pending, host?: Pending) {
-  function check() {
-    if (!active()) throw new ReservationError('transaction_lost', 503)
-  }
-  const watch = <R>(operation: Promise<R>) => track(operation, pending, host)
-  const checked: Query = <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
-    check()
-    return watch(query<Row>(sql, ...args))
-  }
-  return { query: checked, check, watch }
+// Track the complete operation, including validation before SQL and conflicts
+// detected from a successful statement with no affected rows.
+export function guard(active: () => boolean, pending: Pending, fail: Fail, host?: Pending) {
+  return <Args extends unknown[], R>(method: (...args: Args) => Promise<R>): (...args: Args) => Promise<R> =>
+    function (this: unknown, ...args: Args): Promise<R> {
+      if (!active()) return Promise.reject(new ReservationError('transaction_lost', 503))
+      try {
+        return track(method.apply(this, args), pending, fail, host)
+      } catch (cause) {
+        fail(cause)
+        return Promise.reject(cause)
+      }
+    }
 }

@@ -1,6 +1,6 @@
 import { ReservationError } from '@akariworks/reserve/storage'
 import type { DeadLetter, DeliveryJob, DeliveryState, ReservationEvent, Transaction } from '@akariworks/reserve/storage'
-import type { Query, Body, guarded } from './session.js'
+import type { Query, Body, guard } from './session.js'
 
 type Outbox = Pick<Transaction,
   'queueHead' | 'dueDeliveries' | 'deadLetters' | 'outboxStats' | 'event' | 'delivery' | 'setDelivery'
@@ -84,7 +84,7 @@ export async function lockedQueueHeads(query: Query, pending: readonly QueueRef[
   return rows.map(({ head }) => head ?? undefined)
 }
 
-export function outboxCapabilities(tx: Transaction, { query, watch }: ReturnType<typeof guarded>) {
+export function outboxCapabilities(tx: Transaction, query: Query, checked: ReturnType<typeof guard>) {
   // Only the original writer opts in. A spread wrapper may override setDelivery
   // and must retain the per-row path.
   const appendDeliveries: NonNullable<Transaction['appendDeliveries']> = async (claimId, queues, build) => {
@@ -110,8 +110,7 @@ export function outboxCapabilities(tx: Transaction, { query, watch }: ReturnType
     return { state: row.state ?? undefined, event: row.event ?? undefined }
   }
   return {
-    // Cover the gaps between the lock, head read and insert as well as each query.
-    appendDeliveries: { value: (...args: Parameters<typeof appendDeliveries>) => watch(appendDeliveries(...args)) },
-    deliveryWithEvent: { value: deliveryWithEvent },
+    appendDeliveries: { value: checked(appendDeliveries) },
+    deliveryWithEvent: { value: checked(deliveryWithEvent) },
   }
 }

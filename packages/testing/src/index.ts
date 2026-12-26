@@ -2,7 +2,7 @@ import type {
   Catalog, Claim, CommandRecord, DeliveryJob, DeliveryState, Reader,
   ReservationEvent, Storage, Transaction,
 } from '@akariworks/reserve/storage'
-import { assertClaimState, indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
+import { bindStorageMethods, assertClaimState, indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
 
 // A serialized, copy-on-write store. Instances are isolated per scope.
 export function memoryStorage(seed: Catalog & {
@@ -61,7 +61,8 @@ export function memoryStorage(seed: Catalog & {
           return (changes ??= copy(catalog))[kind]
         }
         let active = true
-        let pendingEnqueues = 0
+        let pending = 0
+        let failure: { cause: unknown } | undefined
         function checkActive() {
           if (!active) throw new ReservationError('transaction_lost', 503)
         }
@@ -131,12 +132,7 @@ export function memoryStorage(seed: Catalog & {
             append(draft.commands, JSON.stringify([actor, key]), row)
           },
           async enqueue(event) {
-            pendingEnqueues++
-            try {
-              await beforeEnqueue?.(event)
-            } finally {
-              pendingEnqueues--
-            }
+            await beforeEnqueue?.(event)
             checkActive()
             if (draft.events === state.events) draft.events = new Map(state.events)
             append(draft.events, event.eventId, event)
@@ -160,20 +156,22 @@ export function memoryStorage(seed: Catalog & {
             return row.scheduleRevision
           },
         } satisfies Transaction
-        // Guard the methods themselves so destructuring cannot bypass expiry.
-        function checked(method: (...args: never[]) => unknown) {
-          return async (...args: never[]) => {
-            checkActive()
-            return method(...args)
+        const writer = bindStorageMethods(tx, method => async (...args) => {
+          checkActive()
+          pending++
+          try {
+            return await method(...args)
+          } catch (cause) {
+            failure ??= { cause }
+            throw cause
+          } finally {
+            pending--
           }
-        }
-        for (const [name, method] of Object.entries(tx)) {
-          Object.defineProperty(tx, name, { value: checked(method) })
-        }
+        })
         try {
-          const result = await work(tx)
-          // A suspended hook must not leave a receipt without its event.
-          if (pendingEnqueues) throw new ReservationError('transaction_lost', 503)
+          const result = await work(writer)
+          if (failure) throw failure.cause
+          if (pending) throw new ReservationError('transaction_lost', 503)
           state = draft
           if (changes) catalog = changes
           return result

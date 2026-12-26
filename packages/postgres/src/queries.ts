@@ -1,20 +1,28 @@
 import type { CommandRecord, Transaction } from '@akariworks/reserve/storage'
-import { indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
+import { bindStorageMethods, indexesCapacity, ReservationError } from '@akariworks/reserve/storage'
 import { catalogLocks } from './locking.js'
 import { outbox, outboxCapabilities } from './outbox.js'
 import { reader } from './reader.js'
-import { guarded, type Pending, type Query, type Body } from './session.js'
+import { guard, type Fail, type Pending, type Query, type Body } from './session.js'
 
-export function joinedReader(query: Query, active: () => boolean, pending: Pending) {
-  return reader(guarded(query, active, pending).query)
-}
-
-export function openWriter(query: Query, active: () => boolean, host?: Pending, singleCreate = false) {
+export function openWriter(raw: Query, active: () => boolean, host: Pending, fail: Fail, singleCreate: boolean) {
   let closed = false
   const pending: Pending = new Set()
+  const usable = () => !closed && active()
+  let failure: { cause: unknown } | undefined
+  const checked = guard(usable, pending, cause => {
+    failure ??= { cause }
+    fail(cause)
+  }, host)
+  // A multi-statement operation can resume after the host has returned.
+  const query: Query = (sql, ...args) => {
+    if (!usable()) throw new ReservationError('transaction_lost', 503)
+    return raw(sql, ...args)
+  }
   return {
-    tx: writer(guarded(query, () => !closed && active(), pending, host), singleCreate),
+    tx: writer(query, checked, singleCreate),
     check() {
+      if (failure) throw failure.cause
       if (pending.size) throw new ReservationError('transaction_lost', 503)
     },
     close() {
@@ -24,10 +32,9 @@ export function openWriter(query: Query, active: () => boolean, host?: Pending, 
   }
 }
 
-function writer(session: ReturnType<typeof guarded>, singleCreate: boolean): Transaction {
-  const { query, check } = session
-  const { lockCatalog, lockCreation } = catalogLocks(query, check, singleCreate)
-  const tx: Transaction = {
+function writer(query: Query, checked: ReturnType<typeof guard>, singleCreate: boolean): Transaction {
+  const { lockCatalog, lockCreation } = catalogLocks(query, singleCreate)
+  const tx = bindStorageMethods<Transaction>({
     ...reader(query),
     ...outbox(query),
     lock: lockCatalog,
@@ -94,7 +101,7 @@ function writer(session: ReturnType<typeof guarded>, singleCreate: boolean): Tra
       await query('INSERT INTO reserve_core.events VALUES ($1,$2,$3,$4,$5)',
         event.eventId, event.id, event.revision, event)
     },
-  }
+  }, checked)
   const { record, enqueue } = tx
   const recordAndEnqueue: NonNullable<Transaction['recordAndEnqueue']> = async function (
     this: Transaction | undefined, key, row, event,
@@ -115,8 +122,8 @@ function writer(session: ReturnType<typeof guarded>, singleCreate: boolean): Tra
 
   // A spread decorator must opt in explicitly to operations that bypass its methods.
   return Object.defineProperties(tx, {
-    ...(singleCreate ? { lockCreation: { value: lockCreation } } : {}),
-    recordAndEnqueue: { value: recordAndEnqueue },
-    ...outboxCapabilities(tx, session),
+    ...(singleCreate ? { lockCreation: { value: checked(lockCreation) } } : {}),
+    recordAndEnqueue: { value: checked(recordAndEnqueue) },
+    ...outboxCapabilities(tx, query, checked),
   })
 }

@@ -222,6 +222,21 @@ test('caught scoped SQL failure wins over subsequent errors and aborts storage a
   assert.deepEqual(commands.slice(1), ['SELECT bad', 'ROLLBACK'])
 })
 
+test('a caught writer conflict closes the checkout before the host can issue more SQL', async t => {
+  const { pool, commands } = fixture(t)
+  const outcome = await withPostgresScope(pool, async ({ storage, query }) => {
+    const conflict = { code: 'stale_schedule' }
+    await assert.rejects(storage('a').transaction(async tx => {
+      await assert.rejects(tx.replaceSchedules('absent', [], 0), conflict)
+    }), conflict)
+    await assert.rejects(query('SELECT late'), { code: 'transaction_lost' })
+  })
+  assert.equal(outcome.status, 'rolled_back')
+  assert.ok(outcome.cause instanceof Error && 'code' in outcome.cause && outcome.cause.code === 'stale_schedule')
+  assert.equal(commands.includes('SELECT late'), false)
+  assert.equal(commands.at(-1), 'ROLLBACK')
+})
+
 test('failed acquisition and BEGIN never enter the callback', async t => {
   const cause = Error('cannot start')
   const offline = new Pool()

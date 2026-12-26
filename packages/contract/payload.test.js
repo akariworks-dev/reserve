@@ -21,6 +21,10 @@ import { loopback } from './loopback.ts'
 import { testCommandLock } from './command-lock.js'
 import { testIntentStorage } from './intent-payload.ts'
 
+test('Payload rejects a scope with NUL before accessing the database', () => {
+  assert.throws(() => createPayloadStorage({}, { scope: 'a\0b' }), TypeError)
+})
+
 test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
   const collectionPrefix = 'calendar-v2'
   assert.throws(() => reservationCollections({ collectionPrefix: '../bad' }), TypeError)

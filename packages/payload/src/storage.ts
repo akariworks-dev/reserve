@@ -1,4 +1,5 @@
 import type { Payload, PayloadRequest } from 'payload'
+import { bindStorageMethods } from '@akariworks/reserve/storage'
 import type { Catalog, Claim, OwnerActivity, CommandRecord, Schedule, Storage, Transaction } from '@akariworks/reserve/storage'
 import { catalogStorage } from './catalog.js'
 import { claimStorage, seriesClaims } from './claims.js'
@@ -109,21 +110,11 @@ export function createPayloadStorage(payload: Payload, {
   scope, layout = 'embedded', serialize = false, onTransaction, req: host, collectionPrefix,
 }: Options & { scope: string; req?: PayloadRequest }, original?: Session) {
   const names = collectionNames(collectionPrefix)
-  if (typeof scope !== 'string' || !scope.length || scope.length > 128 ||
+  if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0') ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
   const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, session, checked) => {
     const api = context(payload, scope, req, layout, names, session, checked)
-    // Every method on this object returns a promise. The guard preserves
-    // each signature, but Object.entries erases the key-to-method mapping.
-    const writer = req === undefined ? api
-      : Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, checked(fn)])) as unknown as Writer
-    const { ownerClaims, ownerActivity } = writer
-    // A decorator overriding ownerClaims must also control the quota read.
-    writer.ownerActivity = function (actor, now) {
-      if (this?.ownerClaims && this.ownerClaims !== ownerClaims) return this.ownerClaims(actor, now)
-      return ownerActivity(actor, now)
-    }
-    return writer
+    return bindStorageMethods(api, req ? checked : undefined)
   }, original, onTransaction)
   const { services, resources, busy, claim, ownerClaims, ownerActivity } = reader
   const admin = createAdmin({ ...reader, transaction })
