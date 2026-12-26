@@ -1,0 +1,12 @@
+{"name":"pg","job":"day","calls":3,"count":{"SELECT":3}}
+{"name":"pg","job":"independent","calls":9,"count":{"BEGIN":1,"SELECT":4,"WITH":3,"COMMIT":1}}
+{"name":"pg","job":"rich","calls":14,"count":{"BEGIN":1,"SELECT":8,"WITH":3,"INSERT":1,"COMMIT":1}}
+{"name":"pg","job":"replay","calls":4,"count":{"BEGIN":1,"SELECT":2,"COMMIT":1}}
+{"name":"mysql","job":"day","calls":3,"count":{"SELECT":3}}
+{"name":"mysql","job":"independent","calls":12,"count":{"START":1,"INSERT":5,"SELECT":5,"COMMIT":1}}
+{"name":"mysql","job":"rich","calls":21,"count":{"START":1,"INSERT":10,"SELECT":9,"COMMIT":1}}
+{"name":"mysql","job":"replay","calls":4,"count":{"START":1,"INSERT":1,"SELECT":1,"COMMIT":1}}
+{"name":"payload","job":"day","calls":3,"count":{"SELECT":3}}
+{"name":"payload","job":"independent","calls":25,"count":{"BEGIN":1,"SHOW":1,"SELECT":14,"INSERT":8,"COMMIT":1}}
+{"name":"payload","job":"rich","calls":47,"count":{"BEGIN":1,"SHOW":1,"SELECT":30,"INSERT":14,"COMMIT":1}}
+{"name":"payload","job":"replay","calls":5,"count":{"BEGIN":1,"SHOW":1,"SELECT":2,"COMMIT":1}}

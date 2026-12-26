@@ -1,0 +1,79 @@
+{
+  node: 'v26.13.1',
+  pg: {
+    version: 'PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit',
+    sync: 'on',
+    fsync: 'on'
+  },
+  mysql: { version: '8.4.13', flush_log: 1, sync_binlog: 1, binlog: 1 }
+}
+✔ pg atomic booking with a minimal writer (224.750213ms)
+✔ pg claim state and occupancy (21.267883ms)
+✔ pg transaction lifetime (10.639007ms)
+✔ pg journal conflicts (14.5869ms)
+✔ pg catalog conflicts (21.220197ms)
+✔ pg storage contract (450.793199ms)
+✔ pg series occupancy (reader only) (40.881037ms)
+✔ pg outbox recovery (199.137848ms)
+✔ pg contention and replay (193.612621ms)
+✔ prepared atomic booking with a minimal writer (133.973094ms)
+✔ prepared claim state and occupancy (21.969391ms)
+✔ prepared transaction lifetime (10.403342ms)
+✔ prepared journal conflicts (12.146416ms)
+✔ prepared catalog conflicts (17.985352ms)
+✔ prepared storage contract (301.051399ms)
+✔ prepared series occupancy (reader only) (36.676405ms)
+✔ prepared outbox recovery (111.617412ms)
+✔ prepared contention and replay (194.40644ms)
+✔ days atomic booking with a minimal writer (100.991798ms)
+✔ days claim state and occupancy (16.508571ms)
+✔ days transaction lifetime (6.17556ms)
+✔ days journal conflicts (15.251297ms)
+✔ days catalog conflicts (19.346148ms)
+✔ days storage contract (270.092616ms)
+✔ days series occupancy (reader only) (31.584378ms)
+✔ days outbox recovery (145.702998ms)
+✔ days contention and replay (124.673898ms)
+✔ combined atomic booking with a minimal writer (90.076578ms)
+✔ combined claim state and occupancy (33.758402ms)
+✔ combined transaction lifetime (7.793775ms)
+✔ combined journal conflicts (12.648003ms)
+✔ combined catalog conflicts (17.040646ms)
+✔ combined storage contract (313.109256ms)
+✔ combined series occupancy (reader only) (38.200965ms)
+✔ combined outbox recovery (105.693247ms)
+✔ combined contention and replay (94.304509ms)
+✔ mysql atomic booking with a minimal writer (151.298488ms)
+✔ mysql claim state and occupancy (27.374878ms)
+✔ mysql transaction lifetime (11.690442ms)
+✔ mysql journal conflicts (17.188238ms)
+✔ mysql catalog conflicts (25.519951ms)
+✔ mysql storage contract (467.551873ms)
+✔ mysql series occupancy (reader only) (51.032881ms)
+✔ mysql outbox recovery (212.555118ms)
+✔ mysql contention and replay (171.446884ms)
+✔ mysqlDays atomic booking with a minimal writer (119.613175ms)
+✔ mysqlDays claim state and occupancy (21.581353ms)
+✔ mysqlDays transaction lifetime (14.494083ms)
+✔ mysqlDays journal conflicts (12.901407ms)
+✔ mysqlDays catalog conflicts (24.919771ms)
+✔ mysqlDays storage contract (379.675968ms)
+✔ mysqlDays series occupancy (reader only) (43.838032ms)
+✔ mysqlDays outbox recovery (197.66024ms)
+✔ mysqlDays contention and replay (145.241596ms)
+✔ mysql discard unfinished work, rollback even when SQL failure caught (7.091752ms)
+✔ InnoDB visibility after catalog lock: REPEATABLE READ (16.257681ms)
+✔ InnoDB visibility after catalog lock: READ COMMITTED (11.191955ms)
+✔ mysql cross-midnight, day keys true/true, cleanup 15 (23.439496ms)
+✔ mysql cross-midnight, day keys true/true, cleanup 45 (26.121747ms)
+✔ mysql cross-midnight, day keys true/false, cleanup 45 (23.235066ms)
+✔ mysql cross-midnight, day keys false/true, cleanup 45 (26.921244ms)
+✔ bounded PostgreSQL scan covers long allocations, duplicates, expiry and exclusions (12.426045ms)
+ℹ tests 62
+ℹ suites 0
+ℹ pass 62
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5737.722966

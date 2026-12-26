@@ -1,0 +1,10 @@
+{"node":"v26.13.1","pg":{"version":"PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","sync":"on","fsync":"on"},"mysql":{"version":"8.4.13","flush_log":1,"sync_binlog":1,"binlog":1}}
+{"mode":"prepared","round":1,"count":40,"clients":8,"deliveries":400,"p50":250.2,"p95":437,"lifecyclesPerSecond":27.94,"deliveriesPerSecond":250.73}
+{"mode":"mysql","round":1,"count":40,"clients":8,"deliveries":400,"p50":414.02,"p95":606.94,"lifecyclesPerSecond":17.06,"deliveriesPerSecond":191.94}
+{"mode":"pg","round":1,"count":40,"clients":8,"deliveries":400,"p50":210.97,"p95":336.21,"lifecyclesPerSecond":34.28,"deliveriesPerSecond":318.53}
+{"mode":"mysql","round":2,"count":40,"clients":8,"deliveries":400,"p50":321.48,"p95":466.64,"lifecyclesPerSecond":22.71,"deliveriesPerSecond":207.04}
+{"mode":"pg","round":2,"count":40,"clients":8,"deliveries":400,"p50":227.72,"p95":273.45,"lifecyclesPerSecond":33.84,"deliveriesPerSecond":351.02}
+{"mode":"prepared","round":2,"count":40,"clients":8,"deliveries":400,"p50":160.51,"p95":223.6,"lifecyclesPerSecond":47.27,"deliveriesPerSecond":359.42}
+{"mode":"pg","round":3,"count":40,"clients":8,"deliveries":400,"p50":266.48,"p95":371.59,"lifecyclesPerSecond":27.66,"deliveriesPerSecond":268}
+{"mode":"prepared","round":3,"count":40,"clients":8,"deliveries":400,"p50":171.3,"p95":207.74,"lifecyclesPerSecond":43.91,"deliveriesPerSecond":427.47}
+{"mode":"mysql","round":3,"count":40,"clients":8,"deliveries":400,"p50":336.32,"p95":357.17,"lifecyclesPerSecond":24.06,"deliveriesPerSecond":251.99}

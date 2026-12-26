@@ -1,0 +1,41 @@
+test
+ℹ 40 configuration and SDK examples across 13 guides
+ℹ tests 468
+ℹ suites 0
+ℹ pass 463
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ todo 0
+ℹ duration_ms 16229.059172
+pg-test
+ℹ 100-visit SQL calls {"create":410,"reschedule":513,"cancel":412}
+ℹ {"total":126.86130699999998,"stages":{"checkout":31.17874500000002,"begin":0.6317740000000072,"advisory":30.005112999999994,"otherSql":31.279877999999997,"writeSql":2.1637429999999824,"commit":31.30428500000002},"ages":{"advisory":28.545}}
+ℹ tests 150
+ℹ suites 0
+ℹ pass 150
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15273.100588
+payload-pg
+ℹ tests 71
+ℹ suites 0
+ℹ pass 71
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29487.382043
+trial
+ℹ 100-visit SQL calls {"create":410,"reschedule":513,"cancel":412}
+ℹ {"total":133.348118,"stages":{"checkout":31.704999999999984,"begin":1.220549999999946,"advisory":33.41946399999995,"otherSql":32.33512200000001,"writeSql":1.159622000000013,"commit":32.417321000000015},"ages":{"advisory":31.043999999999997}}
+ℹ tests 150
+ℹ suites 0
+ℹ pass 150
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15907.328446
