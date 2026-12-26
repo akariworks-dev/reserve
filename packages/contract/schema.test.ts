@@ -11,10 +11,14 @@ import {
   normalizePlan,
   type BookingPlan,
   type Change,
+  type Check as AvailabilityCheck,
   type Convert,
   type Create,
   type DefinitionRef,
   type Evaluate,
+  type FindPlans,
+  type PlanRequirement,
+  type Search,
   type MoveInput,
 } from '@akariworks/reserve-contracts'
 import type { SeriesApi } from '@akariworks/reserve-contracts/series'
@@ -45,6 +49,10 @@ type BatchInput<K extends 'cancel' | 'reschedule'> = Omit<
 type CommandMatches = Check<
   | Same<typeof commands.bookingPlan.Type, BookingPlan>
   | Same<typeof commands.evaluate.Type, Evaluate>
+  | Same<typeof commands.check.Type, AvailabilityCheck>
+  | Same<typeof commands.search.Type, Search>
+  | Same<typeof commands.findPlans.Type, FindPlans>
+  | Same<NonNullable<typeof commands.findPlans.Type.steps>[number], PlanRequirement>
   | Same<
       typeof commands.create.Type,
       Create &
@@ -81,7 +89,12 @@ test('command documents accept wire examples and reject extra fields and invalid
   const plan = { steps: [step] }
   const ref = { id: 'a', revision: 1 }
   const change = { ...ref, key: 'k' }
+  const range = { from: '2032-01-05', to: '2032-01-06' }
+  const visit = { serviceId: 'v', resources: { anyOf: ['r'] } }
   const cases = {
+    check: [{ serviceId: 'v', startTime, resourceIds: ['r'] }, { resourceIds: [] }],
+    search: [{ range, ...visit }, { alternatives: [{ id: 'a', resources: ['r'] }] }],
+    findPlans: [{ range, steps: [{ ...visit, id: 's' }] }, { limit: 101 }],
     bookingPlan: [plan, { steps: [{ ...step, resourceIds: ['r', 'r'] }] }],
     create: [{ key: 'k', plan }, { autoAssign: 's' }],
     evaluate: [{ plan }, { excludeReservationId: '' }],
@@ -111,6 +124,29 @@ test('command documents accept wire examples and reject extra fields and invalid
     assert.equal(validate(input), true, name)
     assert.equal(validate({ ...input, ...patch }), false, name)
     assert.equal(validate({ ...input, owner: 'other' }), false, name)
+  }
+})
+
+test('availability schemas check real date ranges, alternatives and dependencies', () => {
+  const range = { from: '2032-01-01', to: '2032-03-31' }
+  const search = is(commands.search)
+  const find = is(commands.findPlans)
+  const group = { id: 'a', resources: ['r'] }
+  const visit = { id: 's', serviceId: 'v', resources: { anyOf: ['r'] } }
+  assert.ok(search({ range, serviceId: 'v', alternatives: [group] }))
+  assert.ok(!search({ range, serviceId: 'v', alternatives: [group, group] }))
+  assert.ok(find({ range })) // An offering can supply the steps.
+  for (const to of ['2032-01-01', '2032-02-31', '2032-04-01']) {
+    assert.ok(!find({ range: { ...range, to }, steps: [visit] }))
+  }
+  const next = { ...visit, id: 't', after: 's' }
+  assert.ok(find({ range, steps: [visit, next] }))
+  for (const steps of [
+    [next, visit],
+    [visit, visit],
+    [visit, { ...next, minGapMinutes: 2, maxGapMinutes: 1 }],
+  ]) {
+    assert.ok(!find({ range, steps }))
   }
 })
 

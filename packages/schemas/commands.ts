@@ -1,7 +1,9 @@
 import * as S from 'effect/Schema'
 import { seriesIdPattern, timePattern, validIndex } from '../recurrence/src/inputs.ts'
 import { validWindow } from '../waitlist/src/inputs.ts'
-import { id, instant, integer } from './values.ts'
+import { id, instant, integer, resourceIds } from './values.ts'
+
+export { check, findPlans, search } from './availability.ts'
 
 const revision = integer(1)
 const ref = { id, revision }
@@ -11,7 +13,7 @@ export const entryChange = S.Struct({ entryId: id, revision, key: id })
 const step = S.Struct({
   id,
   serviceId: id,
-  resourceIds: S.mutable(S.Array(id)).check(S.isBetweenLength(1, 16), S.isUnique()),
+  resourceIds: resourceIds(16),
   startTime: instant,
   endTime: S.optionalKey(instant),
   guestCount: S.optionalKey(integer(1)),
@@ -82,7 +84,7 @@ export const startWindow = S.Struct({
   from: instant,
   to: instant,
   serviceId: id,
-  resourceIds: S.mutable(S.Array(id)).check(S.isBetweenLength(1, 100), S.isUnique()),
+  resourceIds: resourceIds(100),
   guestCount: S.optionalKey(integer(1)),
   durationMinutes: S.optionalKey(integer(1)),
 }).check(S.makeFilter(({ from, to }) => validWindow(from, to)))

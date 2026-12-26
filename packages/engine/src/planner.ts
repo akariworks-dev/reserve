@@ -1,14 +1,14 @@
 import type { FindPlans, PlanOffer } from '@akariworks/reserve-contracts'
-import { fields, instant, requireThat } from '@akariworks/reserve-contracts'
+import { fields, requireThat } from '@akariworks/reserve-contracts'
 import { forPlan } from './definitions.js'
 import type { OperationDetails } from './observability.js'
 import { joinPlans } from './planJoin.js'
 import { planningOffsets } from './planningWindows.js'
 import { plannerWork } from './queryWork.js'
 import {
-  eligibleSelection, exclusion, rangeCutoff, rangeResources, rangeService, rangeSnapshot, validateRange,
+  eligibleSelection, exclusion, rangeCutoff, rangeResources, rangeService, rangeSnapshot,
 } from './ranges.js'
-import { maxPlannerResources, minutes, requirements } from './requirements.js'
+import { maxPlannerResources, maximumSpan, notBeforeMs, requirements, validateRange } from './requirements.js'
 import { required, unique } from './rules.js'
 import type { Options, Reader } from './types.js'
 
@@ -23,11 +23,10 @@ export async function findPlans(
   const { limit = 10, constraints = {}, projection = 'plans' } = input
   requireThat(projection === 'plans' || projection === 'starts', 'invalid_projection')
   fields(constraints, ['maxTotalDurationMinutes'])
-  const maximum = constraints.maxTotalDurationMinutes
-  const requestedSpan = maximum === undefined ? Infinity : minutes(maximum, 1)
+  const requestedSpan = maximumSpan(constraints.maxTotalDurationMinutes)
   requireThat(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_limit')
 
-  const notBefore = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
+  const notBefore = notBeforeMs(input.notBefore)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   options = forPlan(options, exclude)
   const { definition } = options

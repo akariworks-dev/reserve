@@ -11,7 +11,7 @@ import type { Options } from './types.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
 import { calendar } from './domain/configurationRules.js'
-import { matchesSteps, minutes, requirements, startBounds } from './requirements.js'
+import { matchesSteps, maximumSpan, requirements, startBounds } from './requirements.js'
 
 const calendarFields = Object.keys(calendar)
 
@@ -62,8 +62,7 @@ function compile(input: BookingDefinition) {
     ...spec,
     assignment: steps[i].assignment,
   }))
-  const span =
-    maxTotalDurationMinutes === undefined ? Infinity : minutes(maxTotalDurationMinutes, 1)
+  const span = maximumSpan(maxTotalDurationMinutes)
   requireThat(Array.isArray(requiredCalendars), 'invalid_calendar_requirement')
   const codes = new Set<string>()
   for (const item of requiredCalendars) {

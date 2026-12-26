@@ -10,6 +10,9 @@ export const id = S.String.check(
   S.makeFilter((value) => value.length <= 128),
 )
 
+export const resourceIds = (max: number) =>
+  S.mutable(S.Array(id)).check(S.isBetweenLength(1, max), S.isUnique())
+
 export const instant = S.String.check(
   S.isPattern(instantPattern),
   S.makeFilter((value) => canonicalInstant(value) !== null),
