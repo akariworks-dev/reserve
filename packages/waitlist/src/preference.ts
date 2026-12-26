@@ -2,7 +2,7 @@ import type { Engine as BookingEngine } from '@akariworks/reserve-contracts'
 import type { Preference, StartWindow, Waiting } from '@akariworks/reserve-contracts/waitlist'
 import { createHash } from 'node:crypto'
 import { fields, id, instant, normalizePlan, requireThat } from '@akariworks/reserve-contracts'
-import { maxAdditionalRanges, validWindow } from './inputs.js'
+import { maxAdditionalRanges, validWindow, windowResources } from './inputs.js'
 
 type Range = Pick<StartWindow, 'from' | 'to'>
 
@@ -37,15 +37,13 @@ export function preference(input: Preference) {
   fields(input, ['key', 'plan', 'window'])
   requireThat((input.plan === undefined) !== (input.window === undefined))
   if (input.plan !== undefined) return { plan: normalizePlan(input.plan) }
-  fields(input.window, ['from', 'to', 'additionalRanges', 'serviceId', 'resourceIds', 'guestCount', 'durationMinutes'])
-  const { serviceId, resourceIds, guestCount = 1, durationMinutes } = input.window
+  fields(input.window, ['from', 'to', 'additionalRanges', 'serviceId', 'resourceIds', 'resourceSets', 'guestCount', 'durationMinutes'])
+  const { serviceId, guestCount = 1, durationMinutes } = input.window
   const [{ from, to }, ...additionalRanges] = normalizeRanges(input.window)
-  requireThat(Array.isArray(resourceIds) && resourceIds.length > 0 && resourceIds.length <= 100)
-  const ids = Array.from(resourceIds, id).sort()
-  requireThat(new Set(ids).size === ids.length, 'duplicate_resource')
+  const resources = windowResources(input.window)
   requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
   requireThat(durationMinutes === undefined || (Number.isSafeInteger(durationMinutes) && durationMinutes > 0))
-  return { window: { from, to, serviceId: id(serviceId), resourceIds: ids, guestCount,
+  return { window: { from, to, serviceId: id(serviceId), ...resources, guestCount,
     ...(durationMinutes === undefined ? {} : { durationMinutes }),
     ...(additionalRanges.length ? { additionalRanges } : {}) } }
 }
@@ -65,7 +63,10 @@ export async function selectPlan(state: Waiting, api: BookingEngine, timezone: s
   // A page is only a list of candidates. Validate the actual locked entry.
   const choice = preference(choiceOf(state))
   if (choice.plan) return choice.plan
-  const { serviceId, resourceIds, guestCount, durationMinutes, additionalRanges } = choice.window
+  const { serviceId, resourceIds, resourceSets, guestCount, durationMinutes, additionalRanges } = choice.window
+  const selection = resourceSets
+    ? { alternatives: resourceSets.map((resources, index) => ({ id: String(index), resources })) }
+    : { resources: { anyOf: resourceIds } }
   const localDate = (ms: number) =>
     Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timezone).toPlainDate()
   for (const { from, to } of [choice.window, ...(additionalRanges ?? [])]) {
@@ -75,7 +76,7 @@ export async function selectPlan(state: Waiting, api: BookingEngine, timezone: s
     // outside this half-open range and cannot be offered.
     const end = localDate(Date.parse(to) - 1).add({ days: 1 }).toString()
     const [offer] = await api.availability.search({
-      serviceId, resources: { anyOf: resourceIds }, guestCount, durationMinutes,
+      serviceId, ...selection, guestCount, durationMinutes,
       range: { from: localDate(start).toString(), to: end },
       notBefore: new Date(start).toISOString(), projection: 'first',
     })

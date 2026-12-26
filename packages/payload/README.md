@@ -38,7 +38,7 @@ Quota checks also include older claims with a missing `ownerRef`. Reserve
 checks their stored actor before counting them. No backfill is required for
 correctness. On large legacy datasets, measure quota reads before rollout.
 
-### Local capacity blocks (2.0 source, after RC.4)
+### Local capacity blocks (2.0 RC.5)
 
 Use the optional server setting `readLocalOccupancy` for capacity consumed
 by other records in **the same Payload database**. Configure it on every

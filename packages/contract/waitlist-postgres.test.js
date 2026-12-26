@@ -9,7 +9,8 @@ import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, withPostgresScope, withPostgresTransaction } from '@akariworks/reserve-postgres'
 import { changeOccurrence, createSeries, installSeries } from '@akariworks/reserve-recurrence'
 import { createWaitlist, installWaitlist, waitlistOwnerInTransaction } from '@akariworks/reserve-waitlist'
-import { catalog, clock, stage, visits } from './fixtures.ts'
+import { catalog, clock, roomCatalog, stage, visits } from './fixtures.ts'
+import { waitForLock } from './postgres-lock.ts'
 import { installTestPostgres } from './postgres-setup.ts'
 import { window, clientFor } from './waitlist-fixture.js'
 
@@ -42,10 +43,9 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     return { measured, statements }
   }
 
-  async function setup(capacity = 1, pendingMs) {
+  async function setup({ capacity = 1, pendingMs, data = catalog() } = {}) {
     const scope = randomUUID()
     const storage = createPostgresStorage(pool, { scope })
-    const data = catalog()
     for (const resource of data.resources) resource.quantity = capacity
     await createAdmin(storage).catalog.apply(data)
     let time = clock()
@@ -231,7 +231,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   })
 
   await t.test('acceptance starts a separate confirmation window before the next offer', async () => {
-    const { a, b, api, match, set } = await setup(1, 1000)
+    const { a, b, api, match, set } = await setup({ pendingMs: 1000 })
     await a.join({ key: 'first', plan })
     set(clock() + 1)
     const second = await b.join({ key: 'second', plan })
@@ -323,7 +323,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   })
 
   await t.test('a locked head defers only its queue during poll and never promotes a lower priority', async () => {
-    const { scope, queue, a, match } = await setup(2)
+    const { scope, queue, a, match } = await setup({ capacity: 2 })
     const lower = await a.join({ key: 'low', plan })
     const head = await queue.forOwner('priority', 10).join({ key: 'high', plan })
     const other = await a.join({ key: 'other', plan: visits([{ ...stage, service: 'other', resource: 'staff1' }]) })
@@ -429,6 +429,98 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     assert.deepEqual(await events(), ['waiting', 'offered'])
     assert.equal((await pool.query("SELECT ref FROM reserve_core.claims WHERE scope=$1 AND body->>'status'='held'", [scope])).rowCount, 1)
     assert.equal((await client.accept(change(offers[0]))).status, 'accepted')
+  })
+
+  const rooms = { from: window.from, to: '2032-01-05T09:01Z', serviceId: 'other',
+    resourceSets: [['staff0', 'room-b'], ['staff0', 'room-a']] }
+  const teamPlan = (...resourceIds) => ({
+    steps: [{ id: 'visit', startTime: stage.startTime, serviceId: 'other', resourceIds }],
+  })
+
+  await t.test('the earliest complete team wins across ranges, replay and concurrent matches', async () => {
+    const { a, queue, api, events } = await setup({ data: roomCatalog() })
+    const client = clientFor(a)
+    const choice = { ...rooms, to: window.to, additionalRanges: [
+      { from: '2032-01-05T13:00Z', to: '2032-01-05T14:00Z' },
+    ] }
+    const joined = await client.join({ key: 'join', window: choice })
+    const sorted = { ...choice, resourceSets: [['room-a', 'staff0'], ['room-b', 'staff0']] }
+    assert.deepEqual(joined.window.resourceSets, sorted.resourceSets)
+    assert.deepEqual(await client.join({ key: 'join', window: sorted }), joined)
+    await assert.rejects(client.join({ key: 'join', window: { ...choice,
+      resourceSets: [choice.resourceSets[0]] } }), { code: 'key_reused' })
+    await api('public').bookings.create({ key: 'busy', plan: teamPlan('staff1', 'room-a') })
+    const offers = (await Promise.all([
+      queue.match({ key: 'first', window: choice }), queue.match({ key: 'second', window: sorted }),
+      queue.poll().then(page => page.offers[0]),
+    ])).filter(Boolean)
+    assert.equal(offers.length, 1)
+    const [offer] = offers
+    assert.equal(offer.entryId, joined.entryId)
+    assert.equal(offer.plan.steps[0].startTime, stage.startTime)
+    assert.deepEqual(offer.plan.steps[0].resourceIds, ['room-b', 'staff0'])
+    const accepted = await client.accept(change(offer))
+    assert.deepEqual(accepted.plan, offer.plan)
+    const stored = await api('a').bookings.get({ id: accepted.booking.id })
+    assert.deepEqual(stored.plan.steps[0].resourceIds, ['room-b', 'staff0'])
+    assert.deepEqual(await events(), ['waiting', 'offered', 'accepted'])
+  })
+
+  await t.test('server selection policy still applies and a required pool is allocated once', async () => {
+    const { scope, reserve } = await setup({ data: roomCatalog() })
+    const worker = createWaitlist({ pool, scope, reserve, context: () => ({ policies: { booking: [{
+      code: 'qualified', allowsSelection: ({ resourceIds }) => resourceIds.includes('room-b'), allows: () => true,
+    }] } }) })
+    const customer = worker.forOwner('customer')
+    const choice = { ...rooms, serviceId: 'visit', guestCount: 2,
+      resourceSets: [['staff0'], ['staff0', 'room-a', 'pool'], ['staff0', 'room-b', 'pool']] }
+    await customer.join({ key: 'join', window: choice })
+    const offer = await worker.match({ key: 'offer', window: choice })
+    const { booking } = await customer.accept(change(offer))
+    const claim = await createPostgresStorage(pool, { scope }).claim(booking.id)
+    assert.deepEqual(claim.lines.map(line => line.resource).sort(), ['pool', 'room-b', 'staff0'])
+    assert.ok(claim.lines.every(line => line.guestCount === 2))
+  })
+
+  await t.test('poll never mixes a free employee and room from different allowed teams', async () => {
+    const { a, queue, api } = await setup({ data: roomCatalog() })
+    const choice = { ...rooms, resourceSets: [['staff0', 'room-a'], ['staff1', 'room-b']] }
+    const joined = await a.join({ key: 'join', window: choice })
+    const taken = await api('public').bookings.create({ key: 'busy', plan: teamPlan('staff0', 'room-b') })
+    const page = await queue.poll({ diagnostics: true })
+    assert.deepEqual(page.diagnostics.map(row => row.outcome), ['no_start'])
+    assert.deepEqual(await a.get(joined.entryId), joined)
+    await api('public').bookings.cancel({ key: 'free', id: taken.id, revision: taken.revision })
+    const offer = await queue.match({ key: 'next', window: choice })
+    assert.deepEqual(offer.plan.steps[0].resourceIds, ['room-a', 'staff0'])
+  })
+
+  await t.test('a team hold waits for a concurrent room booking and retries in a fresh transaction', async t => {
+    const { a, scope, reserve, events, api } = await setup({ data: roomCatalog() })
+    const joined = await a.join({ key: 'join', window: rooms })
+    const application = randomUUID()
+    const independent = new Pool({ connectionString: url, max: 1, application_name: application, statement_timeout: 10000 })
+    t.after(() => independent.end())
+    const worker = createWaitlist({ pool: independent, scope, reserve })
+    let pending
+    await withPostgresTransaction(pool, async tx => {
+      const { rows: [{ pid }] } = await tx.client.query('SELECT pg_backend_pid() AS pid')
+      const publicApi = createReserve({ ...reserve, storage: () => tx.storage(scope) })
+        .forRequest({ scope, principal: 'public' })
+      await publicApi.bookings.create({ key: 'book', plan: teamPlan('staff1', 'room-a') })
+      // The room is the only resource shared by these two writers.
+      pending = worker.poll({ diagnostics: true })
+      await waitForLock(pool, pending, { application, blocker: pid, operation: 'room hold' })
+    })
+    const page = await pending
+    assert.deepEqual(page.diagnostics.map(row => row.outcome), ['slot_taken'])
+    assert.deepEqual(await a.get(joined.entryId), joined)
+    assert.deepEqual(await events(), ['waiting'])
+    const offer = await worker.match({ key: 'retry', window: rooms })
+    assert.deepEqual(offer.plan.steps[0].resourceIds, ['room-b', 'staff0'])
+    await assert.rejects(api('other').bookings.create({ key: 'taken', plan: teamPlan('staff0', 'room-b') }),
+      { code: 'slot_taken' })
+    assert.deepEqual(await events(), ['waiting', 'offered'])
   })
 
   await t.test('native multi-window reads are scoped to one head and one covered day', async t => {
@@ -845,7 +937,7 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
   })
 
   await t.test('capacity two, decline and withdrawal release their holds', async () => {
-    const { a, b, match, api } = await setup(2)
+    const { a, b, match, api } = await setup({ capacity: 2 })
     const first = await a.join({ key: 'join', plan })
     const second = await b.join({ key: 'join', plan })
     const offers = await Promise.all([match('x'), match('y')])

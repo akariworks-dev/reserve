@@ -174,6 +174,31 @@ test('waitlist start ranges share service fields and one 88-day horizon', () => 
   }
 })
 
+test('waitlist start windows require either individual resources or bounded complete sets', () => {
+  const base = { serviceId: 's', from: '2032-02-01T10:00Z', to: '2032-02-01T11:00Z' }
+  const window = document('startWindow')
+  const join = document('join')
+  const valid = is(commands.join)
+  const ids = Array.from({ length: 101 }, (_, i) => String(i))
+  const team = ['staff', 'room']
+  for (const resourceSets of [[team], [team, ['staff', 'other']], [ids.slice(0, 16)], ids.slice(0, 100).map(id => [id])]) {
+    const body = { window: { ...base, resourceSets }, key: 'k' }
+    assert.ok(window(body.window))
+    assert.ok(join(body))
+    assert.ok(valid(body))
+  }
+  for (const choice of [{}, { resourceIds: ['staff'], resourceSets: [team] },
+    ...[[], [team, team], [['a', 'a']], ['a'], [[]], [ids.slice(0, 17)], ids.map(id => [id])].map(resourceSets => ({ resourceSets }))]) {
+    const body = { window: { ...base, ...choice }, key: 'k' }
+    assert.ok(!window(body.window))
+    assert.ok(!join(body))
+    assert.ok(!valid(body))
+  }
+  // Only runtime validation can compare unordered teams and count the union.
+  for (const resourceSets of [[team, [...team].reverse()], ids.slice(1).map(id => [ids[0], id])])
+    assert.ok(!valid({ window: { ...base, resourceSets }, key: 'k' }))
+})
+
 test('findPlans documents allow dependencies only after the first step', () => {
   const validate = document('findPlans')
   const range = { from: '2032-01-01', to: '2032-01-02' }

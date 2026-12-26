@@ -11,6 +11,7 @@ import { createPostgresStorage, installPostgres } from '@akariworks/reserve-post
 import { operations } from '@akariworks/reserve-contracts'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
+import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
 import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const previous = process.argv[2]
@@ -144,12 +145,42 @@ async function snapshot() {
   }
   return rows
 }
+// A legacy any-of window and a list of singleton teams must identify the
+// very same queue and command. Exercise persisted keys across installations.
+async function seedWaiting(previousHost) {
+  const previous = modules.get('@akariworks/reserve-waitlist')
+  await previous.installWaitlist(pool)
+  const scope = randomUUID()
+  await previousHost.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+  const config = { pool, scope, reserve: { clock } }
+  const owner = previous.createWaitlist(config).forOwner('customer')
+  const range = { serviceId: stage.service, from: stage.startTime, to: '2032-01-05T10:00Z' }
+  const legacy = { window: { ...range, resourceIds: ['staff1', 'staff0'] }, key: 'join' }
+  const waiting = await owner.join(legacy)
+  return async () => {
+    await installWaitlist(pool)
+    const worker = createWaitlist(config)
+    const customer = worker.forOwner('customer')
+    const window = { ...range, resourceSets: [['staff0'], ['staff1']] }
+    assert.deepEqual(await customer.join(legacy), waiting)
+    assert.deepEqual(await customer.join({ window, key: legacy.key }), waiting)
+    const offer = await worker.match({ window, key: 'offer' })
+    assert.equal(offer.entryId, waiting.entryId)
+    assert.deepEqual(await owner.get(waiting.entryId), offer)
+    const input = { entryId: offer.entryId, revision: offer.revision, key: 'accept' }
+    const accepted = await customer.accept(input)
+    assert.deepEqual(await owner.accept(input), accepted)
+    console.log(version, 'waitlist queue, join replay, offer and rollback replay verified')
+  }
+}
+
 try {
   await before.installPostgres(pool)
   const prior = { createReserve: oldEngine.createReserve, createPostgresStorage: before.createPostgresStorage }
   const current = { createReserve, createPostgresStorage }
   const verifyConversion = await seedDeadline(pool, prior, true)
   const old = bind(oldEngine.createReserve, before.createPostgresStorage)
+  const verifyWaiting = await seedWaiting(old)
   await old.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog(4))
   const api = old.forRequest(request)
   const receipts = []
@@ -175,6 +206,7 @@ try {
   assert.equal(original.deliveries.length, receipts.length)
 
   await installPostgres(pool)
+  await verifyWaiting()
   await verifyConversion(current)
   const upgraded = bind(createReserve, createPostgresStorage)
   const next = upgraded.forRequest(request)

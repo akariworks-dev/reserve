@@ -1,5 +1,5 @@
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
-import type { EntryChange } from '@akariworks/reserve-contracts/waitlist'
+import type { EntryChange, StartWindow } from '@akariworks/reserve-contracts/waitlist'
 
 export function entryChange(input: unknown): EntryChange {
   fields(input, ['entryId', 'revision', 'key'])
@@ -10,6 +10,34 @@ export function entryChange(input: unknown): EntryChange {
 
 export function validateBatchLimit(limit: number) {
   requireThat(Number.isInteger(limit) && limit >= 1 && limit <= 100)
+}
+
+function sortedIds(list: string[], max: number) {
+  requireThat(Array.isArray(list) && list.length > 0 && list.length <= max)
+  const ids = Array.from(list, id).sort()
+  requireThat(new Set(ids).size === ids.length, 'duplicate_resource')
+  return ids
+}
+
+// Order is immaterial both within a team and between alternatives. The same
+// canonical order drives the queue key, command replay and ties at one start.
+export function windowResources({ resourceIds, resourceSets }: StartWindow) {
+  requireThat((resourceIds === undefined) !== (resourceSets === undefined))
+  if (resourceIds !== undefined) return { resourceIds: sortedIds(resourceIds, 100) }
+  requireThat(Array.isArray(resourceSets) && resourceSets.length > 0 && resourceSets.length <= 100)
+  const teams = new Map<string, string[]>()
+  for (const list of resourceSets) {
+    const members = sortedIds(list, 16)
+    // id() forbids NUL. Punctuation such as commas is valid inside IDs.
+    const key = members.join('\0')
+    requireThat(!teams.has(key), 'duplicate_alternative')
+    teams.set(key, members)
+  }
+  const sorted = [...teams.keys()].sort().map(key => teams.get(key)!)
+  const ids = sorted.flat()
+  requireThat(new Set(ids).size <= 100)
+  // Singleton alternatives are the original any-of queue, even on replay.
+  return ids.length === sorted.length ? { resourceIds: ids } : { resourceSets: sorted }
 }
 
 export const maxAdditionalRanges = 15

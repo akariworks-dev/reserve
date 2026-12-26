@@ -50,7 +50,7 @@ Use a concrete booking plan from the host, including consistent step IDs. The qu
 
 ## Flexible starts
 
-For a single service, supply a start window instead of a fixed plan. Use ISO instants with explicit offsets. The engine searches the host's local calendar and picks the earliest available start on one listed resource. The lower bound is inclusive and the upper bound exclusive. A visit can end after the window. Windows span at most 88 elapsed days and accept up to 100 resource IDs. Use a fixed plan for multi-step visits.
+For a single service, supply a start window instead of a fixed plan. Use ISO instants with explicit offsets. With `resourceIds`, the engine searches the host's local calendar and picks the earliest available start on one listed resource. The lower bound is inclusive and the upper bound exclusive. A visit can end after the window. Windows span at most 88 elapsed days and accept up to 100 distinct resource IDs. Use a fixed plan for multi-step visits.
 
 ```js
 const window = {
@@ -63,7 +63,45 @@ const window = {
 const waiting = await customer.join({ window, key: windowKey })
 ```
 
-The service, time bounds, sorted resource IDs, party size and optional `durationMinutes` determine queue membership. Overlapping windows have independent priority orders. A tentative search result must pass the engine's hold checks before the owner can receive an offer.
+The service, time bounds, normalized resource choices, party size and optional `durationMinutes` determine queue membership. Overlapping windows have independent priority orders. A tentative search result must pass the engine's hold checks before the owner can receive an offer.
+
+### A practitioner and one of several rooms (2.0 RC.5)
+
+Use `resourceSets` when each alternative needs several resources together.
+This customer wants the same practitioner in either room, in the morning or afternoon.
+
+```js
+const visit = {
+  serviceId: 'massage',
+  from: '2032-01-05T09:00:00+01:00',
+  to: '2032-01-05T12:00:00+01:00',
+  additionalRanges: [
+    { from: '2032-01-05T15:00:00+01:00', to: '2032-01-05T17:00:00+01:00' },
+  ],
+  resourceSets: [['practitioner-7', 'room-a'], ['practitioner-7', 'room-b']],
+}
+const joined = await customer.join({ key: joinKey, window: visit })
+```
+
+Send exactly one of `resourceIds` and `resourceSets`. List 1–100 distinct
+sets, each with 1–16 distinct IDs, covering at most 100 distinct resources
+in total. Each listed set is a complete choice for every range. The engine
+checks the service's required resources as well. Enforce mandatory pairings
+in the server's booking policies on all checkout paths. A client can request
+a subset or submit a different plan.
+
+One search per visited range compares all allowed sets. The earliest start
+wins. At equal starts the engine uses the first eligible set after sorting
+IDs within sets and sorting sets lexicographically. Reordering either list
+keeps the same queue and retry key. All-singleton sets normalize to the
+equivalent `resourceIds` window. Read either field on waiting entries.
+
+One entry can produce one offer. Its `plan.steps[0].resourceIds` identifies
+the selected set. Acceptance rechecks that exact plan. If a concurrent
+booking wins the race to create the hold, retry matching on a later pass.
+If acceptance fails, check the current offer and deadline before retrying.
+Upgrade all readers and workers before enabling `resourceSets`. Older
+workers reject it. Existing entries need no migration.
 
 ### Several start ranges, one entry (2.0 RC.4)
 
@@ -94,7 +132,7 @@ For a direct match pass the entire preference, including the additional ranges.
 The worker searches each remaining disjoint range in order while holding the
 queue head. If no start is available this can take up to 16 searches per entry.
 
-In the 2.0 source after RC.4, native PostgreSQL matching shares catalog
+From 2.0 RC.5, native PostgreSQL matching shares catalog
 and owner reads within that attempt. Consecutive searches for the same
 resources and buffered day range also reuse occupancy. A new day is read
 only when reached. Calendars and policies still apply per search. Creating

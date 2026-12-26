@@ -833,6 +833,14 @@ The waitlist records successful offers and expiry batches, including
 an empty array. A match that returns `null` leaves the key free for a
 later attempt. Always check the current entry before acting on an old offer.
 
+From 2.0 RC.5, [a waitlist window can name complete resource sets](./waitlist/README.md#a-practitioner-and-one-of-several-rooms-20-rc5).
+Deploy readers and workers that handle both `window.resourceIds` and
+`window.resourceSets` before accepting the latter. Keep the feature disabled
+while older workers can process the same queues. For each offered visit,
+display and accept the selected plan. In Payload, apply the same
+[local capacity reader](./payload/README.md#local-capacity-blocks-20-rc5)
+to search, ordinary checkout, matching and acceptance.
+
 Upgrade the 2.0 engine, recurrence and waitlist packages together. The
 journal tables, lock identities and receipt formats are unchanged.
 Run `verifyStorage` in a fresh scope to check concurrent retries, rollback

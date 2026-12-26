@@ -2,7 +2,7 @@ import * as S from 'effect/Schema'
 import { normalizePlan } from '@akariworks/reserve-contracts'
 import { seriesIdPattern, timePattern, validIndex } from '../recurrence/src/inputs.ts'
 import { previewSeries as expandRule } from '../recurrence/recurrence-preview.js'
-import { maxAdditionalRanges, validWindow } from '../waitlist/src/inputs.ts'
+import { maxAdditionalRanges, validWindow, windowResources } from '../waitlist/src/inputs.ts'
 import { absent, accepts, day } from './inputs.ts'
 import { id, instant, integer, resourceIds } from './values.ts'
 
@@ -114,14 +114,21 @@ export const rescheduleSeries = S.Struct({
 }).check(inRange)
 
 const startRange = S.Struct({ from: instant, to: instant })
-export const startWindow = S.Struct({
+const windowFields = {
   ...startRange.fields,
   additionalRanges: S.optionalKey(S.mutable(S.Array(startRange)).check(S.isBetweenLength(1, maxAdditionalRanges))),
   serviceId: id,
-  resourceIds: resourceIds(100),
   guestCount: S.optionalKey(integer(1)),
   durationMinutes: S.optionalKey(integer(1)),
-}).check(S.makeFilter(({ from, to, additionalRanges }) => validWindow(from, to, additionalRanges)))
+}
+const resourceSets = S.mutable(S.Array(resourceIds(16))).check(S.isBetweenLength(1, 100), S.isUnique())
+export const startWindow = S.Union([
+  S.Struct({ ...windowFields, resourceIds: resourceIds(100), resourceSets: absent }),
+  S.Struct({ ...windowFields, resourceSets, resourceIds: absent }),
+]).check(
+  S.makeFilter(({ from, to, additionalRanges }) => validWindow(from, to, additionalRanges)),
+  accepts(windowResources),
+)
 
 export const join = S.Union([
   S.Struct({ key: id, plan, window: absent }),

@@ -48,6 +48,8 @@ These documents check structure. For example, `autoAssign` requires a plan defin
 
 Use `normalizePlan` to prepare a plan for comparison. It preserves step order, sorts each step's resource IDs, defaults `guestCount` to 1 and converts times to UTC. The server and Effect check step ID uniqueness and the limit of 16 resource selections **across all steps**. JSON Schema only limits each resource list.
 
+A waitlist window takes exactly one of `resourceIds` (choose one ID) and `resourceSets` (choose one complete set). From 2.0 RC.5, a window can contain 1–100 sets of 1–16 distinct IDs each. The server and Effect also enforce the overall limit of 100 distinct IDs and reject repeated sets even when their members are reordered. When every set is a singleton, the returned window uses `resourceIds`. Readers of `StartWindow` must handle both shapes.
+
 An optional `window.additionalRanges` accepts 1 to 15 more `{ from, to }` pairs for the same service, resources, duration and guest count. The primary range and all additional ranges form one set of allowed starts. Ranges may arrive in any order, overlap or touch. Each includes its start and excludes its end.
 
 The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), each range ends after it starts, and the earliest start and latest end span at most 88 elapsed days including gaps. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.

@@ -1,5 +1,5 @@
 import { waitlistJournal } from '../payload/waitlist-journal.js'
-import { selectPlan } from '../waitlist/preference.js'
+import { preference, queueId, selectPlan } from '../waitlist/preference.js'
 import { windowReads } from '../waitlist/windowReads.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -195,6 +195,51 @@ test('multi-window joins reject ambiguous or unbounded ranges before storage', a
     [{ ...range, to: '2032-05-01T10:00Z' }], [{ ...range, serviceId: 'other' }]]) {
     await assert.rejects(owner.join({ key: 'join', window: { ...window, additionalRanges } }),
       e => ['invalid_range', 'invalid_input', 'unknown_field'].includes(e.code))
+  }
+})
+
+test('resource sets reject ambiguous, repeated and oversized selections before storage', async () => {
+  const worker = bindWaitlist({ scope: 'clinic' }, () => assert.fail('unexpected transaction'))
+  const owner = worker.forOwner('a')
+  const sdk = clientFor({ join: () => assert.fail('unexpected join') })
+  const { from, to, serviceId } = window
+  const check = async (choice, code = 'invalid_input') => {
+    const request = { key: 'join', window: { from, to, serviceId, ...choice } }
+    for (const target of [owner, sdk, worker]) {
+      await assert.rejects(target === worker ? worker.match(request) : target.join(request), { code, status: 400 })
+    }
+  }
+  const ids = Array.from({ length: 101 }, (_, i) => String(i))
+  await check({})
+  await check({ resourceSets: [['room']], resourceIds: ['staff'] })
+  for (const resourceSets of [null, [], ['staff'], [null], [[]], [['']], [['a\0b']], Array(1),
+    [Array(1)], [ids.slice(0, 17)], ids.map(id => [id]), ids.slice(1).map(id => [ids[0], id])]) {
+    await check({ resourceSets })
+  }
+  await check({ resourceSets: [['room', 'room']] }, 'duplicate_resource')
+  await check({ resourceSets: [['staff', 'room'], ['room', 'staff']] }, 'duplicate_alternative')
+})
+
+test('resource sets keep complete teams separate and reuse singleton queue identities', async () => {
+  const { from, to, serviceId } = window
+  const sets = resourceSets => preference({ window: { from, to, serviceId, resourceSets } })
+  assert.deepEqual(sets([['staff1'], ['staff0']]), preference({ window }))
+  const original = [['c', 'a,b'], ['b,c', 'a']]
+  const choice = sets(original)
+  assert.deepEqual(choice.window.resourceSets, [['a', 'b,c'], ['a,b', 'c']])
+  assert.deepEqual(original, [['c', 'a,b'], ['b,c', 'a']])
+  assert.equal(queueId(choice), queueId(sets([['a', 'b,c'], ['a,b', 'c']])))
+  assert.notEqual(queueId(choice), queueId(sets([['a', 'c'], ['a,b', 'b,c']])))
+  const calls = []
+  await selectPlan({ window: { ...choice.window, additionalRanges: [
+    { from: '2032-01-05T13:00Z', to: '2032-01-05T14:00Z' },
+  ] } }, { availability: { search(request) { calls.push(request); return [] } } }, 'UTC', clock())
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.equal(call.projection, 'first')
+    assert.equal(call.resources, undefined)
+    assert.deepEqual(call.alternatives.map(team => team.resources), choice.window.resourceSets)
+    assert.equal(new Set(call.alternatives.map(team => team.id)).size, 2)
   }
 })
 

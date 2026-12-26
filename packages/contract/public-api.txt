@@ -1424,10 +1424,15 @@ export type StartWindow = {
         to: string;
     }[];
     serviceId: string;
-    resourceIds: string[];
     guestCount?: number;
     durationMinutes?: number;
-};
+} & ({
+    resourceIds: string[];
+    resourceSets?: never;
+} | {
+    resourceSets: string[][];
+    resourceIds?: never;
+});
 export type StepDependency = {
     after?: string;
     minGapMinutes?: number;

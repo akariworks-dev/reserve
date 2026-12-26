@@ -20,6 +20,14 @@ export function catalog(count = 2): Catalog {
   }
 }
 
+export function roomCatalog() {
+  const data = catalog()
+  for (const id of ['room-a', 'room-b']) {
+    data.resources.push({ id, quantity: 1, capacityMode: 'per-reservation', scheduleMode: 'capacity-only', schedules: [] })
+  }
+  return data
+}
+
 export const query = {
   serviceId: 'visit', resources: { anyOf: ['staff0', 'staff1'] },
   range: { from: '2032-01-05', to: '2032-01-06' },

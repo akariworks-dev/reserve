@@ -5,10 +5,12 @@ export type StartWindow = {
   to: string
   additionalRanges?: { from: string; to: string }[]
   serviceId: string
-  resourceIds: string[]
   guestCount?: number
   durationMinutes?: number
-}
+} & (
+  | { resourceIds: string[]; resourceSets?: never }
+  | { resourceSets: string[][]; resourceIds?: never }
+)
 export type Preference = { plan: BookingPlan; window?: never } | { window: StartWindow; plan?: never }
 export type Join = Preference & { key: string }
 export type EntryChange = { entryId: string; revision: number; key: string }

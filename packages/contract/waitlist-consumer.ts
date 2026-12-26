@@ -29,7 +29,19 @@ export async function flexibleStarts(pool: Pool, owner: string, window: StartWin
   return page.diagnostics?.map((row: QueueDiagnostic) => [row.queue, row.outcome, row.headAgeMs])
 }
 
+export async function chooseRoom(pool: Pool, owner: string, from: string, to: string) {
+  const worker = createWaitlist({ pool, scope: 'clinic' })
+  const window = { serviceId: 'visit', from, to, resourceSets: [['staff', 'room-a'], ['staff', 'room-b']] }
+  const entry = await worker.forOwner(owner).join({ key: 'team', window })
+  return entry.window?.resourceSets
+}
+
 export function rejectWorkerOptions(pool: Pool) {
+  const range = { from: '2032-01-05T09:00Z', to: '2032-01-05T10:00Z', serviceId: 'visit' }
+  // @ts-expect-error Choose either individual resources or complete sets.
+  const both: StartWindow = { ...range, resourceIds: ['staff'], resourceSets: [['staff', 'room']] }
+  // @ts-expect-error A start window must specify resource choices.
+  const neither: StartWindow = range
   // @ts-expect-error Configure booking delivery on the dispatching host.
   createWaitlist({ pool, scope: 'clinic', reserve: { delivery: { leaseMs: 1000 } } })
 }

@@ -8,7 +8,7 @@ import { localRequest } from '../payload/request.js'
 import { acceptVisit } from '../examples/checkout/payload-waitlist.ts'
 import { createPayloadWaitlist, waitlistOwnerInTransaction, waitlistPlugin } from '@akariworks/reserve-payload/waitlist'
 import { createWaitlistClient } from '@akariworks/reserve-sdk/waitlist'
-import { catalog, clock, stage, visits } from './fixtures.ts'
+import { catalog, clock, roomCatalog, stage, visits } from './fixtures.ts'
 
 const collectionPrefix = 'calendar-v2'
 const reserve = { clock, settings: { holdMs: 300000, pendingMs: 120000 } }
@@ -72,36 +72,39 @@ export async function testWaitlist(payload, layout) {
 export async function testHostAcceptance(payload, layout) {
   const scope = randomUUID()
   const blockedStart = Date.parse('2032-01-05T12:00Z')
-  const block = { resource: stage.resource, blockedStart, blockedEnd: blockedStart + 3600000, units: 1 }
-  let blocked = true
+  const blockedEnd = blockedStart + 3600000
+  const blocked = new Set(['room-a', 'room-b'])
   let lastRequest
   async function readLocalOccupancy({ scope: tenant, resourceIds, from, to, now, req }) {
     assert.equal(tenant, scope)
     assert.equal(now, clock())
-    assert.ok(resourceIds.includes(block.resource))
+    assert.ok(resourceIds.includes(stage.resource))
+    assert.ok(resourceIds.includes('pool'))
     assert.ok(payload.db.sessions[await req.transactionID])
     lastRequest = req
-    return blocked && block.blockedStart < to && block.blockedEnd > from ? [block] : []
+    if (blockedStart >= to || blockedEnd <= from) return []
+    return resourceIds.filter(id => blocked.has(id)).map(resource => ({ resource, blockedStart, blockedEnd, units: 1 }))
   }
   const options = { scope, layout, collectionPrefix, reserve, readLocalOccupancy }
   const trusted = { ...options, owner: 'customer' }
-  await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(catalog())
+  await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(roomCatalog())
   const worker = createPayloadWaitlist(payload, options)
   const customer = worker.forOwner(trusted.owner)
-  const window = { serviceId: 'visit', resourceIds: [stage.resource],
+  const window = { serviceId: 'visit', resourceSets: [[stage.resource, 'room-a'], [stage.resource, 'room-b']],
     from: '2032-01-05T05:00Z', to: '2032-01-05T06:00Z',
     additionalRanges: [{ from: '2032-01-05T12:00Z', to: '2032-01-05T13:00Z' }] }
   const { entryId } = await customer.join({ window, key: 'join' })
   const unavailable = await worker.poll({ diagnostics: true })
   assert.deepEqual(unavailable.diagnostics.map(row => row.outcome), ['no_start'])
   assert.deepEqual(unavailable.offers, [])
-  blocked = false
+  blocked.delete('room-b')
   const page = await worker.poll({ diagnostics: true })
   assert.equal(page.diagnostics[0].headAgeMs, 0)
   assert.equal(page.diagnostics[0].outcome, 'offered')
   assert.equal(page.offers.length, 1)
   const [offer] = page.offers
   assert.equal(offer.plan.steps[0].startTime, '2032-01-05T12:00:00.000Z')
+  assert.deepEqual(offer.plan.steps[0].resourceIds, ['room-b', stage.resource])
   const command = { entryId, revision: offer.revision, key: 'accept' }
   const links = async req => (await payload.count({
     collection: 'visit-links', req, overrideAccess: true,
@@ -127,8 +130,9 @@ export async function testHostAcceptance(payload, layout) {
     await assert.rejects(transaction(() =>
       waitlistOwnerInTransaction(req, { ...trusted, ...other }).accept(command)), { code: 'not_found' })
   }
-  // A local block added after the offer must stop both acceptance paths.
-  blocked = true
+  // Neither acceptance path may silently substitute the newly available room.
+  blocked.delete('room-a')
+  blocked.add('room-b')
   const { endpoints } = waitlistPlugin({ collectionPrefix, layout, reserve, readLocalOccupancy,
     authorizeWaitlist: () => ({ scope, principal: trusted.owner }) })({})
   const sdk = createWaitlistClient(payloadTransport(payload, endpoints, null))
@@ -138,7 +142,7 @@ export async function testHostAcceptance(payload, layout) {
   assert.equal(lastRequest, req)
   assert.deepEqual(await customer.get(entryId), offer)
   assert.equal(await links(), 0)
-  blocked = false
+  blocked.clear()
   let stale
   const failure = Error('host rejected visit')
   await assert.rejects(transaction(async () => {
@@ -157,6 +161,7 @@ export async function testHostAcceptance(payload, layout) {
 
   const save = () => transaction(() => acceptVisit(req, trusted, command))
   const result = await save()
+  assert.deepEqual(result.accepted.plan, offer.plan)
   assert.deepEqual(await customer.get(entryId), result.accepted)
   assert.deepEqual(await save(), result)
   assert.equal(await links(), 1)
