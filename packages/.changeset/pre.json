@@ -15,6 +15,7 @@
   },
   "changesets": [
     "availability-planning",
+    "candidate-release",
     "reserve-two"
   ]
 }

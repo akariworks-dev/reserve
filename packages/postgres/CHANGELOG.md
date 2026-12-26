@@ -1,5 +1,12 @@
 # @akariworks/reserve-postgres
 
+## 2.0.0-rc.3
+
+### Patch Changes
+
+- Updated dependencies
+  - @akariworks/reserve@2.0.0-rc.3
+
 ## 2.0.0-rc.2
 
 ### Patch Changes
