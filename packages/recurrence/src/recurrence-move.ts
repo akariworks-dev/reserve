@@ -3,6 +3,7 @@ import type { SeriesShift } from '@akariworks/reserve-contracts/series'
 import type { Reader, BookingWriter } from '@akariworks/reserve/storage'
 import type { prepareSeriesRequest } from '@akariworks/reserve/series-support'
 import type { SeriesJournal } from './adapter.js'
+import { occurrenceConflict } from './errors.js'
 import { previewCatalog } from './catalog.js'
 import { randomUUID } from 'node:crypto'
 import { fields, requireThat } from '@akariworks/reserve-contracts'
@@ -26,7 +27,7 @@ export function moveResolver(timeZone: string, shift: Required<SeriesShift>, now
     const startTime = resolve(addDaysToDayKey(day, shift.days), index)
     const destination = Date.parse(startTime)
     if (destination === start) return
-    requireThat(destination > now, 'past_start', 409)
+    if (!(destination > now)) throw occurrenceConflict('past_start', index)
     return { start, startTime, destination }
   }
 }

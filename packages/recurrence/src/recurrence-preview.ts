@@ -4,6 +4,7 @@ import { requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
   addDaysToDayKey, isValidDayKey, isValidTimezone,
 } from '@akariworks/reserve/series-support'
+import { withOccurrence } from './errors.js'
 import { timePattern } from './inputs.js'
 
 export class SeriesRuleError extends RangeError {
@@ -15,9 +16,7 @@ export class SeriesRuleError extends RangeError {
   }
 
   toReservationError() {
-    const error = new ReservationError('invalid_rule', 400)
-    if (this.occurrence !== undefined) Object.assign(error, { occurrence: this.occurrence })
-    return error
+    return withOccurrence(new ReservationError('invalid_rule', 400), this.occurrence)
   }
 }
 

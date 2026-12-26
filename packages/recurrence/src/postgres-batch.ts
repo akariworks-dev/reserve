@@ -6,6 +6,7 @@ import type {
 import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 
 import type { Edit } from './adapter.js'
+import { withOccurrence } from './errors.js'
 import { subset } from './catalog.js'
 
 // Read-only batches use a repeatable snapshot. Writers may reuse only locked rows.
@@ -134,9 +135,9 @@ export function postgresBatch(client: PostgresScope, scope: string, readOnly: bo
       try {
         deliveries.push(build(consumer, heads[i]))
       } catch (error) {
-        if (error instanceof ReservationError && 'occurrences' in result) {
+        if ('occurrences' in result) {
           const slot = result.occurrences.find(row => row.receipt.id === pending[i].claimId)
-          if (slot) Object.assign(error, { occurrence: slot.index })
+          throw withOccurrence(error, slot?.index)
         }
         throw error
       }

@@ -171,6 +171,7 @@ export declare function createSeriesPlanner(options: Options): SeriesPlanner;
 export declare function createTransactionMetrics(meter: Pick<Meter, 'createCounter'>): ({ status }: {
     status: TransactionStatus;
 }) => void;
+export declare function decisionTime(options: Pick<Options, 'clock'>): number;
 export declare function definePlugin(plugin: ReservePlugin): ReservePlugin;
 export declare function definitions(input?: readonly BookingDefinition[]): {
     select: (offering?: string) => Offering | undefined;
@@ -185,6 +186,7 @@ export declare function earliestStart(rows: readonly {
     startTime: string;
 }[], epoch?: (s: string) => number): number;
 export declare function effectiveStatus(claim: Receipt, nowMs: number): "cancelled" | "confirmed" | "expired" | "held" | "pending" | "released";
+export declare function firstBookableMs(now: number, pendingUntil: 'start' | 'end'): number;
 export declare function flexibleDurationIssue(service: Service, maximum: number): {
     code: 'flexible_duration_conflict';
     serviceId: string;
@@ -1826,8 +1828,8 @@ JS ConfigurationError:function PermanentDeliveryError:function bookingWindowPoli
 TS BookingContext BookingPolicy CalendarRequirement ConfigurationError Constraints DeliveryContext EventConsumer PermanentDeliveryError PolicyAllocation PolicySet PolicyStep ReservationEvent ReservePlugin RuleSet Transition TransitionContext TransitionPolicy bookingWindowPolicy definePlugin
 
 @akariworks/reserve/series-support
-JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function createSeriesPlanner:function definitions:function earliestStart:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
-TS SeriesPlanner addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview createSeriesPlanner definitions earliestStart getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
+JS addDaysToDayKey:function assess:function assignmentFor:function calendarFacts:function combineDayKeyAndTime:function configure:function createMovePreview:function createSeriesPlanner:function decisionTime:function definitions:function earliestStart:function firstBookableMs:function getDayKeyInTimezone:function isValidDayKey:function isValidTimezone:function meetsNotice:function prepare:function prepareSeriesRequest:function ranked:function shiftPlan:function snapshot:function validateTimezone:function
+TS SeriesPlanner addDaysToDayKey assess assignmentFor calendarFacts combineDayKeyAndTime configure createMovePreview createSeriesPlanner decisionTime definitions earliestStart firstBookableMs getDayKeyInTimezone isValidDayKey isValidTimezone meetsNotice prepare prepareSeriesRequest ranked shiftPlan snapshot validateTimezone
 
 @akariworks/reserve/storage
 JS ReservationError:function assertClaimState:function checkReplay:function effectiveStatus:function indexesCapacity:function

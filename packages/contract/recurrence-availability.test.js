@@ -460,6 +460,11 @@ test('preview reads only bookings at or after the requested original index', asy
   assert.deepEqual(reads, [])
   assert.deepEqual((await cancel(2)).command.targets, [{ index: 2, revision: 1 }])
   assert.deepEqual(reads, ['b2'])
+
+  const beforeStart = () => Date.parse(stage.startTime) - 1
+  await assert.rejects(executeSeries({ ...ctx, clock: beforeStart }, 'previewMove',
+    { seriesId, fromIndex: 2, shift: { time: '08:00' } }), { code: 'past_start', status: 409, occurrence: 2 })
+  assert.deepEqual(reads, ['b2', 'b2'])
 })
 
 test('batch edits use the earliest step and reject an unreadable stored start', async () => {
