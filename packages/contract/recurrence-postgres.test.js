@@ -264,6 +264,25 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(transactions.sort(), ['committed', 'rolled_back'])
   })
 
+  for (const reason of ['slot_taken', 'owner_limit']) {
+    await t.test('a clock rewind during checkout still enforces ' + reason, async () => {
+      const { ctx, counts } = await setup()
+      const reserve = createReserve({ storage: () => ctx.storage, clock, settings: { holdMs: 1000 } })
+      const api = reserve.forRequest({ scope: ctx.scope, principal: ctx.actor })
+      const quota = reason === 'owner_limit'
+      const plan = quota ? visits([{ ...stage, startTime: '2032-01-05T13:00Z' }]) : input.plan
+      const hold = await api.holds.create({ key: 'hold', plan })
+      const before = await counts()
+      let now = hold.expiresAt
+      const observed = afterQuery(sql => {
+        if (sql.includes(quota ? "c.body->>'actor'" : 'FROM reserve_core.allocations')) now = hold.expiresAt - 1
+      })
+      const options = { ...ctx, pool: observed, clock: () => now, constraints: quota ? { maxActivePerOwner: 1 } : {} }
+      await assert.rejects(createSeries(options, { ...input, rule: { ...rule, count: 1 } }), { code: reason, occurrence: 0 })
+      assert.deepEqual(await counts(), before)
+    })
+  }
+
   await t.test('cached owner activity expires during creation and replay needs no quota read', async () => {
     const { ctx, counts } = await setup()
     const constraints = { maxActivePerOwner: 3 }
@@ -978,20 +997,24 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
 
   await t.test('Fetch preview keeps one snapshot across a concurrent checkout', async () => {
     const { ctx, single } = await setup()
-    let committed = false
+    let committed = false, reads = 0
     const observedPool = afterQuery(async sql => {
+      if (sql.includes("c.body->>'actor'")) reads++
       if (!committed && sql.includes('FROM reserve_core.allocations')) {
         await single()
         committed = true
       }
     })
-    const handle = createSeriesHandler({ resolveContext: () => ({ ...ctx, pool: observedPool }) })
+    const handle = createSeriesHandler({ resolveContext: () =>
+      ({ ...ctx, pool: observedPool, constraints: { maxActivePerOwner: 100 } }) })
     const sdk = createSeriesClient({ baseURL: 'https://clinic.test/api',
       fetch: (url, init) => handle(new Request(url, init)) })
-    const preview = { rule, plan: input.plan }
+    const preview = { rule: { ...rule, count: 100 }, plan: input.plan }
     assert.equal((await sdk.preview(preview)).available, true)
     assert.equal(committed, true)
+    assert.equal(reads, 1)
     assert.equal((await sdk.preview(preview)).available, false)
+    assert.equal(reads, 2)
   })
 
   await t.test('SDK and Fetch handler exercise all eight operations against PostgreSQL', async () => {

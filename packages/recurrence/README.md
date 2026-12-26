@@ -41,11 +41,11 @@ the transaction waits for locks, creation fails with `catalog_changed`
 (HTTP 409) before writing any visits. Refresh availability before retrying.
 A previously committed command still replays its saved receipt.
 
-Native PostgreSQL creation reads owner activity once under the owner lock
-when a quota is configured and the clock advances normally. Each successful
-write adds one visit to that transaction's activity. The engine rechecks
-expiry and visit ends at every decision. Edits and other transactions
-read their own state.
+With an owner quota, the native PostgreSQL HTTP preview reads owner activity
+once per repeatable-read snapshot. Creation reads it under the owner lock and
+adds each successful visit to that transaction's activity. The engine rechecks
+expiry and visit ends at every decision and reloads activity if the clock moves
+behind the cached read. Edits and other transactions read their own state.
 
 No PostgreSQL driver or Node declarations are needed for this import.
 The package still installs the Reserve PostgreSQL adapter for native

@@ -1121,6 +1121,9 @@ buffers. Absence, partial coverage, future observations and stale data give
 `calendar_unavailable` (503). Both the source and definition age limits apply. An empty
 `intervals` array with valid coverage represents known availability. Release and cancellation
 can run with no providers. Final time checks use the clock after reading occupancy and quota data.
+If the clock moved backwards during these reads, the engine repeats them once because
+the database may have filtered out a hold that is still active. A second backwards
+step during the retry fails the operation with `invalid_clock`.
 
 The hold's exclusive `expiresAt` uses the earliest of its TTL, first ineligible service start
 and known policy cutoffs. With 60 minutes' notice for 09:00 the last eligible instant is

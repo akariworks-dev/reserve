@@ -8,8 +8,8 @@ import type { SeriesCreated } from '@akariworks/reserve-contracts/series'
 import type { Edit } from './adapter.js'
 import { subset } from './catalog.js'
 
-// Writers may reuse only rows locked by this transaction.
-export function postgresBatch(client: PostgresScope, scope: string) {
+// Read-only batches use a repeatable snapshot. Writers may reuse only locked rows.
+export function postgresBatch(client: PostgresScope, scope: string, readOnly: boolean) {
   const base = client.storage(scope)
   const locked = new Set<string>()
   const resources = new Map<string, Resource>()
@@ -65,7 +65,7 @@ export function postgresBatch(client: PostgresScope, scope: string) {
         async ownerActivity(actor, now) {
           check()
           if (!tx.ownerActivity) return tx.ownerClaims(actor, now)
-          if (series || ownerLock !== actor) return tx.ownerActivity(actor, now)
+          if (series || (!readOnly && ownerLock !== actor)) return tx.ownerActivity(actor, now)
           if (!activity || actor !== activity.actor || now < activity.readAt) {
             activity = { actor, readAt: now, rows: await tx.ownerActivity(actor, now) }
           }

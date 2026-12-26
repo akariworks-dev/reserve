@@ -110,19 +110,22 @@ export async function loadSnapshot(
 ) {
   const ids = [...resources.keys()]
   const excludedId = typeof exclude === 'string' ? exclude : exclude?.id
-  const readAt = decisionTime(options)
-  // Only internal occupancy contributes to the assignment score. External
-  // calendars still need coverage only for the actual plan and its buffers.
-  const busy = await reader.busy(
-    ids,
-    loadWindow ? Math.min(from, loadWindow.from) : from,
-    loadWindow ? Math.max(to, loadWindow.to) : to,
-    readAt,
-    excludedId,
-  )
+  // Only internal occupancy contributes to the assignment score.
+  const low = loadWindow ? Math.min(from, loadWindow.from) : from
+  const high = loadWindow ? Math.max(to, loadWindow.to) : to
   const limit = options.maxActivePerOwner
-  const claims = limit ? await ownerActivity(reader, options.actor, readAt) : []
-  const now = decisionTime(options)
+  let busy, claims
+  let now = decisionTime(options)
+  for (let attempt = 0; ; attempt++) {
+    const readAt = now
+    busy = await reader.busy(ids, low, high, readAt, excludedId)
+    claims = limit ? await ownerActivity(reader, options.actor, readAt) : []
+    now = decisionTime(options)
+    if (now >= readAt) break
+    // Storage may have filtered out holds still active at the earlier time.
+    // Retry both reads once under the same locks, then reject an unstable clock.
+    requireThat(attempt === 0, 'invalid_clock')
+  }
   const moving = typeof exclude === 'object' ? exclude : undefined
   if (moving) requireTransition(moving, 'reschedule', now, options)
   const ownerLimitReached = limit !== undefined && exceedsOwnerLimit(claims, {
