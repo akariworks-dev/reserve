@@ -1,5 +1,5 @@
 import { requireThat, type Receipt } from '@akariworks/reserve-contracts'
-import type { CommandJournal, CommandRecord } from './types.js'
+import type { BookingWriter, CommandJournal, CommandRecord, ReservationEvent } from './types.js'
 
 // Call after serializing the identity. A missing row permits execution.
 // Keep the receipt wrapped so that its value never decides whether a row exists.
@@ -13,7 +13,7 @@ export function checkReplay<Row extends { receipt: unknown }>(
 }
 
 export async function beginCommand(
-  journal: CommandJournal,
+  journal: CommandJournal & Pick<BookingWriter, 'enqueue' | 'recordAndEnqueue'>,
   principal: string,
   { key, intent }: { key: string; intent: CommandRecord['intent'] },
 ) {
@@ -22,6 +22,11 @@ export async function beginCommand(
   const prior = checkReplay(await journal.command(principal, key), row => row.intent === intent)
   if (prior) return prior
   return {
-    record: (receipt: Receipt) => journal.record(principal, key, { intent, receipt }),
+    async record(receipt: Receipt, event: ReservationEvent) {
+      const row = { intent, receipt }
+      if (journal.recordAndEnqueue) return journal.recordAndEnqueue(key, row, event)
+      await journal.record(principal, key, row)
+      await journal.enqueue(event)
+    },
   }
 }

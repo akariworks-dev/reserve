@@ -83,6 +83,7 @@ export function moveOperation(...[ctx, journal, moves, preview]: [...MoveArgs, P
       command: (...args) => tx.command(...args),
       record: (...args) => tx.record(...args),
       enqueue: event => tx.enqueue(event),
+      recordAndEnqueue: tx.recordAndEnqueue?.bind(tx),
       appendDeliveries: tx.appendDeliveries?.bind(tx),
       queueHead: (...args) => tx.queueHead(...args),
       setDelivery: (...args) => tx.setDelivery(...args),

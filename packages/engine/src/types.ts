@@ -129,6 +129,9 @@ export interface BookingWriter extends Reader, CommandJournal {
   lock(resources: string[], services: string[]): Promise<LockedCatalog | void>
   save(claim: Claim): Promise<void>
   enqueue(event: ReservationEvent): Promise<void>
+  /** Persist the receipt under event.principal and key together with the event.
+   * Omit on wrappers intercepting record or enqueue separately. */
+  recordAndEnqueue?(key: string, row: CommandRecord, event: ReservationEvent): Promise<void>
   /** Optional bulk append. Lock in input order, then read heads from a fresh
    * snapshot and build one row per queue. Keep all locks until transaction end. */
   appendDeliveries?(

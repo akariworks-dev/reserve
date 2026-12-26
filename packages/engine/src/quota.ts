@@ -11,10 +11,15 @@ export function activeVisit(claim: OwnerActivity, now: number) {
   return occupiesCapacity(claim, now) && claim.lines.some(line => Date.parse(line.endTime) > now)
 }
 
-export function activeVisits(claims: OwnerActivity[], now: number, exclude?: string) {
-  let total = 0
+export function exceedsOwnerLimit(
+  claims: OwnerActivity[], now: number, limit: number, incoming: number, exclude?: string,
+) {
+  let total = incoming
+  if (total > limit) return true
   for (const claim of claims) {
-    if (claim.id !== exclude && activeVisit(claim, now)) total++
+    if (claim.id === exclude || !activeVisit(claim, now)) continue
+    total++
+    if (total > limit) return true
   }
-  return total
+  return false
 }

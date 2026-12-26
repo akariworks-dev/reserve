@@ -10,6 +10,22 @@ import { catalog, clock, stage, visits } from './fixtures.ts'
 
 // Force an overlap before the first receipt read, including writes to disjoint resources.
 export async function testCommandLock(t, payload, layout) {
+  await t.test(layout + ' rejects a stale host snapshot before entering the writer', async () => {
+    const req = await localRequest(payload)
+    try {
+      assert.ok(await initTransaction(req))
+      const db = payload.db.sessions[await req.transactionID].db
+      await db.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`)
+      const store = createPayloadStorage(payload, { scope: randomUUID(), layout, req })
+      await assert.rejects(store.transaction(async () => assert.fail('writer entered')), {
+        code: 'unsupported_transaction_isolation', status: 503,
+      })
+      const { rows } = await db.execute(sql`SHOW transaction_isolation`)
+      assert.equal(rows[0].transaction_isolation, 'repeatable read')
+    } finally {
+      await killTransaction(req)
+    }
+  })
   for (const action of ['confirm', 'convert', 'rollback', 'conflicting intent']) {
     await t.test(layout + ' concurrent ' + action, async () => {
       const scope = randomUUID()

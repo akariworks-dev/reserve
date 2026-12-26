@@ -1395,6 +1395,14 @@ ROLLBACK;
 Use `COMMIT` in place of `ROLLBACK` for the reviewed migration. Verify polling
 and retire the legacy index during maintenance to avoid paying for both on writes.
 
+### Combined command writes
+
+A writer may implement `recordAndEnqueue` to persist the command receipt
+and its event together under the same transaction. Use the event principal
+for the journal key, even when the booking belongs to another owner.
+Decorators that intercept either write should omit the combined method
+or intercept it too. Both records must roll back if either write fails.
+
 ### Optional adapter support for multiple consumers
 
 The engine calls `Transaction.appendDeliveries` when present, including for a
@@ -1705,7 +1713,9 @@ the same physical resources.
 ## Writer requirements
 
 All writers for a scope must use the same command locking protocol. On
-PostgreSQL use READ COMMITTED. In a shared checkout, acquire command locks
+PostgreSQL use READ COMMITTED. The Payload PostgreSQL writer checks the
+current isolation level and rejects incompatible transactions with
+`unsupported_transaction_isolation` (503). In a shared checkout, acquire command locks
 before owner and resource locks and keep a consistent order across host operations.
 The lock is released at commit or rollback. SQLite still requires a single
 serialized writer, including the host transaction. A receipt replay covers

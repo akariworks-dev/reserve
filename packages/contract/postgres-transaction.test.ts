@@ -1,4 +1,4 @@
-import { dayKeys } from '../postgres/queries.js'
+import { dayKeys } from '../postgres/locking.js'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Client, Pool, type PoolClient, type QueryResult } from 'pg'
@@ -299,6 +299,21 @@ test('retained scoped query cannot reach a client reused by the next checkout', 
   })
   assert.equal(next.status, 'committed')
   assert.deepEqual(commands.filter(sql => sql.startsWith('SELECT')), ['SELECT current'])
+})
+
+test('combined writes respect an in-place journal decorator', async t => {
+  const { pool, commands } = fixture(t)
+  const store = createPostgresStorage(pool, { scope: 'test' })
+  const receipt = { id: 'claim', revision: 1, status: 'pending' as const, expiresAt: null }
+  const row = { intent: 'create', receipt }
+  const event = { ...receipt, principal: 'staff', eventId: 'event', action: 'create', occurredAt: 123 }
+  await store.transaction(async tx => {
+    const record = t.mock.method(tx, 'record')
+    assert.ok(tx.recordAndEnqueue)
+    await tx.recordAndEnqueue('first', row, event)
+    assert.deepEqual(record.mock.calls[0].arguments, ['staff', 'first', row])
+  })
+  assert.equal(commands.filter(sql => sql.startsWith('INSERT INTO reserve_core.')).length, 2)
 })
 
 test('day locking belongs only to a dedicated native checkout', async t => {

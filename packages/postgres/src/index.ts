@@ -2,7 +2,9 @@ import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg'
 import { ReservationError, type Storage } from '@akariworks/reserve/storage'
 export type { PostgresOutcome } from './checkout.js'
 import { checkout, type PostgresOutcome } from './checkout.js'
-import { joinedReader, openWriter, reader, scoped, track, type SeriesReader } from './queries.js'
+import { joinedReader, openWriter } from './queries.js'
+import { reader, type SeriesReader } from './reader.js'
+import { scoped, track } from './session.js'
 
 // Run explicitly during provisioning. These tables are independent of Payload.
 export async function installPostgres(pool: Pool | PoolClient): Promise<void> {

@@ -128,7 +128,18 @@ export function transactions<T extends Transaction>(
 ) {
   const reader = bind(host, expected, guard(payload, host, expected))
 
-  async function run<R>(req: PayloadRequest, id: TransactionID, work: Work<T, R>, db: SqlSession) {
+  async function run<R>(req: PayloadRequest, id: TransactionID, work: Work<T, R>, db: SqlSession, snapshot: boolean) {
+    // Writers need a fresh snapshot after waiting for a command or resource lock.
+    // Never change isolation on a transaction owned by the host.
+    if (!snapshot && payload.db.name === 'postgres') {
+      const { sql } = await import('@payloadcms/db-postgres/drizzle')
+      if (!('execute' in db) || typeof db.execute !== 'function')
+        throw new ReservationError('transaction_lost', 503)
+      const { rows } = await db.execute(sql`SHOW transaction_isolation`)
+      if (rows[0]?.transaction_isolation !== 'read committed')
+        throw new ReservationError('unsupported_transaction_isolation', 503)
+      if (await session(payload, req, id) !== db) throw new ReservationError('transaction_lost', 503)
+    }
     const scope: Scope = { db, closed: false, pending: new Set() }
     const tx = bind(req, id, guard(payload, req, id, scope))
     let joined = 0
@@ -190,14 +201,14 @@ export function transactions<T extends Transaction>(
           throw new ReservationError('transaction_lost', 503)
         await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`)
       }
-      return withSession(payload, req, id, db => run(req, id, work, db))
+      return withSession(payload, req, id, db => run(req, id, work, db, snapshot))
     }, observe)
   }
 
   async function transaction<R>(work: Work<T, R>, snapshot = false): Promise<R> {
     if (host !== undefined) {
       try {
-        const result = await withSession(payload, host, expected, db => run(host, expected, work, db))
+        const result = await withSession(payload, host, expected, db => run(host, expected, work, db, snapshot))
         report(observe, { owner: 'host', status: 'returned' })
         return result
       } catch (error) {

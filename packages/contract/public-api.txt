@@ -308,6 +308,7 @@ export interface BookingWriter extends Reader, CommandJournal {
     lock(resources: string[], services: string[]): Promise<LockedCatalog | void>;
     save(claim: Claim): Promise<void>;
     enqueue(event: ReservationEvent): Promise<void>;
+    recordAndEnqueue?(key: string, row: CommandRecord, event: ReservationEvent): Promise<void>;
     appendDeliveries?(claimId: string, queues: readonly {
         consumer: string;
         lockKey: string;

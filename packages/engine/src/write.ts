@@ -1,6 +1,7 @@
 import { beginCommand } from './journal.js'
 import type { Receipt } from '@akariworks/reserve-contracts'
-import { applyCommand, type parseCommand } from './commands.js'
+import type { Command } from './parseCommand.js'
+import { applyCommand } from './commands.js'
 import type { OperationDetails } from './observability.js'
 import { scheduleDeliveries } from './outbox.js'
 import type { BookingWriter, CreationLock, Options } from './types.js'
@@ -8,7 +9,7 @@ import type { BookingWriter, CreationLock, Options } from './types.js'
 export async function executeCommand(
   tx: BookingWriter,
   options: Options,
-  command: ReturnType<typeof parseCommand>,
+  command: Command,
   details?: OperationDetails,
   lockCreation?: CreationLock,
 ): Promise<Receipt> {
@@ -25,9 +26,8 @@ export async function executeCommand(
   const { id, revision, status, expiresAt } = claim
   const receipt: Receipt = { id, revision, status, expiresAt }
   await tx.save(claim)
-  await entry.record(receipt)
   const event = { ...receipt, principal, eventId: options.newId(), action, occurredAt: now }
-  await tx.enqueue(event)
+  await entry.record(receipt, event)
   if (options.outbox) await scheduleDeliveries(tx, options.outbox, event)
   return receipt
 }

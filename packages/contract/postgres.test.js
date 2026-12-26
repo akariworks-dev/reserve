@@ -31,6 +31,22 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   await t.test('resource-day locking', t => verifyDayLocks(t, pool))
   const scope = randomUUID()
   const storage = scope => createPostgresStorage(pool, { scope })
+  await t.test('a conflicting event rolls back the combined journal insert', async () => {
+    const store = storage(randomUUID())
+    const receipt = { id: 'claim', revision: 1, status: 'pending', expiresAt: null }
+    const row = { intent: 'create', receipt }
+    const event = { ...receipt, principal: 'staff', eventId: 'event', action: 'create', occurredAt: clock() }
+    await store.transaction(async tx => {
+      assert.equal({ ...tx }.recordAndEnqueue, undefined)
+      await tx.recordAndEnqueue('first', row, event)
+    })
+    await assert.rejects(store.transaction(tx => tx.recordAndEnqueue('second', row, event)), { code: '23505' })
+    await store.transaction(async tx => {
+      assert.deepEqual(await tx.command('staff', 'first'), row)
+      assert.equal(await tx.command('staff', 'second'), undefined)
+      assert.deepEqual(await tx.event('event'), event)
+    })
+  })
   await t.test('a second process rechecks parallel pool demand after commit', () => raceSharedPool(pool, false))
   await t.test('a second process can book parallel steps after rollback', () => raceSharedPool(pool, true))
   for (const [name, check] of storageChecks) {

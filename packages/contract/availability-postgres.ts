@@ -4,7 +4,7 @@ import { Pool } from 'pg'
 import { createReserve } from '@akariworks/reserve'
 import { createPostgresStorage, installPostgres } from '@akariworks/reserve-postgres'
 import { ReservationError } from '@akariworks/reserve/storage'
-import { reader } from '../postgres/queries.js'
+import { reader } from '../postgres/reader.js'
 import { catalog, clock, query, stage, visits } from './fixtures.ts'
 import { parallel } from './planning-fixture.ts'
 

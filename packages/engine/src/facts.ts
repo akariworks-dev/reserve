@@ -3,7 +3,7 @@ import { requireThat } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
 import { transitionCheck } from './transitions.js'
 import { nextState, requireTransition } from './lifecycle.js'
-import { activeVisits, ownerActivity } from './quota.js'
+import { exceedsOwnerLimit, ownerActivity } from './quota.js'
 import { activeOccupancy } from './domain/claimStatus.js'
 import { decision, seriesChecks } from './decision.js'
 
@@ -125,7 +125,7 @@ export async function loadSnapshot(
   const now = decisionTime(options)
   const moving = typeof exclude === 'object' ? exclude : undefined
   if (moving) requireTransition(moving, 'reschedule', now, options)
-  const ownerLimitReached = limit !== undefined && activeVisits(claims, now, excludedId) >= limit
+  const ownerLimitReached = limit !== undefined && exceedsOwnerLimit(claims, now, limit, 1, excludedId)
   for (const requirement of [
     ...options.requiredCalendars,
     ...(options.definition?.requiredCalendars ?? []),

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { dayKeys } from '../../postgres/queries.js'
+import { dayKeys } from '../../postgres/locking.js'
 
 export function verifyKeys() {
   const size = 86400000
