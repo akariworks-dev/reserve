@@ -32,6 +32,7 @@ Both helpers reject unknown rule fields. Preview uses the same confirmation
 deadline as creation and reports `pending_expired` on an earlier proposal
 whose deadline passed while evaluating later visits. The final creation check
 retains the `past` error and original occurrence index for an elapsed deadline.
+A move to a past start reports `past_start` with that same original index.
 Preview results can become stale before the booking transaction.
 
 When `sameAssignee` is enabled, the engine ranks the team on the first
@@ -39,7 +40,9 @@ included date. The series checks each candidate against all included dates.
 During creation, if a catalog edit changes the proposed allocations while
 the transaction waits for locks, creation fails with `catalog_changed`
 (HTTP 409) before writing any visits. Refresh availability before retrying.
-A previously committed command still replays its saved receipt.
+A clock reading outside the JavaScript Date range fails with `invalid_clock`
+and rolls back the transaction, even after the last visit has been written.
+Replaying a committed creation returns its saved receipt without reading the clock.
 
 With an owner quota, the native PostgreSQL HTTP preview reads owner activity
 once per repeatable-read snapshot. Creation reads it under the owner lock and

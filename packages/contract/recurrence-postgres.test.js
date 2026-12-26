@@ -103,6 +103,22 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     assert.deepEqual(await rescheduleSeries(options, command), result)
   })
 
+  await t.test('an out-of-range clock after the last visit rolls back the entire series', async () => {
+    const { ctx, counts } = await setup()
+    for (const invalid of [-8_640_000_000_000_001, 8_640_000_000_000_001]) {
+      let now = clock(), created = 0
+      const options = { ...ctx, clock: () => now, observe(event) {
+        if (event.operation === 'bookings.create' && ++created === rule.count) now = invalid
+      } }
+      await assert.rejects(createSeries(options, input), { code: 'invalid_clock', status: 400 })
+      assert.equal(created, rule.count)
+      assert.deepEqual(await counts(), [0, 0, 0, 0, 0, 0])
+    }
+    const result = await createSeries(ctx, input)
+    const replay = { ...ctx, clock: () => assert.fail('replay must not consult the clock') }
+    assert.deepEqual(await createSeries(replay, input), result)
+  })
+
   async function expireDuringCheckout(ctx, counts, settings, advance) {
     let now = clock()
     const options = { ...ctx, settings, clock: () => now, observe(event) {

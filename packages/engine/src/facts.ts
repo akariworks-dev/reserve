@@ -75,7 +75,7 @@ export async function current(
   return claim
 }
 
-export function decisionTime(options: Options) {
+export function decisionTime(options: Pick<Options, 'clock'>) {
   const now = options.clock()
   requireThat(isEpochMs(now), 'invalid_clock')
   return now

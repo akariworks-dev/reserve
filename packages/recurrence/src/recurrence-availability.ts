@@ -41,8 +41,8 @@ export async function chooseCommonAssignee(storage: Reader | BookingStorage, pla
   // Each candidate gets a fresh overlay for overlaps between occurrences.
   let expired: SeriesPreview | undefined
   for (const candidate of candidates) {
-    const fixed = structuredClone(template)
-    fixed.steps[index].resourceIds = [candidate]
+    const step = { ...template.steps[index], resourceIds: [candidate] }
+    const fixed = { ...template, steps: template.steps.with(index, step) }
     const result = await evaluateSeries(reader, planner, slots, fixed, undefined, true)
     if (result.available) return { ...result, assignee: candidate }
     if (result.occurrences.some(row => !row.available && row.reason === 'pending_expired')) expired ??= result

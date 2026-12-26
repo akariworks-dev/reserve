@@ -8,11 +8,12 @@ import { randomUUID } from 'node:crypto'
 import { seriesCreateFields, seriesOperations } from '@akariworks/reserve-contracts/series'
 import { fields, id, instant, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import {
-  createSeriesPlanner, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan,
+  createSeriesPlanner, decisionTime, earliestStart, meetsNotice, prepareSeriesRequest, shiftPlan,
 } from '@akariworks/reserve/series-support'
 import { moveResolver, moveOperation, normalizeShift } from './recurrence-move.js'
 import { chooseCommonAssignee, previewWithReader, seriesTemplate } from './recurrence-availability.js'
 import { seriesIdPattern, validIndex, validRevision } from './inputs.js'
+import { occurrenceConflict, withOccurrence } from './errors.js'
 import { creationIssue } from './series-planner.js'
 import { expandSeries, normalizeRule } from './recurrence-preview.js'
 
@@ -39,7 +40,7 @@ export async function preview(ctx: Request, input: Input<'preview'>): ReturnType
 }
 
 export async function createSeries(ctx: Request, input: Input<'create'>): ReturnType<SeriesApi['create']> {
-  const { transaction, timezone, offering, api, clock } = ctx
+  const { transaction, timezone, offering, api } = ctx
   // Native creation checks the key before nested rule fields. HTTP checks both field sets first.
   fields(input, seriesCreateFields)
   const key = id(input.key)
@@ -61,7 +62,7 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
       : undefined
     if (common?.reason === 'pending_expired') {
       const row = common.occurrences.find(item => !item.available && item.reason === 'pending_expired')
-      throw Object.assign(new ReservationError('past', 409), { occurrence: row?.index })
+      throw occurrenceConflict('past', row?.index)
     }
     if (common) requireThat(common.available, common.reason, 409)
     const { bookings } = api(store)
@@ -78,8 +79,7 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
         })
         occurrences.push({ ...slot, receipt })
       } catch (error) {
-        if (error instanceof ReservationError) Object.assign(error, { occurrence: slot.index })
-        throw error
+        throw withOccurrence(error, slot.index)
       }
     }
     const result: SeriesCreated = { seriesId, revision: 1, occurrences }
@@ -87,16 +87,12 @@ export async function createSeries(ctx: Request, input: Input<'create'>): Return
     await journal.saveCreation(key, intent, result)
     // Later waits can invalidate an earlier visit. Match the engine's exact
     // start boundary and check after the journal write, before returning.
-    const now = clock()
-    requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    const now = decisionTime(ctx)
     const { pendingUntil } = ctx.options()
     for (const { index, startTime, receipt } of occurrences) {
       // Keep the existing public creation error for both elapsed deadlines.
-      if (creationIssue(startTime, receipt.expiresAt, now, pendingUntil)) {
-        const error = new ReservationError('past', 409)
-        Object.assign(error, { occurrence: index })
-        throw error
-      }
+      if (creationIssue(startTime, receipt.expiresAt, now, pendingUntil))
+        throw occurrenceConflict('past', index)
     }
     return result
   })
@@ -161,7 +157,7 @@ export async function changeOccurrence(ctx: Request, input: Input<'changeOccurre
       : await bookings.reschedule({ ...command, startTime })
     const change = { index, receipt }
     return { result: { ...next, ...change },
-      verify: receipt.expiresAt === null ? undefined : () => requireLiveMoves([change], ctx.clock()) }
+      verify: receipt.expiresAt === null ? undefined : () => requireLiveMoves([change], decisionTime(ctx)) }
   })
 }
 
@@ -208,7 +204,6 @@ function isException(original: Receipt, booking: BookingView) {
 }
 
 function eligibleStart(booking: BookingView, exception: boolean, now: number) {
-  requireThat(Number.isSafeInteger(now), 'invalid_clock')
   if (booking.status === 'cancelled' || booking.status === 'expired') return booking.status
   if (exception) return 'exception'
   requireThat(booking.plan?.steps.length, 'plan_required', 409)
@@ -222,7 +217,7 @@ export async function previewCancellation(ctx: Request, input: Input<'previewCan
   validateInput('previewCancellation', input)
   const { seriesId, fromIndex = 0 } = input
   const series = await readSeries(ctx, seriesId, fromIndex)
-  const { targets, skipped } = selectRange(series, ctx.clock())
+  const { targets, skipped } = selectRange(series, decisionTime(ctx))
   return { command: { seriesId, revision: series.revision, fromIndex, targets }, skipped }
 }
 
@@ -266,7 +261,6 @@ function batchCommand(input: Input<'cancel' | 'reschedule'>, moving: boolean) {
 }
 
 function deadlineIssue(now: number, minutes: number, source: number, destination = Infinity) {
-  requireThat(Number.isSafeInteger(now), 'invalid_clock')
   if (source <= now || destination <= now) return 'stale_revision'
   if (!meetsNotice(source, now, minutes)) return 'notice_required'
 }
@@ -275,7 +269,7 @@ type Changes = Result<'cancel'>['occurrences']
 
 function requireLiveMoves(moves: Changes, now: number) {
   const expired = moves.find(({ receipt }) => effectiveStatus(receipt, now) === 'expired')
-  if (expired) throw Object.assign(new ReservationError('pending_expired', 409), { occurrence: expired.index })
+  if (expired) throw occurrenceConflict('pending_expired', expired.index)
 }
 
 // Re-evaluate the earliest source and destination after the last write.
@@ -285,7 +279,7 @@ function batchDeadline(ctx: Request, action: 'cancel' | 'reschedule', earliest: 
   const settings = ctx.options()
   const minutes = action === 'cancel' ? settings.cancellationNoticeMinutes : settings.rescheduleNoticeMinutes
   return () => {
-    const now = ctx.clock()
+    const now = decisionTime(ctx)
     const reason = deadlineIssue(now, minutes, earliest, destination)
     requireThat(!reason, reason, 409)
     requireLiveMoves(moves, now)
@@ -304,7 +298,7 @@ export async function cancelSeries(ctx: Request, input: Input<'cancel'>): Return
       try {
         const booking = await bookings.get({ id: original.id })
         const target = targets[occurrences.length]
-        const start = eligibleStart(booking, isException(series.baseline.get(index) ?? original, booking), ctx.clock())
+        const start = eligibleStart(booking, isException(series.baseline.get(index) ?? original, booking), decisionTime(ctx))
         if (typeof start === 'string') {
           requireThat(target?.index !== index, 'stale_revision', 409)
           continue
@@ -314,8 +308,7 @@ export async function cancelSeries(ctx: Request, input: Input<'cancel'>): Return
         earliest = Math.min(earliest, start)
         occurrences.push({ index, receipt })
       } catch (error) {
-        if (error instanceof ReservationError) Object.assign(error, { occurrence: index })
-        throw error
+        throw withOccurrence(error, index)
       }
     }
     requireThat(occurrences.length === targets.length, 'stale_revision', 409)
@@ -334,7 +327,7 @@ export async function previewSeriesMove(ctx: Request, input: Input<'previewMove'
   return ctx.transaction(true, async journal => {
     const series = await loadSeries(journal, seriesId, ctx.offering, false)
     const view = await seriesView(series, ctx.api(journal.store).bookings, fromIndex)
-    const { moves, skipped } = selectRange(view, ctx.clock(), shift)
+    const { moves, skipped } = selectRange(view, decisionTime(ctx), shift)
     const targets = moves.map(({ index, revision, startTime }) => ({ index, revision, startTime }))
     const command = { seriesId, revision: view.revision, fromIndex, targets, shift }
     const preview = moveOperation(ctx, journal, moves, settings)
@@ -345,12 +338,12 @@ export async function previewSeriesMove(ctx: Request, input: Input<'previewMove'
         proposals.push({ id, revision, ...state })
       } catch (error) {
         if (!(error instanceof ReservationError)) throw error
-        if (error.status >= 500) throw Object.assign(error, { occurrence: index })
+        if (error.status >= 500) throw withOccurrence(error, index)
         proposals.push(error.code)
       }
     }
     // Preserve earlier conflicts when later waits cross a deadline.
-    const finished = ctx.clock()
+    const finished = decisionTime(ctx)
     const occurrences: SeriesMovePreview['occurrences'] = proposals.map((proposal, i) => {
       const { index, startTime, start, destination } = moves[i]
       const reason = typeof proposal === 'string' ? proposal :
@@ -370,7 +363,7 @@ export async function rescheduleSeries(ctx: Request, input: Input<'reschedule'>)
     timezone: ctx.timezone, offering: ctx.offering }
   return editSeries(ctx, seriesId, key, intent, async (series, bookings, next, journal) => {
     const view = await seriesView(series, bookings, fromIndex)
-    const { moves } = selectRange(view, ctx.clock(), shift)
+    const { moves } = selectRange(view, decisionTime(ctx), shift)
     requireThat(moves.length === targets.length && moves.every(({ index, revision, startTime }, i) => {
       const target = targets[i]
       return target.index === index && target.revision === revision &&
@@ -384,8 +377,7 @@ export async function rescheduleSeries(ctx: Request, input: Input<'reschedule'>)
         const receipt = await move({ id, revision, startTime })
         occurrences.push({ index, startTime, receipt })
       } catch (error) {
-        if (error instanceof ReservationError) Object.assign(error, { occurrence: index })
-        throw error
+        throw withOccurrence(error, index)
       }
     }
     const earliest = Math.min(...moves.map(move => move.start))

@@ -1,14 +1,13 @@
 import type { Claim, Reader } from '@akariworks/reserve/storage'
 import type { NormalizedPlan } from '@akariworks/reserve-contracts'
 import type { SeriesPreview, SeriesSlot } from '@akariworks/reserve-contracts/series'
-import { requireThat, ReservationError } from '@akariworks/reserve-contracts'
-import { shiftPlan, type SeriesPlanner } from '@akariworks/reserve/series-support'
+import { decisionTime, firstBookableMs, shiftPlan, type SeriesPlanner } from '@akariworks/reserve/series-support'
+import { occurrenceConflict } from './errors.js'
 import { previewCatalog } from './catalog.js'
 import { proposals } from './proposals.js'
 
 export function creationIssue(startTime: string, expiresAt: number | null, now: number, pendingUntil: SeriesPlanner['pendingUntil']) {
-  const start = Date.parse(startTime)
-  if (start < now || (start === now && pendingUntil === 'start')) return 'past'
+  if (Date.parse(startTime) < firstBookableMs(now, pendingUntil)) return 'past'
   if (expiresAt !== null && expiresAt <= now) return 'pending_expired'
 }
 
@@ -20,8 +19,7 @@ export async function evaluateSeries(storage: Reader, planner: SeriesPlanner, sl
     const { occurrences, accepted } = await evaluatePass(storage, planner, slots, template, autoAssign, stopOnConflict)
     const result: SeriesPreview = { available: accepted.size === slots.length, occurrences }
     if (stopOnConflict && !result.available) return { available: false, occurrences: [] }
-    const now = planner.clock()
-    requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    const now = decisionTime(planner)
     let elapsed: SeriesSlot | undefined
     for (const [i, row] of result.occurrences.entries()) {
       if (!row.available) continue
@@ -39,9 +37,7 @@ export async function evaluateSeries(storage: Reader, planner: SeriesPlanner, sl
     }
     if (!elapsed) return result
     if (stopOnConflict) return { available: false, occurrences: [] }
-    if (attempt) {
-      throw Object.assign(new ReservationError('past', 409), { occurrence: elapsed.index })
-    }
+    if (attempt) throw occurrenceConflict('past', elapsed.index)
   }
 }
 
