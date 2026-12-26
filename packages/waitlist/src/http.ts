@@ -18,7 +18,7 @@ export async function respond(request: Pick<Request, 'headers' | 'json'>,
       throw new ReservationError('unsupported_media_type', 415)
     const owner = await resolveOwner(request, route.name)
     if (!owner) throw new ReservationError('unauthorized', 401)
-    const input = await request.json().catch(() => { throw new ReservationError('invalid_json', 400) })
+    const input = await Promise.try(() => request.json()).catch(() => { throw new ReservationError('invalid_json', 400) })
     if (route.name === 'get') {
       fields(input, ['entryId'])
       return json(await owner.get(id(input.entryId)), route.success)

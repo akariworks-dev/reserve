@@ -3,7 +3,6 @@ import type { Waitlist, WaitlistOptions } from '@akariworks/reserve-waitlist/ada
 import type { WaitlistApi } from '@akariworks/reserve-contracts/waitlist'
 import type { Options } from './index.js'
 
-import { readJson } from './request.js'
 import { ConfigurationError, assertRequestFields } from '@akariworks/reserve/adapter'
 import { createWaitlistFactory, respond } from '@akariworks/reserve-waitlist/adapter'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
@@ -53,7 +52,9 @@ export function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'>
       method: 'post' as const, path: route.path,
       handler(req: PayloadRequest) {
         const { joined, storage } = routeStorage(req)
-        return respond({ headers: req.headers, json: () => readJson(req) }, route, async () => {
+        // respond checks the media type and maps an unreadable body to invalid_json.
+        const request = { headers: req.headers, json: () => req.json?.() ?? Promise.reject(new SyntaxError()) }
+        return respond(request, route, async () => {
           const actor = await authorizeWaitlist(req, route.name)
           if (!actor || ('owner' in actor && actor.owner !== undefined && actor.owner !== actor.principal)) return null
           assertRequestFields(actor)

@@ -28,7 +28,7 @@ export function createSeriesHandler(options: {
     try {
       const context = await resolveContext(request, route.name)
       if (!context) return json({ error: 'unauthorized' }, 401)
-      const input = await request.json().catch(() => { throw new ReservationError('invalid_json', 400) })
+      const input = await Promise.try(() => request.json()).catch(() => { throw new ReservationError('invalid_json', 400) })
       route.validate(input)
       return json(await executeSeries(postgresContext(context), route.name, input), route.success)
     } catch (error) {
