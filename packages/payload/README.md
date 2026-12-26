@@ -38,6 +38,69 @@ Quota checks also include older claims with a missing `ownerRef`. Reserve
 checks their stored actor before counting them. No backfill is required for
 correctness. On large legacy datasets, measure quota reads before rollout.
 
+### Local capacity blocks (2.0 source, after RC.4)
+
+Use the optional server setting `readLocalOccupancy` for capacity consumed
+by other records in **the same Payload database**. Configure it on every
+storage instance, booking or series plugin, waitlist plugin, worker and
+joined acceptance helper that shares these resources. A host wrapper around
+one search endpoint cannot protect the other writers.
+
+```ts
+import { createPayloadStorage, type Options } from '@akariworks/reserve-payload'
+
+const readLocalOccupancy: Options['readLocalOccupancy'] = async ({
+  scope, resourceIds, from, to, now, req,
+}) => {
+  // The host query must include all matching rows, across all pages.
+  const rows = await findLocalBlocks({ scope, resourceIds, from, to, now, req })
+  return rows.map(block => ({
+    resource: block.resourceId,
+    blockedStart: block.startMs,
+    blockedEnd: block.endMs,
+    units: block.units,
+    expiresAt: block.expiresAtMs ?? null,
+  }))
+}
+```
+
+Implement `findLocalBlocks` in the host. Filter by the trusted scope and
+requested resource IDs, using `startMs < to && endMs > from`. Times are
+epoch milliseconds, including any buffers. An unbound preview can have no
+`req`. Pass the supplied request unchanged to every Local API read inside a
+transaction. Never call remote services or write from this callback. Throw
+if the data cannot be read. Returning an empty array means zero local usage.
+
+Each row adds a positive integer number of units. To close a resource,
+consume its entire capacity. Avoid double counting Reserve allocations or
+calendar snapshots. Local rows also count for assignment load, historical
+imports and capacity changes. A move or conversion excludes only the old
+Reserve claim. Replay of a completed command returns its original receipt.
+
+**Both writers must lock the same resources.** For example, to close a
+single resource completely, start a host transaction and use its request
+with the same scope, collection prefix and layout as all booking writers.
+
+```ts
+const store = createPayloadStorage(payload, { collectionPrefix, layout, readLocalOccupancy, scope, req })
+await store.transaction(async tx => {
+  await tx.lock([resourceId], [])
+  const resource = (await tx.resources([resourceId])).get(resourceId)
+  if (!resource) throw Error('Unknown resource')
+  const conflicts = await tx.busy([resourceId], startMs, endMs, Date.now())
+  if (conflicts.length) throw Error('Resource already in use')
+  await saveBlock(req, { scope, resourceId, startMs, endMs, units: resource.quantity })
+})
+```
+
+The host authorizes the operation, obtains the correct capacity under lock,
+implements `saveBlock`, commits on success and rolls back on error. For
+full closures, update the units when changing the resource capacity. For
+edits, lock the union of old and new resources in one call, recheck the
+block revision and exclude only the block being replaced. Apply the same
+protocol to imports, administrative writes and background jobs. A writer
+that skips these locks can insert a conflict after the last occupancy read.
+
 ## Recurring bookings
 
 Install the matching version of `@akariworks/reserve-recurrence` alongside this adapter. Replace the existing plugin registration with a single call to `reservationSeriesPlugin`. The standard plugin continues to expose only the original 13 endpoints.

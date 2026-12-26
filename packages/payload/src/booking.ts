@@ -18,8 +18,9 @@ export function configureBooking(options: BookingRoutes): {
   storageOptions: Options
 } {
   const {
-    authorize, onTransaction, serialize, layout, collectionPrefix, ...reserve
+    authorize, onTransaction, serialize, layout, collectionPrefix, readLocalOccupancy, ...reserve
   } = options
+  const storageOptions = { onTransaction, serialize, layout, collectionPrefix, readLocalOccupancy }
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
   for (const key of ['clock', 'newId']) {
     if (Object.hasOwn(reserve, key)) throw new ConfigurationError('unknown_field', key)
@@ -40,9 +41,7 @@ export function configureBooking(options: BookingRoutes): {
             validate(input)
             const context = await authorize(req, operation, input)
             if (!context) throw new ReservationError('forbidden', 403)
-            const engine = booking(scope => storage({
-              scope, serialize, layout, collectionPrefix, onTransaction,
-            }), context)
+            const engine = booking(scope => storage({ scope, ...storageOptions }), context)
             // Both the operation path and its field validator come from the contract registry.
             const methods = engine[group as keyof typeof engine]
             const run = (methods as Record<string, (input: unknown) => Promise<unknown>>)[name]
@@ -54,5 +53,5 @@ export function configureBooking(options: BookingRoutes): {
       })),
     ],
   })
-  return { base, series, storageOptions: { onTransaction, serialize, layout, collectionPrefix } }
+  return { base, series, storageOptions }
 }

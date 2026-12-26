@@ -71,7 +71,19 @@ export async function testWaitlist(payload, layout) {
 
 export async function testHostAcceptance(payload, layout) {
   const scope = randomUUID()
-  const options = { scope, layout, collectionPrefix, reserve }
+  const blockedStart = Date.parse('2032-01-05T12:00Z')
+  const block = { resource: stage.resource, blockedStart, blockedEnd: blockedStart + 3600000, units: 1 }
+  let blocked = true
+  let lastRequest
+  async function readLocalOccupancy({ scope: tenant, resourceIds, from, to, now, req }) {
+    assert.equal(tenant, scope)
+    assert.equal(now, clock())
+    assert.ok(resourceIds.includes(block.resource))
+    assert.ok(payload.db.sessions[await req.transactionID])
+    lastRequest = req
+    return blocked && block.blockedStart < to && block.blockedEnd > from ? [block] : []
+  }
+  const options = { scope, layout, collectionPrefix, reserve, readLocalOccupancy }
   const trusted = { ...options, owner: 'customer' }
   await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(catalog())
   const worker = createPayloadWaitlist(payload, options)
@@ -80,9 +92,14 @@ export async function testHostAcceptance(payload, layout) {
     from: '2032-01-05T05:00Z', to: '2032-01-05T06:00Z',
     additionalRanges: [{ from: '2032-01-05T12:00Z', to: '2032-01-05T13:00Z' }] }
   const { entryId } = await customer.join({ window, key: 'join' })
+  const unavailable = await worker.poll({ diagnostics: true })
+  assert.deepEqual(unavailable.diagnostics.map(row => row.outcome), ['no_start'])
+  assert.deepEqual(unavailable.offers, [])
+  blocked = false
   const page = await worker.poll({ diagnostics: true })
   assert.equal(page.diagnostics[0].headAgeMs, 0)
   assert.equal(page.diagnostics[0].outcome, 'offered')
+  assert.equal(page.offers.length, 1)
   const [offer] = page.offers
   assert.equal(offer.plan.steps[0].startTime, '2032-01-05T12:00:00.000Z')
   const command = { entryId, revision: offer.revision, key: 'accept' }
@@ -110,6 +127,18 @@ export async function testHostAcceptance(payload, layout) {
     await assert.rejects(transaction(() =>
       waitlistOwnerInTransaction(req, { ...trusted, ...other }).accept(command)), { code: 'not_found' })
   }
+  // A local block added after the offer must stop both acceptance paths.
+  blocked = true
+  const { endpoints } = waitlistPlugin({ collectionPrefix, layout, reserve, readLocalOccupancy,
+    authorizeWaitlist: () => ({ scope, principal: trusted.owner }) })({})
+  const sdk = createWaitlistClient(payloadTransport(payload, endpoints, null))
+  const conflict = { code: 'slot_taken', status: 409 }
+  await assert.rejects(sdk.accept(command), conflict)
+  await assert.rejects(transaction(() => acceptVisit(req, trusted, command)), conflict)
+  assert.equal(lastRequest, req)
+  assert.deepEqual(await customer.get(entryId), offer)
+  assert.equal(await links(), 0)
+  blocked = false
   let stale
   const failure = Error('host rejected visit')
   await assert.rejects(transaction(async () => {

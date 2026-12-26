@@ -4,6 +4,13 @@ import { reservationPlugin, reservationCollections, createPayloadStorage } from 
 
 declare const observe: ReserveObserver
 reservationPlugin({
+  async readLocalOccupancy({ scope, req, resourceIds, from, to, now }) {
+    if (scope === 'clinic' && resourceIds.includes('room') && now < to) {
+      void req?.transactionID
+      return [{ resource: 'room', blockedStart: from, blockedEnd: to, units: 1 }]
+    }
+    return []
+  },
   constraints: { maxActivePerOwner: 3, requiredCalendars: [{ code: 'crm', maxAgeMs: 1000 }] },
   plugins: [
     {

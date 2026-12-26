@@ -26,9 +26,9 @@ function bind(
   }))
 }
 
-function configure({ collectionPrefix, onTransaction, serialize, layout, ...queue }: Options & Omit<WaitlistOptions, 'scope'>) {
+function configure({ collectionPrefix, onTransaction, serialize, layout, readLocalOccupancy, ...queue }: Options & Omit<WaitlistOptions, 'scope'>) {
   return {
-    settings: { collectionPrefix, onTransaction, serialize, layout },
+    settings: { collectionPrefix, onTransaction, serialize, layout, readLocalOccupancy },
     factory: createWaitlistFactory(queue),
   }
 }

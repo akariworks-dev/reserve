@@ -8,8 +8,69 @@ import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { createPayloadStorage } from '@akariworks/reserve-payload'
 import { catalog, clock, stage, visits } from './fixtures.ts'
 
+// A host collection, deliberately separate from Reserve allocations.
+export const localBlocks = {
+  slug: 'local-blocks',
+  fields: [{ name: 'scope', type: 'text', required: true }, { name: 'interval', type: 'json', required: true }],
+}
+
+async function blockRace(payload, layout, blockFirst) {
+  const scope = randomUUID()
+  const blockedEnd = Date.parse(stage.startTime)
+  // Only the service buffer overlaps this block.
+  const block = { resource: stage.resource, blockedStart: blockedEnd - 300000, blockedEnd, units: 1 }
+  async function readLocalOccupancy({ scope, req, resourceIds, from, to }) {
+    const { docs } = await payload.find({ collection: localBlocks.slug, req, overrideAccess: true,
+      where: { scope: { equals: scope } }, pagination: false, limit: 0 })
+    return docs.map(doc => doc.interval).filter(row => resourceIds.includes(row.resource) &&
+      row.blockedStart < to && row.blockedEnd > from)
+  }
+  const store = req => createPayloadStorage(payload, { scope, layout, req, readLocalOccupancy })
+  const data = catalog(1)
+  data.services[0].bufferTimeBefore = 10
+  await store().seed(data)
+  const reserve = req => createReservationEngine({ storage: store(req), actor: 'owner', clock })
+    .holds.create({ key: 'hold', plan: visits([stage]) })
+  const close = req => store(req).transaction(async tx => {
+    const ids = [block.resource]
+    await tx.lock(ids, [])
+    if ((await tx.busy(ids, block.blockedStart, block.blockedEnd, clock())).length)
+      throw Error('host conflict')
+    await payload.create({ collection: localBlocks.slug, req, overrideAccess: true, data: { scope, interval: block } })
+  })
+  const a = await localRequest(payload)
+  const b = await localRequest(payload)
+  let pending
+  try {
+    const pid = async req => {
+      assert.ok(await initTransaction(req))
+      const db = payload.db.sessions[await req.transactionID].db
+      await db.execute(sql`SET LOCAL lock_timeout='8s'`)
+      return (await db.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0].pid
+    }
+    const blocker = await pid(a)
+    const waiter = await pid(b)
+    await (blockFirst ? close : reserve)(a)
+    pending = (blockFirst ? reserve : close)(b)
+    pending.catch(() => {})
+    await waitForLock(payload.db.pool, pending, { blocker, waiter, operation: 'local block versus hold' })
+    await commitTransaction(a)
+    await assert.rejects(pending, blockFirst ? { code: 'slot_taken' } : /host conflict/)
+  } finally {
+    if (a.transactionID != null) await killTransaction(a)
+    await pending?.catch(() => {})
+    if (b.transactionID != null) await killTransaction(b)
+  }
+  const count = async collection => (await payload.count({ collection, overrideAccess: true,
+    where: { scope: { equals: scope } } })).totalDocs
+  assert.equal(await count(localBlocks.slug), blockFirst ? 1 : 0)
+  assert.equal(await count('reserve-claims'), blockFirst ? 0 : 1)
+}
+
 // Force an overlap before the first receipt read, including writes to disjoint resources.
 export async function testCommandLock(t, payload, layout) {
+  await t.test(layout + ' a hold waits for a local block and rechecks its buffer', () => blockRace(payload, layout, true))
+  await t.test(layout + ' a local block waits for a hold and rechecks its buffer', () => blockRace(payload, layout, false))
   await t.test(layout + ' rejects a stale host snapshot before entering the writer', async () => {
     const req = await localRequest(payload)
     try {

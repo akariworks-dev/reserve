@@ -1,9 +1,41 @@
-import type { Where } from 'payload'
-import { indexesCapacity, type Busy, type Claim } from '@akariworks/reserve/storage'
+import type { PayloadRequest, Where } from 'payload'
+import { indexesCapacity, ReservationError, type Busy, type Claim } from '@akariworks/reserve/storage'
+import type { Options } from './index.js'
+import type { Session } from './session.js'
 import type { collectionNames } from './collections.js'
 import type { ScopedReads } from './sql.js'
 
 type Names = ReturnType<typeof collectionNames>
+
+const timestamp = (ms: number) => Number.isSafeInteger(ms) && Math.abs(ms) <= 8_640_000_000_000_000
+
+// Host rows consume capacity independently of claims. Excluding a claim on
+// move or conversion must never exclude a host block with a matching ID.
+export function withLocalOccupancy(internal: ReturnType<typeof occupancy>,
+  read: NonNullable<Options['readLocalOccupancy']>, scope: string, req: PayloadRequest | undefined,
+  session: Session): ReturnType<typeof occupancy> {
+  return async (ids, from, to, now, exclude) => {
+    const rows = await internal(ids, from, to, now, exclude)
+    if (!ids.length) return rows
+    if (req) await session.db()
+    const local = await read({ scope, req, resourceIds: [...ids], from, to, now })
+    if (req) await session.db()
+    if (!Array.isArray(local)) throw new ReservationError('invalid_occupancy', 503)
+    const requested = new Set(ids)
+    for (const row of local) {
+      if (!row) throw new ReservationError('invalid_occupancy', 503)
+      const { resource, blockedStart, blockedEnd, units, expiresAt } = row
+      if (!requested.has(resource) || !timestamp(blockedStart) || !timestamp(blockedEnd) ||
+          blockedStart >= blockedEnd || !Number.isSafeInteger(units) || units <= 0 ||
+          (expiresAt != null && !timestamp(expiresAt)))
+        throw new ReservationError('invalid_occupancy', 503)
+      if (blockedStart < to && blockedEnd > from && (expiresAt == null || expiresAt > now))
+        rows.push({ resource, blockedStart, blockedEnd, units, expiresAt: expiresAt ?? null })
+    }
+    return rows
+  }
+}
+
 type Allocation = {
   claimRef: string
   resourceRef: string

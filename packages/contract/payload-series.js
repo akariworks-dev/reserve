@@ -62,6 +62,22 @@ export async function testSeries(payload, layout, t) {
   const counts = () => Promise.all(['series','claims','allocations','commands','events','deliveries'].map(async name =>
     (await payload.count({ collection: collectionPrefix + '-' + name, overrideAccess: true,
       where: { scope: { equals: scope } } })).totalDocs))
+  const blockedStart = Date.parse('2032-01-07T09:00Z')
+  const localRoutes = reservationSeriesPlugin({
+    collectionPrefix, layout, authorize, authorizeSeries: authorize,
+    async readLocalOccupancy({ from, to }) {
+      return from <= blockedStart && blockedStart < to
+        ? [{ resource: 'pool', blockedStart, blockedEnd: blockedStart + 3600000, units: 1 }] : []
+    },
+  })({}).endpoints
+  const local = payloadTransport(payload, localRoutes, owner)
+  const series = createSeriesClient(local)
+  assert.equal((await series.preview(input)).occurrences[2].reason, 'slot_taken')
+  await assert.rejects(series.create(command), { code: 'slot_taken', occurrence: 2 })
+  await assert.rejects(createReserveClient(local).bookings.create({
+    key: 'local', plan: visits([{ ...stage, startTime: new Date(blockedStart).toISOString() }]),
+  }), { code: 'slot_taken' })
+  assert.deepEqual(await counts(), [0,0,0,0,0,0])
   const delegate = createSeriesClient(transport({ ...owner, owner: 'other', grants: { actForOwner: true } }))
   await assert.rejects(delegate.create(command), { status: 403 })
   await assert.rejects(sdk.create({ ...command, principal: 'other' }), { code: 'unknown_field' })

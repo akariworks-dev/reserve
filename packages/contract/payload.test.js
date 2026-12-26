@@ -19,11 +19,12 @@ import { createReserveClient } from '@akariworks/reserve-sdk'
 import { payloadTransport } from './payload-transport.ts'
 import { pg, start } from './payload.ts'
 import { loopback } from './loopback.ts'
-import { testCommandLock } from './command-lock.js'
+import { localBlocks, testCommandLock } from './command-lock.js'
 import { testIntentStorage } from './intent-payload.ts'
 
-test('Payload rejects a scope with NUL before accessing the database', () => {
+test('Payload rejects invalid scope or host reader before accessing the database', () => {
   assert.throws(() => createPayloadStorage({}, { scope: 'a\0b' }), TypeError)
+  assert.throws(() => createPayloadStorage({}, { scope: 'valid', readLocalOccupancy: null }), TypeError)
 })
 
 test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' : 'SQLite') + ' contracts and SDK routing', async t => {
@@ -32,7 +33,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   // Keep the HTTP principal and the seeded indexed catalog in the same fresh scope.
   const alpha = randomUUID()
   const beta = randomUUID()
-  const payload = await start([visitLinks, ...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
+  const payload = await start([visitLinks, localBlocks, ...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
   // libSQL detaches its connection on each transaction. Keep one idle
   // handle alive so GC cannot drop the shared in-memory database between
   // requests. A deferred transaction takes no lock until its first query.
@@ -41,6 +42,39 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     try { await anchor?.rollback() } finally { await payload.destroy() }
   })
   if (!pg) anchor = await payload.db.client.transaction('deferred')
+  await t.test('host occupancy respects expiry and rejects malformed data or lost sessions', async () => {
+    const scope = randomUUID()
+    const start = Date.parse(stage.startTime)
+    const block = { resource: stage.resource, blockedStart: start, blockedEnd: start + 60000, units: 1 }
+    let rows = [block, { ...block, expiresAt: clock() }]
+    const store = createPayloadStorage(payload, { scope, readLocalOccupancy: async input => {
+      assert.equal(input.req, undefined)
+      assert.equal(input.scope, scope)
+      return rows
+    } })
+    const read = () => store.busy([stage.resource], start, start + 1, clock())
+    assert.deepEqual(await read(), [{ ...block, expiresAt: null }])
+    assert.deepEqual(await store.busy([stage.resource], start - 1, start, clock()), [])
+    for (const malformed of [null, [null], [{ ...block, resource: 'other' }], [{ ...block, units: 0 }],
+      [{ ...block, blockedEnd: start }], [{ ...block, expiresAt: Number.MAX_SAFE_INTEGER }]]) {
+      rows = malformed
+      await assert.rejects(read(), { code: 'invalid_occupancy', status: 503 })
+    }
+    const req = await localRequest(payload)
+    assert.ok(await initTransaction(req))
+    const original = req.transactionID
+    try {
+      const joined = createPayloadStorage(payload, { scope, req, async readLocalOccupancy(input) {
+        assert.equal(input.req, req)
+        req.transactionID = undefined
+        return []
+      } })
+      await assert.rejects(joined.busy([stage.resource], start, start + 1, clock()), { code: 'transaction_lost' })
+    } finally {
+      req.transactionID = original
+      await killTransaction(req)
+    }
+  })
   await t.test('transaction reports distinguish owned completion from borrowed work', async () => {
     const events = []
     const scope = randomUUID()

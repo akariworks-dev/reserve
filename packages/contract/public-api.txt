@@ -1514,6 +1514,14 @@ export type Options = {
     layout?: 'indexed' | 'embedded';
     serialize?: boolean;
     onTransaction?: (event: PayloadTransactionEvent) => void;
+    readLocalOccupancy?: (input: {
+        scope: string;
+        resourceIds: readonly string[];
+        from: number;
+        to: number;
+        now: number;
+        req?: PayloadRequest;
+    }) => Promise<readonly Busy[]>;
 };
 export type PayloadTransactionEvent = {
     owner: 'host';

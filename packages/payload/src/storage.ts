@@ -12,7 +12,7 @@ import { type Guard, transactions } from './request.js'
 import { captureSession, type Session } from './session.js'
 import { ReservationError } from '@akariworks/reserve'
 
-import { occupancy } from './occupancy.js'
+import { occupancy, withLocalOccupancy } from './occupancy.js'
 import { collectionNames } from './collections.js'
 import { createAdmin, validateCatalog } from '@akariworks/reserve/admin'
 
@@ -27,7 +27,8 @@ type WaitlistRow = NonNullable<Awaited<ReturnType<WaitlistRows['one']>>>
 type SeriesRow = NonNullable<Awaited<ReturnType<SeriesRows['find']>>>
 
 function context(payload: Payload, scope: string, req: Request, layout: Layout,
-  names: ReturnType<typeof collectionNames>, session: Session, checked: Guard): Writer {
+  names: ReturnType<typeof collectionNames>, session: Session, checked: Guard,
+  readLocalOccupancy: Options['readLocalOccupancy']): Writer {
   const rows = localRows(payload, scope, req, layout, names, session, checked)
   const { read, find, one, create, update } = rows
   // The journal can outlive the method that created it. Check the original
@@ -50,7 +51,8 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     const encoded = JSON.stringify([collection, scope, owner, key])
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${encoded}::text, 0))`)
   }
-  const busy = occupancy(layout, names, read, find)
+  const internal = occupancy(layout, names, read, find)
+  const busy = readLocalOccupancy ? withLocalOccupancy(internal, readLocalOccupancy, scope, req, session) : internal
   return {
     ...catalogStorage(rows),
     ...claimStorage(rows),
@@ -107,13 +109,15 @@ export function routeStorage(req: PayloadRequest) {
 }
 
 export function createPayloadStorage(payload: Payload, {
-  scope, layout = 'embedded', serialize = false, onTransaction, req: host, collectionPrefix,
+  scope, layout = 'embedded', serialize = false, onTransaction, req: host, collectionPrefix, readLocalOccupancy,
 }: Options & { scope: string; req?: PayloadRequest }, original?: Session) {
   const names = collectionNames(collectionPrefix)
+  if (readLocalOccupancy !== undefined && typeof readLocalOccupancy !== 'function')
+    throw new TypeError('Expected readLocalOccupancy')
   if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0') ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
   const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, session, checked) => {
-    const api = context(payload, scope, req, layout, names, session, checked)
+    const api = context(payload, scope, req, layout, names, session, checked, readLocalOccupancy)
     return bindStorageMethods(api, req ? checked : undefined)
   }, original, onTransaction)
   const { services, resources, busy, claim, ownerClaims, ownerActivity } = reader
