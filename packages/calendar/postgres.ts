@@ -1,6 +1,6 @@
-import { createCalendarStore, type Binding, type CalendarSource, type CalendarWindow } from './index.js'
+import type { createCalendarStore, Binding, CalendarSource, CalendarWindow } from './index.js'
 import type { CalendarSnapshot } from '@akariworks/reserve'
-import { requireThat } from '@akariworks/reserve-contracts'
+import { checkedBinding, collect, fresh, refreshSettings, valid } from './snapshot.js'
 
 type Database = {
   query(sql: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>
@@ -29,16 +29,17 @@ export function createPostgresCalendarStore(db: Database, options: Parameters<ty
   const clock = options.clock ?? Date.now
   return {
     async bind(binding: Binding): Promise<void> {
-      createCalendarStore(options).bind(binding)
+      refreshSettings(options)
+      const args = values(checkedBinding(binding))
       const result = await db.query(`INSERT INTO ${table} AS old
         (scope,code,binding_id,resource,max_age_ms) VALUES ($1,$2,$3,$4,$5)
         ON CONFLICT (scope,code) DO UPDATE SET
           generation=DEFAULT, binding_id=$3, resource=$4, max_age_ms=$5,
           attempted=0, published=0, snapshot=NULL
-        WHERE old.binding_id <> $3 RETURNING generation`, values(binding))
+        WHERE old.binding_id <> $3 RETURNING generation`, args)
       if (!result.rows.length) {
-        const same = await db.query(`SELECT 1 FROM ${table} WHERE ${match}`, values(binding))
-        requireThat(same.rows.length === 1, 'calendar_unavailable', 503)
+        const same = await db.query(`SELECT 1 FROM ${table} WHERE ${match}`, args)
+        valid(same.rows.length === 1)
       }
     },
     async revoke(binding: Binding): Promise<void> {
@@ -47,30 +48,26 @@ export function createPostgresCalendarStore(db: Database, options: Parameters<ty
     async read(binding: Binding): Promise<CalendarSnapshot | undefined> {
       const result = await db.query(`SELECT snapshot FROM ${table} WHERE ${match}`, values(binding))
       const snapshot = result.rows[0]?.snapshot as CalendarSnapshot | null
-      const now = clock()
-      if (snapshot && Number.isSafeInteger(now) && now >= snapshot.asOf &&
-          now - snapshot.asOf <= snapshot.maxAgeMs) return snapshot
+      if (snapshot && fresh(snapshot, clock())) return snapshot
     },
     async refresh(input: Binding, window: CalendarWindow, source: CalendarSource): Promise<boolean> {
-      const binding = { ...input }
+      const settings = refreshSettings(options)
+      const binding = checkedBinding(input)
       const coverage = { ...window }
-      const buffer = createCalendarStore(options)
-      buffer.bind(binding)
       const args = values(binding)
       const start = await db.query(`UPDATE ${table} SET attempted=attempted+1
         WHERE ${match} RETURNING generation, attempted`, args)
       const attempt = start.rows[0]
-      requireThat(attempt, 'calendar_unavailable', 503)
+      valid(attempt)
       const generation = [...args, attempt.generation]
-      const ready = await buffer.refresh(binding, coverage, source)
-      if (!ready) {
-        // This isolated buffer has one attempt, so false means access was revoked.
+      const snapshot = await collect({ binding }, coverage, source, settings)
+      if (!snapshot) {
         await db.query(`DELETE FROM ${table} WHERE ${match} AND generation=$6 AND published < $7`,
           [...generation, attempt.attempted])
         return false
       }
-      const snapshot = buffer.read(binding)
-      requireThat(snapshot, 'calendar_unavailable', 503)
+      const { clock } = settings
+      valid(fresh(snapshot, clock()))
       const result = await db.query(`UPDATE ${table} SET snapshot=$8::jsonb, published=$7
         WHERE ${match} AND generation=$6 AND published < $7 RETURNING published`,
         [...generation, attempt.attempted, JSON.stringify(snapshot)])

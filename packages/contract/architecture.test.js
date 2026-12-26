@@ -3,13 +3,13 @@ import { storageChecks } from './transaction-lifetime.ts'
 import { bookingWindowPolicy } from '@akariworks/reserve/extensions'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { capacityConflicts } from '@akariworks/reserve/admin'
+import { capacityConflicts, importClaims } from '@akariworks/reserve/admin'
 import { createReserve } from '@akariworks/reserve'
 import { createEventDispatcher } from '@akariworks/reserve/worker'
 import { operations } from '@akariworks/reserve-contracts'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { memoryStorage } from '@akariworks/reserve-testing'
-import { catalog, clock, query, stage, visits } from './fixtures.ts'
+import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const identity = { scope: 'alpha', principal: 'customer' }
 const request = { ...query, resources: { allOf: ['staff0', 'staff1'] }, projection: 'first' }
@@ -30,6 +30,25 @@ test('capacityConflicts reports future peaks only for the requested resources', 
   assert.deepEqual(check(2), [])
   rows[2].expiresAt = NaN
   assert.throws(() => check(2), { code: 'invalid_occupancy', status: 503 })
+})
+
+test('an out-of-range clock cannot bypass capacity checks in admin or import', async () => {
+  const store = memoryStorage(catalog())
+  const patch = catalog()
+  patch.resources[0].capacityMode = 'per-guest'
+  const batch = { claims: [historical(), historical('other')], pendingUntil: 'start', dryRun: false }
+  const invalid = { code: 'invalid_clock' }
+  for (const now of [-8_640_000_000_000_001, 8_640_000_000_000_001]) {
+    const clock = () => now
+    const reserve = createReserve({ storage: () => store, clock })
+    const admin = reserve.forAdmin({ scope: 'alpha', grants: { manageCatalog: true } })
+    await assert.rejects(admin.catalog.apply(patch), invalid)
+    await assert.rejects(importClaims(store, { ...batch, clock }), invalid)
+    assert.throws(() => capacityConflicts(patch.resources, [], now), invalid)
+  }
+  await assert.rejects(importClaims(store, { ...batch, clock }), { code: 'import_conflict' })
+  assert.equal(store.inspect().claims.size, 0)
+  assert.equal((await store.resources(['staff0'])).get('staff0').capacityMode, 'per-reservation')
 })
 
 test('one offer is immediately usable for evaluation, hold and conversion without disclosing the pool', async () => {

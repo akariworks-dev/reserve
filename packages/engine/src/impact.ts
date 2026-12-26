@@ -1,3 +1,5 @@
+import { requireThat } from '@akariworks/reserve-contracts'
+import { isEpochMs, MAX_EPOCH_MS } from './domain/units.js'
 import { activeOccupancy } from './domain/claimStatus.js'
 import { capacityProfile, type Occupancy } from './domain/capacity.js'
 import type { Busy } from './types.js'
@@ -11,6 +13,7 @@ export function capacityConflicts(
   rows: Busy[],
   now: number,
 ): CapacityConflict[] {
+  requireThat(isEpochMs(now), 'invalid_clock')
   const groups = new Map(resources.map(({ id }) => [id, [] as Occupancy[]]))
   for (const row of rows) {
     const entries = groups.get(row.resource)
@@ -19,7 +22,7 @@ export function capacityConflicts(
   }
   const conflicts: CapacityConflict[] = []
   for (const { id, quantity } of resources) {
-    const peak = capacityProfile(groups.get(id)!)(new Date(now).getTime(), 8_640_000_000_000_000)
+    const peak = capacityProfile(groups.get(id)!)(now, MAX_EPOCH_MS)
     if (peak > quantity) conflicts.push({ resource: id, quantity, peak })
   }
   return conflicts

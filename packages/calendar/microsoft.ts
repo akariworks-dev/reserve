@@ -1,4 +1,4 @@
-import { bearer, discard, readJSON, valid, retry } from './http.js'
+import { calendarPost, failedRead, readJSON, valid } from './http.js'
 import { graph } from './responses.js'
 import type { Binding, CalendarSource } from './index.js'
 
@@ -22,29 +22,17 @@ export function microsoftSchedule(options: {
   timeoutMs?: number
 }): CalendarSource {
   const { scope, bindingId } = options.binding
-  const { mailbox, accessToken, request = fetch, timeoutMs = 10000 } = options
+  const { mailbox } = options
   valid(typeof mailbox === 'string' && /^[^\s@]+@[^\s@]+$/.test(mailbox))
-  valid(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2147483647)
+  const post = calendarPost(options)
   const instant = (ms: number) => ({ dateTime: new Date(ms).toISOString().slice(0, -1), timeZone: 'UTC' })
   return async ({ binding, coverage, cursor }) => {
     valid(binding.scope === scope && binding.bindingId === bindingId && cursor === undefined)
     valid(coverage.from < coverage.to && coverage.to - coverage.from < 62 * 86400000)
-    const signal = AbortSignal.timeout(timeoutMs)
-    const token = await bearer(accessToken, signal)
-    const response = await request('https://graph.microsoft.com/v1.0/me/calendar/getSchedule', {
-      method: 'POST', redirect: 'error', signal,
-      headers: {
-        Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
-        Prefer: 'outlook.timezone="UTC"',
-      },
-      body: JSON.stringify({
-        schedules: [mailbox], startTime: instant(coverage.from), endTime: instant(coverage.to),
-      }),
-    })
-    if (response.status !== 200) await discard(response)
-    if (response.status === 429 || response.status >= 500) return retry(response)
-    if ([401, 403, 404].includes(response.status)) return { revoked: true }
-    valid(response.status === 200)
+    const response = await post('https://graph.microsoft.com/v1.0/me/calendar/getSchedule', {
+      schedules: [mailbox], startTime: instant(coverage.from), endTime: instant(coverage.to),
+    }, { Prefer: 'outlook.timezone="UTC"' })
+    if (response.status !== 200) return failedRead(response)
     const body: unknown = await readJSON(response)
     valid(graph(body) && !body.error && !body['@odata.nextLink'])
     const schedule = body.value[0]

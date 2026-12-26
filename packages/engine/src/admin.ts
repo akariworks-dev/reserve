@@ -1,3 +1,4 @@
+import { isEpochMs, MAX_EPOCH_MS } from './domain/units.js'
 import type { CatalogWriter } from './capabilities.js'
 import { checkCatalog, type CatalogIssue, type CatalogOffering } from './catalogCheck.js'
 import { requireFlexibleDuration } from './rules.js'
@@ -91,11 +92,11 @@ async function syncCatalog(
         })
         if (changes.length) {
           const now = clock()
-          requireThat(Number.isSafeInteger(now), 'invalid_clock')
+          requireThat(isEpochMs(now), 'invalid_clock')
           const busy = await tx.busy(
             changes.map((r) => r.id),
             now,
-            8640000000000000,
+            MAX_EPOCH_MS,
             now,
           )
           const conflicts = capacityConflicts(changes, busy, now)

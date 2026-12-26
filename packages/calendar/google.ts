@@ -1,4 +1,4 @@
-import { bearer, discard, readJSON, valid, retry } from './http.js'
+import { calendarPost, failedRead, readJSON, valid, retry } from './http.js'
 import { google, googleCalendar, freeBusy } from './responses.js'
 import type { Binding, CalendarSource } from './index.js'
 
@@ -20,33 +20,23 @@ export function googleFreeBusy(options: {
   request?: typeof fetch
   timeoutMs?: number
 }): CalendarSource {
-  const { calendarId, accessToken, request = fetch, timeoutMs = 10000 } = options
+  const { calendarId } = options
   const { scope, bindingId } = options.binding
   valid(typeof calendarId === 'string' && calendarId.trim())
-  valid(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2147483647)
+  const post = calendarPost(options)
   return async ({ binding, coverage, cursor }) => {
     valid(binding.scope === scope && binding.bindingId === bindingId && cursor === undefined)
-    const signal = AbortSignal.timeout(timeoutMs)
-    const token = await bearer(accessToken, signal)
-    const response = await request('https://www.googleapis.com/calendar/v3/freeBusy', {
-      method: 'POST', redirect: 'error', signal,
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        timeMin: new Date(coverage.from).toISOString(), timeMax: new Date(coverage.to).toISOString(),
-        timeZone: 'UTC', items: [{ id: calendarId }],
-      }),
+    const response = await post('https://www.googleapis.com/calendar/v3/freeBusy', {
+      timeMin: new Date(coverage.from).toISOString(), timeMax: new Date(coverage.to).toISOString(),
+      timeZone: 'UTC', items: [{ id: calendarId }],
     })
-    if (response.status !== 200 && response.status !== 403) await discard(response)
     if (response.status === 403) {
       const error = await response.json().catch(() => null)
       const reason = error?.error?.errors?.[0]?.reason
-      if (reason !== 'rateLimitExceeded' && reason !== 'userRateLimitExceeded') return { revoked: true }
+      if (reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded') return retry(response)
+      return { revoked: true }
     }
-    if (response.status === 403 || response.status === 429 || response.status >= 500) {
-      return retry(response)
-    }
-    if (response.status === 401 || response.status === 404) return { revoked: true }
-    valid(response.status === 200)
+    if (response.status !== 200) return failedRead(response)
     const data: unknown = await readJSON(response)
     valid(google(data) && !data.error && Object.hasOwn(data.calendars, calendarId))
     valid(timestamp(data.timeMin, true) <= coverage.from && timestamp(data.timeMax) >= coverage.to)

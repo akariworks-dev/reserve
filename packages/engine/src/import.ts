@@ -1,3 +1,4 @@
+import { isEpochMs } from './domain/units.js'
 import type { ImportWriter } from './capabilities.js'
 import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
 import { earliestStart } from './domain/time.js'
@@ -30,14 +31,11 @@ function allocation(line: HistoricalClaim['lines'][number]) {
   const startTime = instant(line.startTime)
   const endTime = instant(line.endTime)
   const { blockedStart, blockedEnd } = line
+  const start = Date.parse(startTime)
+  const end = Date.parse(endTime)
   requireThat(
-    Number.isSafeInteger(blockedStart) &&
-      Number.isSafeInteger(blockedEnd) &&
-      Number.isFinite(new Date(blockedStart).getTime()) &&
-      Number.isFinite(new Date(blockedEnd).getTime()) &&
-      blockedStart <= Date.parse(startTime) &&
-      Date.parse(startTime) < Date.parse(endTime) &&
-      Date.parse(endTime) <= blockedEnd,
+    isEpochMs(blockedStart) && isEpochMs(blockedEnd) &&
+      blockedStart <= start && start < end && end <= blockedEnd,
     'invalid_import_window',
   )
   return {
@@ -180,7 +178,7 @@ export async function importClaims(
         else requireThat(sameClaim(old, row), 'import_mismatch', 409)
       }
       const now = clock()
-      requireThat(Number.isSafeInteger(now), 'invalid_clock')
+      requireThat(isEpochMs(now), 'invalid_clock')
       if (limit) {
         const counts = new Map<string, number>()
         for (const claim of additions) {

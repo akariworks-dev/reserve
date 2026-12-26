@@ -37,6 +37,14 @@ test('Google FreeBusy retries a quota response and stores only normalized busy t
   assert.equal(calls, 2)
 })
 
+test('Google distinguishes a quota 403 from a revoked calendar', async () => {
+  const denied = reason => source(async () => Response.json({ error: { errors: [{ reason }] } },
+    { status: 403, headers: { 'Retry-After': '2' } }))({ binding, coverage })
+  for (const reason of ['rateLimitExceeded', 'userRateLimitExceeded'])
+    assert.deepEqual(await denied(reason), { retryAfterMs: 2000 })
+  assert.deepEqual(await denied('forbidden'), { revoked: true })
+})
+
 test('incomplete Google responses never erase busy intervals and lost access invalidates them', async () => {
   const store = createCalendarStore()
   store.bind(binding)
