@@ -1,4 +1,5 @@
-import { clockTime, MAX_EPOCH_MS } from './domain/units.js'
+import { clockTime } from './domain/clock.js'
+import { MAX_EPOCH_MS } from './domain/units.js'
 import type { CatalogWriter } from './capabilities.js'
 import { checkCatalog, type CatalogIssue, type CatalogOffering } from './catalogCheck.js'
 import { requireFlexibleDuration } from './rules.js'

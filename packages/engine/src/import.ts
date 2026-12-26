@@ -1,4 +1,5 @@
-import { clockTime, isEpochMs } from './domain/units.js'
+import { clockTime } from './domain/clock.js'
+import { isEpochMs } from './domain/units.js'
 import type { ImportWriter } from './capabilities.js'
 import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
 import { earliestStart } from './domain/time.js'

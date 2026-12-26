@@ -1,4 +1,5 @@
-import { clockTime, MAX_EPOCH_MS } from './units.js'
+import { clockTime } from './clock.js'
+import { MAX_EPOCH_MS } from './units.js'
 import { indexesCapacity, type ClaimState } from './claim.js'
 import type { Busy } from '../types.js'
 import { requireThat, type Receipt } from '@akariworks/reserve-contracts'

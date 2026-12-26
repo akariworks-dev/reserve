@@ -1,4 +1,4 @@
-import { clockTime } from './domain/units.js'
+import { clockTime } from './domain/clock.js'
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { DeliveryJob, DeliveryState, ReserveOptions } from './types.js'
 

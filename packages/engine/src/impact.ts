@@ -1,4 +1,5 @@
-import { clockTime, MAX_EPOCH_MS } from './domain/units.js'
+import { clockTime } from './domain/clock.js'
+import { MAX_EPOCH_MS } from './domain/units.js'
 import { activeOccupancy } from './domain/claimStatus.js'
 import { capacityProfile, type Occupancy } from './domain/capacity.js'
 import type { Busy } from './types.js'

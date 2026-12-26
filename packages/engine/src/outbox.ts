@@ -1,4 +1,4 @@
-import { clockTime } from './domain/units.js'
+import { clockTime } from './domain/clock.js'
 import type { DeliveryWriter, QueueAppender, QueueWriter } from './capabilities.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {

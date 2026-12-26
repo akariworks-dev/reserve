@@ -1,4 +1,5 @@
-import { clockTime, isEpochMs } from './domain/units.js'
+import { clockTime } from './domain/clock.js'
+import { isEpochMs } from './domain/units.js'
 import type { Reader, Resource, Options, CalendarSnapshot } from './types.js'
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { Claim } from './lifecycle.js'
