@@ -14,6 +14,21 @@ test('search rejects missing list items before matching resources', async () => 
   }
 })
 
+test('anyOf ranks candidates but only the chosen resource counts toward the plan limit', async () => {
+  const { availability } = createReservationEngine({ storage: memoryStorage(catalog(16)), actor: 'owner', clock })
+  const { range, serviceId } = query
+  const staff = Array.from({ length: 16 }, (_, i) => 'staff' + (15 - i))
+  const first = { id: 'a', serviceId, resources: { anyOf: staff } }
+  const team = (allOf: string[]) => ({ id: 'b', serviceId, resources: { allOf } })
+  const find = (allOf: string[]) => availability.findPlans({ range, steps: [first, team(allOf)], limit: 1 })
+  const members = staff.slice(1)
+  const [offer] = await find(members)
+  assert.deepEqual(offer.plan.steps[0].resourceIds, ['staff15'])
+  assert.deepEqual(offer.plan.steps[1].resourceIds, staff.slice(1).sort())
+  assert.deepEqual(members, staff.slice(1))
+  await assert.rejects(find(staff), { code: 'too_many_resources' })
+})
+
 test('fixed alternatives match exact checks, including vetoes, buffered pools and both DST shifts', async () => {
   const seed = catalog(4)
   Object.assign(seed.services[0], {

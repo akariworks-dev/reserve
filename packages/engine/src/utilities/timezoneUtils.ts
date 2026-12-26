@@ -2,7 +2,7 @@ import type { DayOfWeek } from '../domain/model.js'
 
 const DAY_BY_UTC_INDEX: DayOfWeek[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
-const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/
+export const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/u
 
 const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 

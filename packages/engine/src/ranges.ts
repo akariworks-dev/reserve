@@ -9,28 +9,14 @@ import { selectionDenial } from './policies.js'
 import { validateService } from './rules.js'
 import { current, loadSnapshot } from './facts.js'
 import { intersectIntervals } from './utilities/slotUtils.js'
-import { combineDayKeyAndTime, isValidDayKey, rangeEndMs } from './utilities/timezoneUtils.js'
-import { fields, id, requireThat } from '@akariworks/reserve-contracts'
+import { combineDayKeyAndTime, rangeEndMs } from './utilities/timezoneUtils.js'
+import { id, requireThat } from '@akariworks/reserve-contracts'
 
 export async function exclusion(reader: Pick<Reader, 'claim'>, options: Options, value?: string) {
   if (value === undefined) return
   const claim = await current(reader, { claimId: id(value) }, options)
   requireThat(claim && ['pending', 'confirmed'].includes(claim.status), 'not_found', 404)
   return claim
-}
-
-const MAX_SEARCH_DAYS = 90
-
-export function validateRange(range: Search['range']) {
-  fields(range, ['from', 'to'])
-  const { from, to } = range ?? {}
-  requireThat(
-    [from, to].every((d) => typeof d === 'string' && isValidDayKey(d)) &&
-      from < to &&
-      Date.parse(to) - Date.parse(from) <= MAX_SEARCH_DAYS * DAY_MS,
-    'invalid_range',
-  )
-  return { from, to }
 }
 
 // Search and multi-step planning share the grid and the advertised step shape.

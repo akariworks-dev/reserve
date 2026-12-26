@@ -19,12 +19,12 @@ import type {
 } from '@akariworks/reserve-contracts'
 import {
   beforeCutoff, commonHours, eligibleSelection, exclusion, rangeCutoff, rangeResources,
-  rangeService, rangeSnapshot, validateRange,
+  rangeService, rangeSnapshot,
 } from './ranges.js'
-import { selections } from './requirements.js'
+import { notBeforeMs, selections, validateRange } from './requirements.js'
 import { addDaysToDayKey, localDayKey } from './utilities/timezoneUtils.js'
-import { id, instant, requireThat, normalizePlan } from '@akariworks/reserve-contracts'
-import { required, unique } from './rules.js'
+import { id, requireThat, normalizePlan } from '@akariworks/reserve-contracts'
+import { required } from './rules.js'
 import { planIntent, type TimeWindow } from './plan.js'
 import { assess, prepare } from './planning.js'
 
@@ -106,10 +106,8 @@ export async function search(
   const { from, to } = validateRange(range)
   requireThat(['slots', 'days', 'first', 'resources', 'summary'].includes(projection))
   requireThat(Number.isSafeInteger(guestCount) && guestCount > 0)
-  const groups = selections(input)
-  const choices = unique(groups.flatMap((g) => g.resources))
-  requireThat(choices.length <= 100)
-  const notBefore = input.notBefore === undefined ? -Infinity : Date.parse(instant(input.notBefore))
+  const { groups, choices } = selections(input)
+  const notBefore = notBeforeMs(input.notBefore)
   id(serviceId)
   const exclude = await exclusion(reader, options, input.excludeReservationId)
   const services = await reader.services([serviceId])

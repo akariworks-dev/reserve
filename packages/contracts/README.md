@@ -23,6 +23,9 @@ Use the JSON Schema 2020-12 files under `dist/commands/` to check a request body
 | `bookingPlan.schema.json` | The `plan` field shared by booking, hold, availability, series and waitlist operations |
 | `create.schema.json` | `bookings.create`, `holds.create` |
 | `convert.schema.json` | `holds.convert` |
+| `check.schema.json` | `availability.check` |
+| `search.schema.json` | `availability.search` |
+| `findPlans.schema.json` | `availability.findPlans` |
 | `evaluate.schema.json` | `availability.evaluate` |
 | `previewReschedule.schema.json` | `bookings.previewReschedule` |
 | `reschedule.schema.json` | `bookings.reschedule` |
@@ -42,6 +45,8 @@ These documents check structure. For example, `autoAssign` requires a plan defin
 Use `normalizePlan` to prepare a plan for comparison. It preserves step order, sorts each step's resource IDs, defaults `guestCount` to 1 and converts times to UTC. The server and Effect check step ID uniqueness and the limit of 16 resource selections **across all steps**. JSON Schema only limits each resource list.
 
 The Effect schemas in the source tree and the server also check that calendar dates exist and retain a four-digit year in UTC, every target index is at least `fromIndex` (default 0), and a window ends after it starts, at most 88 days later. These checks do not transfer to JSON Schema. For example, February 31 can match the timestamp pattern.
+
+Search ranges include `from`, exclude `to` and span at most 90 calendar days. In `findPlans`, omit `steps` only when the server supplies a booking definition. A step selects one resource from an ordered `anyOf` list or every resource in an `allOf` team. The server and Effect also check dependencies on earlier steps, gap bounds and the combined resource limits. Service-specific durations and availability depend on the catalog and caller permissions.
 
 The server checks ownership, current revisions, actual series length and local times. It limits identifiers to 128 UTF-16 code units, so a client counting Unicode code points can accept a longer identifier. The SDK does not load these files.
 

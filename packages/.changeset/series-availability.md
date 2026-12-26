@@ -7,7 +7,7 @@
 "@akariworks/reserve-payload": patch
 ---
 
-Ship JSON Schemas for nine booking, hold, waitlist and series operations. Reject invalid waitlist commands before invoking custom handlers. Reject unknown worker options and null batch limits.
+Ship JSON Schemas for availability, booking, hold, waitlist and series requests, including reusable booking plans and start windows. Reject invalid waitlist commands before invoking custom handlers. Reject unknown worker options and null batch limits.
 
 Reject malformed series IDs and impossible preview ranges before opening storage. Skip earlier bookings when building a series suffix. Reject unknown fields on series reads, adapter previews and HTTP waitlist requests. Reject missing array elements in resource selections, historical imports and series exclusions. Validate rule fields consistently across series previews and creation. Report expired confirmation windows during preview. Apply minimum notice before enumerating slots, reuse owner activity under the PostgreSQL lock and read Payload waitlist queues in batches.
 
