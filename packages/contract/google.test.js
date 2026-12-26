@@ -44,6 +44,7 @@ test('incomplete Google responses never erase busy intervals and lost access inv
   await refresh(data)
   for (const payload of [
     { ...data, timeMin: timeMax }, { ...data, calendars: {} },
+    { ...data, calendars: { [calendarId]: { busy: [null] } } },
     { ...data, calendars: { [calendarId]: { busy: [], errors: { some: true } } } },
     { ...data, calendars: { [calendarId]: { busy: [], errors: [{ reason: 'internalError' }] } } },
     { ...data, calendars: { [calendarId]: { busy: [{ start: '2026-02-31T12:00:00Z', end: timeMax }] } } },

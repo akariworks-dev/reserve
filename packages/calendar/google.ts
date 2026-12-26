@@ -1,4 +1,5 @@
 import { bearer, discard, readJSON, valid, retry } from './http.js'
+import { google, googleCalendar, freeBusy } from './responses.js'
 import type { Binding, CalendarSource } from './index.js'
 
 function timestamp(value: unknown, roundUp = false) {
@@ -46,16 +47,17 @@ export function googleFreeBusy(options: {
     }
     if (response.status === 401 || response.status === 404) return { revoked: true }
     valid(response.status === 200)
-    const data = await readJSON(response)
-    valid(!data?.error && data?.calendars && Object.hasOwn(data.calendars, calendarId))
+    const data: unknown = await readJSON(response)
+    valid(google(data) && !data.error && Object.hasOwn(data.calendars, calendarId))
     valid(timestamp(data.timeMin, true) <= coverage.from && timestamp(data.timeMax) >= coverage.to)
     const calendar = data.calendars[calendarId]
-    valid(calendar && (calendar.errors === undefined || Array.isArray(calendar.errors)))
+    valid(googleCalendar(calendar))
     const { errors = [] } = calendar
-    if (errors.some((e: { reason?: string }) => e?.reason === 'notFound')) return { revoked: true }
-    valid(errors.length === 0 && Array.isArray(calendar.busy))
-    const busy = calendar.busy.map((item: { start: string; end: string }) => ({
-      start: timestamp(item?.start), end: timestamp(item?.end, true),
+    if (errors.some(e => e && typeof e === 'object' && 'reason' in e && e.reason === 'notFound'))
+      return { revoked: true }
+    valid(errors.length === 0 && freeBusy(calendar.busy))
+    const busy = calendar.busy.map(item => ({
+      start: timestamp(item.start), end: timestamp(item.end, true),
     }))
     return { scope, bindingId, version: crypto.randomUUID(), coverage, complete: true, busy }
   }

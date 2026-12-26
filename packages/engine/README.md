@@ -18,4 +18,6 @@ import { createReserve } from '@akariworks/reserve'
 
 Use matching Reserve versions across your application. For a source build, follow the [local archive instructions](https://github.com/akariworks-dev/reserve/blob/main/packages/integration.md#build-from-source). This package ships ES modules and TypeScript declarations.
 
+In the 2.0 RC source build, point your editor at `dist/settings.schema.json` or `dist/constraints.schema.json` inside the engine package to check the corresponding configuration object. The engine also checks JavaScript object prototypes and the 128 UTF-16 code unit limit for calendar identifiers.
+
 [Documentation](https://akariworks.dev/reserve/) · [Quick start](https://akariworks.dev/reserve/getting-started/) · [Integration](https://akariworks.dev/reserve/integration/) · [Source](https://github.com/akariworks-dev/reserve/tree/main/packages/engine) · [MIT license](https://github.com/akariworks-dev/reserve/blob/main/LICENSE)

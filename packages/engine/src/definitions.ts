@@ -10,7 +10,10 @@ import type { PlannedLine } from './plan.js'
 import type { Options } from './types.js'
 import { fields, id, requireThat } from '@akariworks/reserve-contracts'
 import { unique } from './rules.js'
+import { calendar } from './domain/configurationRules.js'
 import { matchesSteps, minutes, requirements, startBounds } from './requirements.js'
+
+const calendarFields = Object.keys(calendar)
 
 type DefinitionStep = {
   key: string
@@ -64,12 +67,11 @@ function compile(input: BookingDefinition) {
   requireThat(Array.isArray(requiredCalendars), 'invalid_calendar_requirement')
   const codes = new Set<string>()
   for (const item of requiredCalendars) {
-    fields(item, ['code', 'maxAgeMs'])
-    requireThat(
-      !codes.has(id(item.code)) && Number.isSafeInteger(item.maxAgeMs) && item.maxAgeMs >= 0,
-      'invalid_calendar_requirement',
-    )
-    codes.add(item.code)
+    fields(item, calendarFields)
+    const code = item.code
+    requireThat(calendar.code(code))
+    requireThat(!codes.has(code) && calendar.maxAgeMs(item.maxAgeMs), 'invalid_calendar_requirement')
+    codes.add(code)
   }
 
   // Slot order binds server keys to the client's correlation IDs.
