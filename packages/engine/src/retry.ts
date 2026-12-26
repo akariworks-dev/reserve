@@ -1,3 +1,4 @@
+import { configurationFields } from './configuration.js'
 import { clockTime } from './domain/clock.js'
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { DeliveryJob, DeliveryState, ReserveOptions } from './types.js'
@@ -18,27 +19,29 @@ export function isPermanentDeliveryError(error: unknown): boolean {
   }
 }
 
-export function retryPolicy({
-  retryMs = 1000,
-  maxRetryMs = Math.max(300000, retryMs),
-  maxAttempts = 8,
-  jitter = 0.25,
-}: ReserveOptions['delivery'] = {}) {
+export type DeliveryFailure = 'interrupted' | 'temporary' | 'permanent'
+
+export function deliveryPolicy(delivery: ReserveOptions['delivery'] = {}) {
+  configurationFields(delivery, 'delivery', ['leaseMs', 'retryMs', 'maxRetryMs', 'maxAttempts', 'jitter'])
+  const { leaseMs = 30000, retryMs, maxRetryMs, maxAttempts = 8, jitter = 0.25 } = delivery
+  // Only queued failures use exponential backoff. Manual and interrupted sends
+  // retain the fixed delay and do not consume the queue's failure budget.
+  const base = retryMs === undefined ? 1000 : retryMs
   requireThat(
-    Number.isSafeInteger(maxRetryMs) &&
-      maxRetryMs >= retryMs &&
-      Number.isSafeInteger(maxAttempts) &&
-      maxAttempts >= 1 &&
-      Number.isFinite(jitter) &&
-      jitter >= 0 &&
-      jitter <= 1,
+    Number.isSafeInteger(leaseMs) && leaseMs > 0 &&
+      Number.isSafeInteger(base) && base >= 0 &&
+      (maxRetryMs === undefined || (Number.isSafeInteger(maxRetryMs) && maxRetryMs >= base)) &&
+      Number.isSafeInteger(maxAttempts) && maxAttempts >= 1 &&
+      Number.isFinite(jitter) && jitter >= 0 && jitter <= 1,
     'invalid_delivery',
   )
-  return (job: DeliveryJob, now: number, permanent: boolean): DeliveryState => {
+  const cap = maxRetryMs ?? Math.max(300000, base)
+  function retry(job: DeliveryJob | undefined, now: number, outcome: DeliveryFailure): DeliveryState {
+    if (!job || outcome === 'interrupted') return deferred(now, retryMs ?? 0, job)
     const failures = (job.failures ?? 0) + 1
     const firstFailedAt = job.firstFailedAt ?? now
     const failed = { ...job, failures, firstFailedAt }
-    if (permanent || failures >= maxAttempts) {
+    if (outcome === 'permanent' || failures >= maxAttempts) {
       return {
         status: 'dead',
         job: {
@@ -51,13 +54,18 @@ export function retryPolicy({
             failures,
             firstFailedAt,
             stoppedAt: now,
-            reason: permanent ? 'permanent' : 'exhausted',
+            reason: outcome === 'permanent' ? 'permanent' : 'exhausted',
           },
         },
       }
     }
-    const ceiling = Math.min(maxRetryMs, retryMs * 2 ** Math.min(53, failures - 1))
-    const after = clockTime(now + Math.ceil(ceiling * (1 - jitter * Math.random())))
-    return { status: 'retry', after, job: { ...failed, dueAt: after } }
+    const ceiling = Math.min(cap, base * 2 ** Math.min(53, failures - 1))
+    return deferred(now, Math.ceil(ceiling * (1 - jitter * Math.random())), failed)
   }
+  return { leaseMs, retry }
+}
+
+function deferred(now: number, delay: number, job?: DeliveryJob): DeliveryState {
+  const after = clockTime(now + delay)
+  return { status: 'retry', after, ...(job && { job: { ...job, dueAt: after } }) }
 }

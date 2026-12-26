@@ -93,6 +93,19 @@ for (const provider of ['google', 'microsoft']) {
     }
   })
 
+  test(provider + ' acknowledges a successful export without waiting for body cancellation', { timeout: 3000 }, async t => {
+    const cleanup = Promise.withResolvers()
+    t.after(() => cleanup.resolve())
+    let cancelled = 0
+    const { create, drain, calls } = setup(provider, method => method === 'POST' && new Response(
+      new ReadableStream({ cancel() { cancelled++; return cleanup.promise } }), { status: 201 }))
+    await create()
+    await drain()
+    await drain()
+    assert.equal(cancelled, 1)
+    assert.deepEqual(calls.map(c => c.method), ['GET', 'POST'])
+  })
+
   test(provider + ' retries an interrupted multistep export with the same creation key', async () => {
     let count = 0
     const { create, calls, drain, rows } = setup(provider, method => {

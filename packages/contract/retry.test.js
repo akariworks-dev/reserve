@@ -24,7 +24,7 @@ async function setup(deliver, delivery, plugin) {
     .forRequest({ scope, principal: 'customer' })
     .bookings.create({ key: 'book', plan: visits([stage]) })
   return {
-    reserve,
+    reserve, store,
     advance: (ms) => {
       now += ms
     },
@@ -93,6 +93,31 @@ test('an aborted send leaves the failure budget intact', async () => {
   assert.equal((await list())[0].failures, 1)
 })
 
+test('shutdown during the journal write preserves the completed webhook attempt', async () => {
+  for (const [status, expected] of [[204, 'delivered'], [400, 'dead'], [503, 'retry']]) {
+    const controller = new AbortController()
+    const plugin = webhooks({
+      name: consumer, endpoint: 'https://example.test/events', secret: 'private-secret-key',
+      fetch: async () => {
+        const transaction = store.transaction
+        store.transaction = work => {
+          controller.abort()
+          return transaction(work)
+        }
+        return new Response(null, { status })
+      },
+    })
+    const { store, poll, current } = await setup(undefined, { jitter: 0 }, plugin)
+    await assert.rejects(poll(controller.signal), { name: 'AbortError' })
+    assert.equal(current().status, expected)
+    if (status === 400) assert.equal(current().job.dead.reason, 'permanent')
+    if (status === 503) {
+      assert.equal(current().job.failures, 1)
+      assert.equal(current().after, clock() + 1000)
+    }
+  }
+})
+
 test('consumers can reject a delivery permanently and webhook throttling remains retryable', async () => {
   const custom = await setup(() => {
     throw new PermanentDeliveryError('invalid recipient')
@@ -113,7 +138,7 @@ test('consumers can reject a delivery permanently and webhook throttling remains
 })
 
 test('invalid retry options fail at worker setup', async () => {
-  for (const options of [{ maxAttempts: 0 }, { jitter: 2 }, { maxRetryMs: 5, retryMs: 10 }]) {
+  for (const options of [{ retryMs: null }, { maxRetryMs: null }, { maxAttempts: 0 }, { jitter: 2 }, { maxRetryMs: 5, retryMs: 10 }]) {
     await assert.rejects(setup(offline, options), { code: 'invalid_delivery' })
   }
 })

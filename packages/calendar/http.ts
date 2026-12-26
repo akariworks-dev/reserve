@@ -1,3 +1,4 @@
+import { discardResponseBody } from '@akariworks/reserve/extensions'
 import { valid } from './snapshot.js'
 export { valid }
 
@@ -26,8 +27,8 @@ export function calendarPost({ accessToken, request = fetch, timeoutMs = 10000 }
 }
 
 // Google handles quota-specific 403 responses before the common status check.
-export async function failedRead(response: Response) {
-  await discard(response)
+export function failedRead(response: Response) {
+  void discardResponseBody(response)
   if (response.status === 429 || response.status >= 500) return retry(response)
   valid([401, 403, 404].includes(response.status))
   return { revoked: true } as const
@@ -60,14 +61,5 @@ export async function readJSON(response: Response) {
     return await response.json()
   } catch {
     valid(false)
-  }
-}
-
-// Cleanup cannot override a final status, including a revoked binding.
-export async function discard(response: Response) {
-  try {
-    await response.body?.cancel()
-  } catch {
-    // The provider already answered. No response data is needed here.
   }
 }
