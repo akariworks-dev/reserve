@@ -4,6 +4,7 @@ import { compileHost } from './bindings.js'
 import type { SeriesInput, prepareSeriesRequest } from './factory.js'
 import type { ReserveOptions } from './types.js'
 
+export { clockTime } from './domain/units.js'
 export { ConfigurationError } from './configuration.js'
 export { assertRequestFields } from './constraints.js'
 export { createReservationEngine } from './factory.js'

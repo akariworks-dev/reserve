@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { validateBatchLimit } from './inputs.js'
 import { fields, requireThat } from '@akariworks/reserve-contracts'
 import { createWebhookSender } from '@akariworks/reserve-webhooks'
+import { clockTime } from '@akariworks/reserve/adapter'
 import { isPermanentDeliveryError } from '@akariworks/reserve/worker'
 
 export function delivery(
   transaction: <T>(work: (tx: Pick<Journal, 'claim' | 'finish'>) => Promise<T>) => Promise<T>,
   scope: string,
-  clock: (offset?: number) => number,
+  clock: () => number,
   webhook: WaitlistOptions['webhook'],
 ): Waitlist['drain'] {
   const send = webhook && createWebhookSender(webhook)
@@ -23,8 +24,7 @@ export function delivery(
       const token = randomUUID()
       const job = await transaction(tx => {
         const now = clock()
-        requireThat(Number.isSafeInteger(now + 90000), 'invalid_clock')
-        return tx.claim(now, now + 90000, token)
+        return tx.claim(now, clockTime(now + 90000), token)
       })
       if (!job) break
       const { event, current, attempts } = job
@@ -49,7 +49,7 @@ export function delivery(
             outcome = 'stopped'
           } else {
             outcome = 'retry'
-            due = clock(1000 * 2 ** (attempts - 1))
+            due = clockTime(clock() + 1000 * 2 ** (attempts - 1))
             // Wake up to skip the stale offer before it delays the next revision.
             if (expiry !== null) due = Math.min(due, expiry)
           }

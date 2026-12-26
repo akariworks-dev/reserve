@@ -1,4 +1,4 @@
-import { isEpochMs } from './domain/units.js'
+import { clockTime, isEpochMs } from './domain/units.js'
 import type { ImportWriter } from './capabilities.js'
 import type { HistoricalClaim, Resource, Storage, Reader } from './types.js'
 import { earliestStart } from './domain/time.js'
@@ -177,8 +177,7 @@ export async function importClaims(
         if (!old) additions.push(row)
         else requireThat(sameClaim(old, row), 'import_mismatch', 409)
       }
-      const now = clock()
-      requireThat(isEpochMs(now), 'invalid_clock')
+      const now = clockTime(clock())
       if (limit) {
         const counts = new Map<string, number>()
         for (const claim of additions) {

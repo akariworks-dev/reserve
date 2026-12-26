@@ -6,7 +6,7 @@ import type { Journal } from './adapter.js'
 import type { OwnerQueue, Waitlist, WaitlistOptions } from './options.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { ConfigurationError, createBookingFactory } from '@akariworks/reserve/adapter'
+import { clockTime, ConfigurationError, createBookingFactory } from '@akariworks/reserve/adapter'
 import { fields, id, requireThat, ReservationError } from '@akariworks/reserve-contracts'
 import { validateBatchLimit, entryChange } from './inputs.js'
 import { choiceOf, deadline, preference, queueId, selectPlan } from './preference.js'
@@ -53,11 +53,7 @@ export function compileQueue(config: Omit<WaitlistOptions, 'scope'>) {
   if (typeof context !== 'function') throw new ConfigurationError('invalid_input', 'context')
   const bind = createBookingFactory(reserve)
   const readClock = reserve.clock ?? Date.now
-  function clock(offset = 0) {
-    const now = readClock()
-    requireThat(Number.isSafeInteger(now) && Number.isSafeInteger(now + offset), 'invalid_clock')
-    return now + offset
-  }
+  const clock = () => clockTime(readClock())
   return (scope: string, transaction: Run) =>
     queue(id(scope), transaction, bind, context, clock, webhook)
 }
@@ -67,7 +63,7 @@ function queue(
   transaction: Run,
   bind: ReturnType<typeof createBookingFactory>,
   context: NonNullable<WaitlistOptions['context']>,
-  clock: (offset?: number) => number,
+  clock: () => number,
   webhook: WaitlistOptions['webhook'],
 ): Waitlist {
   // Only callers with a stable key can retry a command. Polling still owns

@@ -1,3 +1,4 @@
+import { clockTime } from './domain/units.js'
 import { requireThat } from '@akariworks/reserve-contracts'
 import type { DeliveryJob, DeliveryState, ReserveOptions } from './types.js'
 
@@ -56,8 +57,7 @@ export function retryPolicy({
       }
     }
     const ceiling = Math.min(maxRetryMs, retryMs * 2 ** Math.min(53, failures - 1))
-    const after = now + Math.ceil(ceiling * (1 - jitter * Math.random()))
-    requireThat(Number.isSafeInteger(after), 'invalid_clock')
+    const after = clockTime(now + Math.ceil(ceiling * (1 - jitter * Math.random())))
     return { status: 'retry', after, job: { ...failed, dueAt: after } }
   }
 }

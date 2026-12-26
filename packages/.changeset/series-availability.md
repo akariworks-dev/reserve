@@ -15,6 +15,8 @@ Use the same catalog checks for common-assignee series and individual bookings. 
 
 Reject series clock readings outside the JavaScript Date range before commit. Include the original occurrence index when a series move fails with past_start.
 
+Reject out-of-range clock readings and deadlines for waitlist entries, delivery leases, retries and pending bookings with invalid_clock.
+
 Operation and duration metrics now include a joined label. Connect createTransactionMetrics to onTransaction to track checkout outcomes separately. No schema migration is required for these changes.
 
 Return invalid_json for synchronously failing body readers on series and waitlist routes. Reject NUL characters in PostgreSQL storage scopes before opening a query.

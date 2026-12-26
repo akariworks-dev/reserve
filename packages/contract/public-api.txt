@@ -127,6 +127,7 @@ export declare function capacityConflicts(resources: {
 export declare function checkReplay<Row extends {
     receipt: unknown;
 }>(row: Row | undefined, matches: (row: Row) => boolean): Pick<Row, 'receipt'> | undefined;
+export declare function clockTime(value: number): number;
 export declare function combineDayKeyAndTime(dayKey: string, time: string, timeZone: string, occurrence?: 'earlier' | 'later'): Date;
 export declare function configure(config: Omit<ReserveOptions, 'storage'>): {
     settings: {
@@ -1816,8 +1817,8 @@ export interface WebhookOptions {
 }
 
 @akariworks/reserve/adapter
-JS ConfigurationError:function assertRequestFields:function createBookingFactory:function createRequestFactories:function createReservationEngine:function createReserveFactory:function
-TS BookingOptions ConfigurationError EngineOptions assertRequestFields createBookingFactory createRequestFactories createReservationEngine createReserveFactory
+JS ConfigurationError:function assertRequestFields:function clockTime:function createBookingFactory:function createRequestFactories:function createReservationEngine:function createReserveFactory:function
+TS BookingOptions ConfigurationError EngineOptions assertRequestFields clockTime createBookingFactory createRequestFactories createReservationEngine createReserveFactory
 
 @akariworks/reserve/admin
 JS CatalogCapacityError:function capacityConflicts:function createAdmin:function importClaims:function validateCatalog:function validateSchedules:function

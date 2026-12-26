@@ -1,3 +1,4 @@
+import { clockTime } from './domain/units.js'
 import type { DeliveryWriter, QueueAppender, QueueWriter } from './capabilities.js'
 import { id, requireThat } from '@akariworks/reserve-contracts'
 import type {
@@ -98,8 +99,7 @@ async function inspectOutbox(
 ): Promise<OutboxHealth> {
   id(consumer)
   return independentStorage(store).transaction(async (tx: Pick<Transaction, 'outboxStats'>) => {
-    const now = clock()
-    requireThat(Number.isSafeInteger(now), 'invalid_clock')
+    const now = clockTime(clock())
     const { pending, blocked, due, leased, retrying, dead, firstFailedAt, earliestDueAt } =
       await tx.outboxStats(consumer, now)
     const oldestDueMs = earliestDueAt === null ? 0 : Math.max(0, now - earliestDueAt)
@@ -148,8 +148,7 @@ export function outboxManagement(
           'inconsistent_outbox',
           503,
         )
-        const dueAt = clock()
-        requireThat(Number.isSafeInteger(dueAt), 'invalid_clock')
+        const dueAt = clockTime(clock())
         await tx.setDelivery(key, {
           status: 'queued',
           job: { claimId, revision, eventId, consumer, dueAt },

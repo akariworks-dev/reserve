@@ -21,6 +21,7 @@ async function setup(consumers) {
     worker,
     store,
     input: { scope, event: store.inspect().events[0] },
+    set(value) { now = value },
     advance(ms) {
       now += ms
     },
@@ -100,10 +101,32 @@ test('durable workers reject a joined transaction or an event absent in the targ
 })
 
 test('an overflowing lease deadline never starts delivery or persists a lease', async () => {
-  const { worker, input, store, advance } = await setup([
-    { name: 'crm', deliver: () => assert.fail('unexpected delivery') },
+  const max = 8_640_000_000_000_000
+  for (const now of [-max - 1, max - 99, Number.MAX_SAFE_INTEGER]) {
+    const { worker, input, store, set } = await setup([
+      { name: 'crm', deliver: () => assert.fail('unexpected delivery') },
+    ])
+    set(now)
+    await assert.rejects(worker().outbox.dispatch(input), { code: 'invalid_clock' })
+    assert.equal(store.inspect().deliveries.size, 0)
+  }
+})
+
+test('an invalid retry deadline leaves the original lease recoverable', async () => {
+  const max = 8_640_000_000_000_000
+  const ids = []
+  const { worker, input, set } = await setup([
+    { name: 'crm', deliver(_, { deliveryId }) {
+      ids.push(deliveryId)
+      if (ids.length === 1) {
+        set(max - 49)
+        throw Error('offline')
+      }
+    } },
   ])
-  advance(Number.MAX_SAFE_INTEGER - clock())
   await assert.rejects(worker().outbox.dispatch(input), { code: 'invalid_clock' })
-  assert.equal(store.inspect().deliveries.size, 0)
+  set(clock() + 100)
+  await worker().outbox.dispatch(input)
+  assert.equal(ids.length, 2)
+  assert.equal(ids[0], ids[1])
 })
