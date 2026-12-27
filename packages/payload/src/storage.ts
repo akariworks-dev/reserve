@@ -117,7 +117,7 @@ export function createPayloadStorage(payload: Payload, {
   const names = collectionNames(collectionPrefix)
   if (readLocalOccupancy !== undefined && typeof readLocalOccupancy !== 'function')
     throw new TypeError('Expected readLocalOccupancy')
-  if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0') ||
+  if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0') || !scope.isWellFormed() ||
       !['indexed', 'embedded'].includes(layout)) throw new TypeError('Invalid storage configuration')
   const { reader, transaction } = transactions<Writer>(payload, host, serialize, (req, session, checked) => {
     const api = context(payload, scope, req, layout, names, session, checked, readLocalOccupancy)

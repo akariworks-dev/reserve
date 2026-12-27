@@ -21,7 +21,7 @@ import { catalog, clock, historical, query, stage, visits } from './fixtures.ts'
 
 const url = process.env.RESERVE_TEST_PG
 test('native PostgreSQL rejects invalid scopes before querying the pool', () => {
-  for (const scope of ['', 'a\0b', 'x'.repeat(129)])
+  for (const scope of ['', 'a\0b', 'x'.repeat(129), 'a\ud800', '\udfff'])
     assert.throws(() => createPostgresStorage({}, { scope }), { name: 'TypeError', message: 'Invalid scope' })
 })
 
@@ -34,6 +34,18 @@ test('native PostgreSQL with independent sessions', { skip: !url && 'set RESERVE
   t.after(() => pool.end())
   await installTestPostgres(pool)
   await installTestPostgres(pool)
+  await t.test('a malformed command key cannot replay the replacement character receipt', async () => {
+    const scope = randomUUID()
+    const reserve = createReserve({ clock, storage: scope => createPostgresStorage(pool, { scope }) })
+    await reserve.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+    const { bookings } = reserve.forRequest({ scope, principal: 'customer' })
+    const input = { plan: visits([stage]), key: 'intent-\ufffd' }
+    const receipt = await bookings.create(input)
+    for (const key of ['intent-\ud800', 'intent-\udfff']) {
+      await assert.rejects(bookings.create({ ...input, key }), { code: 'invalid_input' })
+    }
+    assert.deepEqual(await bookings.create(input), receipt)
+  })
   await t.test('resource, day and time lock compatibility', t => verifyDayLocks(t, pool))
   await t.test('time locks serialize overlapping, offset visits across staff sharing three units', async () => {
     const scope = randomUUID()

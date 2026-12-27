@@ -25,6 +25,7 @@ import { testIntentStorage } from './intent-payload.ts'
 
 test('Payload rejects invalid scope or host reader before accessing the database', () => {
   assert.throws(() => createPayloadStorage({}, { scope: 'a\0b' }), TypeError)
+  assert.throws(() => createPayloadStorage({}, { scope: 'a\ud800' }), TypeError)
   assert.throws(() => createPayloadStorage({}, { scope: 'valid', readLocalOccupancy: null }), TypeError)
 })
 
