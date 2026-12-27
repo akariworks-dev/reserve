@@ -1,5 +1,18 @@
 # @akariworks/reserve-payload
 
+## 2.0.0-rc.5
+
+### Patch Changes
+
+- 6d3939b: Accept an optional readLocalOccupancy callback for additional capacity usage in Payload. Configure the same reader for bookings, series, waitlist matching and acceptance. Host block writers must lock the affected resources in the same transaction before checking conflicts and saving changes.
+- ef71016: Match a waitlist window against complete alternative resource sets, such as a practitioner and either room. The earliest eligible start yields one offer for one set. Upgrade all readers and workers to handle both window.resourceIds and window.resourceSets before enabling the new field. Windows containing only singleton sets retain the equivalent resourceIds queue and replay keys.
+- Updated dependencies [ef71016]
+- Updated dependencies [3e7b045]
+  - @akariworks/reserve-contracts@2.0.0-rc.5
+  - @akariworks/reserve-waitlist@2.0.0-rc.5
+  - @akariworks/reserve@2.0.0-rc.5
+  - @akariworks/reserve-recurrence@2.0.0-rc.5
+
 ## 2.0.0-rc.4
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @akariworks/reserve-waitlist
 
+## 2.0.0-rc.5
+
+### Patch Changes
+
+- ef71016: Match a waitlist window against complete alternative resource sets, such as a practitioner and either room. The earliest eligible start yields one offer for one set. Upgrade all readers and workers to handle both window.resourceIds and window.resourceSets before enabling the new field. Windows containing only singleton sets retain the equivalent resourceIds queue and replay keys.
+- 3e7b045: Reuse native PostgreSQL catalog, owner and matching occupancy reads within one multi-window waitlist attempt. Keep the final hold check on the original locked writer.
+- Updated dependencies [ef71016]
+  - @akariworks/reserve-contracts@2.0.0-rc.5
+  - @akariworks/reserve@2.0.0-rc.5
+  - @akariworks/reserve-webhooks@2.0.0-rc.5
+  - @akariworks/reserve-postgres@2.0.0-rc.5
+
 ## 2.0.0-rc.4
 
 ### Patch Changes

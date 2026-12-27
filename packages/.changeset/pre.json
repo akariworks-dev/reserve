@@ -19,11 +19,14 @@
     "delivery-outcomes",
     "google-freebusy",
     "native-checkout",
+    "payload-local-occupancy",
     "payload-sessions",
     "reserve-two",
     "series-availability",
     "transaction-guards",
     "waitlist-poll",
-    "waitlist-ranges"
+    "waitlist-ranges",
+    "waitlist-resource-sets",
+    "waitlist-window-reads"
   ]
 }
