@@ -27,5 +27,9 @@ export interface WaitlistOptions {
   scope: string
   reserve?: BookingOptions
   webhook?: Omit<WebhookOptions, 'name'>
-  context?: (owner: string) => Omit<RequestContext, 'scope' | 'principal' | 'owner'>
+  /** Trusted engine context for a new hold, conversion or release. The owner
+   * comes from the queue. An explicit executor requires actForOwner. */
+  context?: (owner: string, operation: 'match' | 'accept' | 'decline' | 'leave') =>
+    Omit<RequestContext, 'scope' | 'principal' | 'owner'> &
+    ({ principal?: never } | { principal: string; grants: { actForOwner: true } })
 }

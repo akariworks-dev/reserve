@@ -5,7 +5,11 @@ import { createWaitlist, waitlistOwnerInTransaction, type QueueDiagnostic, type 
 
 export async function example(pool: Pool, plan: BookingPlan, owner: string) {
   const reserve = { settings: { holdMs: 300000, pendingMs: 120000 } }
-  const worker = createWaitlist({ pool, scope: 'clinic', reserve })
+  const worker = createWaitlist({ pool, scope: 'clinic', reserve,
+    context: (_, action) => action === 'match'
+      ? { principal: 'matcher', grants: { actForOwner: true } }
+      : { timezone: 'UTC' },
+  })
   const client = worker.forOwner(owner)
   const { entryId } = await client.join({ key: 'join', plan })
   await worker.poll()
@@ -37,6 +41,8 @@ export async function chooseRoom(pool: Pool, owner: string, from: string, to: st
 }
 
 export function rejectWorkerOptions(pool: Pool) {
+  // @ts-expect-error A distinct executor needs an explicit verified grant.
+  createWaitlist({ pool, scope: 'clinic', context: () => ({ principal: 'worker' }) })
   const range = { from: '2032-01-05T09:00Z', to: '2032-01-05T10:00Z', serviceId: 'visit' }
   // @ts-expect-error Choose either individual resources or complete sets.
   const both: StartWindow = { ...range, resourceIds: ['staff'], resourceSets: [['staff', 'room']] }

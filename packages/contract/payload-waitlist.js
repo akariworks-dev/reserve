@@ -91,7 +91,10 @@ export async function testHostAcceptance(payload, layout) {
     lastRequest = req
     return readLocalBlocks(payload, input)
   }
-  const options = { scope, layout, collectionPrefix, reserve, readLocalOccupancy }
+  const options = { scope, layout, collectionPrefix, reserve, readLocalOccupancy,
+    context: (owner, operation) => ({
+      principal: operation === 'match' ? 'matcher' : 'operator', grants: { actForOwner: true },
+    }) }
   const trusted = { ...options, owner: 'customer' }
   await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(roomCatalog())
   const worker = createPayloadWaitlist(payload, options)
@@ -179,4 +182,11 @@ export async function testHostAcceptance(payload, layout) {
   assert.deepEqual(await customer.get(entryId), result.accepted)
   assert.deepEqual(await save(), result)
   assert.equal(await links(), 1)
+  const claim = await createPayloadStorage(payload, options).claim(result.accepted.booking.id)
+  assert.equal(claim.actor, trusted.owner)
+  const { docs } = await payload.find({ collection: collectionPrefix + '-events', depth: 0,
+    overrideAccess: true, where: { scope: { equals: scope } } })
+  assert.deepEqual(docs.map(({ body }) => [body.action, body.principal]).sort(), [
+    ['convert', 'operator'], ['hold', 'matcher'],
+  ])
 }

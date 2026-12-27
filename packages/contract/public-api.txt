@@ -1822,7 +1822,14 @@ export interface WaitlistOptions {
     scope: string;
     reserve?: BookingOptions;
     webhook?: Omit<WebhookOptions, 'name'>;
-    context?: (owner: string) => Omit<RequestContext, 'scope' | 'principal' | 'owner'>;
+    context?: (owner: string, operation: 'match' | 'accept' | 'decline' | 'leave') => Omit<RequestContext, 'scope' | 'principal' | 'owner'> & ({
+        principal?: never;
+    } | {
+        principal: string;
+        grants: {
+            actForOwner: true;
+        };
+    });
 }
 export type OwnerQueue = Omit<WaitlistApi, 'get'> & {
     get(entryId: string): Promise<WaitlistEntry>;

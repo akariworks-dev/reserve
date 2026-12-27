@@ -22,7 +22,7 @@ under `reserve`. For example, use `reserve.constraints.maxActivePerOwner`
 to apply the same owner quota as other writers. The queue rejects unknown
 top-level options. The Payload waitlist plugin validates these options at
 registration. Its authorizer returns identity and priority. Use
-`context(owner)` for trusted policy additions during matching or acceptance.
+`context(owner, operation)` for trusted policy additions during matching or acceptance.
 
 Custom adapters can use `createWaitlistFactory({ reserve, context })` from
 `@akariworks/reserve-waitlist/adapter` once at startup. Call the returned
@@ -44,7 +44,40 @@ const customer = worker.forOwner(ownerId, priority)
 const { entryId } = await customer.join({ plan, key: joinKey })
 ```
 
-Derive the owner, scope and integer priority on the server. Pass the same Reserve configuration as regular checkout. For per-owner settings supply a synchronous `context(owner)` that returns the current timezone, policies, offering and provider snapshots. Load external data before entering the transaction. Only expose the owner methods through authenticated host routes.
+Derive the owner, scope and integer priority on the server. Pass the same Reserve configuration as regular checkout. For per-owner settings supply a synchronous `context` that returns the current timezone, policies, offering and provider snapshots. Load external data before entering the transaction. Only expose the owner methods through authenticated host routes.
+
+### Who performed the hold or conversion?
+
+By default the owner's identifier is the engine principal. Existing
+one-argument callbacks keep working. To attribute holds to a matching
+service, bind a verified service identity on the server. Return
+`grants.actForOwner` only after authorizing the action for that owner.
+
+```ts
+const worker = createWaitlist({
+  pool, scope, reserve,
+  context(owner, operation) {
+    if (operation === 'match') {
+      requireMatchingAccess(service, scope, owner)
+      return { principal: service.id, grants: { actForOwner: true } }
+    }
+    return {}
+  },
+})
+```
+
+Both `match` and `poll` report the operation as `match`. On an active offer,
+`accept` converts the hold and `decline` or `leave` releases it. A trusted
+checkout can provide the verified operator in the same way. Keep that
+callback local to the authorized request. The entry and capacity still
+belong to the owner. Never return `owner` or `scope` from the callback.
+
+Authorize every request **before** calling `forOwner` or
+`waitlistOwnerInTransaction`. A journal replay returns the original receipt
+without calling the engine or the context callback. Joining, reading and
+leaving a waiting entry also need no engine command. These operations
+and replays need separate host audit records if you track the caller.
+Waitlist webhooks keep their existing fields.
 
 Use a concrete booking plan from the host, including consistent step IDs. The queue key covers the entire normalized plan. Higher priorities go first, then earlier join times, then entry IDs. Different plans competing for shared resources are separate queues. There is no priority guarantee across queues or against ordinary checkout.
 
