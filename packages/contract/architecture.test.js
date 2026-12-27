@@ -94,7 +94,10 @@ test('delegation separates beneficiary from principal and scopes receipt replay'
   const stores = { alpha: memoryStorage(catalog()), beta: memoryStorage(catalog()) }
   const reserve = createReserve({ storage: scope => stores[scope], clock })
   const agent = { scope: 'alpha', principal: 'reception', owner: 'customer' }
-  assert.throws(() => reserve.forRequest(agent), { code: 'forbidden' })
+  for (const grants of [undefined, null, {}, { actForOwner: false }, { actForOwner: 'true' }]) {
+    assert.throws(() => reserve.forRequest({ ...agent, grants }), { code: 'forbidden', status: 403 })
+  }
+  assert.throws(() => reserve.forRequest({ ...identity, grants: null }), { code: 'forbidden', status: 403 })
   const verified = { ...agent, grants: { actForOwner: true } }
   const admin = reserve.forRequest(verified)
   const input = { plan: visits([stage]), key: 'key' }

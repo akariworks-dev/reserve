@@ -679,6 +679,8 @@ lifetimes differ. A change of operator or contact details cannot transfer
 the claim. An active claim counts once under the owner's limit, regardless
 of party size. An active hold and each active member of a series also count.
 
+Omit grants for self-service. An explicit null grants value fails with
+`forbidden`. Acting for a different owner requires `actForOwner: true`.
 The host authorizes the target **before every call**, including retries.
 Access to one claim does not confer access to every claim of the same
 owner. For a handoff, persist a host operation ID, the authorized target,

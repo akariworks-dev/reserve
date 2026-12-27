@@ -67,6 +67,8 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
     const worker = context => createWaitlist({ pool, scope, reserve, context })
     const denied = worker(() => ({ principal: 'staff' }))
     await assert.rejects(denied.match(input), { code: 'forbidden', status: 403 })
+    await assert.rejects(worker(() => ({ principal: 'staff', grants: null })).match(input),
+      { code: 'forbidden', status: 403 })
     for (const extra of [{ owner: 'b' }, { scope: 'different' }])
       await assert.rejects(worker(() => extra).match(input), { code: 'invalid_context' })
     assert.deepEqual(await a.get(entry.entryId), entry)

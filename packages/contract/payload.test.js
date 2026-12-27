@@ -1111,6 +1111,20 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   await assert.rejects(client({ id: 2 }).bookings.get({ id: visit.id }), { status: 404 })
 })
 
+test('Payload rejects a null delegation grant before storage access', async () => {
+  const authorize = () => ({ scope: 'alpha', principal: 'staff', owner: 'customer', grants: null })
+  const { handler } = reservationPlugin({ authorize })({}).endpoints
+    .find(route => route.path === '/reserve/availability/search')
+  const req = {
+    json: async () => query, headers: new Headers({ 'content-type': 'application/json' }),
+    payload: { logger: { error() {} } },
+  }
+  const response = await handler(req)
+  assert.equal(response.status, 403)
+  assert.deepEqual(await response.json(), { error: 'forbidden' })
+  await assert.rejects(handler({ ...req, transactionID: 1 }), { code: 'forbidden', status: 403 })
+})
+
 test('Payload routes reject missing or failing JSON readers before storage access', async () => {
   const handlers = [
     [reservationPlugin({ authorize: () => null })({}).endpoints[0], 'invalid_json'],

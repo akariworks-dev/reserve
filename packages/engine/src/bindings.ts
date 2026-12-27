@@ -15,7 +15,7 @@ export function compileHost(config: Omit<ReserveOptions, 'storage'>) {
     requireThat(externalBusy === undefined, 'use_calendar_snapshots')
     id(principal)
     id(owner)
-    requireThat(principal === owner || grants.actForOwner === true, 'forbidden', 403)
+    requireThat(grants !== null && (principal === owner || grants.actForOwner === true), 'forbidden', 403)
     id(scope)
     const options = request({ scope, principal, owner, grants }, context)
     return bindOperations(storage(scope), options, observe)
