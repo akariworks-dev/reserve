@@ -637,6 +637,29 @@ of individual checkouts, time to the relevant offer and whole bursts
 separately. Do not add percentiles. See the [host example](./examples/waitlist/README.md)
 for the scope and limitations of each concurrency control.
 
+## Payload contention on a test host
+
+The [portable pilot](./experiments/payload-contention/README.md) compares
+the compiled Payload adapter with npm 2.0.0-rc.5. It runs four workers
+against disposable PostgreSQL 16 or 19 and exercises simultaneous bookings,
+buffer conflicts, retries, and front desk traffic during waitlist matching.
+It requires no application secrets or existing database.
+
+```sh
+# From packages/ after a build
+node experiments/payload-contention/prepare.mjs /tmp/reserve-pilot
+cd /tmp/reserve-pilot
+bash pilot.sh smoke 2 19 quick
+bash pilot.sh full 2 19 measured
+bash pilot.sh full compare 19 pools
+```
+
+Compare checkout time with time to the previous client's release. The
+offline report separates driver timings from lock waits logged by the
+server after a 10 ms threshold. Check time to first offer and front desk
+latency together. The same setup can limit matching per process or route
+all matches in one scope to a single worker.
+
 ## Waitlist contention across Node processes
 
 Run from `packages/` after `npm run build` on a disposable local PostgreSQL
