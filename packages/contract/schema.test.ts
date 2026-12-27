@@ -7,6 +7,7 @@ import type { Settings } from '@akariworks/reserve'
 import type { CalendarRequirement, Constraints } from '@akariworks/reserve/extensions'
 import { createReserveFactory } from '@akariworks/reserve/adapter'
 import {
+  id,
   instant,
   normalizePlan,
   type BookingPlan,
@@ -94,6 +95,21 @@ function document(name: string) {
   const file = new URL('../contracts/dist/commands/' + name + '.schema.json', import.meta.url)
   return ajv.compile(JSON.parse(readFileSync(file, 'utf8')))
 }
+
+test('IDs survive UTF-8 round trips without replacing a lone surrogate', () => {
+  const validate = document('bookingRef')
+  const accepts = is(commands.bookingRef)
+  for (const value of ['\ufffd', 'a😀b', '😀'.repeat(64), 'café', 'cafe\u0301']) {
+    assert.equal(id(value), value)
+    assert.ok(accepts({ id: value }))
+    assert.ok(validate({ id: value }))
+  }
+  for (const value of ['\ud800', '\udfff', 'a\ud800b', '\ud800-\udfff', '😀\ud800']) {
+    assert.throws(() => id(value), { code: 'invalid_input' })
+    assert.equal(accepts({ id: value }), false)
+    assert.equal(validate({ id: value }), false)
+  }
+})
 
 test('command documents accept wire examples and reject extra fields and invalid values', () => {
   const seriesId = crypto.randomUUID()
@@ -374,7 +390,7 @@ test('calendar requirements preserve identifier limits, JS object checks and plu
     })
   const valid = is(config.calendar)
   check({ code: '😀'.repeat(64), maxAgeMs: 0 })
-  for (const code of ['', 'a\0b', '😀'.repeat(65)]) {
+  for (const code of ['', 'a\0b', '😀'.repeat(65), 'a\ud800', '\udfff', '\ud800-\udfff']) {
     assert.equal(valid({ code, maxAgeMs: 0 }), false)
     assert.throws(() => check({ code, maxAgeMs: 0 }), { path: at + '.code', code: 'invalid_input' })
   }

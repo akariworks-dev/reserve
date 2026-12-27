@@ -94,5 +94,8 @@ function postgres({ pool, scope, actor, onTransaction }: SeriesContext): SeriesT
 }
 
 export function postgresContext(options: SeriesContext): SeriesContext & { transaction: SeriesTransaction } {
-  return { ...options, transaction: postgres(options) }
+  // Accessors may resolve a different actor or tenant on a second read.
+  // Pin the same context for both the journal and the booking engine.
+  const context = { ...options }
+  return { ...context, transaction: postgres(context) }
 }

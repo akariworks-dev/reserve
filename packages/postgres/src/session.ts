@@ -8,7 +8,7 @@ export type Pending = Set<Promise<unknown>>
 export type Fail = (cause: unknown) => void
 
 export function scoped(db: Pick<PostgresScope, 'query'>, scope: string) {
-  if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0'))
+  if (typeof scope !== 'string' || !scope.length || scope.length > 128 || scope.includes('\0') || !scope.isWellFormed())
     throw new TypeError('Invalid scope')
   return async <Row extends QueryResultRow = never>(sql: string, ...args: unknown[]) => {
     return db.query<Row>(sql, [scope, ...args])

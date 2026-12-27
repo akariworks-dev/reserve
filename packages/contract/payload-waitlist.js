@@ -41,6 +41,17 @@ export async function testWaitlist(payload, layout) {
   assert.deepEqual(await sdk.join(input), joined)
   const { entryId } = joined
   await assert.rejects(client({ scope, principal: 'other' }).get({ entryId }), { status: 404 })
+  // The authorization result may expose request-backed getters. Both queue
+  // and storage must use the exact identity that passed the owner check.
+  let scopes = 0, principals = 0
+  const pinned = configureWaitlist(layout, () => ({
+    owner: owner.principal,
+    get principal() { return ++principals === 1 ? owner.principal : 'other' },
+    get scope() { return ++scopes === 1 ? scope : 'other' },
+  }))
+  const singleRead = createWaitlistClient(payloadTransport(payload, pinned.endpoints, owner))
+  assert.deepEqual(await singleRead.get({ entryId }), joined)
+  assert.deepEqual([scopes, principals], [1, 1])
   const later = await sdk.join({ key: 'other', plan: visits([{ ...stage, startTime: '2032-01-05T14:00Z' }]) })
   const commands = async () => (await payload.count({
     collection: collectionPrefix + '-waitlist', overrideAccess: true,
@@ -91,7 +102,10 @@ export async function testHostAcceptance(payload, layout) {
     lastRequest = req
     return readLocalBlocks(payload, input)
   }
-  const options = { scope, layout, collectionPrefix, reserve, readLocalOccupancy }
+  const options = { scope, layout, collectionPrefix, reserve, readLocalOccupancy,
+    context: (owner, operation) => ({
+      principal: operation === 'match' ? 'matcher' : 'operator', grants: { actForOwner: true },
+    }) }
   const trusted = { ...options, owner: 'customer' }
   await createPayloadStorage(payload, { scope, layout, collectionPrefix }).seed(roomCatalog())
   const worker = createPayloadWaitlist(payload, options)
@@ -179,4 +193,11 @@ export async function testHostAcceptance(payload, layout) {
   assert.deepEqual(await customer.get(entryId), result.accepted)
   assert.deepEqual(await save(), result)
   assert.equal(await links(), 1)
+  const claim = await createPayloadStorage(payload, options).claim(result.accepted.booking.id)
+  assert.equal(claim.actor, trusted.owner)
+  const { docs } = await payload.find({ collection: collectionPrefix + '-events', depth: 0,
+    overrideAccess: true, where: { scope: { equals: scope } } })
+  assert.deepEqual(docs.map(({ body }) => [body.action, body.principal]).sort(), [
+    ['convert', 'operator'], ['hold', 'matcher'],
+  ])
 }

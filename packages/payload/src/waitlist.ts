@@ -72,13 +72,16 @@ export function waitlistPlugin(options: Options & Omit<WaitlistOptions, 'scope'>
         const request = { headers: req.headers, json: () => req.json?.() ?? Promise.reject(new SyntaxError()) }
         return respond(request, route, async () => {
           const actor = await authorizeWaitlist(req, route.name)
-          if (!actor || ('owner' in actor && actor.owner !== undefined && actor.owner !== actor.principal)) return null
+          if (!actor) return null
           assertRequestFields(actor)
+          // Use one authorization result for the owner check, queue and storage.
+          const { scope, principal, priority } = actor
+          const owner = 'owner' in actor ? actor.owner : undefined
+          if (owner !== undefined && owner !== principal) return null
           for (const key of ['policies', 'grants', 'timezone', 'providers', 'offering', 'externalBusy']) {
             if (key in actor) throw new ConfigurationError('unknown_field', key)
           }
-          return bind(factory, actor.scope, storage({ ...settings, scope: actor.scope }))
-            .forOwner(actor.principal, actor.priority)
+          return bind(factory, scope, storage({ ...settings, scope })).forOwner(principal, priority)
         }, joined)
       },
     }))],

@@ -27,7 +27,9 @@ type Replay = { actor: string; key: string; intent: object }
 // Command implementations work on entries. The outer command owns replay and recording.
 type EntryMethods = 'read' | 'insert' | 'save' | 'next' | 'due'
 type Entries = Pick<Journal, EntryMethods | 'enqueue'> | Pick<NativeJournal, EntryMethods | 'tryNext' | 'saveExpired'>
-type Engine = (owner: string, waiting?: Waiting) => { api: BookingEngine; timezone: string }
+type Context = NonNullable<WaitlistOptions['context']>
+type Operation = Parameters<Context>[1]
+type Engine = (owner: string, operation: Operation, waiting?: Waiting) => { api: BookingEngine; timezone: string }
 type Held = Receipt & { status: 'held'; expiresAt: number }
 
 function checkHold(hold: Receipt | null | undefined, offer?: Offer): asserts hold is Held {
@@ -63,7 +65,7 @@ function queue(
   scope: string,
   transaction: Run,
   bind: ReturnType<typeof createBookingFactory>,
-  context: NonNullable<WaitlistOptions['context']>,
+  context: Context,
   clock: () => number,
   webhook: WaitlistOptions['webhook'],
 ): Waitlist {
@@ -80,13 +82,17 @@ function queue(
         // The journal stores heterogeneous results. The exact action and intent select T.
         if (prior) return prior.receipt as T
       }
-      function engine(owner: string, waiting?: Waiting) {
-        const request = context(owner)
-        requireThat(request && typeof request === 'object' && !('then' in request && request.then), 'invalid_context')
+      function engine(owner: string, operation: Operation, waiting?: Waiting) {
+        const request = context(owner, operation)
+        requireThat(request && typeof request === 'object' && !('then' in request && request.then) &&
+          !('scope' in request) && !('owner' in request), 'invalid_context')
+        // Only the engine command uses the executor. The queue entry, quota
+        // and replay namespace keep the same owner across a staff handoff.
+        const { principal = owner, ...facts } = request
         // Custom journals and Payload may have per-read hooks.
         const storage = waiting?.window?.additionalRanges && !('enqueue' in tx) ? windowReads(store) : store
-        const api = bind(() => storage, { ...request, scope, owner, principal: owner })
-        return { api, timezone: request.timezone ?? 'UTC' }
+        const api = bind(() => storage, { ...facts, scope, owner, principal })
+        return { api, timezone: facts.timezone ?? 'UTC' }
       }
       const result = await work(tx, engine)
       if (replay && result !== null) await tx.record(replay.actor, replay.key, replay.intent, result)
@@ -129,7 +135,7 @@ function queue(
           checkHold(hold, state)
           requireThat(clock() < hold.expiresAt, 'offer_expired', 409)
           const request = { id: hold.id, revision: hold.revision, key: randomUUID() }
-          const { api } = engine(owner)
+          const { api } = engine(owner, action)
           if (action === 'accept') {
             const booking = await api.holds.convert(request)
             return save(tx, { entryId, plan: state.plan, revision: revision + 1, status: 'accepted', booking })
@@ -181,7 +187,7 @@ function queue(
         if (!row) return null
         if (diagnostic && row.joinedAt !== undefined && Number.isSafeInteger(row.joinedAt))
           diagnostic.headAgeMs = Math.max(0, now - row.joinedAt)
-        const { api, timezone } = engine(row.owner, row.state)
+        const { api, timezone } = engine(row.owner, 'match', row.state)
         const plan = await selectPlan(row.state, api, timezone, clock())
         if (!plan) {
           if (diagnostic) diagnostic.outcome = 'no_start'

@@ -60,6 +60,67 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       a: queue.forOwner('a'), b: queue.forOwner('b') }
   }
 
+  await t.test('matching and acceptance preserve the owner and record each authorized executor once', async () => {
+    const { scope, reserve, a, b, api, queue } = await setup()
+    const entry = await a.join({ key: 'join', plan })
+    const input = { key: 'offer', plan }
+    const worker = context => createWaitlist({ pool, scope, reserve, context })
+    const denied = worker(() => ({ principal: 'staff' }))
+    await assert.rejects(denied.match(input), { code: 'forbidden', status: 403 })
+    await assert.rejects(worker(() => ({ principal: 'staff', grants: null })).match(input),
+      { code: 'forbidden', status: 403 })
+    for (const extra of [{ owner: 'b' }, { scope: 'different' }])
+      await assert.rejects(worker(() => extra).match(input), { code: 'invalid_context' })
+    assert.deepEqual(await a.get(entry.entryId), entry)
+    const calls = []
+    const context = (owner, operation) => {
+      calls.push([owner, operation])
+      return { principal: operation === 'match' ? 'worker' : 'staff', grants: { actForOwner: true } }
+    }
+    const offer = await worker(context).match(input)
+    assert.deepEqual(await queue.match(input), offer)
+    const command = change(offer)
+    await assert.rejects(b.accept(command), { code: 'not_found' })
+    await assert.rejects(denied.forOwner('a').accept(command), { code: 'forbidden' })
+    assert.deepEqual(await a.get(entry.entryId), offer)
+    const accepted = await withPostgresScope(pool, tx =>
+      waitlistOwnerInTransaction(tx, { scope, owner: 'a', reserve, context }).accept(command))
+    assert.equal(accepted.status, 'committed')
+    assert.deepEqual(await a.accept(command), accepted.value)
+    await assert.rejects(b.accept(command), { code: 'not_found' })
+    assert.deepEqual(calls, [['a', 'match'], ['a', 'accept']])
+    const { booking } = accepted.value
+    const view = await api('a').bookings.get({ id: booking.id })
+    assert.equal(view.id, booking.id)
+    for (const actor of ['staff', 'worker', 'b'])
+      await assert.rejects(api(actor).bookings.get({ id: booking.id }), { code: 'not_found' })
+    const rows = await pool.query("SELECT body->>'action' op, body->>'principal' principal FROM reserve_core.events WHERE scope=$1 ORDER BY op", [scope])
+    assert.deepEqual(rows.rows, [{ op: 'convert', principal: 'staff' }, { op: 'hold', principal: 'worker' }])
+  })
+
+  await t.test('withdrawal and decline only attribute engine writes and keep owner limits', async () => {
+    for (const action of ['decline', 'leave']) {
+      const { scope, reserve, a } = await setup()
+      const calls = []
+      const worker = createWaitlist({ pool, scope, reserve: { ...reserve, constraints: { maxActivePerOwner: 1 } },
+        context(owner, op) {
+          calls.push([owner, op])
+          return { principal: op === 'match' ? 'matcher' : 'operator', grants: { actForOwner: true } }
+        } })
+      const entry = await a.join({ key: 'join', plan })
+      const [offer] = (await worker.poll()).offers
+      assert.equal(offer.entryId, entry.entryId)
+      const later = { key: 'later', plan: visits([{ ...stage, startTime: '2032-01-05T11:00Z' }]) }
+      await a.join(later)
+      await assert.rejects(worker.match(later), { code: 'owner_limit' })
+      const closed = await worker.forOwner('a')[action](change(offer))
+      assert.deepEqual(await a[action](change(offer)), closed)
+      assert.deepEqual(calls, [['a', 'match'], ['a', 'match'], ['a', action]])
+      const rows = await pool.query("SELECT body->>'action' op, body->>'principal' principal FROM reserve_core.events WHERE scope=$1 ORDER BY op", [scope])
+      assert.deepEqual(rows.rows, [{ op: 'hold', principal: 'matcher' }, { op: 'release', principal: 'operator' }])
+    }
+  })
+
   await t.test('an invalid join time writes no event and leaves the key reusable', async () => {
     const { a, events, set } = await setup()
     const input = { key: 'join', plan }

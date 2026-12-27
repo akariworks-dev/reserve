@@ -1,5 +1,23 @@
 # @akariworks/reserve-calendar
 
+## 2.0.0-rc.7
+
+### Patch Changes
+
+- Updated dependencies [12361cc]
+- Updated dependencies [4f7b088]
+  - @akariworks/reserve-contracts@2.0.0-rc.7
+  - @akariworks/reserve@2.0.0-rc.7
+
+## 2.0.0-rc.6
+
+Internal comparison build only. Its changes ship in `2.0.0-rc.7`.
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@2.0.0-rc.6
+- @akariworks/reserve@2.0.0-rc.6
+
 ## 2.0.0-rc.5
 
 ### Patch Changes

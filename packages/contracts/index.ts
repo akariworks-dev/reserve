@@ -26,8 +26,10 @@ export function fields(
 }
 
 export function id(value: unknown): string {
+  // A lone surrogate would become U+FFFD in UTF-8. Never alias two journal
+  // keys or principals. In Unicode mode a valid pair is a single code point.
   requireThat(
-    typeof value === 'string' && value.length > 0 && value.length <= 128 && !value.includes('\0'),
+    typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\0\uD800-\uDFFF]/u.test(value),
   )
   return value
 }

@@ -4,9 +4,10 @@ import { canonicalInstant, instantPattern } from '../contracts/time.ts'
 export const integer = (minimum: number, maximum = Number.MAX_SAFE_INTEGER) =>
   S.Int.check(S.isBetween({ minimum, maximum }))
 
-// The Unicode pattern also exports to JSON Schema. JS limits count UTF-16 code units.
+// JSON Schema uses Unicode mode. The generated JS configuration validators
+// count UTF-16 units without /u, so also recognize explicit surrogate pairs.
 export const id = S.String.check(
-  S.isPattern(/^[^\0]{1,128}$/u),
+  S.isPattern(/^(?=[^\0]{1,128}$)(?:[^\uD800-\uDFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF])+$/u),
   S.makeFilter((value) => value.length <= 128),
 )
 

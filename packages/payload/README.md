@@ -166,6 +166,48 @@ Edits and customized claims collections retain individual reads.
 
 Use `createSeriesClient` from `@akariworks/reserve-sdk/series` for the eight POST routes under `/api/reserve/series/`. The native PostgreSQL `installSeries` setup is separate and unnecessary for Payload.
 
+### Create a series inside a host checkout (2.0 RC.7)
+
+If you already use `reservationSeriesPlugin`, keep its collections. For a
+server-only installation, include `seriesCollection(namespace)` alongside
+`...reservationCollections(namespace)` once. The helper adds only the private
+series journal. Generate a Payload migration if your installation lacks
+that collection. Use the same prefix and layout on every writer.
+
+```ts
+import { seriesInTransaction, type SeriesPrincipal } from '@akariworks/reserve-payload/series'
+import type { SeriesApi } from '@akariworks/reserve-contracts/series'
+import type { PayloadRequest } from 'payload'
+
+async function purchase(
+  req: PayloadRequest, context: SeriesPrincipal,
+  options: Omit<Parameters<typeof seriesInTransaction>[1], 'context'>,
+  input: Parameters<SeriesApi['create']>[0],
+  link: (req: PayloadRequest, seriesId: string, index: number, bookingId: string) => Promise<void>,
+) {
+  const series = seriesInTransaction(req, { ...options, context })
+  const created = await series.create(input)
+  for (const { index, receipt } of created.occurrences) {
+    await link(req, created.seriesId, index, receipt.id)
+  }
+  return series.get({ seriesId: created.seriesId })
+}
+```
+
+Authorize the owner and start a transaction before calling this function.
+Pass the same rules, outbox targets and `readLocalOccupancy` as ordinary
+checkout. Keep every Local API write on the same `req`. Await the work
+sequentially and have the host roll back on any error, including a failure
+on the final document. Discard the helper when the transaction ends.
+It exposes only `create` and `get`. A missing or replaced session fails with
+`transaction_lost`. On PostgreSQL use READ COMMITTED for writes.
+
+The host's `link` function should verify an existing link or insert one under
+unique scoped keys for the booking and the series occurrence. Never book
+the member again in a document hook. A retry of `create` returns the original
+receipt. Read the current member state with `get` before updating any document.
+Keep historical links or tombstones when deleting documents.
+
 ## Waitlists
 
 Install the matching version of `@akariworks/reserve-waitlist`. Register `waitlistPlugin` from `@akariworks/reserve-payload/waitlist` once alongside the booking or series plugin. Use the same layout and collection prefix. Migrate the private waitlist collection before enabling the five customer routes. See the [Payload waitlist example](https://akariworks.dev/reserve/waitlist/#payload-3-and-4) for authorization and worker setup.

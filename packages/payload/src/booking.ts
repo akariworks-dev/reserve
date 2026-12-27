@@ -12,23 +12,29 @@ export type BookingRoutes = Options & Pick<ReserveOptions, 'settings' | 'constra
     Principal | null | Promise<Principal | null>
 }
 
+export function configureRequests(options: Omit<BookingRoutes, 'authorize'>):
+  ReturnType<typeof createRequestFactories> & { storageOptions: Options } {
+  const {
+    onTransaction, serialize, layout, collectionPrefix, readLocalOccupancy, ...reserve
+  } = options
+  const storageOptions = { onTransaction, serialize, layout, collectionPrefix, readLocalOccupancy }
+  for (const key of ['clock', 'newId']) {
+    if (Object.hasOwn(reserve, key)) throw new ConfigurationError('unknown_field', key)
+  }
+  return { ...createRequestFactories(reserve), storageOptions }
+}
+
 export function configureBooking(options: BookingRoutes): {
   base: (config: Config) => Config
   series: ReturnType<typeof createRequestFactories>['series']
   storageOptions: Options
 } {
-  const {
-    authorize, onTransaction, serialize, layout, collectionPrefix, readLocalOccupancy, ...reserve
-  } = options
-  const storageOptions = { onTransaction, serialize, layout, collectionPrefix, readLocalOccupancy }
+  const { authorize, ...settings } = options
   if (typeof authorize !== 'function') throw new TypeError('An authorization policy is required')
-  for (const key of ['clock', 'newId']) {
-    if (Object.hasOwn(reserve, key)) throw new ConfigurationError('unknown_field', key)
-  }
-  const { booking, series } = createRequestFactories(reserve)
+  const { booking, series, storageOptions } = configureRequests(settings)
   const base = (config: Config): Config => ({
     ...config,
-    collections: [...(config.collections ?? []), ...reservationCollections({ collectionPrefix })],
+    collections: [...(config.collections ?? []), ...reservationCollections(storageOptions)],
     endpoints: [
       ...(config.endpoints ?? []),
       ...operations.map(({ group, name, operation, path, success, validate }) => ({

@@ -49,8 +49,8 @@ export function reservationCollections(options: Pick<Options, 'collectionPrefix'
   ]
 }
 
-export function seriesCollection(prefix?: string) {
-  return collection(collectionNames(prefix).series, [identity(), { ...text('ref'), unique: true }, json()])
+export function seriesCollection(options: Pick<Options, 'collectionPrefix'> = {}): CollectionConfig {
+  return collection(collectionNames(options.collectionPrefix).series, [identity(), { ...text('ref'), unique: true }, json()])
 }
 
 export function waitlistCollection(prefix?: string) {

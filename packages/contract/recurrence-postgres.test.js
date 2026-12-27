@@ -52,6 +52,23 @@ test('transactional series on independent PostgreSQL sessions', { skip: !url && 
     return { ctx, counts, single }
   }
 
+  await t.test('the series journal and member bookings use one snapshot of scope and actor', async () => {
+    const { ctx } = await setup()
+    let actors = 0, scopes = 0
+    const result = await createSeries({
+      ...ctx,
+      get actor() { return ++actors === 1 ? ctx.actor : 'other' },
+      get scope() { scopes++; return ctx.scope },
+    }, input)
+    assert.deepEqual([actors, scopes], [1, 1])
+    assert.deepEqual(await createSeries(ctx, input), result)
+    const ref = { seriesId: result.seriesId }
+    assert.equal((await getSeries(ctx, ref)).occurrences.length, input.rule.count)
+    await assert.rejects(getSeries({ ...ctx, actor: 'other' }, ref), { code: 'not_found' })
+    for (const { receipt } of result.occurrences)
+      assert.equal((await ctx.storage.claim(receipt.id)).actor, ctx.actor)
+  })
+
   await t.test('single occurrence moves recheck pending expiry after the booking write', async () => {
     const { ctx, counts } = await setup()
     const settings = { pendingMs: 1000 }
