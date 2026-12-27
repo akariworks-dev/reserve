@@ -1,5 +1,17 @@
 # @akariworks/reserve-payload
 
+## 2.0.0-rc.6
+
+### Patch Changes
+
+- 796b30c: Avoid counting an entire queue when fetching a bounded batch. Read fewer fields for command replay and waitlist operations on standard Payload collections. Reuse the locked waitlist document ID and owner for one update in the same transaction.
+
+  The adapter keeps Payload's document versions and editing locks as configured by the host. No schema migration is required.
+  - @akariworks/reserve-contracts@2.0.0-rc.6
+  - @akariworks/reserve@2.0.0-rc.6
+  - @akariworks/reserve-recurrence@2.0.0-rc.6
+  - @akariworks/reserve-waitlist@2.0.0-rc.6
+
 ## 2.0.0-rc.5
 
 ### Patch Changes

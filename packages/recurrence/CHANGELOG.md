@@ -1,5 +1,13 @@
 # @akariworks/reserve-recurrence
 
+## 2.0.0-rc.6
+
+### Patch Changes
+
+- @akariworks/reserve-contracts@2.0.0-rc.6
+- @akariworks/reserve@2.0.0-rc.6
+- @akariworks/reserve-postgres@2.0.0-rc.6
+
 ## 2.0.0-rc.5
 
 ### Patch Changes

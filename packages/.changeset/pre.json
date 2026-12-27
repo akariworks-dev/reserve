@@ -19,6 +19,7 @@
     "delivery-outcomes",
     "google-freebusy",
     "native-checkout",
+    "payload-journal-reads",
     "payload-local-occupancy",
     "payload-sessions",
     "reserve-two",
