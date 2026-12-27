@@ -14,17 +14,19 @@ export const localBlocks = {
   fields: [{ name: 'scope', type: 'text', required: true }, { name: 'interval', type: 'json', required: true }],
 }
 
+export async function readLocalBlocks(payload, { scope, req, resourceIds, from, to }) {
+  const { docs } = await payload.find({ collection: localBlocks.slug, req, overrideAccess: true,
+    where: { scope: { equals: scope } }, pagination: false, limit: 0 })
+  return docs.map(doc => doc.interval).filter(row => resourceIds.includes(row.resource) &&
+    row.blockedStart < to && row.blockedEnd > from)
+}
+
 async function blockRace(payload, layout, blockFirst) {
   const scope = randomUUID()
   const blockedEnd = Date.parse(stage.startTime)
   // Only the service buffer overlaps this block.
   const block = { resource: stage.resource, blockedStart: blockedEnd - 300000, blockedEnd, units: 1 }
-  async function readLocalOccupancy({ scope, req, resourceIds, from, to }) {
-    const { docs } = await payload.find({ collection: localBlocks.slug, req, overrideAccess: true,
-      where: { scope: { equals: scope } }, pagination: false, limit: 0 })
-    return docs.map(doc => doc.interval).filter(row => resourceIds.includes(row.resource) &&
-      row.blockedStart < to && row.blockedEnd > from)
-  }
+  const readLocalOccupancy = input => readLocalBlocks(payload, input)
   const store = req => createPayloadStorage(payload, { scope, layout, req, readLocalOccupancy })
   const data = catalog(1)
   data.services[0].bufferTimeBefore = 10
