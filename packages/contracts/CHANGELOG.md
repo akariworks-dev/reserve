@@ -1,5 +1,11 @@
 # @akariworks/reserve-contracts
 
+## 2.0.0-rc.7
+
+### Patch Changes
+
+- 12361cc: Reject identifiers containing lone UTF-16 surrogates before UTF-8 conversion can alias a different journal key or scope. Valid Unicode, including supplementary characters, retains the existing 128-code-unit limit. Read the PostgreSQL series actor and scope once so that member bookings and the series journal always use the same request identity. Pin the Payload Waitlist scope and principal at authorization for both queue and storage reads.
+
 ## 2.0.0-rc.6
 
 - Align the package version with the Reserve workspace.

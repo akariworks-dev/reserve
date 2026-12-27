@@ -1,5 +1,13 @@
 # @akariworks/reserve
 
+## 2.0.0-rc.7
+
+### Patch Changes
+
+- 4f7b088: Reject an explicit null grants value with a forbidden error before accessing booking storage. This also covers the trusted Waitlist context and Payload request authorization. Omit grants for self-service. Acting for a different owner requires actForOwner to be true.
+- Updated dependencies [12361cc]
+  - @akariworks/reserve-contracts@2.0.0-rc.7
+
 ## 2.0.0-rc.6
 
 ### Patch Changes

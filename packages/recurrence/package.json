@@ -1,6 +1,6 @@
 {
   "name": "@akariworks/reserve-recurrence",
-  "version": "2.0.0-rc.6",
+  "version": "2.0.0-rc.7",
   "type": "module",
   "engines": {
     "node": ">=26.13.1"
@@ -20,9 +20,9 @@
     }
   },
   "dependencies": {
-    "@akariworks/reserve": "2.0.0-rc.6",
-    "@akariworks/reserve-contracts": "2.0.0-rc.6",
-    "@akariworks/reserve-postgres": "2.0.0-rc.6"
+    "@akariworks/reserve": "2.0.0-rc.7",
+    "@akariworks/reserve-contracts": "2.0.0-rc.7",
+    "@akariworks/reserve-postgres": "2.0.0-rc.7"
   },
   "license": "MIT",
   "files": [

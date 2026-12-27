@@ -1,5 +1,17 @@
 # @akariworks/reserve-waitlist
 
+## 2.0.0-rc.7
+
+### Patch Changes
+
+- 96d5c56: Attribute new engine holds, conversions and releases to a verified executor returned by the trusted Waitlist context callback. A distinct principal needs an explicit actForOwner grant. The owner, quota, queue order, replay keys, HTTP inputs and webhook format stay the same. One-argument callbacks still work. Remove any unsupported scope or owner fields from callback results.
+- Updated dependencies [12361cc]
+- Updated dependencies [4f7b088]
+  - @akariworks/reserve-contracts@2.0.0-rc.7
+  - @akariworks/reserve-postgres@2.0.0-rc.7
+  - @akariworks/reserve@2.0.0-rc.7
+  - @akariworks/reserve-webhooks@2.0.0-rc.7
+
 ## 2.0.0-rc.6
 
 ### Patch Changes
