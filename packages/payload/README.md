@@ -38,6 +38,35 @@ Quota checks also include older claims with a missing `ownerRef`. Reserve
 checks their stored actor before counting them. No backfill is required for
 correctness. On large legacy datasets, measure quota reads before rollout.
 
+### Command and queue reads (2.0 source)
+
+The adapter uses the Local API to read command receipts and waitlist rows.
+On standard collections it requests only the fields it needs. Within the
+locked waitlist journal it can reuse an entry's document ID and owner for
+one update. It always reads current state from storage. Collections with
+read hooks still receive complete documents. Bounded queue reads skip the
+total count unless collection hooks need the original pagination metadata.
+
+### Payload document history and editing locks
+
+Payload 4.0.0-beta.15 enables document versions by default. A single indexed
+booking can create history for a claim, several allocations, an event and a
+command receipt. Check this cost when sizing a deployment or upgrading from
+Payload 3.97.0. Reserve leaves the host's version and editing policies intact.
+
+For a new installation, consider `versions: false` on the private
+`commands`, `events`, `deliveries` and `allocations` collections if their
+CMS revision history is unnecessary. Keep the existing policy for `claims`,
+`series`, `waitlist` and the catalog. Only consider `lockDocuments: false` on
+private operational collections that no editor can modify. This controls
+Payload's editing locks. Reserve still locks the journal and resources in
+the database and checks capacity before writing.
+
+Apply any overrides to the exact collections returned by your Reserve
+plugins before Payload builds its config. Leave host collections alone.
+On an existing database, review retention requirements, back up history
+and inspect the generated migration for dropped version tables first.
+
 ### Local capacity blocks (2.0 RC.5)
 
 Use the optional server setting `readLocalOccupancy` for capacity consumed

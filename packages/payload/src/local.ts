@@ -4,7 +4,7 @@ import type { collectionNames } from './collections.js'
 import type { Session } from './session.js'
 import type { Guard } from './request.js'
 import type { Options } from './index.js'
-import { scopedReads } from './sql.js'
+import { hasHooks, scopedReads, standard } from './sql.js'
 
 export type Request = PayloadRequest | undefined
 export type Layout = NonNullable<Options['layout']>
@@ -17,9 +17,20 @@ export function localRows(payload: Payload, scope: string, req: Request, layout:
   names: ReturnType<typeof collectionNames>, session: Session, checked: Guard) {
   const read = scopedReads(payload, scope, names, req ? session : undefined)
   const local = { overrideAccess: true, depth: 0, req }
+  // Payload 4 otherwise loads author relationships even at depth zero.
+  // Keep the entire document available to host hooks.
+  function projection(collection: string): Record<string, true> | undefined {
+    if (collection === names.commands && standard(payload.collections[collection].config, 'commands'))
+      return { body: true }
+    if (collection === names.waitlist && standard(payload.collections[collection].config, 'waitlist'))
+      return { body: true, kind: true, identity: true, joinedAt: true, queueRef: true }
+  }
   type Page = { limit: number; sort: string | string[] }
   const query = (collection: string, filters: Where, page?: Page) => payload.find({
-    ...local, collection, ...(page ?? { pagination: false, limit: 0 }),
+    ...local, collection, select: projection(collection), ...(page ?? { limit: 0 }),
+    // Both SQL adapters apply limit without counting the whole queue. A
+    // collection hook can inspect the original pagination metadata.
+    pagination: page !== undefined && hasHooks(payload.collections[collection].config),
     where: { ...filters, scope: equals(scope) },
   })
   // Hooks on a previous read may have changed the request. Unbound readers

@@ -20,6 +20,7 @@ import { payloadTransport } from './payload-transport.ts'
 import { pg, start } from './payload.ts'
 import { loopback } from './loopback.ts'
 import { localBlocks, testCommandLock } from './command-lock.js'
+import { testJournalReads } from './payload-journal.js'
 import { testIntentStorage } from './intent-payload.ts'
 
 test('Payload rejects invalid scope or host reader before accessing the database', () => {
@@ -478,6 +479,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     const receipt = await api.bookings.create(input)
     assert.ok(await storage.claim(receipt.id))
   })
+  await testJournalReads(t, payload, collectionPrefix)
   await t.test('a replacement host session cannot update a delivery after lookup', async t => {
     const scope = randomUUID()
     const storage = createPayloadStorage(payload, { scope })

@@ -10,6 +10,7 @@ import type { waitlistJournal } from './waitlist-journal.js'
 import { seriesJournal } from './journal.js'
 import { type Guard, transactions } from './request.js'
 import { captureSession, type Session } from './session.js'
+import { standard } from './sql.js'
 import { ReservationError } from '@akariworks/reserve'
 
 import { occupancy, withLocalOccupancy } from './occupancy.js'
@@ -60,8 +61,10 @@ function context(payload: Payload, scope: string, req: Request, layout: Layout,
     async waitlist(): Promise<WaitlistRows> {
       await advisoryLock(names.claims, 'waitlist', 'journal')
       const collection = names.waitlist
+      const plain = () => standard(payload.collections[collection].config, 'waitlist')
       return {
         ...journalRows(collection),
+        canReuseEntry: plain() ? plain : () => false,
         one: key => one<WaitlistRow>(collection, key),
         list: (where, sort, limit) => find<WaitlistRow>(collection, where, { sort, limit }),
       }

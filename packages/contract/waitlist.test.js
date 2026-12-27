@@ -135,6 +135,30 @@ test('waitlist HTTP routes restrict actions and reject untrusted fields', async 
   }
 })
 
+test('a locked Payload waitlist read identifies one update and never supplies cached state', async () => {
+  const identity = (kind, id) => kind + ':' + id
+  const state = { entryId: 'a', status: 'waiting', revision: 1, plan }
+  const row = { identity: identity('entry', 'a'), id: 7, body: { state, owner: 'guest' } }
+  let reads = 0
+  const journal = waitlistJournal({}, {
+    identity, canReuseEntry: () => true,
+    async one(key) { reads++; return key === row.identity ? row : undefined },
+    async update(id, data) {
+      assert.equal(id, row.id)
+      assert.equal(data.body.owner, 'guest')
+      row.body = data.body
+    },
+  })
+  await journal.read('guest', 'a', true)
+  await assert.rejects(journal.save({ ...state, entryId: 'b' }, null), /Missing waitlist entry/)
+  await journal.save({ ...state, status: 'withdrawn', revision: 2 }, null)
+  assert.equal(reads, 2)
+  assert.equal((await journal.read('guest', 'a', false)).state.revision, 2)
+  assert.equal(await journal.read('other', 'a', true), undefined)
+  await journal.save({ ...state, status: 'withdrawn', revision: 2 }, null)
+  assert.equal(reads, 5)
+})
+
 test('Payload queue pages batch unique keys and skip duplicate tails without losing the cursor', async () => {
   const keys = Array.from({ length: 101 }, (_, i) => String(i).padStart(3, '0'))
   let rows = keys, calls = 0

@@ -8,8 +8,9 @@ type Delivery = {
   kind: 'blocked' | 'deliver' | 'finished'
   body: { event: Parameters<Journal['enqueue']>[0]; attempts: number; token?: string; outcome?: string }
 }
-type Row = { id: string | number; queueRef?: string; joinedAt?: number } & (Command | Entry | Delivery)
+type Row = { id: string | number; identity: string; queueRef?: string; joinedAt?: number } & (Command | Entry | Delivery)
 type Context = {
+  canReuseEntry(): boolean
   identity(...parts: (string | number)[]): string
   one(key: string): Promise<Row | undefined>
   list(where: Where, sort: string | string[], limit: number): Promise<Row[]>
@@ -27,12 +28,19 @@ function waitingEntry(row: Row): { owner: string; state: Waiting } {
 const eq = (equals: string) => ({ equals })
 
 // The caller serializes mutations per scope on the same connection as the engine.
-export function waitlistJournal(store: Journal['store'], { identity, one, insert, update, list }: Context): Journal {
+export function waitlistJournal(store: Journal['store'], { identity, one, insert, update, list, canReuseEntry }: Context): Journal {
+  // The scoped journal lock spans selection and save. Only the document ID
+  // and immutable owner can be reused. Never answer a state read from here.
+  const targets = new Map<string, { id: Row['id']; owner: string }>()
+  function remember(row: Pick<Row, 'id' | 'identity' | 'body'>) {
+    if ('state' in row.body && canReuseEntry())
+      targets.set(row.identity, { id: row.id, owner: row.body.owner })
+  }
   async function entry(entryId: string) {
     const row = await one(identity('entry', entryId))
     if (!row) return
     if (!('state' in row.body)) throw Error('Expected waitlist entry')
-    return { id: row.id, body: row.body }
+    return { id: row.id, identity: row.identity, body: row.body }
   }
   const eventKey = (entryId: string, revision: number) => identity('event', entryId, revision)
   const waiting = (now: number) => ({ kind: eq('waiting'), dueAt: { greater_than: now } })
@@ -47,29 +55,41 @@ export function waitlistJournal(store: Journal['store'], { identity, one, insert
     record(actor, key, intent, receipt) {
       return insert({ kind: 'command', identity: identity('command', actor, key), body: { intent, receipt } })
     },
-    async read(owner, entryId) {
+    async read(owner, entryId, lock) {
       const row = await entry(entryId)
-      if (row?.body.owner === owner) return row.body
+      if (row?.body.owner !== owner) return
+      if (lock) remember(row)
+      return row.body
     },
     insert(state, owner, queue, priority, joinedAt, dueAt) {
       return insert({ identity: identity('entry', state.entryId), entryRef: state.entryId,
         kind: state.status, queueRef: queue, priority, joinedAt, dueAt, body: { owner, state } })
     },
     async save(state, hold) {
-      const row = await entry(state.entryId)
-      if (!row) throw Error('Missing waitlist entry')
-      await update(row.id, { kind: state.status, dueAt: hold?.expiresAt ?? null,
-        body: { owner: row.body.owner, hold, state } })
+      const key = identity('entry', state.entryId)
+      let target = targets.get(key)
+      targets.delete(key)
+      if (!target || !canReuseEntry()) {
+        const row = await entry(state.entryId)
+        if (!row) throw Error('Missing waitlist entry')
+        target = { id: row.id, owner: row.body.owner }
+      }
+      await update(target.id, { kind: state.status, dueAt: hold?.expiresAt ?? null,
+        body: { owner: target.owner, hold, state } })
     },
     async next(queue, now) {
       const [row] = await list({ ...waiting(now), queueRef: eq(queue) }, ['-priority', 'joinedAt', 'entryRef'], 1)
-      return row && { ...waitingEntry(row), joinedAt: row.joinedAt }
+      if (!row) return
+      const head = waitingEntry(row)
+      remember(row)
+      return { ...head, joinedAt: row.joinedAt }
     },
     async due(now, limit) {
       const rows = await list({ kind: { in: ['waiting', 'offered'] }, dueAt: { less_than_equal: now } },
         ['dueAt', 'entryRef'], limit)
       return rows.map(row => {
         if (row.kind !== 'waiting' && row.kind !== 'offered') throw Error('Expected expirable entry')
+        remember(row)
         return row.body
       })
     },

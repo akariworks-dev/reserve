@@ -1,4 +1,4 @@
-import { collectionNames, reservationCollections } from './collections.js'
+import { collectionNames, reservationCollections, waitlistCollection } from './collections.js'
 import type { Session } from './session.js'
 import type { Payload } from 'payload'
 import { ReservationError } from '@akariworks/reserve'
@@ -20,14 +20,14 @@ type ReadKind = 'resources' | 'services' | 'claims' | 'allocations'
 export const hasHooks = (config: Collection) => Object.values(config.hooks ?? {}).some(list => list?.length)
 
 const defaults = collectionNames()
-const fields = new Map(reservationCollections().map(c => [
+const fields = new Map([...reservationCollections(), waitlistCollection()].map(c => [
   c.slug, new Map(c.fields.flatMap(f => 'name' in f ? [[f.name, f.type] as const] : [])),
 ]))
 const systemFields = new Set(['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
 
 // Hooks can inspect siblings and change expiry. Check the live configuration
 // before each read, including fields added by host plugins.
-export function standard(config: Collection, kind: ReadKind) {
+export function standard(config: Collection, kind: ReadKind | 'commands' | 'waitlist') {
   if (hasHooks(config) || config.defaultSort || config.timestamps === false || config.trash || config.versions?.drafts ||
       ('select' in config && config.select)) return false
   const expected = fields.get(defaults[kind])
