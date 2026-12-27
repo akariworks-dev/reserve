@@ -12,6 +12,7 @@ import { operations } from '@akariworks/reserve-contracts'
 import { seriesOperations } from '@akariworks/reserve-contracts/series'
 import { waitlistOperations } from '@akariworks/reserve-contracts/waitlist'
 import { createWaitlist, installWaitlist } from '@akariworks/reserve-waitlist'
+import { createSeries, getSeries, installSeries, changeOccurrence, previewCancellation } from '@akariworks/reserve-recurrence'
 import { catalog, clock, query, stage, visits } from './fixtures.ts'
 
 const previous = process.argv[2]
@@ -145,6 +146,39 @@ async function snapshot() {
   }
   return rows
 }
+// Preserve the series creation namespace and the separate edit namespace.
+// The previous reader must see a new exception without replaying the edit.
+async function seedSeries(previousHost) {
+  const previous = modules.get('@akariworks/reserve-recurrence')
+  await previous.installSeries(pool)
+  const scope = randomUUID()
+  await previousHost.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog())
+  const ctx = { pool, scope, actor: 'case-😀', clock }
+  const input = {
+    key: 'series-😀', plan: visits([stage]),
+    rule: { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 },
+  }
+  const created = await previous.createSeries(ctx, input)
+  const ref = { seriesId: created.seriesId }
+  return async () => {
+    await installSeries(pool)
+    assert.deepEqual(await createSeries(ctx, input), created)
+    await assert.rejects(getSeries({ ...ctx, actor: 'other' }, ref), { code: 'not_found' })
+    const edit = { ...ref, action: 'reschedule', startTime: '2032-01-06T12:00Z', index: 1,
+      revision: created.revision, bookingRevision: created.occurrences[1].receipt.revision, key: 'move' }
+    const changed = await changeOccurrence(ctx, edit)
+    assert.deepEqual(await previous.changeOccurrence(ctx, edit), changed)
+    assert.deepEqual(await previous.createSeries(ctx, input), created)
+    const view = await previous.getSeries(ctx, ref)
+    assert.deepEqual(await getSeries(ctx, ref), view)
+    assert.equal(view.revision, 2)
+    const preview = await previewCancellation(ctx, ref)
+    assert.deepEqual(preview.skipped, [{ index: 1, reason: 'exception' }])
+    assert.deepEqual(preview.command.targets.map(t => t.index), [0, 2])
+    console.log(version, 'series create, edit, exception and rollback replay verified')
+  }
+}
+
 // A legacy any-of window and a list of singleton teams must identify the
 // very same queue and command. Exercise persisted keys across installations.
 async function seedWaiting(previousHost) {
@@ -159,7 +193,9 @@ async function seedWaiting(previousHost) {
   const waiting = await owner.join(legacy)
   return async () => {
     await installWaitlist(pool)
-    const worker = createWaitlist(config)
+    const worker = createWaitlist({ ...config, context: (_, operation) => ({
+      principal: operation === 'match' ? 'matcher' : 'staff', grants: { actForOwner: true },
+    }) })
     const customer = worker.forOwner('customer')
     const window = { ...range, resourceSets: [['staff0'], ['staff1']] }
     assert.deepEqual(await customer.join(legacy), waiting)
@@ -170,6 +206,10 @@ async function seedWaiting(previousHost) {
     const input = { entryId: offer.entryId, revision: offer.revision, key: 'accept' }
     const accepted = await customer.accept(input)
     assert.deepEqual(await owner.accept(input), accepted)
+    const claim = await before.createPostgresStorage(pool, { scope }).claim(accepted.booking.id)
+    assert.equal(claim.actor, 'customer')
+    const events = await pool.query("SELECT body->>'principal' principal FROM reserve_core.events WHERE scope=$1 ORDER BY body->>'action'", [scope])
+    assert.deepEqual(events.rows.map(row => row.principal), ['staff', 'matcher'])
     console.log(version, 'waitlist queue, join replay, offer and rollback replay verified')
   }
 }
@@ -181,6 +221,7 @@ try {
   const verifyConversion = await seedDeadline(pool, prior, true)
   const old = bind(oldEngine.createReserve, before.createPostgresStorage)
   const verifyWaiting = await seedWaiting(old)
+  const verifySeries = await seedSeries(old)
   await old.forAdmin({ scope, grants: { manageCatalog: true } }).catalog.apply(catalog(4))
   const api = old.forRequest(request)
   const receipts = []
@@ -207,6 +248,7 @@ try {
 
   await installPostgres(pool)
   await verifyWaiting()
+  await verifySeries()
   await verifyConversion(current)
   const upgraded = bind(createReserve, createPostgresStorage)
   const next = upgraded.forRequest(request)

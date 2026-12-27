@@ -656,6 +656,37 @@ fails with `key_reused`. Pass the same verified request context from Payload's `
 Never spread the request body into it. A principal with permission to act for an owner still needs a
 server-side check for the specific action. In particular, guard confirmation and staff-only workflows.
 
+### Identity across booking, series and queue operations
+
+Give each physical capacity pool a consistent `scope` across all writers.
+Use stable, opaque identifiers. Reserve compares strings exactly and counts
+up to 128 UTF-16 code units. Empty strings, NUL and lone surrogates are
+invalid. Keep case and normalization consistent in the host. Reject invalid
+input before encoding it as UTF-8. Replacing a lone surrogate with U+FFFD
+can merge two distinct keys.
+
+| Value | Meaning | What must stay stable |
+| --- | --- | --- |
+| `principal` | Verified executor of a booking or hold command | Reuse for retries of that command. Events retain the original executor. |
+| `owner` | Beneficiary stored as `claim.actor` | Keep for reads, transitions, quota checks and release of capacity. |
+| Booking ID and revision | One claim and its current version | Change the revision on a successful transition. Re-read before making a new decision. |
+| Series actor | Owner of the series and every member | Native `actor` or the Payload series principal. A single-booking grant does not delegate a series. |
+| Waitlist owner | Owner of the entry, hold and converted booking | A verified worker can execute the hold and a second verified principal can convert it. Both use the same beneficiary. |
+
+Derive these values from one authorization decision. Keep actor, owner,
+customer record, participant, resource and payer distinct when their
+lifetimes differ. A change of operator or contact details cannot transfer
+the claim. An active claim counts once under the owner's limit, regardless
+of party size. An active hold and each active member of a series also count.
+
+The host authorizes the target **before every call**, including retries.
+Access to one claim does not confer access to every claim of the same
+owner. For a handoff, persist a host operation ID, the authorized target,
+the exact proposal and its outcome. Do not retry a single booking under a
+new principal and expect the original journal entry. Reconcile with the
+host record before creating another claim. Keep the initiator and the
+current operator in the host audit log.
+
 Booking policies see frozen steps and allocations, including computed ends, units, catalog roles,
 buffers and mandatory pools. Count people by step. Count occupied units by allocation.
 A synchronous veto applies to all offer projections, exact checks and plan writes.
@@ -812,7 +843,7 @@ Each journal checks its own identity within a scope.
 | Command | Key belongs to | How the request is compared |
 | --- | --- | --- |
 | Booking or hold | Principal | The stored string includes the beneficiary, action and normalized inputs |
-| Series creation | Principal | The adapter compares the normalized series request |
+| Series creation | Series actor (also the owner) | The adapter compares the normalized series request |
 | Series change | Authorized series | The adapter compares the action and inputs including the requested revision |
 | Waitlist | Owner or the shared worker namespace | The operation compares normalized objects including the action |
 
@@ -832,6 +863,14 @@ current revision check, even if later edits advanced the series.
 The waitlist records successful offers and expiry batches, including
 an empty array. A match that returns `null` leaves the key free for a
 later attempt. Always check the current entry before acting on an old offer.
+
+In RC.7 a [trusted Waitlist context](./waitlist/README.md#who-performed-the-hold-or-conversion)
+can identify the executor of the engine command. This leaves the worker
+and owner journal namespaces unchanged. Replaying a successful accept
+under the authorized owner produces no new conversion event. A
+[Payload series checkout](./payload/README.md#create-a-series-inside-a-host-checkout-20-rc7)
+uses the existing series journal in the host session. Neither change
+rewrites historical receipts or infers missing executors.
 
 From 2.0 RC.5, [a waitlist window can name complete resource sets](./waitlist/README.md#a-practitioner-and-one-of-several-rooms-20-rc5).
 Deploy readers and workers that handle both `window.resourceIds` and

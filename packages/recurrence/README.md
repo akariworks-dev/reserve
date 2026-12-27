@@ -56,6 +56,21 @@ operations. Those operations, including previews of changes to persisted
 series, stay at the package root. Install `pg@8` for native PostgreSQL
 and `@types/pg@^8.20.0` for TypeScript.
 
+## Ownership and revisions
+
+The authorized `actor` owns the series, its creation key and every occurrence.
+Use the same scope and actor when reading or retrying it. An edit key is
+scoped to the authorized series. The journal stores the original result.
+Read `getSeries` to see current bookings after a replay.
+
+An individual booking edit outside Recurrence can advance the member
+revision without changing the series revision. Direct confirmation of a
+pending member remains eligible. Individual moves become exceptions,
+even after a move back to the original time. Show skipped occurrences
+and use the exact member revisions in the preview command for a bulk edit.
+Use `changeOccurrence` for changes that should advance the series revision.
+The host must authorize the target and keep its own operator audit record.
+
 ## Payload
 
 For Payload 3 or 4, use `reservationSeriesPlugin` from `@akariworks/reserve-payload/series` with matching package versions. It exposes the same eight operations and stores series in the CMS database. The `@akariworks/reserve-recurrence/adapter` entry point supplies the shared operations for transactional adapters. Each adapter must bind the journal and booking store to one transaction and serialize competing writes before checking for retries.

@@ -155,7 +155,10 @@ RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract node c
 This checks runtime export names and kinds, operation names, paths and success
 codes for the core, series and waitlist routes present in the previous release,
 receipt replay, planner results, delivery of existing jobs and a return to
-the older code after a new write. The data checks exercise native PostgreSQL.
+the older code after a new write. It replays a series creation, a member
+edit and a Waitlist acceptance across the two installations. The new
+worker and operator must leave the previous owner's access intact.
+The data checks exercise native PostgreSQL.
 It also checks a booking created before enabling the
 confirmation window and a timed booking read by the old adapter on each
 side of its deadline. The [deadline fixture](./contract/upgrade-deadline.ts)
