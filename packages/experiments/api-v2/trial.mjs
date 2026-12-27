@@ -114,10 +114,10 @@ function trial(tmp) {
   const checks = join(cwd, 'contract')
   copy(join(root, 'examples/payload3-import.js'), join(cwd, 'examples/payload3-import.js'))
   copy(join(root, 'examples/checkout/payload-waitlist.ts'), join(cwd, 'examples/checkout/payload-waitlist.ts'))
-  copy(join(root, 'contract/waitlist-fixture.js'), join(checks, 'waitlist-fixture.js'))
   const host = join(cwd, 'experiments/api-core')
   mkdirSync(checks)
-  for (const file of ['postgres-setup.ts', 'postgres-lock.ts']) copy(join(root, 'contract', file), join(checks, file))
+  for (const file of ['postgres-setup.ts', 'postgres-lock.ts', 'waitlist-fixture.js'])
+    copy(join(root, 'contract', file), join(checks, file))
   for (const file of ['transaction-lifetime.ts', 'series-occupancy.ts', 'payload-transport.ts',
     'waitlist-shutdown.ts', 'loopback.ts', 'fixtures.ts', 'intent-payload.ts', 'payload.ts']) {
     write(join(checks, file), read(join(root, 'contract', file))
@@ -135,8 +135,7 @@ function trial(tmp) {
     let source = read(join(root, 'contract', file + '.js'))
       .replaceAll("'../payload/request.js'", "'../node_modules/@akariworks/reserve-payload/request.js'")
     if (file === 'waitlist.test')
-      source = source.replace('../engine/dist/retry.js?waitlist', '../../lean/error.js')
-        .replace('../waitlist/preference.js', '../node_modules/@akariworks/reserve-waitlist/preference.js')
+      source = source.replaceAll("'../waitlist/", "'../node_modules/@akariworks/reserve-waitlist/")
         .replace('../payload/waitlist-journal.js', '../node_modules/@akariworks/reserve-payload/waitlist-journal.js')
     write(join(checks, file + '.js'), source)
   }
