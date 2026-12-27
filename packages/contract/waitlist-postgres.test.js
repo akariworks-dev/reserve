@@ -13,6 +13,7 @@ import { catalog, clock, roomCatalog, stage, visits } from './fixtures.ts'
 import { waitForLock } from './postgres-lock.ts'
 import { installTestPostgres } from './postgres-setup.ts'
 import { window, clientFor } from './waitlist-fixture.js'
+import { matchDispatcher } from '../examples/waitlist/dispatch.ts'
 
 const plan = visits([stage])
 const change = ({ entryId, revision }, key = 'finish') => ({ entryId, revision, key })
@@ -201,6 +202,30 @@ test('waitlist transactions', { skip: !url && 'set RESERVE_TEST_PG' }, async t =
       assert.deepEqual(await a.get(offer.entryId), offer)
       assert.deepEqual(await events(), ['waiting', 'offered'])
     }
+  })
+
+  await t.test('a dispatched replay of a declined offer cannot suppress a new match for that slot', async () => {
+    const { a, b, scope, queue, events } = await setup({ data: roomCatalog() })
+    const dispatch = matchDispatcher(scope, queue, { concurrency: 2, maxOutstanding: 3 })
+    const slot = { serviceId: 'other', from: stage.startTime, to: '2032-01-05T09:01Z' }
+    const first = { key: 'first', window: { ...slot, resourceSets: [['staff0', 'room-a'], ['staff0', 'room-b']] } }
+    const second = { key: 'second', window: { ...slot, resourceSets: [['staff0', 'room-b']] } }
+    await a.join(first)
+    const waiting = await b.join(second)
+    const offer = await dispatch(first, 'staff0')
+    assert.equal(await dispatch(second, 'staff0'), null)
+    await a.decline(change(offer))
+
+    const [replay, , fresh] = await Promise.all([
+      dispatch(first, 'staff0'),
+      assert.rejects(dispatch({ ...second, key: first.key }, 'staff0'), { code: 'key_reused' }),
+      dispatch(second, 'staff0'),
+    ])
+    assert.deepEqual(replay, offer)
+    assert.equal((await a.get(offer.entryId)).status, 'declined')
+    assert.equal(fresh.entryId, waiting.entryId)
+    assert.deepEqual(await b.get(waiting.entryId), fresh)
+    assert.deepEqual(await events(), ['waiting', 'waiting', 'offered', 'offered', 'declined'])
   })
 
   await t.test('priority, scope, command identity and replay after conversion', async () => {

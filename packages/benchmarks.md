@@ -597,6 +597,46 @@ The [benchmark](./contract/clinic-soak.js) refuses existing `clinic` or
 after five seconds of warmup. Set `RESERVE_WINDOWS` and
 `RESERVE_WINDOW_SECONDS` to positive integers to adjust the duration.
 
+## Waitlist dispatch and duplicate scans
+
+Run the [dispatch pilot](./contract/waitlist-dispatch.mjs) from `packages/`
+after a build. Use a disposable loopback database. The pilot installs the
+schemas and retains its fixtures. The argument sets measured rounds (1–100,
+default 12) after two warmup rounds.
+
+```sh
+RESERVE_TEST_PG=postgres://postgres:local@127.0.0.1:5432/reserve_contract \
+  node contract/waitlist-dispatch.mjs 12 > dispatch.jsonl
+```
+
+Four processes each warm two connections. A separate parent pool seeds
+and verifies each burst outside the measurement. Six variants rotate over
+16 distinct queues for the same practitioner on one day. Each queue allows
+two rooms. Visits last 30 minutes. The first `hot` queues compete for 09:00
+UTC and the others have disjoint starts, giving 1, 9 or 16 expected offers.
+The driver checks entries, holds, allocations and offer event counts.
+
+| Mode | Work submitted |
+| --- | --- |
+| direct | 16 immediate matches distributed round-robin |
+| bounded | Same assignment, at most two matches per process before checkout |
+| local | Same bound, one active match per known slot in each process |
+| routed | Same bound, hash each slot to one worker instead of round-robin |
+| poll-one | One call to poll the full scope |
+| poll-four | Four processes each poll the same scope from the beginning |
+
+Each JSON line describes one burst. Durations are milliseconds on a common
+host clock. Top-level `elapsed` includes routing and inter-process replies.
+Each worker reports individual `checkout` times, transaction outcomes and
+driver statement counts including transaction control. Direct match
+`attempts` record local time to admission in `queue` and time from burst
+start to the worker receiving the result in `elapsed`. Polling reports
+per-queue outcomes and page latency. Compare polls separately because a
+page has no caller match key and can visit several queues. Compare percentiles
+of individual checkouts, time to the relevant offer and whole bursts
+separately. Do not add percentiles. See the [host example](./examples/waitlist/README.md)
+for the scope and limitations of each concurrency control.
+
 ## Waitlist contention across Node processes
 
 Run from `packages/` after `npm run build` on a disposable local PostgreSQL

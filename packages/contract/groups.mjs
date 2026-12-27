@@ -13,7 +13,7 @@ const suites = {
     'architecture', 'calendar', 'calendar-export', 'calendar-live', 'checkout', 'configuration',
     'configuration-parity', 'definitions', 'delivery', 'execution', 'google', 'intent', 'microsoft',
     'observability', 'outbox', 'payload3-import', 'pg-benchmark', 'protocol', 'recurrence-http', 'retry', 'same-day', 'scale-budget',
-    'schema', 'validation', 'waitlist', 'waitlist-diagnostics', 'waitlist-host', 'write-instances', 'write-mixed',
+    'schema', 'validation', 'waitlist', 'waitlist-diagnostics', 'waitlist-dispatch', 'waitlist-host', 'write-instances', 'write-mixed',
   ],
   integration: [
     'clinic', 'integration', 'payload', 'postgres', 'postgres-lock', 'postgres-transaction',

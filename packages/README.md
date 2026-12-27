@@ -12,6 +12,8 @@ Use the optional calendar package,
 
 Reserve supports [waitlists](./waitlist/README.md) for individual visits, including places freed by series changes. See the [recurring bookings guide](../docs/recurrence.md) for the clinic demo, native PostgreSQL, Payload and SDK examples.
 
+For competing Waitlist jobs, see the [host example](./examples/waitlist/README.md) for limiting matches before acquiring a database connection.
+
 ## Package boundaries
 
 The 2.0 development branch has ten packages. Its configuration examples use
