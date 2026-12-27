@@ -1505,6 +1505,10 @@ export declare function reservationPlugin(options: BookingRoutes): (config: Conf
 export declare function reservationSeriesPlugin(options: Parameters<typeof reservationPlugin>[0] & {
     authorizeSeries(req: PayloadRequest, operation: keyof SeriesApi, input: unknown): SeriesPrincipal | null | Promise<SeriesPrincipal | null>;
 }): ReturnType<typeof reservationPlugin>;
+export declare function seriesCollection(options?: Pick<Options, 'collectionPrefix'>): CollectionConfig;
+export declare function seriesInTransaction(req: PayloadRequest, options: Omit<BookingRoutes, 'authorize'> & {
+    context: SeriesPrincipal;
+}): Pick<SeriesApi, 'create' | 'get'>;
 export declare function waitlistOwnerInTransaction(req: PayloadRequest, options: Options & Omit<WaitlistOptions, 'webhook'> & {
     owner: string;
 }): Pick<ReturnType<Waitlist['forOwner']>, 'get' | 'accept'>;
@@ -1551,8 +1555,8 @@ type SeriesPrincipal = Omit<Principal, 'owner' | 'grants'> & {
 };
 
 @akariworks/reserve-payload/series
-JS reservationSeriesPlugin:function
-TS SeriesPrincipal reservationSeriesPlugin
+JS reservationSeriesPlugin:function seriesCollection:function seriesInTransaction:function
+TS SeriesPrincipal reservationSeriesPlugin seriesCollection seriesInTransaction
 
 @akariworks/reserve-payload/waitlist
 JS createPayloadWaitlist:function waitlistOwnerInTransaction:function waitlistPlugin:function

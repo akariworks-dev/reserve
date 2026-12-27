@@ -61,7 +61,7 @@ async function migrate(store: ReturnType<typeof createPayloadStorage>) {
 }
 void migrate
 
-import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
+import { reservationSeriesPlugin, seriesCollection, seriesInTransaction } from '@akariworks/reserve-payload/series'
 reservationSeriesPlugin({
   authorize: () => null,
   authorizeSeries: (req, operation) => req.user && operation !== 'cancel'
@@ -77,6 +77,18 @@ waitlistPlugin({
 reservationPlugin({ authorize: () => null, holdMs: 300000 })
 
 declare const hostRequest: import('payload').PayloadRequest
+const collections = [...reservationCollections(), seriesCollection()]
+void collections
+const series = seriesInTransaction(hostRequest, { context: { scope: 'org', principal: 'customer' }, layout: 'indexed' })
+void series.get({ seriesId: 'course' })
+// @ts-expect-error No raw journal is exposed.
+void series.transaction
+// @ts-expect-error The joined checkout cannot edit unrelated occurrences.
+void series.cancel
+// @ts-expect-error The owner must be authorized before binding.
+seriesInTransaction(hostRequest, { context: { scope: 'org' } })
+// @ts-expect-error Series creation does not accept a single-booking delegation grant.
+seriesInTransaction(hostRequest, { context: { scope: 'org', principal: 'staff', grants: { actForOwner: true } } })
 const customer = waitlistOwnerInTransaction(hostRequest, { scope: 'org', owner: 'customer', layout: 'indexed' })
 void customer.get('entry')
 void customer.accept({ entryId: 'entry', revision: 2, key: 'accept' })

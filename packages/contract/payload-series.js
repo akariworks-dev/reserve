@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { initTransaction, killTransaction } from 'payload'
+import { initTransaction, killTransaction, commitTransaction, ValidationError } from 'payload'
+import { readLocalBlocks, localBlocks } from './command-lock.js'
 import { localRequest } from '../payload/request.js'
 import { payloadTransport } from './payload-transport.ts'
 import { createPayloadStorage, reservationPlugin } from '@akariworks/reserve-payload'
-import { reservationSeriesPlugin } from '@akariworks/reserve-payload/series'
+import { reservationSeriesPlugin, seriesCollection, seriesInTransaction } from '@akariworks/reserve-payload/series'
 import { createSeriesClient } from '@akariworks/reserve-sdk/series'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { catalog, stage, visits } from './fixtures.ts'
@@ -17,6 +18,113 @@ export function configureSeries(layout, team = false) {
     settings: { pendingUntil: 'start' }, outbox: ['calendar'],
     definitions: team ? [{ ...definition, steps: [{ key: 'doctor', serviceId: 'other', assignment: 'least-loaded',
       resources: { anyOf: ['staff0', 'staff1'] } }] }] : undefined, })({})
+}
+
+export async function testHostSeries(payload, layout) {
+  const scope = randomUUID()
+  const settings = { pendingUntil: 'start' }
+  const context = { scope, principal: 'customer' }
+  const store = createPayloadStorage(payload, { scope, collectionPrefix, layout })
+  await store.seed(catalog())
+  const rule = { first: '2032-01-05', time: '09:00', timeZone: 'UTC', frequency: 'daily', count: 3 }
+  const command = { rule, plan: visits([stage]), key: 'buy' }
+  const req = await localRequest(payload)
+  const options = { collectionPrefix, layout, settings, outbox: ['calendar'],
+    readLocalOccupancy(input) {
+      assert.equal(input.req, req)
+      assert.equal(input.scope, scope)
+      return readLocalBlocks(payload, input)
+    },
+  }
+  const bind = (identity = context) => seriesInTransaction(req, { ...options, context: identity })
+  const lost = { code: 'transaction_lost', status: 503 }
+  assert.throws(() => bind(), lost)
+  assert.equal(seriesCollection().slug, 'reserve-series')
+  const collection = seriesCollection({ collectionPrefix })
+  assert.equal(collection.slug, collectionPrefix + '-series')
+  assert.equal(collection.admin.hidden, true)
+  for (const action of ['read', 'create', 'update', 'delete']) assert.equal(collection.access[action](), false)
+  const transaction = async work => {
+    assert.ok(await initTransaction(req))
+    try {
+      const result = await work()
+      await commitTransaction(req)
+      return result
+    } catch (error) {
+      if (req.transactionID != null) await killTransaction(req)
+      throw error
+    }
+  }
+  const count = async (collection, where = { scope: { equals: scope } }) =>
+    (await payload.count({ collection, overrideAccess: true, where })).totalDocs
+  const counts = async () => Promise.all(['series', 'claims', 'allocations', 'commands', 'events', 'deliveries']
+    .map(name => count(collectionPrefix + '-' + name)))
+  const empty = [0, 0, 0, 0, 0, 0]
+  await assert.rejects(transaction(() => bind({ ...context, owner: 'other' }).create(command)), { code: 'forbidden' })
+  await assert.rejects(transaction(() => bind({ ...context, grants: { actForOwner: true } }).create(command)),
+    { code: 'unknown_field', path: 'grants' })
+  await assert.rejects(transaction(() => bind().create({ ...command, principal: 'other' })), { code: 'unknown_field' })
+  await assert.rejects(transaction(() => seriesInTransaction(req, {
+    ...options, context, constraints: { maxActivePerOwner: 2 },
+  }).create(command)), { code: 'owner_limit', occurrence: 2 })
+  let stale
+  const blockedStart = Date.parse('2032-01-07T09:00Z')
+  await assert.rejects(transaction(async () => {
+    stale = bind()
+    assert.deepEqual(Object.keys(stale).sort(), ['create', 'get'])
+    await createPayloadStorage(payload, { ...options, scope, req }).transaction(tx => tx.lock(['pool'], []))
+    await payload.create({ collection: localBlocks.slug, req, overrideAccess: true, data: { scope, interval: {
+      resource: 'pool', units: 1, blockedStart, blockedEnd: blockedStart + 3600000,
+    } } })
+    return stale.create(command)
+  }), { code: 'slot_taken', occurrence: 2 })
+  await assert.rejects(transaction(() => stale.create(command)), lost)
+  assert.deepEqual(await counts(), empty)
+  assert.equal(await count(localBlocks.slug), 0)
+  const links = 'visit-links'
+  const references = [0, 1, 2].map(index => JSON.stringify([scope, command.key, index]))
+  const linkCount = () => count(links, { entryRef: { in: references } })
+  let written = 0
+  const checkout = fail => transaction(async () => {
+    const series = bind()
+    const result = await series.create(command)
+    const view = await series.get({ seriesId: result.seriesId })
+    assert.deepEqual(view.occurrences.map(row => row.booking.id),
+      result.occurrences.map(row => row.receipt.id))
+    for (const { index, receipt } of result.occurrences) {
+      const entryRef = references[index]
+      const bookingRef = JSON.stringify([scope, receipt.id])
+      const local = { collection: links, req, overrideAccess: true }
+      const { docs } = await payload.find({ ...local, where: { entryRef: { equals: entryRef } } })
+      if (docs[0]) assert.equal(docs[0].bookingRef, bookingRef)
+      else {
+        await payload.create({ ...local, data: { bookingRef, entryRef: fail && index === 2 ? null : entryRef } })
+        written++
+      }
+    }
+    return result
+  })
+  await assert.rejects(checkout(true), ValidationError)
+  assert.equal(written, 2)
+  assert.equal(await linkCount(), 0)
+  assert.deepEqual(await counts(), empty)
+  const result = await checkout(false)
+  assert.deepEqual(await checkout(false), result)
+  const ref = { seriesId: result.seriesId }
+  await assert.rejects(transaction(() => bind({ ...context, principal: 'other' }).get(ref)), { code: 'not_found' })
+  await assert.rejects(transaction(() => bind().create({ ...command, rule: { ...rule, count: 2 } })),
+    { code: 'key_reused' })
+  await transaction(async () => {
+    stale = bind()
+    assert.equal((await stale.get(ref)).occurrences.length, 3)
+  })
+  await assert.rejects(stale.get(ref), lost)
+  // The HTTP entry point must share the same journal and owner.
+  const { endpoints } = configureSeries(layout)
+  const sdk = createSeriesClient(payloadTransport(payload, endpoints, context))
+  assert.deepEqual(await sdk.create(command), result)
+  assert.equal(await linkCount(), 3)
+  assert.deepEqual(await counts(), [1, 3, layout === 'indexed' ? 6 : 0, 3, 3, 3])
 }
 
 export async function testSeries(payload, layout, t) {

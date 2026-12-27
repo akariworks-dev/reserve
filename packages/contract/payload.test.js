@@ -5,7 +5,7 @@ import { storageChecks } from './transaction-lifetime.ts'
 import { randomUUID } from 'node:crypto'
 import { visitLinks } from '../examples/checkout/payload-waitlist.ts'
 import { configureWaitlist, testWaitlist, testHostAcceptance } from './payload-waitlist.js'
-import { configureSeries, testSeries } from './payload-series.js'
+import { configureSeries, testHostSeries, testSeries } from './payload-series.js'
 import { localRequest, transactions } from '../payload/request.js'
 import { commitTransaction, initTransaction, killTransaction, ValidationError } from 'payload'
 import test from 'node:test'
@@ -15,6 +15,7 @@ import { createReservationEngine } from '@akariworks/reserve/adapter'
 import { importClaims } from '@akariworks/reserve/admin'
 import { payload3Claims } from '../examples/payload3-import.js'
 import { createPayloadStorage, reservationCollections, reservationPlugin } from '@akariworks/reserve-payload'
+import { seriesCollection } from '@akariworks/reserve-payload/series'
 import { createReserveClient } from '@akariworks/reserve-sdk'
 import { payloadTransport } from './payload-transport.ts'
 import { pg, start } from './payload.ts'
@@ -35,7 +36,8 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
   // Keep the HTTP principal and the seeded indexed catalog in the same fresh scope.
   const alpha = randomUUID()
   const beta = randomUUID()
-  const payload = await start([visitLinks, localBlocks, ...configureSeries('indexed').collections, ...configureWaitlist('indexed').collections], alpha)
+  const payload = await start([visitLinks, localBlocks, ...reservationCollections({ collectionPrefix }),
+    seriesCollection({ collectionPrefix }), ...configureWaitlist('indexed').collections], alpha)
   // libSQL detaches its connection on each transaction. Keep one idle
   // handle alive so GC cannot drop the shared in-memory database between
   // requests. A deferred transaction takes no lock until its first query.
@@ -575,6 +577,7 @@ test('Payload ' + (process.env.PAYLOAD_MAJOR ?? '4') + ' ' + (pg ? 'PostgreSQL' 
     await t.test(layout + ' waitlist rollback, conversion and delivery', () => testWaitlist(payload, layout))
     await t.test(layout + ' waitlist acceptance and CMS link share the host transaction', () => testHostAcceptance(payload, layout))
     await t.test(layout + ' transactional series and SDK', t => testSeries(payload, layout, t))
+    await t.test(layout + ' series and all host documents commit or roll back together', () => testHostSeries(payload, layout))
     const storage = createPayloadStorage(payload, { scope, serialize: !pg, layout })
     const seed = catalog()
     seed.services[0].durationOverride = { min: 30, max: 90 }

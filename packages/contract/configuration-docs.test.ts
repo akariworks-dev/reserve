@@ -16,7 +16,7 @@ const entryPoints = [
   'createReserveClient', 'createSeriesClient', 'createWaitlistClient',
   'createReserve', 'createReservationEngine', 'createReserveFactory', 'createBookingFactory',
   'reservationPlugin', 'definePlugin', 'forRequest', 'createWaitlist', 'waitlistPlugin',
-  'createPayloadWaitlist', 'createSeriesHandler', 'reservationSeriesPlugin',
+  'createPayloadWaitlist', 'createSeriesHandler', 'reservationSeriesPlugin', 'seriesInTransaction',
   'bookingWindowPolicy', 'reserve[.]importClaims', 'importPayload3Export',
 ]
 const configure = new RegExp(String.raw`\b(?:${entryPoints.join('|')})\s*\(|\b(?:BookingPolicy|TransitionPolicy)\b`)
