@@ -62,10 +62,17 @@ private operational collections that no editor can modify. This controls
 Payload's editing locks. Reserve still locks the journal and resources in
 the database and checks capacity before writing.
 
+Keep Payload 4 authorship enabled when you need an operator audit trail.
+In a transaction joined to a signed-in request, `createdBy` and `updatedBy`
+can identify the CMS operator while the booking belongs to the customer.
+Authorize that customer on the server. Document versions alone cannot
+recover operator attribution lost by setting `authorship: false`. Profile
+signed-in requests and background jobs separately.
+
 Apply any overrides to the exact collections returned by your Reserve
 plugins before Payload builds its config. Leave host collections alone.
 On an existing database, review retention requirements, back up history
-and inspect the generated migration for dropped version tables first.
+and inspect the generated migration for dropped history or relationships.
 
 ### Local capacity blocks (2.0 RC.5)
 
@@ -162,6 +169,20 @@ Use `createSeriesClient` from `@akariworks/reserve-sdk/series` for the eight POS
 ## Waitlists
 
 Install the matching version of `@akariworks/reserve-waitlist`. Register `waitlistPlugin` from `@akariworks/reserve-payload/waitlist` once alongside the booking or series plugin. Use the same layout and collection prefix. Migrate the private waitlist collection before enabling the five customer routes. See the [Payload waitlist example](https://akariworks.dev/reserve/waitlist/#payload-3-and-4) for authorization and worker setup.
+
+### Matching under load on PostgreSQL
+
+The waitlist journal lock covers a whole scope. If foreground bookings
+wait for pool connections, try [one active match per scope across all
+replicas](https://github.com/akariworks-dev/reserve/tree/main/packages/examples/waitlist#payload).
+Queue work before acquiring a connection. Measure both booking latency
+and time to the first offer, since limiting matches can delay offers.
+
+Before adding a host index, check how many people share an identical
+preference. Compare query plans for a long queue, a short queue and a
+queue whose entries have just expired but still have `kind: waiting`.
+An index matching priority order can still visit every expired entry to
+check `dueAt`. Measure write cost and tail latency alongside selection time.
 
 ### Accept an offer in an existing Payload transaction (2.0 source)
 
