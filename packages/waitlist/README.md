@@ -54,16 +54,21 @@ service, bind a verified service identity on the server. Return
 `grants.actForOwner` only after authorizing the action for that owner.
 
 ```ts
-const worker = createWaitlist({
-  pool, scope, reserve,
-  context(owner, operation) {
-    if (operation === 'match') {
-      requireMatchingAccess(service, scope, owner)
-      return { principal: service.id, grants: { actForOwner: true } }
-    }
-    return {}
-  },
-})
+import { createWaitlist, type WaitlistOptions } from '@akariworks/reserve-waitlist'
+
+function matchingWorker(
+  pool: import('pg').Pool, scope: string, reserve: WaitlistOptions['reserve'],
+  serviceId: string, mayMatch: (owner: string) => boolean,
+) {
+  return createWaitlist({
+    pool, scope, reserve,
+    context(owner, operation) {
+      if (operation !== 'match') return {}
+      if (!mayMatch(owner)) throw new Error('Matching denied')
+      return { principal: serviceId, grants: { actForOwner: true } }
+    },
+  })
+}
 ```
 
 Both `match` and `poll` report the operation as `match`. On an active offer,
