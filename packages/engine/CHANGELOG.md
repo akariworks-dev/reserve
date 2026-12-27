@@ -2,6 +2,8 @@
 
 ## 2.0.0-rc.7
 
+Upgrade directly from `2.0.0-rc.5` to `2.0.0-rc.7` on the `next` channel. RC.6 was an internal comparison build. Keep all installed Reserve packages on the same candidate version.
+
 ### Patch Changes
 
 - 4f7b088: Reject an explicit null grants value with a forbidden error before accessing booking storage. This also covers the trusted Waitlist context and Payload request authorization. Omit grants for self-service. Acting for a different owner requires actForOwner to be true.
@@ -9,6 +11,8 @@
   - @akariworks/reserve-contracts@2.0.0-rc.7
 
 ## 2.0.0-rc.6
+
+Internal comparison build only. Its changes ship in `2.0.0-rc.7`.
 
 ### Patch Changes
 

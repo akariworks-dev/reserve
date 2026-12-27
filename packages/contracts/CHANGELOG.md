@@ -8,6 +8,8 @@
 
 ## 2.0.0-rc.6
 
+Internal comparison build only. Its changes ship in `2.0.0-rc.7`.
+
 - Align the package version with the Reserve workspace.
 
 ## 2.0.0-rc.5

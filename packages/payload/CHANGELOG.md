@@ -2,6 +2,8 @@
 
 ## 2.0.0-rc.7
 
+This is the first public candidate since RC.5. It includes the Payload read optimizations from 796b30c. Bounded queue reads skip a full count, journal lookups request fewer fields, and a locked waitlist update reuses the document ID and owner within the transaction. Existing collections need no migration for these changes.
+
 ### Minor Changes
 
 - 08eb4eb: Add seriesInTransaction for trusted series creation and reading in a host-owned Payload transaction. Register the hidden journal with seriesCollection when using the server-only API without series routes. Existing plugin installations use the same journal and require no schema change.
@@ -18,6 +20,8 @@
   - @akariworks/reserve-waitlist@2.0.0-rc.7
 
 ## 2.0.0-rc.6
+
+Internal comparison build only. Its changes ship in `2.0.0-rc.7`.
 
 ### Patch Changes
 
